@@ -24,7 +24,7 @@ return function(H)
   for _, args in ipairs({
     {},
     { "." },
-    { "E:/repos/x", "--file", "a" },
+    { "E:/repos/x", "--profile=fast" },
     { "--profile=fast" },
     { "run", "." },
     { "ci", "commit", "HEAD", "--quick" },
@@ -36,6 +36,10 @@ return function(H)
   for _, args in ipairs({
     { "--help" },
     { ".", "--list" },
+    -- chosen files: the small run somebody waits for keeps its priority (under Windows a BelowNormal run got no CPU
+    -- at all while normal processes filled every core: 167 s without a line for a spec of 1.8 s)
+    { "E:/repos/x", "--file", "a" },
+    { ".", "--file=TESTS/a_spec.lua" },
     { "list", "." },
     { "doctor" },
     { "stats" },

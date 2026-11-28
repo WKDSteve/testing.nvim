@@ -80,9 +80,15 @@ function M.heavy(args)
   if cmd ~= "run" then
     return false
   end
-  -- `--help`, `--list` and `--version` print, they do not run the suite
+  -- `--help`, `--list` and `--version` print, they do not run the suite. A run of chosen files (`--file`) is the
+  -- small one somebody waits for: under Windows a `BelowNormal` process gets no CPU at all while processes of
+  -- normal priority fill every core (24 busy editors on 12 cores: 167 s without a line for a spec of 1.8 s, 64 s
+  -- at normal priority), so it keeps its priority; the suite, `ci` and `sheets run` still go down.
   for _, a in ipairs(args) do
     if a == "--help" or a == "-h" or a == "--list" or a == "--version" then
+      return false
+    end
+    if a == "--file" or a:find("^%-%-file=") then
       return false
     end
   end

@@ -709,6 +709,10 @@ priority its runner gave it); `TESTING_PRIORITY=normal` keeps the normal priorit
 lower (`Idle`, a higher nice) is never raised. Like the queue, only the command-line entry does it, never a library
 call of `cli.main`.
 
+A run of chosen files (`--file`) keeps its priority: it is the small run somebody waits for, and under Windows a
+`BelowNormal` process gets no CPU at all while processes of normal priority fill every core (24 busy editors on 12
+cores: 167 s without a line for a spec of 1.8 s, 64 s at normal priority).
+
 ## Metrics: what the runs cost
 
 Whether a cadence saves anything is a question of numbers, not of impressions. Every heavy run of the command line
