@@ -96,6 +96,7 @@
         "suite_args": { "type": "array", "items": { "type": "string" } },
         "reused": { "type": "boolean" },
         "superseded_by": { "type": "string", "pattern": "^[0-9a-f]+$", "description": "Only with verdict superseded: the start of the later commit whose run covers this one." },
+        "superseded_verified": { "type": "boolean", "description": "Only with verdict superseded: false while the later run has left no verdict of its own (it may still end without one); true when it has." },
         "recalled": { "type": "boolean", "description": "Only with --recall: a kept result, read, not run." },
         "from_wsl": { "type": "boolean", "description": "The result came from a check in WSL2 (ci commit --wsl)." },
         "system": { "enum": ["windows", "macos", "linux"], "description": "Only with --recall: the system the kept result speaks for." },

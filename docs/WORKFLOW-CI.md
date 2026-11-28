@@ -408,7 +408,9 @@ and the jobs it already had green count for the newer one when nothing they depe
   in the line.
 
 A commit that was overtaken has no verdict of its own. When the newer one is red, `testing ci commit
---range=@{upstream}..HEAD` checks it along (`CI-04`).
+--range=@{upstream}..HEAD` checks it along (`CI-04`). If the newer run dies without any verdict, the overtaken
+commit stays unchecked: the local report marks it `(unverified)` while the newer run has left none, and
+`--no-supersede` checks it anyway; the full run of the end state before the push catches the rest (`CI-02`).
 
 ## What the `conformance` step checks
 

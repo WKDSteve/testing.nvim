@@ -73,6 +73,8 @@ export interface CommitResult {
   reused?: boolean;
   /** Only with verdict `superseded`: the start of the later commit whose run covers this one. */
   superseded_by?: string;
+  /** Only with verdict superseded: false while the later run has left no verdict of its own (it may still end without one). */
+  superseded_verified?: boolean;
   /** Only with `--recall`: a kept result, read, not run. */
   recalled?: boolean;
   /** The result came from a check in WSL2 (`ci commit --wsl`). */

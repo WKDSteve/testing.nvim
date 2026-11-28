@@ -798,6 +798,37 @@ function M.overtaken_by(root, mine, others)
   return nil
 end
 
+---Has the run that overtook `sha` left a verdict of its own? It has when a kept result of `prefix` (the start of its
+---sha) exists for this profile. Without one the cover is a promise only: the run may still end without a verdict
+---(killed, a reboot, `infra`, a queue timeout), and then nobody checks `sha`.
+---@param root string
+---@param prefix string|nil
+---@param profile any The profile of the overtaken run (`vim.NIL` or a name).
+---@param state_dir string|nil
+---@return boolean
+local function superseder_has_verdict(root, prefix, profile, state_dir)
+  if not prefix or prefix == "" then
+    return false
+  end
+  for _, f in
+    ipairs(vim.fn.glob(memory_dir(root, state_dir) .. "/" .. prefix .. "*-*.json", true, true))
+  do
+    local okd, kept =
+      pcall(vim.json.decode, require("lib.nvim.fs.read")(f) or "", { luanil = { object = true } })
+    if
+      okd
+      and type(kept) == "table"
+      and KEPT[kept.verdict]
+      and (
+        kept.profile == profile or (type(kept.profile) ~= "string" and type(profile) ~= "string")
+      )
+    then
+      return true
+    end
+  end
+  return false
+end
+
 ---The queue options of a full check that may be overtaken while it waits (`--quick`, `--force`, `--keep`,
 ---`--no-supersede` and a call of several commits never are): what this run is, and the question asked at every look.
 ---@param root string
@@ -904,6 +935,8 @@ local function check(root, sha, args, say, snaps)
     if overtaken then
       r.verdict, r.problems = "superseded", { tostring(waited_too_long) }
       r.superseded_by = tostring(waited_too_long):match("^(%x+)")
+      r.superseded_verified =
+        superseder_has_verdict(root, r.superseded_by, r.profile, args.state_dir)
     else
       r.verdict, r.problems = "infra", { "queue: " .. tostring(waited_too_long) }
     end
@@ -1250,10 +1283,18 @@ function M.headline(r)
       tail
     )
   elseif r.verdict == "superseded" then
+    local by_sha = tostring(r.superseded_by or "?")
+    if r.superseded_verified == false then
+      -- the cover is a promise: the later run may end without a verdict (killed, reboot, infra, queue timeout)
+      return (
+        "ci commit %s %s by %s (unverified), not run (%s has no verdict yet; if it ends without one, "
+        .. "`ci commit %s --no-supersede` checks this one) %s"
+      ):format(short, v, by_sha, by_sha, short, tail)
+    end
     return ("ci commit %s %s by %s, not run (the later commit's verdict covers it; --no-supersede checks it) %s"):format(
       short,
       v,
-      tostring(r.superseded_by or "?"),
+      by_sha,
       tail
     )
   elseif r.verdict == "docs-only" or r.verdict == "empty" then

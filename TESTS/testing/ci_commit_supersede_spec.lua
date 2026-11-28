@@ -146,6 +146,12 @@ return function(H)
   eq(r.code, 0, "call: superseded is exit 0 (" .. r.first .. r.err:sub(1, 300) .. ")")
   has(r.first, "SUPERSEDED", "call: the headline says superseded")
   has(r.first, c2:sub(1, 12), "call: ... and by which commit")
+  has(
+    r.first,
+    "(unverified)",
+    "call: the later run has no verdict yet, so the cover is said to be unverified"
+  )
+  has(r.first, "--no-supersede", "call: ... and how to check the commit anyway")
   local kept = vim.fn.glob(S.state_dir .. "/**/" .. c1 .. "-*.json", true, true)
   eq(kept, {}, "call: nothing is kept for the superseded commit")
 
@@ -169,6 +175,29 @@ return function(H)
     "json: verdict superseded (" .. vim.inspect(doc):sub(1, 200) .. ")"
   )
   eq(item.superseded_by, c2:sub(1, 12), "json: superseded_by")
+  eq(
+    item.superseded_verified,
+    false,
+    "json: superseded_verified is false while the later run has no verdict"
+  )
+
+  -- the later run left a verdict of its own: the cover is real
+  local mem = commit.internal.memory_path(
+    root,
+    c2,
+    { suite_args = {}, profile = "full", state_dir = S.state_dir },
+    c0
+  )
+  vim.fn.mkdir(vim.fs.dirname(mem), "p")
+  local mf = assert(io.open(mem, "wb"))
+  mf:write(vim.json.encode({ sha = c2, verdict = "clean", profile = "full" }))
+  mf:close()
+  r = call(c1, "--base=" .. c0, "--profile=full")
+  has(r.first, "SUPERSEDED", "verified: still superseded")
+  ok(
+    not r.first:find("unverified", 1, true),
+    "verified: a kept verdict of the later run drops the 'unverified'"
+  )
 
   queue.POLL_MS, queue.MAX_WAIT_MS = saved_poll, saved_max
   os.remove(lock)
