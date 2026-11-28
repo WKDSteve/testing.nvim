@@ -21,6 +21,7 @@ return {
   args = { "+Session load x" },          -- optional (rpc): the child's command line after its own, no shell
   fakes = { "xdg-open" },                -- optional (rpc): recording stand-ins first on the child's PATH (below)
   prompts = "real",                      -- optional (rpc): confirm()/input() from Lua show their prompt (default "cancel")
+  ui = "before-enter",                   -- optional (rpc): the UI is there at VimEnter (default "after-start", below)
   steps = {
     { lua = 'require("ui").setup({ usrcmds = true })' },
     { keys = ":UI<CR>", note = "open the float" },
@@ -62,7 +63,17 @@ and floats are laid out for the sheet's size.
 child's working directory. Every other option is refused when the sheet loads (`args[1]: "--listen" is refused`): the
 harness owns the rest of the command line (`--embed`, `-u`, `--clean`, `-i NONE`). The commands run at startup, before
 the UI is attached; so that what they lay out fits the sheet's size, as in a terminal, the harness puts
-`--cmd "set lines=<rows> columns=<cols>"` first whenever there are `args` (the tenth `--cmd`). With `restart` a sheet
+`--cmd "set lines=<rows> columns=<cols>"` first whenever there are `args` (the tenth `--cmd`).
+
+**When the UI comes** (`ui`, rpc sheets): by default (`"after-start"`) the child starts headless and gets its UI after
+its start, before the first step: at `VimEnter` (and in every `-c`/`+cmd` of `args`) `nvim_list_uis()` is empty. A plugin
+that does something at startup only with a UI (a dashboard, a guide that opens itself, a background job that waits for
+a screen) does nothing there. `ui = "before-enter"` starts the child as a terminal or a GUI does: the editor waits for
+its UI before it reads its startup files, so the minit, `args` and `VimEnter` see one UI of the sheet's size. A message
+at startup longer than the command line then stops at a hit-enter prompt, as in a real start (the start fails with the
+prompt's name, the boot request waits behind it). A `restart` starts with the same `ui`.
+
+With `restart` a sheet
 checks what survives an exit, for example a session written on `VimLeavePre` and loaded by `+LastSession`:
 
 ```lua

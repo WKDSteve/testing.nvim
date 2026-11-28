@@ -28,7 +28,7 @@ the event loop keeps running) and has a **timeout**.
 ## Starting
 
 ```
-nvim --embed --headless --clean -n -i NONE -u <testing/child/rpc_init.lua>
+nvim --embed --headless --clean -n -i NONE -u <testing/child/rpc_init.lua>   (ui = "before-enter": without --headless)
 ```
 
 The command line is constant; everything variable travels in a JSON job file named by
@@ -50,6 +50,7 @@ pipe on Windows, a socket in the private `XDG_RUNTIME_DIR` elsewhere), nothing h
 | `boot_timeout_ms` | 20000 | start plus the project's minit |
 | `kill_on_timeout` | `true` | a call that times out kills the child (see Timeouts) |
 | `watch_prompts` | `false` | a call held back by a prompt of the child (hit-enter, more, `confirm()`) fails at once with `testing.rpc: the child shows a <name> prompt (mode <m>): ...` instead of running into its timeout, and `screen()` reads a prompt from the UI; the child lives on (test sheets set it) |
+| `ui` | `"after-start"` | when the UI is attached: with the first `screen()`, after the start (the editor runs `--headless`, `nvim_list_uis()` is empty at `VimEnter`), or `"before-enter"`: `--embed` without `--headless`, the editor waits for `nvim_ui_attach` before it sources its startup files (`rpc_init` too) and has its UI at `VimEnter`, as a start in a terminal or a GUI; the boot request follows the attach (a test sheet with `ui = "before-enter"` sets it) |
 | `prompts` | `"cancel"` | `input()`, `confirm()`, ... answer "cancelled" (`"real"`: left alone; a test sheet with `prompts = "real"` sets it) |
 | `notify_passthrough` | `true` | `vim.notify` is captured AND passed on |
 | `track_schedule` | `true` | count scheduled callbacks (for `settle`) |

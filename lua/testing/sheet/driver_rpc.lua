@@ -457,6 +457,8 @@ function M.new(s, opts, ctx)
       -- otherwise hang to the RPC timeout); `prompts = "real"` lets them show their prompt for a `prompt` step
       prompts = s.prompts == "real" and "real" or "cancel",
       args = M.command_line(s.args, size),
+      -- `before-enter`: the UI is there at `VimEnter` (what a plugin does at startup "only with a UI")
+      ui = s.ui,
     }, opts.spawn or {})
     if fake then
       -- the starts of the stand-ins go straight to them (past cmd.exe and the `.exe` search on Windows); installed

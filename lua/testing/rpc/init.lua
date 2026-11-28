@@ -130,6 +130,7 @@ end
 ---@field kill_on_timeout? boolean Kill the child when a call times out (default true).
 ---@field watch_prompts? boolean A call that waits behind a prompt of the child (hit-enter, more, `confirm()`) fails at once with the prompt's name instead of running into its timeout, and `screen()` reads a prompt from the attached UI (default false).
 ---@field size? { rows: integer, cols: integer } Screen size for `screen()` (default 24x80).
+---@field ui? "after-start"|"before-enter" When the UI is attached: at the first `screen()` (default `after-start`: the editor starts headless, `nvim_list_uis()` is empty at `VimEnter`), or before the editor sources its startup files (`before-enter`: `--embed` without `--headless` waits for `nvim_ui_attach`, so the UI is there at `VimEnter`, as in a start in a terminal or a GUI).
 ---@field prompts? "cancel"|"real" `input()`/`confirm()` answer "cancelled" (default) or are left alone.
 ---@field notify_passthrough? boolean Also run the original `vim.notify` (default true).
 ---@field track_schedule? boolean Count scheduled callbacks for `settle` (default true).
@@ -647,6 +648,15 @@ local function unregister(S)
   end
 end
 
+---The arguments of `nvim_ui_attach` for a screen of `size` (default 24x80). `ext_hlstate`: every attribute comes with
+---the highlight groups it is made of (`hl_attr_define`).
+---@param size? { rows?: integer, cols?: integer }
+---@return any[]
+function M.ui_attach_args(size)
+  size = size or {}
+  return { size.cols or 80, size.rows or 24, { ext_linegrid = true, ext_hlstate = true } }
+end
+
 ---Start (or restart) the process of `S`.
 ---@param S Testing.Rpc.State
 ---@param async_cb? fun(ok: boolean, err: string|nil) Do not wait for the boot request: report to this callback (main loop) instead.
@@ -654,6 +664,7 @@ end
 ---@return string|nil err
 local function start(S, async_cb)
   local opts = S.opts
+  local before_enter = opts.ui == "before-enter"
   S.generation = S.generation + 1
   S.kill_reason, S.trace_artifact, S.api_params, S.ui, S.boot = nil, nil, nil, false, nil
   -- what the attached UI was told about attributes: a new process numbers them anew
@@ -778,7 +789,6 @@ local function start(S, async_cb)
     argv = {
       opts.nvim or vim.v.progpath,
       "--embed",
-      "--headless",
       "--clean",
       "-n",
       "-i",
@@ -793,6 +803,10 @@ local function start(S, async_cb)
     dirs = e.dirs,
     dropped_env = e.dropped_env,
   } --[[@as Testing.Child.Plan]]
+  if not before_enter then
+    -- headless: the editor starts at once, the UI comes with the first `screen()`
+    table.insert(plan.argv, 3, "--headless")
+  end
   -- the arguments of a restart (`child.restart({ args = ... })`), else those of the spawn
   vim.list_extend(plan.argv, S.args or opts.args or {})
   S.plan = plan
@@ -874,6 +888,10 @@ local function start(S, async_cb)
   registry[S] = true
   hook_leave()
 
+  -- `before-enter`: the editor waits for its UI before it sources its startup files (rpc_init too), and it answers
+  -- every request that arrives while it waits, so the boot request is sent only once the UI is attached: it is then
+  -- answered after the startup, `VimEnter` included
+  local attach_args = before_enter and M.ui_attach_args(opts.size) or nil
   -- boot: runtimepath is in order (rpc_init), install the captures
   local boot_args = {
     -- a deferred runtimepath (`defer_plugins`) is put in place before anything is required
@@ -910,7 +928,18 @@ local function start(S, async_cb)
       unregister(S)
       async_cb(false, "the child did not start: " .. tostring(res))
     end
-    request_async(S, "nvim_exec_lua", boot_args, settle)
+    if attach_args then
+      request_async(S, "nvim_ui_attach", attach_args, function(attached, aerr)
+        if not attached then
+          settle(false, aerr)
+        elseif not settled and S.generation == gen then
+          S.ui = true
+          request_async(S, "nvim_exec_lua", boot_args, settle)
+        end
+      end)
+    else
+      request_async(S, "nvim_exec_lua", boot_args, settle)
+    end
     vim.defer_fn(function()
       if not settled and S.generation == gen then
         settle(false, ("no answer within %d ms"):format(boot_ms))
@@ -918,8 +947,15 @@ local function start(S, async_cb)
     end, boot_ms)
     return true, nil
   end
-  local ok, res =
-    pcall(call, S, "nvim_exec_lua", boot_args, opts.boot_timeout_ms or M.BOOT_TIMEOUT_MS)
+  local boot_ms = opts.boot_timeout_ms or M.BOOT_TIMEOUT_MS
+  local ok, res = true, nil
+  if attach_args then
+    ok, res = pcall(call, S, "nvim_ui_attach", attach_args, boot_ms)
+    S.ui = ok
+  end
+  if ok then
+    ok, res = pcall(call, S, "nvim_exec_lua", boot_args, boot_ms)
+  end
   if not ok then
     local msg = tostring(res)
     kill_process(S, "kill")
@@ -1221,13 +1257,7 @@ local function build_child(S, opts)
   function child.screen()
     sync()
     if not S.ui then
-      local size = opts.size or {}
-      -- ext_hlstate: every attribute comes with the highlight groups it is made of (`hl_attr_define`)
-      call(
-        S,
-        "nvim_ui_attach",
-        { size.cols or 80, size.rows or 24, { ext_linegrid = true, ext_hlstate = true } }
-      )
+      call(S, "nvim_ui_attach", M.ui_attach_args(opts.size))
       S.ui = true
     end
     if opts.watch_prompts then

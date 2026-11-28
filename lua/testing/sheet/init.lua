@@ -234,6 +234,8 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field prompts? "cancel"|"real" rpc: `confirm()`, `input()`, `inputlist()` from Lua answer "cancelled" at once (default) or show their prompt (`"real"`, for a `prompt` step).
 ---@field fakes? string[] Programs the child finds first on its `PATH` as recording stand-ins (`testing.fake_programs`): rpc only.
 ---@field args? string[] The child's command line after its own (`+cmd`, `-c cmd`, `--cmd cmd`, a file): rpc only.
+---@field ui? "after-start"|"before-enter" rpc: when the child gets its UI: after its start (default, `nvim_list_uis()` is
+---empty at `VimEnter`) or before it sources its startup files, as a start in a terminal has it (`testing.rpc` `ui`).
 ---@field sizes { rows: integer, cols: integer }[]
 ---@field steps Testing.Sheet.Step[]
 ---@field judge string[]
@@ -341,6 +343,7 @@ local SHEET_KEYS = {
   extension = "string",
   native_host = "table",
   prompts = "string",
+  ui = "string",
 }
 
 ---@param v any
@@ -765,6 +768,9 @@ function M.validate(s)
     s.prompts ~= nil and ((s.prompts ~= "cancel" and s.prompts ~= "real") or s.engine ~= "rpc")
   then
     return nil, 'prompts is "cancel" or "real", for an rpc sheet'
+  end
+  if s.ui ~= nil and ((s.ui ~= "after-start" and s.ui ~= "before-enter") or s.engine ~= "rpc") then
+    return nil, 'ui is "after-start" or "before-enter", for an rpc sheet'
   end
   s.steps = s.steps or {}
   if not is_list(s.steps) then
