@@ -182,7 +182,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field settle? integer
 ---@field steady? integer Milliseconds the screen the UI was told must stay unchanged.
 ---@field wait? string
----@field timeout? integer Milliseconds of a `wait` (one poll may take as long), the RPC limit of a `lua` step, or how long a `close` waits for its window.
+---@field timeout? integer Milliseconds of a `wait` (one poll may take as long), the RPC limit of a `lua` step, how long a `close` waits for its window, or the limit of one reading of a `measure`.
 ---@field expect? string
 ---@field screen? string
 ---@field open? string
@@ -575,8 +575,9 @@ local function check_step(step, i, engine)
     and action ~= "close"
     and action ~= "lua"
     and action ~= "steady"
+    and action ~= "measure"
   then
-    return at .. ": timeout belongs to a wait, prompt, close, lua or steady step"
+    return at .. ": timeout belongs to a wait, prompt, close, lua, steady or measure step"
   end
   if action == "prompt" and not M.PROMPT_NAMES[step.prompt] then
     return at .. '.prompt: "hit-enter", "more" or "confirm"'

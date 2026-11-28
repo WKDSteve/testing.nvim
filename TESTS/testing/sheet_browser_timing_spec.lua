@@ -133,6 +133,62 @@ return function(H)
     )
   end
 
+  -- 2b. the limit of the plan grows with its steps ------------------------------------------------------------------
+  do
+    local limits = {}
+    local function limit_of(raw, answer)
+      local s = assert(sheet.validate(raw))
+      local res = sheet.run(s, {
+        root = root,
+        node = "node",
+        playwright_dir = root,
+        run = function(_, limit)
+          limits[#limits + 1] = limit
+          return answer or { code = 0, stdout = '{"failures":[],"shots":[]}\n', stderr = "" }
+        end,
+      })
+      return limits[#limits], res
+    end
+    eq(
+      limit_of({ id = "t.s", title = "s", engine = "browser", steps = { { open = "p.html" } } }),
+      browser.PLAN_MS,
+      "a sheet of short steps keeps 120 s"
+    )
+    eq(
+      limit_of(s2),
+      (30000 + 5000 + 2000 + 2000) * 2 + browser.PLAN_MARGIN_MS,
+      "two sizes: an open, a click, a wait and a measure without timeouts, twice, and the margin"
+    )
+    local long = {
+      id = "t.l",
+      title = "l",
+      engine = "browser",
+      sizes = { { rows = 700, cols = 1000 }, { rows = 600, cols = 400 } },
+      steps = {
+        { open = "p.html" },
+        { wait = "ok()", timeout = 60000 },
+        { measure = "x()", name = "slow", runs = 3, timeout = 20000 },
+      },
+    }
+    eq(
+      limit_of(long),
+      (30000 + 60000 + 3 * 20000) * 2 + browser.PLAN_MARGIN_MS,
+      "a long wait and the runs of a slow measure, for both sizes, and the margin"
+    )
+    local _, ended = limit_of(long, { code = 124, stdout = "", stderr = "" })
+    has(
+      ended.failures[1],
+      "the browser runner failed (exit 124): the plan ran past its limit of 360000 ms",
+      "a plan that `wait` ended says its limit"
+    )
+    ok(sheet.validate({
+      id = "t.m",
+      title = "m",
+      engine = "browser",
+      steps = { { measure = "1", name = "x", timeout = 100 } },
+    }) ~= nil, "a measure takes a timeout")
+  end
+
   -- 3. median and spread --------------------------------------------------------------------------------------------
   do
     local st = timing.stats({ 10, 30, 20 })
@@ -331,6 +387,14 @@ return function(H)
     has(red.failures[1], "1000x700 step 4, measure ", "... at its step")
     has(red.failures[1], "; max 1): above the max", "... with the value")
     eq(#red.timings, 4, "the size ends there: the step after it did not run")
+
+    -- a measure whose reading never comes is a red step within its timeout, not a plan past its limit
+    local hang = real_raw(5000)
+    hang.steps[4] = { measure = "new Promise(() => {})", name = "never", timeout = 300 }
+    local hung = sheet.run(assert(sheet.validate(hang)), { root = root, playwright_dir = pw_dir })
+    eq(hung.status, "fail", "a reading that never comes is red")
+    has(hung.failures[1], "never: no reading within 300ms", "... with its timeout")
+    eq(#hung.timings, 3, "... and the size ends there")
 
     -- a stepped run: the driver's answer carries the durations and the readings
     local session = require("testing.sheet.session").open(

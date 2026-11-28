@@ -53,6 +53,19 @@ async function waitFor(page, expression, timeout) {
   }
 }
 
+// What `promise` gives, or an error with `why` once `ms` have passed (the promise is left to itself then).
+async function within(promise, ms, why) {
+  let timer;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(why)), ms);
+  });
+  try {
+    return await Promise.race([promise, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // The median of numbers (the mean of the middle two of an even count), as testing.sheet.median.
 function median(values) {
   const v = values.toSorted((a, b) => a - b);
@@ -111,10 +124,12 @@ async function runStep(page, step, where) {
     const value = await scope.evaluate(step.expect);
     if (!value) throw new Error(`got ${JSON.stringify(value)}`);
   } else if (step.measure !== undefined) {
-    // `runs` readings in the page (an async expression is awaited), the median counts
+    // `runs` readings in the page (an async expression is awaited), the median counts; each reading within `timeout`
+    // (default as a `wait`): one that never ends is a red step, not a plan past its limit
     const values = [];
+    const limit = step.timeout ?? 2000;
     for (let i = 0; i < (step.runs ?? 1); i += 1) {
-      const v = await scope.evaluate(step.measure);
+      const v = await within(scope.evaluate(step.measure), limit, `${step.name}: no reading within ${limit}ms`);
       if (typeof v !== 'number' || !Number.isFinite(v)) {
         throw new Error(`${step.name}: got ${JSON.stringify(v) ?? 'undefined'}, not a number`);
       }

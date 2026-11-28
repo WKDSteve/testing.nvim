@@ -60,9 +60,27 @@ return function(H)
   local _, err =
     sheet.validate({ id = "a", title = "T", steps = { { keys = "x", timeout = 100 } } })
   ok(
-    tostring(err):find("timeout belongs to a wait, prompt, close, lua or steady step", 1, true)
-      ~= nil,
+    tostring(err):find(
+      "timeout belongs to a wait, prompt, close, lua, steady or measure step",
+      1,
+      true
+    ) ~= nil,
     "keys: " .. tostring(err)
+  )
+
+  -- 5. a measure's timeout is the RPC limit of each reading -------------------------------------------------------------
+  local slow = "(function() " .. BUSY .. "; return 7 end)()"
+  eq(
+    run({ { measure = slow, name = "slow" } }).status,
+    "fail",
+    "a reading past the RPC limit fails"
+  )
+  res = run({ { measure = slow, name = "slow", runs = 2, timeout = 5000 } })
+  eq(
+    { res.status, res.measures and res.measures[1].values },
+    { "pass", { 7, 7 } },
+    "a measure with timeout = 5000 outlives the RPC limit, each reading: "
+      .. vim.inspect(res.failures)
   )
 
   vim.fn.delete(root, "rf")

@@ -33,6 +33,42 @@ function M.playwright_dir(root)
   return nil
 end
 
+---The least the runner gets for a whole plan, and what it gets beyond the limits of its steps (the start of the browser).
+M.PLAN_MS = 120000
+M.PLAN_MARGIN_MS = 60000
+---The runner's own limit of a step that has none (`click`, `hover`, ...), and Playwright's of an `open`.
+M.STEP_MS = 5000
+M.OPEN_MS = 30000
+
+---How long one step may take in the runner: its `timeout` (a `measure` per reading, `runs` times), else the runner's
+---limit of such a step.
+---@param step Testing.Sheet.Step
+---@return integer
+function M.step_ms(step)
+  local wait = require("testing.sheet").DEFAULT_WAIT_MS
+  if step.measure then
+    return (step.runs or 1) * (step.timeout or wait)
+  elseif step.wait then
+    return step.timeout or wait
+  elseif step.open then
+    return step.timeout or M.OPEN_MS
+  end
+  return step.timeout or M.STEP_MS
+end
+
+---How long the runner may take for the whole plan: the limits of its steps for every size, and the margin; never less
+---than `PLAN_MS`, so a sheet of short steps keeps the limit it always had.
+---@param steps Testing.Sheet.Step[]
+---@param sizes? table[]
+---@return integer
+function M.plan_ms(steps, sizes)
+  local per = 0
+  for _, step in ipairs(steps) do
+    per = per + M.step_ms(step)
+  end
+  return math.max(M.PLAN_MS, per * math.max(1, #(sizes or {})) + M.PLAN_MARGIN_MS)
+end
+
 ---@return string
 local function runner_path()
   local here = debug.getinfo(1, "S").source:sub(2)
@@ -239,12 +275,13 @@ function M.run(s, opts)
   f:close()
 
   local argv = { node, runner_path(), plan_path }
+  local limit = M.plan_ms(steps, s.sizes)
   -- whatever happens to the runner, the app of the sheet must not stay behind
   local ran, res = pcall(function()
     if opts.run then
-      return opts.run(argv)
+      return opts.run(argv, limit)
     end
-    local done = vim.system(argv, { text = true }):wait(120000)
+    local done = vim.system(argv, { text = true }):wait(limit)
     return { code = done.code, stdout = done.stdout or "", stderr = done.stderr or "" }
   end)
   os.remove(plan_path)
@@ -267,6 +304,12 @@ function M.run(s, opts)
   if not ok or type(decoded) ~= "table" then
     local why = vim.trim(res.stderr ~= "" and res.stderr or res.stdout):sub(1, 300)
     result.ok, result.status = false, "fail"
+    if res.code == 124 and why == "" then
+      -- `wait` ended it: the plan took longer than the limits of its steps
+      why = ("the plan ran past its limit of %d ms (the timeouts of its steps, for every size)"):format(
+        limit
+      )
+    end
     result.failures[1] = ("the browser runner failed (exit %s): %s"):format(tostring(res.code), why)
     return result
   end

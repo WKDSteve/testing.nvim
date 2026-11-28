@@ -226,7 +226,14 @@ local function run_step(child, step, ctx)
     local sheet = require("testing.sheet")
     local values = {}
     for i = 1, step.runs or 1 do
-      local v = child.lua_get(step.measure)
+      -- `timeout`: the RPC limit of one reading, as of a `lua` step
+      local v = step.timeout
+          and child.request(
+            "nvim_exec_lua",
+            { "return (" .. step.measure .. ")", {} },
+            step.timeout
+          )
+        or child.lua_get(step.measure)
       if not sheet.is_reading(v) then
         return ("%s: got %s, not a number"):format(step.name, shown(v))
       end

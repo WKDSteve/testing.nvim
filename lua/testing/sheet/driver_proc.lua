@@ -238,7 +238,11 @@ function M.new(s, opts, ctx, how)
       end
       step = expanded
     end
-    local answer, why = request({ cmd = "step", n = n, step = step }, (step.timeout or 0) + margin)
+    -- a `measure` may take its `timeout` per reading, `runs` times
+    local own = step.measure
+        and (step.runs or 1) * (step.timeout or require("testing.sheet").DEFAULT_WAIT_MS)
+      or (step.timeout or 0)
+    local answer, why = request({ cmd = "step", n = n, step = step }, own + margin)
     if not answer then
       return { reason = why }
     end
