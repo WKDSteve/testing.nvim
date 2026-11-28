@@ -806,11 +806,15 @@ return {
 A sheet with `engine = "webview"` works in the page inside the WebView2 of an app (Tauri on Windows and Linux), with
 the steps of a browser sheet: what the desktop engine cannot reach by accessible name (an edge of an SVG graph, a
 `<details>`, a canvas) is a CSS selector or JavaScript here. It goes through W3C WebDriver: `webview_runner.mjs`
-(node, no client library) starts `tauri-driver` with `msedgedriver` as its native driver, and tauri-driver starts the
-app. The app is named as in a desktop sheet ([Apps](#apps-sheetsapps)): its `build` runs here, its `run` and `env`
-(with `${temp}` filled in) go to the driver, which starts it; `ready` and `window` do not apply. tauri-driver gets
-45 s to answer on its port (a loaded machine starts node slowly), the whole `open` 60 s; a driver that misses its
-45 s is named (`tauri-driver did not answer on <url> in 45000 ms`).
+(node, no client library) starts the driver, and the driver starts the app: on Windows `msedgedriver` itself, elsewhere
+`tauri-driver` with `msedgedriver` as its native driver. On Windows tauri-driver does nothing but map `tauri:options`
+to `ms:edgeOptions`, and it cannot pass `excludeSwitches`; the runner does that mapping and excludes msedgedriver's
+default switch `--enable-logging`, with which `msedgewebview2.exe` would open a console window of its own and take the
+focus. So tauri-driver is not needed on Windows. Every program the runner starts is hidden (`windowsHide`). The app is
+named as in a desktop sheet ([Apps](#apps-sheetsapps)): its `build` runs here, its `run` and `env` (with `${temp}`
+filled in) go to the driver, which starts it; `ready` and `window` do not apply. The driver gets 45 s to answer on its
+port (a loaded machine starts node slowly), the whole `open` 60 s; a driver that misses its 45 s is named
+(`msedgedriver did not answer on <url> in 45000 ms`).
 
 ```lua
 return {
@@ -833,9 +837,10 @@ return {
   `http://127.0.0.1:<port>`, is reached the same way).
   There is no `open` (the app shows its own page), no `scheme` and no `drag`: WebDriver has neither the media
   emulation nor HTML5 drag and drop.
-* `procs = "clean"` works as in a desktop sheet ([app-proc-watch](#desktop-sheets-engine--desktop)), but tauri-driver
-  starts the app, so the watch is on the driver process from its start on: the runner, tauri-driver, msedgedriver and
-  the app with its WebView2 are all its descendants (a console program's `conhost` is no finding).
+* `procs = "clean"` works as in a desktop sheet ([app-proc-watch](#desktop-sheets-engine--desktop)), but the driver
+  starts the app, so the watch is on the driver process from its start on: the runner, the driver (msedgedriver, and
+  tauri-driver off Windows) and the app with its WebView2 are all its descendants (a console program's `conhost` is no
+  finding).
 * `wait` and `expect` are JavaScript expressions, run as the body of a function (no `eval`, which the app's
   Content-Security-Policy may refuse); a promise is awaited. A selector that matches nothing is waited for 5 s.
 * `press` takes Playwright's key names (`Enter`, `Tab`, `Escape`, `ArrowDown`, `Control+k`, one character).

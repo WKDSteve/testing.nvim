@@ -7,7 +7,7 @@ them under "tier 2.5/3 tools".
 | Tool | Tier | Override | Used for |
 | --- | --- | --- | --- |
 | `node` | 3 | `$TESTING_NODE` | Playwright specs (mdview.nvim) |
-| `tauri-driver` | 3 | `$TESTING_TAURI_DRIVER` | WebDriver for Tauri windows |
+| `tauri-driver` | 3 | `$TESTING_TAURI_DRIVER` | WebDriver for Tauri windows (Linux; on Windows the webview runner speaks to msedgedriver itself) |
 | `msedgedriver` | 3 | `$TESTING_MSEDGEDRIVER` | WebDriver of WebView2; its version must match the installed WebView2 |
 | `wsl` | 2.5 | `$TESTING_WSL` | tmux and PTY capture |
 

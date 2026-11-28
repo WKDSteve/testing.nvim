@@ -3,10 +3,12 @@
 ---@brief Engine "webview" of a test sheet: the page inside the WebView2 of an app (Tauri), through WebDriver.
 ---@description
 --- `webview_runner.mjs` (node, no client library) speaks `testing-sheet-driver/1` on its stdin and plain W3C WebDriver
---- to `tauri-driver`, which starts the app with `msedgedriver` and drives its page. The app comes from `sheets.apps` of
---- `.testing.lua` (built here, started by the driver, with its `env` and `${temp}`). `wait` and `expect` are JavaScript
---- in the page as in the browser engine; `open`, `scheme` and `drag` do not exist here. Without node, tauri-driver or
---- msedgedriver ($TESTING_NODE, $TESTING_TAURI_DRIVER, $TESTING_MSEDGEDRIVER, else the PATH) the sheet is a reported skip.
+--- to the driver, which starts the app and drives its page: `msedgedriver` itself on Windows (with the switch that
+--- gives WebView2 a console window excluded), `tauri-driver` with `msedgedriver` elsewhere. The app comes from
+--- `sheets.apps` of `.testing.lua` (built here, started by the driver, with its `env` and `${temp}`). `wait` and
+--- `expect` are JavaScript in the page as in the browser engine; `open`, `scheme` and `drag` do not exist here. Without
+--- node or msedgedriver (and tauri-driver off Windows; $TESTING_NODE, $TESTING_TAURI_DRIVER, $TESTING_MSEDGEDRIVER,
+--- else the PATH) the sheet is a reported skip.
 
 local M = {}
 
@@ -24,15 +26,18 @@ function M.prerequisites(tools)
   for _, row in ipairs(tools or require("testing.tier3").tools()) do
     found[row.name] = row.path
   end
-  if require("testing.platform").is_macos() then
+  local platform = require("testing.platform")
+  if platform.is_macos() then
     return nil, "Tauri has no WebDriver on macOS"
   end
-  for _, name in ipairs({ "node", "tauri-driver", "msedgedriver" }) do
+  -- on Windows the runner speaks to msedgedriver itself (`webview_runner.mjs`: tauri-driver cannot exclude the
+  -- switch that gives WebView2 a console window), so tauri-driver is not needed there
+  local needed = platform.is_windows() and { "node", "msedgedriver" }
+    or { "node", "tauri-driver", "msedgedriver" }
+  for _, name in ipairs(needed) do
     if not found[name] then
       return nil,
-        ("%s is not installed (a webview sheet runs node, tauri-driver and msedgedriver)"):format(
-          name
-        )
+        ("%s is not installed (a webview sheet runs %s)"):format(name, table.concat(needed, ", "))
     end
   end
   return {
@@ -45,7 +50,8 @@ end
 
 ---@param s Testing.Sheet
 ---@param opts table As `testing.sheet.driver_proc`, and for specs `tools` (rows of `testing.tier3`) and
----`tauri_driver_argv` (a stand-in for tauri-driver: a program and its first arguments).
+---`tauri_driver_argv` / `msedgedriver_argv` (stand-ins: a program and its first arguments; on Windows the runner
+---starts msedgedriver itself, elsewhere tauri-driver) and `webview_start_ms` (how long the driver may take to answer).
 ---@param ctx Testing.Sheet.DriverContext
 ---@return table driver See `testing.sheet.driver_rpc`.
 function M.driver(s, opts, ctx)
@@ -68,7 +74,7 @@ function M.driver(s, opts, ctx)
         tauri_driver = opts.tauri_driver_argv or found.tauri_driver,
         -- how long tauri-driver may take to answer on its port (the runner's default otherwise; specs set it short)
         start_ms = opts.webview_start_ms,
-        msedgedriver = found.msedgedriver,
+        msedgedriver = opts.msedgedriver_argv or found.msedgedriver,
         cwd = ctx.root,
         application = app and app.argv and app.argv[1],
         args = app and app.argv and vim.list_slice(app.argv, 2) or {},

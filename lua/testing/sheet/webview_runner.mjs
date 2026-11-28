@@ -2,9 +2,17 @@
 // tauri-driver and msedgedriver. Plain W3C WebDriver over HTTP, no client library.
 //   node webview_runner.mjs   one JSON line per command on stdin, one answer per line on stdout
 //                             (testing-sheet-driver/1): open, step, close. stdin at its end closes too.
-// `open` starts tauri-driver (options.tauri_driver, --native-driver options.msedgedriver) with the app's environment
-// and a WebDriver session for options.application; tauri-driver starts the app. A second `open` (the next size) only
-// sizes the window. `close` ends the session, then the whole tree of tauri-driver.
+// `open` starts the driver with the app's environment and a WebDriver session for options.application; the driver
+// starts the app. A second `open` (the next size) only sizes the window. `close` ends the session, then the whole
+// tree of the driver.
+//
+// The driver is msedgedriver itself on Windows, tauri-driver (--native-driver options.msedgedriver) elsewhere.
+// msedgedriver hands WebView2 its default switch --enable-logging, and with it msedgewebview2.exe allocates a
+// console of its own (its parent, the app, is a GUI program without one): a visible window that takes the focus.
+// tauri-driver 2.1 replaces `ms:edgeOptions` wholesale, so `excludeSwitches` never reaches msedgedriver through it,
+// and on Windows it does nothing but that mapping; `edgeCapabilities` does it here, with the switch excluded. Every
+// program starts with `windowsHide`: without a console of its own (a runner step) a console program would get a new,
+// visible one.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -15,7 +23,29 @@ import { pathToFileURL } from 'node:url';
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 const FIND_MS = 5000;
-// How long tauri-driver may take to answer on its port: a deadline, not a number of tries (a try took 0.1 s or 1.1 s,
+// msedgedriver straight (Windows), or tauri-driver in front of it.
+const DIRECT = process.platform === 'win32';
+const DRIVER = DIRECT ? 'msedgedriver' : 'tauri-driver';
+
+// What tauri-driver 2.1 makes of `tauri:options` on Windows, plus the one switch it cannot exclude.
+function edgeCapabilities(options) {
+  return {
+    'ms:edgeChromium': true,
+    browserName: 'webview2',
+    'ms:edgeOptions': {
+      binary: options.application,
+      args: options.args ?? [],
+      excludeSwitches: ['enable-logging'],
+    },
+  };
+}
+
+// A program, or a list of a program and its first arguments (a spec's stand-in).
+function programOf(value) {
+  return Array.isArray(value) ? value : [value];
+}
+
+// How long the driver may take to answer on its port: a deadline, not a number of tries (a try took 0.1 s or 1.1 s,
 // as the closed port refused at once or not), and below the 60 s the editor waits for the answer of `open`, so the
 // reason comes from here. `options.start_ms` sets it (specs).
 const START_MS = 45000;
@@ -72,7 +102,7 @@ function freePort() {
 function killTree(proc) {
   if (!proc || proc.exitCode !== null) return;
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore' });
+    spawnSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   } else {
     try {
       process.kill(-proc.pid, 'SIGKILL');
@@ -142,19 +172,29 @@ function driver() {
   };
 
   const startTree = async (options) => {
-    // both ports free right now (not a guess in a range): two webview sheets at once, or a tauri-driver of somebody
-    // else, never meet; msedgedriver's port is named too, its default would be shared
+    // the ports free right now (not a guess in a range): two webview sheets at once, or a driver of somebody else,
+    // never meet; behind tauri-driver msedgedriver's port is named too, its default would be shared
     const port = await freePort();
-    const nativePort = await freePort();
     server = `http://127.0.0.1:${port}`;
-    // a list is a program with its first arguments (a spec's stand-in for tauri-driver)
-    const [exe, ...first] = Array.isArray(options.tauri_driver) ? options.tauri_driver : [options.tauri_driver];
-    const argv = [...first, '--port', String(port), '--native-port', String(nativePort)];
-    tauri = spawn(exe, [...argv, '--native-driver', options.msedgedriver], {
+    let exe;
+    let argv;
+    if (DIRECT) {
+      const [program, ...first] = programOf(options.msedgedriver);
+      exe = program;
+      argv = [...first, `--port=${port}`, '--host=127.0.0.1'];
+    } else {
+      const nativePort = await freePort();
+      const [program, ...first] = programOf(options.tauri_driver);
+      exe = program;
+      argv = [...first, '--port', String(port), '--native-port', String(nativePort)];
+      argv.push('--native-driver', ...programOf(options.msedgedriver).slice(0, 1));
+    }
+    tauri = spawn(exe, argv, {
       cwd: options.cwd,
       env: { ...process.env, ...(options.env ?? {}) },
       stdio: 'ignore',
-      detached: process.platform !== 'win32',
+      detached: !DIRECT,
+      windowsHide: true,
     });
     let failed;
     tauri.on('error', (e) => {
@@ -174,18 +214,12 @@ function driver() {
       }
       if (!up) await new Promise((done) => setTimeout(done, 100));
     }
-    if (failed) throw new Error(`tauri-driver did not start: ${failed}`);
-    if (!up) throw new Error(`tauri-driver did not answer on ${server} in ${options.start_ms ?? START_MS} ms`);
-    const created = await call(
-      'POST',
-      `${server}/session`,
-      {
-        capabilities: {
-          alwaysMatch: { 'tauri:options': { application: options.application, args: options.args ?? [] } },
-        },
-      },
-      60000,
-    );
+    if (failed) throw new Error(`${DRIVER} did not start: ${failed}`);
+    if (!up) throw new Error(`${DRIVER} did not answer on ${server} in ${options.start_ms ?? START_MS} ms`);
+    const alwaysMatch = DIRECT
+      ? edgeCapabilities(options)
+      : { 'tauri:options': { application: options.application, args: options.args ?? [] } };
+    const created = await call('POST', `${server}/session`, { capabilities: { alwaysMatch } }, 60000);
     base = `${server}/session/${created.sessionId}`;
   };
 

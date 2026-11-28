@@ -97,6 +97,17 @@ return function(H)
       local found =
         webview.prerequisites(rows({ node = "n", ["tauri-driver"] = "t", msedgedriver = "m" }))
       eq(found, { node = "n", tauri_driver = "t", msedgedriver = "m" }, "all three: found")
+      -- tauri-driver only off Windows: there the runner speaks to msedgedriver itself
+      local no_tauri = webview.prerequisites(rows({ node = "n", msedgedriver = "m" }))
+      if require("testing.platform").is_windows() then
+        eq(
+          no_tauri,
+          { node = "n", msedgedriver = "m" },
+          "Windows: node and msedgedriver are enough"
+        )
+      else
+        eq(no_tauri, nil, "elsewhere tauri-driver is needed too")
+      end
     end
     local s = assert(sheet.validate({
       id = "w.skip",
@@ -121,16 +132,28 @@ return function(H)
     return
   end
 
+  -- Windows: the runner starts msedgedriver itself (the stand-in plays it), elsewhere tauri-driver
+  local WIN = require("testing.platform").is_windows()
+  local DRV = WIN and "msedgedriver" or "tauri-driver"
   local log = root .. "/wd.log"
   local fake = write(
     "fake_tauri_driver.mjs",
     [[
 import { createServer } from 'node:http';
 import { appendFileSync, readFileSync } from 'node:fs';
-const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
-const native = process.argv[process.argv.indexOf('--native-driver') + 1];
+// as tauri-driver (--port N --native-driver X, elsewhere) or as msedgedriver itself (--port=N, Windows)
+const arg = (name) => {
+  const i = process.argv.indexOf(name);
+  if (i >= 0) return process.argv[i + 1];
+  const eq = process.argv.find((a) => a.startsWith(name + '='));
+  return eq ? eq.slice(name.length + 1) : undefined;
+};
+const port = Number(arg('--port'));
+const native = arg('--native-driver') ?? null;
+const role = process.argv.includes('--native-driver') ? 'tauri-driver' : 'msedgedriver';
+const host = arg('--host') ?? null;
 const log = (o) => appendFileSync(process.env.FAKE_WD_LOG, JSON.stringify(o) + '\n');
-const nativePort = Number(process.argv[process.argv.indexOf('--native-port') + 1]);
+const nativePort = arg('--native-port') === undefined ? null : Number(arg('--native-port'));
 // the trees started before this one that still run now: an earlier try must be gone before the next one starts
 const alive = [];
 try {
@@ -153,6 +176,8 @@ log({
   pid: process.pid,
   port,
   native,
+  role,
+  host,
   nativePort,
   alive,
   cwd: process.cwd().replace(/\\/g, '/'),
@@ -236,6 +261,7 @@ createServer((req, res) => {
       { name = "msedgedriver", path = "msedge-fake" },
     },
     tauri_driver_argv = { node, fake },
+    msedgedriver_argv = WIN and { node, fake } or nil,
     -- no driver_margin_ms: the default (60 s) is only an upper bound. 20 s here was red on a loaded Windows runner
     -- (4 jobs): node had not even started the stand-in when `open` gave up ("did not answer in 20000 ms")
     driver_stop_ms = 4000,
@@ -262,8 +288,13 @@ createServer((req, res) => {
     calls[#calls + 1] = vim.json.decode(line)
   end
   local start = calls[1] or {}
-  ok(start.started, "the stand-in for tauri-driver was started")
-  eq(start.native, "msedge-fake", "... with msedgedriver as its native driver")
+  ok(start.started, "the stand-in for the driver was started")
+  eq(start.role, DRV, "... as " .. DRV)
+  if WIN then
+    eq(start.host, "127.0.0.1", "... msedgedriver itself, on the loopback")
+  else
+    eq(start.native, "msedge-fake", "... with msedgedriver as its native driver")
+  end
   eq(start.cwd, root, "... in the project root")
   ok(
     type(start.probe) == "string"
@@ -273,7 +304,19 @@ createServer((req, res) => {
   )
   local session = calls[2] or {}
   eq(session.path, "/session", "then a session")
-  local tauri = session.body and session.body.capabilities.alwaysMatch["tauri:options"] or {}
+  local always = session.body and session.body.capabilities.alwaysMatch or {}
+  local tauri = always["tauri:options"] or {}
+  if WIN then
+    -- what tauri-driver would make of tauri:options, plus the switch it cannot exclude: without it msedgewebview2.exe
+    -- allocates a console window of its own (--enable-logging, msedgedriver's default)
+    local edge = always["ms:edgeOptions"] or {}
+    eq(
+      { always["ms:edgeChromium"], always.browserName, edge.excludeSwitches },
+      { true, "webview2", { "enable-logging" } },
+      "Windows: WebView2 through msedgedriver, without its logging switch"
+    )
+    tauri = { application = edge.binary, args = edge.args }
+  end
   eq(
     vim.fs.basename(tostring(tauri.application)),
     "app.exe",
@@ -350,6 +393,7 @@ createServer((req, res) => {
           { name = "msedgedriver", path = "m" },
         },
         tauri_driver_argv = { node, fake },
+        msedgedriver_argv = WIN and { node, fake } or nil,
         driver_stop_ms = 4000,
       }
     )
@@ -384,6 +428,7 @@ createServer((req, res) => {
         { name = "msedgedriver", path = "m" },
       },
       tauri_driver_argv = { node, fake },
+      msedgedriver_argv = WIN and { node, fake } or nil,
       driver_stop_ms = 4000,
     }
   end
@@ -412,10 +457,12 @@ createServer((req, res) => {
       end, 50),
       ("the tree of try %d is gone (pid %d)"):format(i, t.pid)
     )
-    ok(
-      type(t.nativePort) == "number" and t.nativePort > 0 and t.nativePort ~= t.port,
-      ("try %d names msedgedriver's port of its own (%s)"):format(i, tostring(t.nativePort))
-    )
+    if not WIN then
+      ok(
+        type(t.nativePort) == "number" and t.nativePort > 0 and t.nativePort ~= t.port,
+        ("try %d names msedgedriver's port of its own (%s)"):format(i, tostring(t.nativePort))
+      )
+    end
   end
 
   -- a driver that ends at once is said at once, not after the polling
@@ -432,11 +479,7 @@ createServer((req, res) => {
     opts_for()
   )
   local ms = (vim.uv.hrtime() - t0) / 1e6
-  has(
-    exits.failures[1],
-    "tauri-driver did not start: it ended (exit 3)",
-    "a driver that ends says so"
-  )
+  has(exits.failures[1], DRV .. " did not start: it ended (exit 3)", "a driver that ends says so")
   ok(ms < 8000, ("... without waiting out the polling (%d ms)"):format(ms))
 
   -- a driver that is slow to answer on its port: the runner waits by a deadline (not a number of tries, whose time
@@ -456,11 +499,26 @@ createServer((req, res) => {
     deaf_opts
   )
   local deaf_ms = (vim.uv.hrtime() - t1) / 1e6
-  has(deaf.failures[1], "tauri-driver did not answer on", "a driver that does not answer says so")
+  has(deaf.failures[1], DRV .. " did not answer on", "a driver that does not answer says so")
   has(deaf.failures[1], "in 1500 ms", "... after the deadline it was given")
   ok(deaf_ms < 9000, ("... and not after a number of tries (%d ms)"):format(deaf_ms))
   local deaf_tree = starts()[1]
   ok(deaf_tree and vim.wait(5000, function()
     return vim.uv.kill(deaf_tree.pid, 0) ~= 0
   end, 50), "... and its tree is gone")
+
+  -- no program of the runner gets a console window of its own (a runner step has none to inherit)
+  -- this checkout's runner (not another copy of testing.nvim on the runtimepath)
+  local spec_dir = vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
+  local runner_src =
+    table.concat(vim.fn.readfile(spec_dir .. "/../../lua/testing/sheet/webview_runner.mjs"), "\n")
+  local starts_n, hidden_n = 0, 0
+  for call in runner_src:gmatch("spawn%a*%b()") do
+    starts_n = starts_n + 1
+    if call:find("windowsHide: true", 1, true) then
+      hidden_n = hidden_n + 1
+    end
+  end
+  ok(starts_n >= 2, ("the runner starts programs (%d found)"):format(starts_n))
+  eq(hidden_n, starts_n, "... every one with windowsHide")
 end
