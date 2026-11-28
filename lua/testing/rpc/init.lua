@@ -98,6 +98,38 @@ function M.prompt_message(mode, method, args)
   )
 end
 
+---How many of the last lines of the screen the failure of a start behind a prompt quotes.
+M.BOOT_PROMPT_LINES = 6
+
+---The error of a start that failed. Behind a prompt the boot request waits, but the start raised the prompt (the
+---minit, `args`, `VimEnter`): the message says so and quotes the last lines of the screen when a UI drew them, never
+---the boot request (code of testing.rpc, nothing the user wrote). Keeps the form `M.prompt_of` reads.
+---@param S table
+---@param res any
+---@return string
+function M.boot_failure(S, res)
+  local msg = tostring(res)
+  local name = M.prompt_of(msg)
+  if name then
+    local mode = msg:match("%(mode (%S+)%)") or "?"
+    local ok, scr = pcall(M._ui_screen, S, mode)
+    local lines = {}
+    for _, l in ipairs(ok and type(scr) == "table" and scr.lines or {}) do
+      local t = vim.trim(tostring(l))
+      if t ~= "" then
+        lines[#lines + 1] = t:sub(1, 200)
+      end
+    end
+    lines = vim.list_slice(lines, math.max(1, #lines - M.BOOT_PROMPT_LINES + 1))
+    msg = ("testing.rpc: the child shows a %s prompt (mode %s): its start (the minit, args or VimEnter) raised it%s"):format(
+      name,
+      mode,
+      #lines > 0 and (" (the screen says: " .. table.concat(lines, " | ") .. ")") or ""
+    )
+  end
+  return "the child did not start: " .. msg
+end
+
 ---The name of the prompt an error of `M.prompt_message` names (`hit-enter`, `more`, `confirm`), nil for another error.
 ---@param err any
 ---@return string|nil
@@ -922,11 +954,12 @@ local function start(S, async_cb)
         async_cb(true, nil)
         return
       end
+      local why = M.boot_failure(S, res)
       pcall(child_mod.kill_tree, S.proc)
       kill_process(S, "kill")
       remove_sandbox(S)
       unregister(S)
-      async_cb(false, "the child did not start: " .. tostring(res))
+      async_cb(false, why)
     end
     if attach_args then
       request_async(S, "nvim_ui_attach", attach_args, function(attached, aerr)
@@ -957,11 +990,11 @@ local function start(S, async_cb)
     ok, res = pcall(call, S, "nvim_exec_lua", boot_args, boot_ms)
   end
   if not ok then
-    local msg = tostring(res)
+    local why = M.boot_failure(S, res)
     kill_process(S, "kill")
     remove_sandbox(S)
     unregister(S)
-    return false, "the child did not start: " .. msg
+    return false, why
   end
   S.boot = res
   return true, nil

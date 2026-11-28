@@ -143,6 +143,17 @@ return function(H)
       end
       ok(child == nil, "the start fails")
       has(err, "hit-enter prompt", "the failure names the prompt")
+      has(
+        err,
+        "its start (the minit, args or VimEnter) raised it",
+        "... says the start raised it, not a call of the plugin"
+      )
+      ok(
+        not tostring(err):find("__testing_final_rtp", 1, true),
+        "... without the code of the boot request: " .. tostring(err)
+      )
+      has(err, "the screen says: ", "... and quotes the screen")
+      has(err, "three", "... with the message that caused it")
       ok((vim.uv.hrtime() - t0) / 1e6 < 10000, "at once, not after the boot's time limit")
     end
   end)
