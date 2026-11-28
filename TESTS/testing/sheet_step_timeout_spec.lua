@@ -83,5 +83,11 @@ return function(H)
       .. vim.inspect(res.failures)
   )
 
+  -- a reading of nil is asked once: the step is red, not green with the answer of a second call
+  local first_nil = "(function() vim.g.reads = (vim.g.reads or 0) + 1; "
+    .. "if vim.g.reads == 1 then return nil end; return 5 end)()"
+  res = run({ { measure = first_nil, name = "once", timeout = 5000 } })
+  eq(res.status, "fail", "a reading of nil with a timeout is red: " .. vim.inspect(res.measures))
+
   vim.fn.delete(root, "rf")
 end
