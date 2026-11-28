@@ -137,6 +137,9 @@ tree ~
                          `:Hover show` over a test file, a describe
                          block or a spec path in any buffer. With the `hover`
                          keymap action (no default key) on a key of your own.
+                         A line inside the body of an `it` answers with that
+                         case (its span from the Lua parser; without one,
+                         the deeper-indented lines under the `it`).
                          A buffer with unsaved changes is worded as outdated;
                          only `_spec.lua` files and files with a recorded
                          result answer. hover.nvim is never required by

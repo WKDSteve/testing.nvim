@@ -99,6 +99,8 @@ return function(H)
       { "1:describe:a:", "2:it:b:a" },
       "tree-sitter nests without indentation"
     )
+    eq(flat.positions[1].end_line, 3, "tree-sitter knows where a describe ends (its closing line)")
+    eq(flat.positions[2].end_line, 2, "and a one-line it ends on its own line")
     local rx_flat = positions.scan(
       "describe('a', function()\nit('b', function() end)\nend)\n",
       { backend = "regex" }
@@ -108,6 +110,7 @@ return function(H)
       { "1:describe:a:", "2:it:b:" },
       "the regex fallback nests by indentation (its documented limit)"
     )
+    eq(rx_flat.positions[1].end_line, nil, "the regex fallback does not guess an end")
   else
     ok(def.fallback_reason ~= nil, "without a parser the fallback says why")
     eq(summary(def.positions), EXPECTED, "the fallback still answers")

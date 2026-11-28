@@ -415,6 +415,62 @@ return function(H)
   has(c.title, "body", "body: the describe line is still the group")
   lacks(c.title, "has a body", "body: the describe line is not a case")
 
+  -- the body by the parser's span: a long string at column 0 and unformatted code still belong to their case --------
+  if not pcall(vim.treesitter.get_string_parser, "local x = 1", "lua") then
+    print(
+      "n/a  span body: no lua parser for tree-sitter in this editor (the indentation rule above still holds)"
+    )
+  else
+    local span_spec = "TESTS/span_spec.lua"
+    local span_text = table.concat({
+      'describe("outer", function()',
+      '  describe("inner", function()',
+      '    it("long string", function()',
+      "      local want = [[",
+      "first",
+      "second",
+      "]]",
+      '      assert(want == "", "nope")',
+      "    end)",
+      "",
+      '    it("flat", function()',
+      "local y = 2",
+      "assert(y == 3)",
+      "    end)",
+      "  end)",
+      "end)",
+    }, "\n")
+    record("run-span", span_spec, span_text, {
+      {
+        name = "long string",
+        describe = { "outer", "inner" },
+        line = 3,
+        status = "fail",
+        message = "nope",
+      },
+      { name = "flat", describe = { "outer", "inner" }, line = 11 },
+    })
+    local sbuf = filebuf(span_spec, span_text)
+    for _, row in ipairs({ 4, 5, 6, 7, 8 }) do
+      c = hover.at(sbuf, row, opts)
+      ok(
+        c and c.title == "long string",
+        "span body: row " .. row .. " (a long string at column 0 and below it) is the nested case"
+      )
+    end
+    for _, row in ipairs({ 12, 13 }) do
+      c = hover.at(sbuf, row, opts)
+      ok(c and c.title == "flat", "span body: unindented row " .. row .. " is its case")
+    end
+    for _, row in ipairs({ 9, 10, 14, 15, 16 }) do
+      c = hover.at(sbuf, row, opts)
+      ok(
+        c and c.title == span_spec,
+        "span body: row " .. row .. " (a closing line or between cases) is the file"
+      )
+    end
+  end
+
   -- a title that repeats: the case nearest to the line ---------------------------------------------------------------------
   local dup_spec = "TESTS/dup_spec.lua"
   local dup_text = table.concat({

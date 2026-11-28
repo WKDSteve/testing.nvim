@@ -5,6 +5,7 @@
 --- Neovim; where `vim.treesitter` cannot load a parser (0.12 lists parsers that do not load) the
 --- scan falls back to a line scanner. The answer says which backend produced it (`backend`) so a
 --- consumer never mistakes the heuristic for the exact one.
+--- Only the tree-sitter backend knows where a call ends (`end_line`); the regex backend leaves it nil.
 ---
 --- A position is a `describe`, `it` or `pending` call (also `context`, `xit`, `xdescribe`) with a
 --- literal string name. A name that is not a plain string literal (`it("x " .. n, ...)`) is kept with
@@ -25,6 +26,7 @@ local M = {}
 ---@field name? string Literal name; nil when `dynamic`.
 ---@field dynamic boolean The name is not a plain string literal.
 ---@field line integer 1-based line of the call.
+---@field end_line? integer 1-based last line of the call (its closing `end)`); tree-sitter backend only, the regex backend cannot know it.
 ---@field path string[] Names of the enclosing describes, outermost first (dynamic ones as `<dynamic>`).
 
 ---@class Testing.Positions
@@ -144,12 +146,13 @@ local function by_treesitter(text)
         end
         if not inside_it then
           local name = first_arg_name(call, text)
-          local srow = call:range()
+          local srow, _, erow = call:range()
           positions[#positions + 1] = {
             kind = kind,
             name = name,
             dynamic = name == nil,
             line = srow + 1,
+            end_line = erow + 1,
             path = vim.list_slice(path, 1, #path),
           }
           if kind == "describe" then

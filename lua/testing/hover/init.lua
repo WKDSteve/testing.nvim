@@ -11,7 +11,8 @@
 --- **What is under the cursor** is decided by the discovery positions of the buffer text, not by the line
 --- numbers recorded at the run: an `it` line is matched to its recorded case by describe path and name, so a
 --- file that grew above the case still finds it (worded as outdated). A `describe` line summarises the cases
---- below it. A line that is no test says the file's summary. A path of a spec file in any other buffer (a note,
+--- below it. A line inside the body of an `it` answers with that case (the call's span from the parser, see
+--- `enclosing_it`). Any other line that is no test says the file's summary. A path of a spec file in any other buffer (a note,
 --- a task, a report) answers with the same file summary through hover.nvim's `file` preview.
 ---
 --- **Soft coupling (LUA-05/91/92).** No `require("hover")` at module level, and no `require` of hover.nvim at
@@ -254,10 +255,12 @@ local function indent_of(line)
   return #line:match("^[ \t]*")
 end
 
----The line of the `it` whose body contains `row`, when the cursor is below the `it` line itself: the nearest
----position above is an `it` and every non-blank line from there down to `row` is indented deeper than the `it`
----(the closing `end)` is not). Needs formatted code, like the regex backend of the discovery. A one-line `it`,
----a line between two blocks and anything else answers nil.
+---The line of the `it` whose body contains `row`, when the cursor is below the `it` line itself. The nearest
+---position above must be an `it`. With the parser's span (`end_line`, tree-sitter backend) the body is every line
+---after the `it` line up to the one before its closing line, whatever the indentation (a long string at column 0,
+---unformatted code). Without it (regex backend) every non-blank line from the `it` down to `row` must be indented
+---deeper than the `it` (the closing `end)` is not): formatted code, like the regex backend of the discovery. A
+---one-line `it`, a line between two blocks and anything else answers nil.
 ---@param lines string[]  The buffer lines.
 ---@param scan Testing.Positions
 ---@param row integer
@@ -272,6 +275,9 @@ local function enclosing_it(lines, scan, row)
   end
   if not above or above.kind ~= "it" or not above.name then
     return nil
+  end
+  if above.end_line then
+    return row < above.end_line and above.line or nil
   end
   local base = indent_of(lines[above.line])
   if not base or row - above.line > 5000 then
