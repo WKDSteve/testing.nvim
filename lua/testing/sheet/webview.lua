@@ -66,6 +66,8 @@ function M.driver(s, opts, ctx)
       return {
         headed = opts.headed == true,
         tauri_driver = opts.tauri_driver_argv or found.tauri_driver,
+        -- how long tauri-driver may take to answer on its port (the runner's default otherwise; specs set it short)
+        start_ms = opts.webview_start_ms,
         msedgedriver = found.msedgedriver,
         cwd = ctx.root,
         application = app and app.argv and app.argv[1],

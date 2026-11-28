@@ -15,6 +15,10 @@ import { pathToFileURL } from 'node:url';
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
 const FIND_MS = 5000;
+// How long tauri-driver may take to answer on its port: a deadline, not a number of tries (a try took 0.1 s or 1.1 s,
+// as the closed port refused at once or not), and below the 60 s the editor waits for the answer of `open`, so the
+// reason comes from here. `options.start_ms` sets it (specs).
+const START_MS = 45000;
 
 // The names of `press` (as Playwright writes them) as WebDriver key points; anything else is one character.
 const KEY_POINTS = {
@@ -161,7 +165,8 @@ function driver() {
       failed = failed ?? `it ended (${signal ?? `exit ${code}`})`;
     });
     let up = false;
-    for (let i = 0; i < 100 && !failed && !up; i++) {
+    const deadline = Date.now() + (options.start_ms ?? START_MS);
+    while (!failed && !up && Date.now() < deadline) {
       try {
         up = (await fetch(`${server}/status`, { signal: AbortSignal.timeout(1000) })).ok;
       } catch {
@@ -170,7 +175,7 @@ function driver() {
       if (!up) await new Promise((done) => setTimeout(done, 100));
     }
     if (failed) throw new Error(`tauri-driver did not start: ${failed}`);
-    if (!up) throw new Error(`tauri-driver did not answer on ${server}`);
+    if (!up) throw new Error(`tauri-driver did not answer on ${server} in ${options.start_ms ?? START_MS} ms`);
     const created = await call(
       'POST',
       `${server}/session`,

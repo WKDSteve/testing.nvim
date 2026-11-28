@@ -159,7 +159,9 @@ log({
   probe: process.env.SHEET_PROBE ?? null,
 });
 if (process.env.FAKE_EXIT) process.exit(3);
-const E = 'element-6066-11e4-a52e-4f735466cecf';
+// deaf: runs, but nothing answers on its port (a tauri-driver that is slow to come up)
+if (process.env.FAKE_DEAF) setInterval(() => {}, 60000);
+const E ='element-6066-11e4-a52e-4f735466cecf';
 createServer((req, res) => {
   let body = '';
   req.on('data', (c) => (body += c));
@@ -189,7 +191,7 @@ createServer((req, res) => {
     send(200, null);
     if (req.method === 'DELETE' && path === '/session/s1') setTimeout(() => process.exit(0), 50);
   });
-}).listen(port, '127.0.0.1');
+}).listen(process.env.FAKE_DEAF ? 0 : port, '127.0.0.1');
 ]]
   )
   write(
@@ -200,6 +202,8 @@ createServer((req, res) => {
       .. "' } }, failing = { run = { 'app.exe' }, env = { FAKE_SESSION_FAIL = '1', FAKE_WD_LOG = '"
       .. log
       .. "' } }, exits = { run = { 'app.exe' }, env = { FAKE_EXIT = '1', FAKE_WD_LOG = '"
+      .. log
+      .. "' } }, deaf = { run = { 'app.exe' }, env = { FAKE_DEAF = '1', FAKE_WD_LOG = '"
       .. log
       .. "' } } } } }\n"
   )
@@ -232,7 +236,8 @@ createServer((req, res) => {
       { name = "msedgedriver", path = "msedge-fake" },
     },
     tauri_driver_argv = { node, fake },
-    driver_margin_ms = 20000,
+    -- no driver_margin_ms: the default (60 s) is only an upper bound. 20 s here was red on a loaded Windows runner
+    -- (4 jobs): node had not even started the stand-in when `open` gave up ("did not answer in 20000 ms")
     driver_stop_ms = 4000,
   })
   eq(res.status, "fail", "sheet.run of a webview sheet goes through the runner")
@@ -345,7 +350,6 @@ createServer((req, res) => {
           { name = "msedgedriver", path = "m" },
         },
         tauri_driver_argv = { node, fake },
-        driver_margin_ms = 20000,
         driver_stop_ms = 4000,
       }
     )
@@ -380,7 +384,6 @@ createServer((req, res) => {
         { name = "msedgedriver", path = "m" },
       },
       tauri_driver_argv = { node, fake },
-      driver_margin_ms = 20000,
       driver_stop_ms = 4000,
     }
   end
@@ -435,4 +438,29 @@ createServer((req, res) => {
     "a driver that ends says so"
   )
   ok(ms < 8000, ("... without waiting out the polling (%d ms)"):format(ms))
+
+  -- a driver that is slow to answer on its port: the runner waits by a deadline (not a number of tries, whose time
+  -- depends on how fast the closed port refuses) and names it, before the editor's own wait for `open` runs out
+  vim.fn.delete(log)
+  local deaf_opts = opts_for()
+  deaf_opts.webview_start_ms = 1500
+  local t1 = vim.uv.hrtime()
+  local deaf = sheet.run(
+    assert(sheet.validate({
+      id = "w.deaf",
+      title = "T",
+      engine = "webview",
+      app = "deaf",
+      steps = { { expect = "true" } },
+    })),
+    deaf_opts
+  )
+  local deaf_ms = (vim.uv.hrtime() - t1) / 1e6
+  has(deaf.failures[1], "tauri-driver did not answer on", "a driver that does not answer says so")
+  has(deaf.failures[1], "in 1500 ms", "... after the deadline it was given")
+  ok(deaf_ms < 9000, ("... and not after a number of tries (%d ms)"):format(deaf_ms))
+  local deaf_tree = starts()[1]
+  ok(deaf_tree and vim.wait(5000, function()
+    return vim.uv.kill(deaf_tree.pid, 0) ~= 0
+  end, 50), "... and its tree is gone")
 end

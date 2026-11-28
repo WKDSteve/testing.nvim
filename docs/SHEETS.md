@@ -808,7 +808,9 @@ the steps of a browser sheet: what the desktop engine cannot reach by accessible
 `<details>`, a canvas) is a CSS selector or JavaScript here. It goes through W3C WebDriver: `webview_runner.mjs`
 (node, no client library) starts `tauri-driver` with `msedgedriver` as its native driver, and tauri-driver starts the
 app. The app is named as in a desktop sheet ([Apps](#apps-sheetsapps)): its `build` runs here, its `run` and `env`
-(with `${temp}` filled in) go to the driver, which starts it; `ready` and `window` do not apply.
+(with `${temp}` filled in) go to the driver, which starts it; `ready` and `window` do not apply. tauri-driver gets
+45 s to answer on its port (a loaded machine starts node slowly), the whole `open` 60 s; a driver that misses its
+45 s is named (`tauri-driver did not answer on <url> in 45000 ms`).
 
 ```lua
 return {
