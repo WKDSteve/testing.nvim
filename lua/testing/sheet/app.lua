@@ -40,8 +40,14 @@ M.STOP_MS = 2000
 
 ---How long `stop` waits for the end of an app it killed.
 M.KILL_WAIT_MS = 5000
----How long a program with a window is watched for ending at once (a second instance that hands over).
+---How long a program with a window is watched for ending at once (a second instance that hands over), on a machine
+---without load. Behind the starter of `start = "link"` it grows with the load (`M.early_window_ms`).
 M.EARLY_MS = 1500
+---How long the starter of `start = "link"` takes to say the pid on a machine without load (about 100 ms measured); a
+---slower starter means a loaded machine, where the program is as slow to end.
+M.LINK_BASE_MS = 150
+---The watch for an early end grows with the load up to this.
+M.EARLY_MAX_MS = 15000
 ---How long the steps of `cleanup` may take together.
 M.CLEANUP_MS = 60000
 ---How long the starter of `start = "link"` may take to say the pid of the program.
@@ -366,6 +372,17 @@ function M.starter()
   return vim.api.nvim_get_runtime_file("lua/testing/sheet/link_start.lua", false)[1] or here
 end
 
+---How long to watch for an early end. Under load a program that ends at once takes seconds to do so (24 busy
+---processes on 12 cores: 2.4 to 3.4 s from the pid to its end, 0.1 s without load), so a fixed window takes it for
+---a running one. The starter of `start = "link"` is an editor that starts just as slowly: its time to the pid scales
+---`EARLY_MS` (never below it), up to `EARLY_MAX_MS`.
+---@param starter_ms? number how long the starter took to say the pid; nil without a starter
+---@return integer
+function M.early_window_ms(starter_ms)
+  local factor = math.max(1, (starter_ms or 0) / M.LINK_BASE_MS)
+  return math.floor(math.min(M.EARLY_MS * factor, math.max(M.EARLY_MS, M.EARLY_MAX_MS)))
+end
+
 ---The argv that starts `argv` the way a link does (`start = "link"`, Windows): the starter script in an editor of
 ---its own, which says the pid of the program on its stdout. Elsewhere the program itself.
 ---@param argv string[]
@@ -541,6 +558,8 @@ function M.start(name, root, opts)
   end
 
   local lines, partial, stderr = {}, "", {}
+  local started = vim.uv.hrtime()
+  local starter_ms -- how long the starter took to say the pid: a measure of the load
   local ok, obj = pcall(vim.system, argv, {
     cwd = root,
     env = env,
@@ -588,6 +607,7 @@ function M.start(name, root, opts)
         )
     end
     pid = said
+    starter_ms = (vim.uv.hrtime() - started) / 1e6
   end
 
   -- a program that hands over to one already running ends at once with success: `ended_early` says what that means
@@ -599,7 +619,7 @@ function M.start(name, root, opts)
   end
 
   if spec.window and not spec.ready then
-    vim.wait(M.EARLY_MS, function()
+    vim.wait(M.early_window_ms(starter_ms), function()
       return exit_code ~= nil
     end, 20)
     if exit_code ~= nil then

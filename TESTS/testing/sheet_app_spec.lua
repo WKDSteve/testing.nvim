@@ -86,6 +86,11 @@ out:close()
 if _G.arg[1] == "early" then
   os.exit(0)
 end
+if _G.arg[1] == "late" then
+  -- ends at once on a loaded machine: 2.5 s, longer than the window of a machine without load
+  vim.uv.sleep(2500)
+  os.exit(0)
+end
 vim.wait(120000)
 ]]
   )
@@ -159,6 +164,12 @@ vim.wait(120000)
     },
     linkearly = {
       run = { nvim, "--headless", "-u", "NONE", "-l", "fake_link.lua", "early", link_log },
+      start = "link",
+      window = "never",
+      ended_early = "handed over to another",
+    },
+    linklate = {
+      run = { nvim, "--headless", "-u", "NONE", "-l", "fake_link.lua", "late", link_log },
       start = "link",
       window = "never",
       ended_early = "handed over to another",
@@ -467,6 +478,17 @@ f:close()
     ok(vim.uv.kill(cpid, 0) ~= 0, "... after the app ended")
     ok(vim.uv.fs_stat(cleaned.vars.temp) == nil, "... and the folder goes afterwards")
 
+    eq({
+      app.early_window_ms(nil),
+      app.early_window_ms(90),
+      app.early_window_ms(app.LINK_BASE_MS * 4),
+      app.early_window_ms(60000),
+    }, {
+      app.EARLY_MS,
+      app.EARLY_MS,
+      app.EARLY_MS * 4,
+      app.EARLY_MAX_MS,
+    }, "the watch for an early end: as without load, grown with a slow starter, capped")
     if vim.fn.has("win32") == 1 then
       local linked, lerr = app.start("linked", root)
       ok(linked ~= nil, "a start as by a link: " .. tostring(lerr))
@@ -490,6 +512,31 @@ f:close()
       ok(none == nil, "a program that ends at once")
       has(eerr, "exit 0", "... with its own exit code")
       eq(skip, "handed over to another", "... is the skip of ended_early")
+
+      -- a loaded machine: the starter is slow to say the pid (2 s here), and the program as slow to end (2.5 s after
+      -- the pid, past the 1.5 s of a machine without load); the watch grows with the starter's time
+      local slow_dir = vim.fs.normalize(vim.fn.tempname()) .. "-slowstarter"
+      vim.fn.mkdir(slow_dir, "p")
+      local real_starter = app.starter()
+      vim.fn.writefile({
+        "vim.uv.sleep(2000)",
+        ("dofile(%q)"):format(real_starter),
+      }, slow_dir .. "/link_start.lua")
+      local orig_starter = app.starter
+      app.starter = function()
+        return slow_dir .. "/link_start.lua"
+      end
+      local late, lerr2, lskip = app.start("linklate", root)
+      app.starter = orig_starter
+      vim.fn.delete(slow_dir, "rf")
+      if late then
+        late.stop()
+      end
+      ok(
+        late == nil,
+        "under load a program that ends at once is still seen ending: " .. tostring(lerr2)
+      )
+      eq(lskip, "handed over to another", "... with the skip of ended_early")
     end
   end
 

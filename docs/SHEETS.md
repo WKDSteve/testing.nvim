@@ -780,7 +780,10 @@ return {
   app opens through the shell (Explorer, a player) is not its descendant and does not count.
 * The driver is `$TESTING_DESKTOP_DRIVER`, else `sheet-driver` on the PATH (`cargo install --path crates/sheet-driver` in appkit). Without one, the sheet is a reported skip.
 * `ended_early` in the app's entry is the text of a skip for a program that ends at once with success, like a second
-  instance that hands over to a running one. Without it that is a failure.
+  instance that hands over to a running one. Without it that is a failure. "At once" is 1.5 s after the start on a
+  machine without load; behind the starter of `start = "link"` the watch grows with the load (the starter's own time to
+  the pid, against about 0.1 s without load), up to 15 s, since on a loaded machine a program that hands over takes
+  seconds to end too.
 * The window does not need the focus and may be covered, but starting the program takes the focus. A minimized window or
   one in the tray does not answer: such a step belongs on the app's control interface or to a person. An action goes around
   the hit test of the mouse, so a covered button "works": whether it looks right is `shot` and `judge`.
