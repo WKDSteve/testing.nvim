@@ -57,11 +57,13 @@ return function(H)
   local from = queue.from_env(function(name)
     return ({ TESTING_QUEUE = "off", TESTING_HEAVY_RUN = "tok", TESTING_QUEUE_FILE = "/x.lock" })[name]
   end)
-  eq(
-    from,
-    { path = "/x.lock", token = "tok", off = true, slots = queue.DEFAULT_SLOTS },
-    "from_env: the variables"
-  )
+  eq(from, {
+    path = "/x.lock",
+    token = "tok",
+    off = true,
+    slots = queue.DEFAULT_SLOTS,
+    max_hold_s = queue.MAX_HOLD_S,
+  }, "from_env: the variables")
   for value, want in pairs({ ["3"] = 3, ["0"] = queue.DEFAULT_SLOTS, ["x"] = queue.DEFAULT_SLOTS }) do
     eq(
       queue.from_env(function(name)
@@ -306,6 +308,92 @@ return function(H)
   has(why, "given up", "deadline: says so")
   has(why, "the long one", "deadline: ... and for what")
   eq(read().token, "other", "deadline: the other run's lock stays")
+
+  -- a holder that keeps the slot for hours (a fleet run held it 2.5 h on 2026-11-28, every ci commit waited until it
+  -- was ended by hand): the waiters see it again and again, with what it is at, and take the slot over after the limit
+  do
+    said = {}
+    write_lock({
+      pid = parent,
+      token = "fleet",
+      started = os.time() - 60,
+      what = "run_all_tests (every personal plugin)",
+      doing = "markdown.nvim",
+    })
+    local t = 0
+    local held_h = queue.acquire(q({ max_hold_s = 3600 }), "suite H", say, {
+      max_wait_ms = 30 * 60 * 1000,
+      poll_ms = 60 * 1000,
+      remind_ms = 10 * 60 * 1000,
+      now = function()
+        return t
+      end,
+      sleep = function(ms)
+        t = t + ms
+      end,
+    })
+    eq(held_h, nil, "hold, within the limit: the holder keeps its slot until the wait ends")
+    local lines = table.concat(said, "\n")
+    has(lines, "waiting for run_all_tests (every personal plugin)", "hold: the wait is said")
+    has(lines, "now: markdown.nvim", "hold: ... with what the holder is at")
+    has(lines, "still waiting for run_all_tests", "hold: and said again while it lasts")
+    eq(read().token, "fleet", "hold: the holder's lock stays within the limit")
+
+    said = {}
+    write_lock({
+      pid = parent,
+      token = "fleet",
+      started = os.time() - 2 * 3600 - 60,
+      what = "run_all_tests (every personal plugin)",
+    })
+    local taken = queue.acquire(q({ max_hold_s = 2 * 3600 }), "suite I", say, {
+      max_wait_ms = 200,
+      poll_ms = 20,
+    })
+    ok(taken and taken.held, "hold, beyond the limit: the waiter takes the slot over")
+    has(
+      table.concat(said, "\n"),
+      "longer than the 120 min a run may: taken over",
+      "hold: and says so"
+    )
+    queue.release(taken)
+    eq(read(), nil, "hold: released afterwards")
+
+    write_lock({ pid = parent, token = "fleet", started = os.time() - 99999, what = "no limit" })
+    local none_h = queue.acquire(q({ max_hold_s = false }), "suite J", say, {
+      max_wait_ms = 100,
+      poll_ms = 50,
+    })
+    eq(none_h, nil, "hold, no limit: the holder keeps its slot")
+    eq(read().token, "fleet", "hold, no limit: its lock stays")
+    os.remove(lock)
+
+    eq(
+      queue.from_env(function(name)
+        return ({ TESTING_QUEUE_MAX_HOLD = "off" })[name]
+      end).max_hold_s,
+      false,
+      "max hold: off from the environment"
+    )
+    eq(
+      queue.from_env(function(name)
+        return ({ TESTING_QUEUE_MAX_HOLD = "900" })[name]
+      end).max_hold_s,
+      900,
+      "max hold: seconds from the environment"
+    )
+    eq(queue.from_env(function() end).max_hold_s, queue.MAX_HOLD_S, "max hold: the default")
+
+    -- the holder says what it is at
+    local mine = queue.acquire(q(), "suite K", say)
+    queue.note(mine, "repo 7 of 50: images.nvim")
+    eq(read().doing, "repo 7 of 50: images.nvim", "note: in the holder's lock")
+    eq(read().what, "suite K", "note: the rest of the lock stays")
+    queue.release(mine)
+    eq(read(), nil, "note: released afterwards")
+    queue.note(mine, "after the end")
+    eq(read(), nil, "note: nothing once the slot is given back")
+  end
 
   -- a release never removes the lock of a successor (one that took over meanwhile)
   os.remove(lock)

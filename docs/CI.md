@@ -673,6 +673,13 @@ The waiting run says once what it waits for (`testing: queue: waiting for ci com
 directory: `scripts/test.sh` points `stdpath('state')` at a throwaway folder), made exclusively, with the pid, a token,
 the start and what runs. A lock whose process is gone is taken over. Waiting ends after four hours (exit 3).
 
+A waiting run says again every ten minutes how long the holder has held the slot (`still waiting for ...`), and what it
+is at when the holder says so (`testing.queue.note(handle, text)`, e.g. the repository a fleet run checks now: `...,
+now: markdown.nvim`). A holder that keeps its slot for more than two hours loses it to the runs that wait: they take it
+over and say so (`... has held the slot for 152 min, longer than the 120 min a run may: taken over, it runs on beside
+this one`); the holder is not ended. `TESTING_QUEUE_MAX_HOLD=<seconds>` sets another limit, `0` or `off` none. A fleet
+run held the one slot from 21:31 to after midnight on 2026-11-28 while every `ci commit` of every session waited.
+
 The line is fair: a run that has to wait leaves a ticket in `<temp>/testing/heavy-run-<user>.waiting/` (when it began to
 wait, its pid), and a free slot goes to the oldest waiting run whose process is alive. A run that finds a slot free but
 older runs waiting does not take it (`..., 1 run(s) waiting before this one`). Every waiter looks every two seconds;

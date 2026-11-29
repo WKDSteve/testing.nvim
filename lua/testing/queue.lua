@@ -47,6 +47,14 @@ M.DEFAULT_SLOTS = 1
 M.POLL_MS = 2000
 ---How long a run waits at most (then it gives up, exit 3).
 M.MAX_WAIT_MS = 4 * 60 * 60 * 1000
+---How long a run may hold a slot before the runs waiting for it take the slot over (the holder is not ended, it runs
+---on beside them). A fleet run held the one slot from 21:31 to after midnight on 2026-11-28 while every `ci commit`
+---of every session waited, until somebody ended it by hand.
+M.MAX_HOLD_S = 2 * 60 * 60
+---`$TESTING_QUEUE_MAX_HOLD`: another limit in seconds (`0` or `off`: no limit).
+M.MAX_HOLD_ENV = "TESTING_QUEUE_MAX_HOLD"
+---How often a waiting run says again what it waits for (the holder's time and, when it said so, what it is at).
+M.REMIND_MS = 10 * 60 * 1000
 ---Seconds since the epoch, for `started` in the lock (replaced by specs).
 M.time = os.time
 ---Milliseconds since the epoch: the order of the waiting tickets across processes (replaced by specs).
@@ -65,6 +73,8 @@ M.GARBAGE_TICKET_S = 60
 ---@field token? string `$TESTING_HEAVY_RUN`: this process is a child of the holder.
 ---@field off boolean
 ---@field slots? integer How many heavy runs at the same time (default `M.DEFAULT_SLOTS`).
+---@field max_hold_s? integer|false Seconds a holder keeps its slot before waiters take it over (default
+---`M.MAX_HOLD_S`, false: no limit).
 
 ---@class Testing.Queue.Handle
 ---@field noop? boolean Nothing was taken (off, a child of the holder, no lock file possible).
@@ -78,6 +88,7 @@ M.GARBAGE_TICKET_S = 60
 ---@field sleep? fun(ms: integer) How a waiting run sleeps; replaced by specs.
 ---@field meta? table What the run is (`repo`, `sha`, `base`, `profile`): kept in its lock and ticket, so another run
 ---can see it (`M.others`). Plain values only.
+---@field remind_ms? integer How often a waiting run says again what it waits for (default `M.REMIND_MS`).
 ---@field give_up? fun(): string|nil Asked at every look while the run waits: a string ends the wait (the run is
 ---overtaken: `acquire` answers `nil`, that reason and `true`); never asked once the run has its turn.
 
@@ -107,11 +118,19 @@ function M.from_env(getenv)
   if not slots or slots ~= math.floor(slots) or slots < 1 or slots > 16 then
     slots = M.DEFAULT_SLOTS
   end
+  local hold_raw = getenv(M.MAX_HOLD_ENV)
+  local max_hold = M.MAX_HOLD_S
+  if hold_raw == "0" or hold_raw == "off" then
+    max_hold = false
+  elseif tonumber(hold_raw or "") and tonumber(hold_raw) > 0 then
+    max_hold = math.floor(tonumber(hold_raw))
+  end
   local q = {
     path = (file and file ~= "") and file or M.default_path(),
     token = (token and token ~= "") and token or nil,
     off = getenv(M.OFF_ENV) == "off",
     slots = slots,
+    max_hold_s = max_hold,
   }
   -- a job of a CI service (a self-hosted runner shares the machine with the local runs) has a lane of its own: it
   -- waits for another CI job, never behind a local `ci commit` for up to the job limit (an explicit file stays)
@@ -170,6 +189,22 @@ local function read_lock(path)
   end
   local ok, doc = pcall(vim.json.decode, text)
   return ok and type(doc) == "table" and doc or nil, text
+end
+
+---Has the holder of `doc` kept its slot longer than the queue allows? (`max_hold` nil: `M.MAX_HOLD_S`, false: never.)
+---@param doc table|nil
+---@param max_hold integer|false|nil
+---@return integer|nil held_s How long it has held the slot, when that is too long.
+local function overheld(doc, max_hold)
+  if max_hold == nil then
+    max_hold = M.MAX_HOLD_S
+  end
+  local started = doc and tonumber(doc.started)
+  if not max_hold or not started then
+    return nil
+  end
+  local held_s = M.time() - started
+  return held_s > max_hold and held_s or nil
 end
 
 ---The folder of the waiting tickets beside the lock `path`.
@@ -286,6 +321,7 @@ function M.acquire(q, what, say, opts)
   local slots = q.slots or M.DEFAULT_SLOTS
   local waited = false
   local wait_from = now()
+  local last_said = wait_from
 
   ---Try slot `n`: "taken", "busy" (with the holder's lock), or "broken" (no lock file can be made there).
   ---@return "taken"|"busy"|"broken" what
@@ -312,19 +348,37 @@ function M.acquire(q, what, say, opts)
       end
       local cur, text = read_lock(path)
       local holder = cur and type(cur.pid) == "number" and math.floor(cur.pid) or nil
-      if not (text and (not holder or holder == pid or not M.alive(holder))) then
+      local gone = text and (not holder or holder == pid or not M.alive(holder))
+      local too_long = text and not gone and overheld(cur, q.max_hold_s)
+      if not (gone or too_long) then
         return "busy", cur or {}
       end
-      -- a holder that is gone (or a file nobody can read as a lock): taken over, unless it changed meanwhile
+      -- a holder that is gone (or a file nobody can read as a lock), or one that held the slot too long: taken over,
+      -- unless it changed meanwhile
       local again = select(2, read_lock(path))
       if again ~= text then
         return "busy", cur or {}
       end
-      say(
-        ("testing: queue: the lock of pid %s is left over (the process is gone): taken over"):format(
-          tostring(cur and cur.pid or "?")
+      if too_long then
+        say(
+          (
+            "testing: queue: %s (pid %s) has held the slot for %d min, longer than the %d min a run may: taken over, "
+            .. "it runs on beside this one (%s sets the limit in seconds)"
+          ):format(
+            tostring(cur.what or "a heavy run"),
+            tostring(cur.pid),
+            math.floor(too_long / 60),
+            math.floor((q.max_hold_s or M.MAX_HOLD_S) / 60),
+            M.MAX_HOLD_ENV
+          )
         )
-      )
+      else
+        say(
+          ("testing: queue: the lock of pid %s is left over (the process is gone): taken over"):format(
+            tostring(cur and cur.pid or "?")
+          )
+        )
+      end
       os.remove(path)
     end
     return "busy", {}
@@ -346,7 +400,11 @@ function M.acquire(q, what, say, opts)
     for n = 1, slots do
       local cur = read_lock(M.slot_path(q.path, n))
       local holder = cur and type(cur.pid) == "number" and math.floor(cur.pid) or nil
-      if not uv.fs_stat(M.slot_path(q.path, n)) or (holder and not M.alive(holder)) then
+      if
+        not uv.fs_stat(M.slot_path(q.path, n))
+        or (holder and not M.alive(holder))
+        or overheld(cur, q.max_hold_s)
+      then
         free = free + 1
       end
     end
@@ -404,21 +462,57 @@ function M.acquire(q, what, say, opts)
           tostring(cur.pid)
         )
     end
-    if not waited then
-      waited = true
+    -- said when the wait begins and again every REMIND_MS: a holder that keeps the slot for hours is seen, with
+    -- what it is at when it says so (`M.note`)
+    if not waited or now() - last_said >= (opts.remind_ms or M.REMIND_MS) then
       local since = tonumber(cur.started)
+      local doing = type(cur.doing) == "string" and cur.doing ~= "" and cur.doing or nil
       say(
-        ("testing: queue: waiting for %s (pid %s%s)%s%s: %d heavy run(s) at a time on this machine"):format(
+        ("testing: queue: %s %s (pid %s%s)%s%s%s: %d heavy run(s) at a time on this machine"):format(
+          waited and "still waiting for" or "waiting for",
           tostring(cur.what or "another heavy run"),
           tostring(cur.pid),
-          since and (", for %d s"):format(math.max(0, os.time() - since)) or "",
+          since and (", for %d s"):format(math.max(0, M.time() - since)) or "",
+          doing and (", now: " .. doing) or "",
           #busy > 1 and (" and %d more"):format(#busy - 1) or "",
           ahead > 0 and (", %d run(s) waiting before this one"):format(ahead) or "",
           slots
         )
       )
+      waited = true
+      last_said = now()
     end
     sleep(opts.poll_ms or M.POLL_MS)
+  end
+end
+
+---Say what the run that holds the queue is at (a fleet run: the repository it checks now). Whoever waits for it sees
+---that in its waiting line. Nothing when `h` holds nothing or the lock is no longer this run's.
+---@param h Testing.Queue.Handle|nil
+---@param doing string
+function M.note(h, doing)
+  local mine = held
+  if not h or not h.held or not mine or mine ~= h.held then
+    return
+  end
+  local cur = read_lock(mine.path)
+  if not cur or cur.token ~= mine.token then
+    return
+  end
+  cur.doing = tostring(doing)
+  local tmp = ("%s.%d.note"):format(mine.path, uv.os_getpid())
+  local f = io.open(tmp, "wb")
+  if not f then
+    return
+  end
+  f:write(vim.json.encode(cur) .. "\n")
+  f:close()
+  -- once more just before the swap: a waiter may have taken the slot over meanwhile
+  local again = read_lock(mine.path)
+  if again and again.token == mine.token then
+    uv.fs_rename(tmp, mine.path)
+  else
+    os.remove(tmp)
   end
 end
 
