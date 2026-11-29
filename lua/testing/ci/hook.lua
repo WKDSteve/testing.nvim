@@ -147,8 +147,20 @@ function M.text(o)
     read_refs[#read_refs + 1] =
       "trust_pushed() { printf '%s\\n' \"$refs\" | testing_ci trust --pushed >&2 || true; }"
   end
-  local blocked =
-    'echo "pre-push: testing ci is red, push blocked (git push --no-verify skips it)" >&2; exit 1;'
+  -- the exit code says what kind of "no": only 1 is a red verdict; 2 is a run that could not start (a configuration
+  -- or trust problem) and 3 one that ended without a verdict (infrastructure, a timeout of the run, a kill). All of
+  -- them were "is red" once, also when the run itself had said something else.
+  read_refs[#read_refs + 1] = table.concat({
+    "blocked() {",
+    ' case "$1" in',
+    '  1) w="is red (the failing step and its reason are above)" ;;',
+    '  2) w="could not run (exit 2: a usage, configuration or trust problem, named above)" ;;',
+    '  *) w="ended without a verdict (exit $1: infrastructure, a timeout or a kill, named above)" ;;',
+    " esac",
+    ' echo "pre-push: testing ci $w, push blocked (git push --no-verify skips it)" >&2; exit 1;',
+    "}",
+  }, "\n")
+  local blocked = "blocked $?;"
   local run_lines
   if o.snapshot then
     -- Every commit the push names on a branch, on a snapshot of its own: the working tree (another session's edits)

@@ -628,6 +628,11 @@ local function run_process(planned, root, sv, o)
     result.findings, result.findings_total, result.matched =
       runner.list, runner.total(), runner.matched()
   end
+  if result.state == "red" and not result.reason and #(result.findings or {}) == 0 then
+    -- a red step without a finding says at least how it ended: a step that failed without a word left only
+    -- "[gate] red" behind, and the pre-push hook of the tasks-vault blocked a push with nothing more to go on
+    result.reason = ("exit %s%s"):format(tostring(r.code), #last == 0 and ", no output" or "")
+  end
   return result
 end
 

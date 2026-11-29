@@ -272,6 +272,25 @@ return function(H)
     res = sh(root, { bash, hook_path })
     eq(res.code, 1, "real: a red profile blocks the push (" .. res.out .. ")")
     has(res.out, "push blocked", "real: ... and says so")
+    has(
+      res.out,
+      "testing ci is red (the failing step and its reason are above)",
+      "real: ... as red"
+    )
+
+    -- every exit code was "is red" once, also a run that could not start or ended without a verdict
+    local hook_text = hook.text({ run = "fast", driver_dir = "x" })
+    local fn = hook_text:match("\n(blocked%(%) {.-\n})\n")
+    ok(fn ~= nil, "blocked: the hook defines its message by exit code")
+    for code, want in pairs({
+      [1] = "testing ci is red (",
+      [2] = "testing ci could not run (exit 2:",
+      [3] = "testing ci ended without a verdict (exit 3:",
+    }) do
+      local r = sh(root, { bash, "-c", (fn or "") .. "\nblocked " .. code })
+      eq(r.code, 1, ("blocked %d: the push is refused"):format(code))
+      has(r.out, want, ("blocked %d: says what kind of no"):format(code))
+    end
   end
 
   -- install --all: one line per repository of a root, a foreign hook is skipped (exit 1), a second run changes nothing

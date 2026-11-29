@@ -563,6 +563,20 @@ return function(H)
     ok(ms < 20000, "timeout: the run ended near the deadline (" .. ms .. " ms)")
   end
 
+  -- a step that fails without a word: the report says how it ended (the pre-push hook of the tasks-vault blocked a
+  -- push with "[gate] red" and nothing more)
+  do
+    local mute = "lua/proj/mute.lua"
+    local root = project(
+      "mute",
+      ("{ profiles = { full = { 'mute' } }, steps = { mute = { run = %s } } }"):format(nv(mute)),
+      { [mute] = "os.exit(3)\n" }
+    )
+    local res = run(root)
+    eq(res.code, 1, "mute: exit 1")
+    has(res.out, "exit 3, no output", "mute: the reason names the exit code and the silence")
+  end
+
   -- when.os: a step for another system is skipped, the run stays green and complete
   do
     local other = require("testing.platform").is_windows() and "linux" or "windows"
