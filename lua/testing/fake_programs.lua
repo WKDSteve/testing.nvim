@@ -88,11 +88,27 @@ local function posix_script(name, spec, log)
       sq(name),
       stdin
     ),
-    -- `>>` alone is not atomic on every file system (a network or 9p folder mixed two records): a lock folder,
-    -- given up after about 20 s so a killed stand-in cannot hold the others forever
-    'i=0; while ! mkdir "$log.lock" 2>/dev/null; do i=$((i+1)); [ "$i" -gt 2000 ] && break; sleep 0.01 2>/dev/null || sleep 1; done',
+    -- `>>` alone is not atomic on every file system (a network or 9p folder mixed two records): a lock folder that
+    -- holds the pid of its holder. A stand-in killed while it held the lock (a cancelled run, a terminal buffer
+    -- wiped) cannot release it, and a trap does not run on SIGKILL: a waiter takes over a lock whose holder is gone,
+    -- or one that still has no pid after about 0.5 s (the holder died between mkdir and writing it). Given up after
+    -- about 20 s; only a stand-in that got the lock releases it.
+    "got=0; i=0",
+    'while [ "$i" -le 2000 ]; do',
+    '  if mkdir "$log.lock" 2>/dev/null; then got=1; echo $$ > "$log.lock/pid"; break; fi',
+    "  i=$((i+1))",
+    '  p=$(cat "$log.lock/pid" 2>/dev/null)',
+    '  if [ -n "$p" ]; then',
+    '    if ! kill -0 "$p" 2>/dev/null && [ "$(cat "$log.lock/pid" 2>/dev/null)" = "$p" ]; then',
+    '      rm -f "$log.lock/pid"; rmdir "$log.lock" 2>/dev/null; continue',
+    "    fi",
+    '  elif [ "$i" -gt 50 ]; then',
+    '    rmdir "$log.lock" 2>/dev/null && continue',
+    "  fi",
+    "  sleep 0.01 2>/dev/null || sleep 1",
+    "done",
     'printf \'%s\\n\' "$rec" >> "$log"',
-    'rmdir "$log.lock" 2>/dev/null',
+    'if [ "$got" = 1 ]; then rm -f "$log.lock/pid"; rmdir "$log.lock" 2>/dev/null; fi',
   }
   if spec.stdout and spec.stdout ~= "" then
     lines[#lines + 1] = ("printf '%%s' %s"):format(sq(spec.stdout))

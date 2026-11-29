@@ -129,6 +129,49 @@ return function(H)
     eq(t.code, 0, "trash: stdin recorded run exits 0")
     eq(f2:calls()[1].stdin, "one\ntwo", "stdin: recorded when asked for")
     f2:close()
+
+    -- a stand-in killed while it held the lock (a cancelled `docker run`, a wiped terminal buffer) left
+    -- `calls.log.lock` behind, and every later call waited about 25 s before it wrote its record
+    local f3 = fp.new({ "open" })
+    local lock = f3.dir .. "/calls.log.lock"
+    local function timed(label)
+      local t0 = vim.uv.hrtime()
+      local res = run(f3, "open", { "kill", label })
+      return res, (vim.uv.hrtime() - t0) / 1e6
+    end
+    local gone = vim.system({ "sh", "-c", "echo $$" }, { text = true }):wait().stdout:gsub("%s", "")
+    vim.fn.mkdir(lock, "p")
+    vim.fn.writefile({ gone }, lock .. "/pid")
+    local first, ms = timed("dead-holder")
+    eq(first.code, 0, "stale lock, holder gone: exits 0")
+    eq(
+      ms < 2000,
+      true,
+      ("stale lock, holder gone: written in %d ms, not after the 20 s give-up"):format(ms)
+    )
+    eq(
+      f3:calls()[1].argv,
+      { "kill", "dead-holder" },
+      "stale lock, holder gone: the record is there"
+    )
+    eq(vim.uv.fs_stat(lock), nil, "stale lock, holder gone: the lock is released afterwards")
+
+    vim.fn.mkdir(lock, "p")
+    ms = select(2, timed("no-pid"))
+    eq(ms < 2000, true, ("stale lock without a pid: written in %d ms"):format(ms))
+    eq(#f3:calls(), 2, "stale lock without a pid: the record is there")
+    eq(vim.uv.fs_stat(lock), nil, "stale lock without a pid: released afterwards")
+
+    -- a holder that is alive is waited for: the stand-in writes only once it is gone
+    local holder = vim.system({ "sh", "-c", "sleep 1" })
+    vim.fn.mkdir(lock, "p")
+    vim.fn.writefile({ tostring(holder.pid) }, lock .. "/pid")
+    ms = select(2, timed("live-holder"))
+    eq(ms > 700, true, ("live holder: waited for it (%d ms)"):format(ms))
+    eq(ms < 5000, true, ("live holder: taken over once it ended (%d ms)"):format(ms))
+    eq(#f3:calls(), 3, "live holder: the record is there")
+    holder:wait()
+    f3:close()
   end
 
   -- the system switch
