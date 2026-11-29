@@ -1,7 +1,7 @@
 -- TESTS/testing/sheet_step_timeout_spec.lua -- the RPC limit of an rpc sheet's steps. A `lua` step whose code computes
 -- before it returns (`:checkhealth` in testing.commands: 7 s alone) gets `timeout` as the limit of that one call, and
 -- a poll of a `wait` may take as long as the wait itself: a child still busy with the step before answers it only
--- then. The spec lowers the RPC limit to 500 ms, so a call of 1.5 s stands for the busy child under load.
+-- then; keys that run a command that computes take a `timeout` too. The spec lowers the RPC limit to 500 ms, so a call of 1.5 s stands for the busy child under load.
 -- @cache-allow spawn
 -- (it starts child editors)
 ---@diagnostic disable: missing-fields
@@ -52,20 +52,42 @@ return function(H)
   })
   eq(res.status, "pass", "a wait of 5 s on a busy child is green: " .. vim.inspect(res.failures))
 
-  -- 4. timeout is accepted on a lua step, still refused on keys ----------------------------------------------------------
+  -- 4. keys that run a command that computes (`:checkhealth`): the feed answers once the typeahead is empty, so they
+  -- ran into the RPC limit under load (cmdlog.nvim, 2026-11-29: `RPC call nvim_feedkeys timed out after 10000 ms`);
+  -- a keys step takes `timeout` like a lua step ------------------------------------------------------------------------
+  local define = { lua = "function _G.busy() " .. BUSY .. "; vim.g.done = 1 end" }
+  eq(
+    run({ define, { keys = ":lua _G.busy()<CR>" } }).status,
+    "fail",
+    "keys past the RPC limit fail"
+  )
+  res = run({
+    define,
+    { keys = ":lua _G.busy()<CR>", timeout = 5000 },
+    { expect = "vim.g.done == 1" },
+  })
+  eq(
+    res.status,
+    "pass",
+    "keys with timeout = 5000 outlive the RPC limit: " .. vim.inspect(res.failures)
+  )
   ok(
     sheet.validate({ id = "a", title = "T", steps = { { lua = "x()", timeout = 100 } } }) ~= nil,
     "lua takes a timeout"
   )
+  ok(
+    sheet.validate({ id = "a", title = "T", steps = { { keys = "x", timeout = 100 } } }) ~= nil,
+    "keys take a timeout"
+  )
   local _, err =
-    sheet.validate({ id = "a", title = "T", steps = { { keys = "x", timeout = 100 } } })
+    sheet.validate({ id = "a", title = "T", steps = { { input = "x", timeout = 100 } } })
   ok(
     tostring(err):find(
-      "timeout belongs to a wait, prompt, close, lua, steady or measure step",
+      "timeout belongs to a wait, prompt, close, lua, keys, steady or measure step",
       1,
       true
     ) ~= nil,
-    "keys: " .. tostring(err)
+    "input: " .. tostring(err)
   )
 
   -- 5. a measure's timeout is the RPC limit of each reading -------------------------------------------------------------

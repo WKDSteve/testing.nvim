@@ -1199,7 +1199,7 @@ local function build_child(S, opts)
   ---returns). `<Esc>`-style names are translated. Mappings apply (`remap`, default true); the keys are
   ---handled as typed (`t`).
   ---@param keys string
-  ---@param feed_opts? { remap?: boolean, typed?: boolean }
+  ---@param feed_opts? { remap?: boolean, typed?: boolean, timeout?: integer } `timeout`: the RPC limit of the feed (ms).
   function child.feed(keys, feed_opts)
     sync()
     feed_opts = feed_opts or {}
@@ -1207,7 +1207,7 @@ local function build_child(S, opts)
       .. (feed_opts.typed == false and "" or "t")
       .. "x"
     local codes = call(S, "nvim_replace_termcodes", { keys, true, false, true })
-    call(S, "nvim_feedkeys", { codes, mode, false })
+    call(S, "nvim_feedkeys", { codes, mode, false }, feed_opts.timeout)
   end
 
   ---Mouse event (`nvim_input_mouse`). `button`: "left", "right", "middle", "wheel", "move", "x1", "x2";

@@ -141,7 +141,7 @@ end
       { { close = { window = "a" } }, "close must be a string" },
       {
         { click = "a", timeout = 10 },
-        "timeout belongs to a wait, prompt, close, lua, steady or measure step",
+        "timeout belongs to a wait, prompt, close, lua, keys, steady or measure step",
       },
     }) do
       local none, why = sheet.validate({

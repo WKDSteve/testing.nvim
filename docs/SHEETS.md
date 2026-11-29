@@ -37,7 +37,7 @@ return {
 
 | Step | Does | Fails when |
 |---|---|---|
-| `keys = s` | typed through `child.feed` (mappings apply, returns when the typeahead is empty) | the keys left an error message (`v:errmsg`, e.g. `E492`); `ignore_errmsg = true` for keys that run `silent! cmd` on purpose (it still sets `v:errmsg`) |
+| `keys = s` | typed through `child.feed` (mappings apply, returns when the typeahead is empty; `timeout` ms raises the RPC limit of the keys) | the keys left an error message (`v:errmsg`, e.g. `E492`); `ignore_errmsg = true` for keys that run `silent! cmd` on purpose (it still sets `v:errmsg`) |
 | `input = s` | queued through `child.input` (returns at once); the way into insert mode (`input = "A"`, then a `wait` for the mode): `keys` feeds with `x`, which ends insert mode again | never |
 | `lua = s` (`timeout` ms, default the RPC limit of 10 s) | runs in the child; `timeout` is the limit of this one call, for a command that computes before it returns (`:checkhealth`) or starts programs and waits for them: each `git` call takes 50 ms alone but up to seconds on a busy machine, so a step with ten of them needs a `timeout` of its own. A call that times out while the child waits on a program names it (`it was waiting on git.exe`): a slow program, not a hang of the child | it raises, or does not return in time |
 | `settle = ms` | waits until the child is idle | it is not idle in time |
@@ -857,9 +857,10 @@ return {
   with the working directory compares the resolved paths (`vim.uv.fs_realpath`).
 * Two `nvim_input_mouse` clicks on one cell within `'mousetime'` are a double click: wait that long between them, or
   click another cell.
-* A command that computes for a long time (`:Bindings check`, `:checkhealth`) goes in as `input`, or as a `lua` step
-  with a `timeout` of its own: `keys` waits for an empty typeahead and runs into the RPC timeout (10 s, less under load
-  than it looks: `:checkhealth testing` takes 7 s on a quiet machine).
+* A command that computes for a long time (`:Bindings check`, `:checkhealth`) goes in as `input`, or as a `keys` or
+  `lua` step with a `timeout` of its own: `keys` waits for an empty typeahead and runs into the RPC timeout (10 s, less
+  under load than it looks: `:checkhealth testing` takes 7 s on a quiet machine, `:checkhealth cmdlog` passed 10 s
+  under load).
 * Without a message plugin (noice) a message of several lines becomes a hit-enter prompt: the editor holds every call
   back until it is answered. A step that runs into one fails at once with `the child shows a hit-enter prompt; answer
   it with { input = "<CR>" } ...` (the child lives on); a `screen` while it is up is read from what the UI was told,
