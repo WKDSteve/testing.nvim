@@ -99,7 +99,7 @@ return function(H)
         "settle 0"
       )
       refused(
-        { id = "a", title = "T", steps = { { keys = "x", timeout = 5 } } },
+        { id = "a", title = "T", steps = { { input = "x", timeout = 5 } } },
         "timeout belongs",
         "timeout outside wait"
       )
