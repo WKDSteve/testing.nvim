@@ -3,6 +3,7 @@
 
 return function(H)
   local eq = H.eq
+  local ok = H.ok
   local fp = require("testing.fake_programs")
   local platform = require("testing.platform")
 
@@ -172,6 +173,37 @@ return function(H)
     eq(#f3:calls(), 3, "live holder: the record is there")
     holder:wait()
     f3:close()
+
+    -- a lock taken over while its holder still wrote (a waiter took it for left over) is the other's now: the old
+    -- holder must not release it. The log is a FIFO, so the holder blocks with the lock until the spec reads it.
+    local f4 = fp.new({ "open" })
+    local log4, lock4 = f4.dir .. "/calls.log", f4.dir .. "/calls.log.lock"
+    os.remove(log4)
+    vim.system({ "sh", "-c", 'mkfifo "$1"', "sh", log4 }):wait()
+    local writer
+    f4:with_path(function()
+      writer = vim.system({ vim.fn.exepath("open"), "blocked" })
+    end)
+    ok(
+      vim.wait(5000, function()
+        return vim.uv.fs_stat(lock4 .. "/pid") ~= nil
+      end, 20),
+      "taken over: the stand-in holds the lock"
+    )
+    local other = vim.system({ "sh", "-c", "sleep 5" })
+    vim.fn.writefile({ tostring(other.pid) }, lock4 .. "/pid")
+    local reader = vim.system({ "sh", "-c", 'cat "$1" > /dev/null', "sh", log4 })
+    writer:wait(10000)
+    reader:wait(10000)
+    eq(
+      vim.fn.readfile(lock4 .. "/pid")[1],
+      tostring(other.pid),
+      "taken over: the old holder leaves the new holder's lock alone"
+    )
+    other:kill(9)
+    other:wait()
+    vim.fn.delete(lock4, "rf")
+    f4:close()
   end
 
   -- the system switch
@@ -191,10 +223,10 @@ return function(H)
     eq(inner:calls()[1].argv, { "a.txt" }, "as linux: ... and is recorded")
     inner:close()
   end)
-  local ok = pcall(fake.as, fake, "macos", function()
+  local body_ok = pcall(fake.as, fake, "macos", function()
     error("boom")
   end)
-  eq(ok, false, "as: an error of the body goes on")
+  eq(body_ok, false, "as: an error of the body goes on")
   eq(platform.is_windows(), vim.fn.has("win32") == 1, "as: the real answer is back after an error")
   eq(
     select(2, pcall(fake.as, fake, "beos", function() end)):match("windows, macos or linux") ~= nil,

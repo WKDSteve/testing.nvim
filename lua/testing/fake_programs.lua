@@ -92,7 +92,8 @@ local function posix_script(name, spec, log)
     -- holds the pid of its holder. A stand-in killed while it held the lock (a cancelled run, a terminal buffer
     -- wiped) cannot release it, and a trap does not run on SIGKILL: a waiter takes over a lock whose holder is gone,
     -- or one that still has no pid after about 0.5 s (the holder died between mkdir and writing it). Given up after
-    -- about 20 s; only a stand-in that got the lock releases it.
+    -- about 20 s; only a stand-in whose pid the lock still holds releases it (a lock taken over meanwhile is the
+    -- other's).
     "got=0; i=0",
     'while [ "$i" -le 2000 ]; do',
     '  if mkdir "$log.lock" 2>/dev/null; then got=1; echo $$ > "$log.lock/pid"; break; fi',
@@ -108,7 +109,9 @@ local function posix_script(name, spec, log)
     "  sleep 0.01 2>/dev/null || sleep 1",
     "done",
     'printf \'%s\\n\' "$rec" >> "$log"',
-    'if [ "$got" = 1 ]; then rm -f "$log.lock/pid"; rmdir "$log.lock" 2>/dev/null; fi',
+    'if [ "$got" = 1 ] && [ "$(cat "$log.lock/pid" 2>/dev/null)" = "$$" ]; then',
+    '  rm -f "$log.lock/pid"; rmdir "$log.lock" 2>/dev/null',
+    "fi",
   }
   if spec.stdout and spec.stdout ~= "" then
     lines[#lines + 1] = ("printf '%%s' %s"):format(sq(spec.stdout))
