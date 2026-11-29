@@ -291,6 +291,24 @@ return function(H)
       eq(r.code, 1, ("blocked %d: the push is refused"):format(code))
       has(r.out, want, ("blocked %d: says what kind of no"):format(code))
     end
+
+    -- the runs of the hook keep the normal priority: lowered, the gate of the tasks-vault got no CPU under load and
+    -- ran into the 600 s limit of its step. A stand-in `nvim` on the PATH says what the hook hands it.
+    local tc = hook_text:match("\n(testing_ci%(%) {[^\n]*})\n")
+    ok(tc ~= nil, "priority: the hook defines testing_ci")
+    local fake_bin = tmp .. "/fake-nvim-bin"
+    write(fake_bin .. "/nvim", '#!/bin/sh\necho "priority=${TESTING_PRIORITY:-unset}"\n')
+    local r = sh(root, {
+      bash,
+      "-c",
+      -- `cd && pwd`: the directory as this bash spells it (a Windows `C:/...` would split the PATH at its colon)
+      ('chmod +x "%s/nvim"; PATH="$(cd "%s" && pwd):$PATH"; unset TESTING_PRIORITY; driver=x; %s\ntesting_ci --profile=fast'):format(
+        fake_bin,
+        fake_bin,
+        tc or ""
+      ),
+    })
+    has(r.out, "priority=normal", "priority: the hook's runs keep the normal priority")
   end
 
   -- install --all: one line per repository of a root, a foreign hook is skipped (exit 1), a second run changes nothing

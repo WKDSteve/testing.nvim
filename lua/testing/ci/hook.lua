@@ -210,7 +210,11 @@ function M.text(o)
     "unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY",
     "unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE",
     "unset GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE",
-    'testing_ci() { nvim -n -i NONE --headless -u NONE -l "$driver" ci "$@"; }',
+    -- a push waits for the hook: its runs keep the normal priority (`testing.priority`). Lowered to BelowNormal, the
+    -- gate of the tasks-vault got no CPU while busy processes filled every core (150.9 s for a gate of 9.6 s, as long
+    -- as the load lasted) and ran into the 600 s limit of its step (2026-11-29)
+    "# a push waits for the hook: its runs keep the normal CPU priority",
+    'testing_ci() { TESTING_PRIORITY=normal nvim -n -i NONE --headless -u NONE -l "$driver" ci "$@"; }',
     "@READ_REFS@",
     "@RUN@",
     "@TRUST_LAST@",

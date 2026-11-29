@@ -711,7 +711,9 @@ call of `cli.main`.
 
 A run of chosen files (`--file`) keeps its priority: it is the small run somebody waits for, and under Windows a
 `BelowNormal` process gets no CPU at all while processes of normal priority fill every core (24 busy editors on 12
-cores: 167 s without a line for a spec of 1.8 s, 64 s at normal priority).
+cores: 167 s without a line for a spec of 1.8 s, 64 s at normal priority). So do the runs of the pre-push hook
+(`testing ci hook install`): a push waits for them, and lowered the gate of a vault got no CPU for as long as the load
+lasted (150.9 s for a gate of 9.6 s under 24 busy editors) and ran into the time limit of its step.
 
 ## Metrics: what the runs cost
 
