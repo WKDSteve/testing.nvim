@@ -91,25 +91,28 @@ local function posix_script(name, spec, log)
     -- `>>` alone is not atomic on every file system (a network or 9p folder mixed two records): a lock folder that
     -- holds the pid of its holder. A stand-in killed while it held the lock (a cancelled run, a terminal buffer
     -- wiped) cannot release it, and a trap does not run on SIGKILL: a waiter takes over a lock whose holder is gone,
-    -- or one that still has no pid after about 0.5 s (the holder died between mkdir and writing it). Given up after
+    -- or one that still has no pid after 25 looks (the holder died between mkdir and writing it). Given up after
     -- about 20 s; only a stand-in whose pid the lock still holds releases it (a lock taken over meanwhile is the
-    -- other's).
+    -- other's). The pid is read with the builtin `read`, not `cat`: a process per look made 50 looks take 2.4 s on
+    -- the macOS runner.
     "got=0; i=0",
+    'pid_of() { p=""; [ -f "$log.lock/pid" ] && read -r p 2>/dev/null < "$log.lock/pid"; }',
     'while [ "$i" -le 2000 ]; do',
     '  if mkdir "$log.lock" 2>/dev/null; then got=1; echo $$ > "$log.lock/pid"; break; fi',
     "  i=$((i+1))",
-    '  p=$(cat "$log.lock/pid" 2>/dev/null)',
-    '  if [ -n "$p" ]; then',
-    '    if ! kill -0 "$p" 2>/dev/null && [ "$(cat "$log.lock/pid" 2>/dev/null)" = "$p" ]; then',
-    '      rm -f "$log.lock/pid"; rmdir "$log.lock" 2>/dev/null; continue',
+    "  pid_of; seen=$p",
+    '  if [ -n "$seen" ]; then',
+    '    if ! kill -0 "$seen" 2>/dev/null; then',
+    '      pid_of; [ "$p" = "$seen" ] && { rm -f "$log.lock/pid"; rmdir "$log.lock" 2>/dev/null; continue; }',
     "    fi",
-    '  elif [ "$i" -gt 50 ]; then',
+    '  elif [ "$i" -gt 25 ]; then',
     '    rmdir "$log.lock" 2>/dev/null && continue',
     "  fi",
     "  sleep 0.01 2>/dev/null || sleep 1",
     "done",
     'printf \'%s\\n\' "$rec" >> "$log"',
-    'if [ "$got" = 1 ] && [ "$(cat "$log.lock/pid" 2>/dev/null)" = "$$" ]; then',
+    "pid_of",
+    'if [ "$got" = 1 ] && [ "$p" = "$$" ]; then',
     '  rm -f "$log.lock/pid"; rmdir "$log.lock" 2>/dev/null',
     "fi",
   }
