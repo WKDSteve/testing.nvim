@@ -89,12 +89,31 @@ end
 ---(read here, before the fetch). nil for an ordinary checkout or when git cannot tell.
 ---@param path string Windows path of the checkout.
 ---@return { src: string, head: string }|nil
+---@return string|nil problem Set when `path` is a linked worktree (its `.git` is a file) that git could not read:
+---taken for an ordinary checkout, the mirror ran git in WSL on that `.git` file and ended INFRA with "gitfile does
+---not point to a valid repository" (2026-11-28, a git that timed out under full load).
 function M.worktree_of(path)
-  local out =
-    M.git(path, { "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "HEAD" })
-  local l = vim.split(out or "", "\n", { plain = true })
-  local gitdir, common, head = l[1], l[2], l[3]
-  if not (gitdir and common and head and head:match("^%x+$")) then
+  local args = { "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir", "HEAD" }
+  local function read()
+    local l = vim.split(M.git(path, args) or "", "\n", { plain = true })
+    if l[1] and l[2] and l[3] and l[3]:match("^%x+$") then
+      return l[1], l[2], l[3]
+    end
+  end
+  local gitdir, common, head = read()
+  local stat = vim.uv.fs_stat(path .. "/.git")
+  local linked = stat ~= nil and stat.type == "file"
+  if not gitdir and linked then
+    gitdir, common, head = read() -- once more: a git that timed out under load
+  end
+  if not gitdir then
+    if linked then
+      return nil,
+        ("%s is a linked worktree, but git could not read it (git rev-parse --git-common-dir HEAD failed or timed out); "):format(
+          path
+        )
+          .. "check it with `git -C <it> status`, or `git worktree repair` from its main checkout"
+    end
     return nil
   end
   local function key(p)
@@ -352,7 +371,11 @@ function M.run(root, argv, deps)
   local repo = vim.fs.basename(root)
   local worktrees = {}
   for name, path in pairs(vim.tbl_extend("force", deps, { [repo] = root })) do
-    worktrees[name] = M.worktree_of(path)
+    local wt, problem = M.worktree_of(path)
+    if problem then
+      return nil, problem
+    end
+    worktrees[name] = wt
   end
   local script = M.script({
     repo = repo,

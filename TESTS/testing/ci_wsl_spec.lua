@@ -252,6 +252,41 @@ return function(H)
     has(got, "head_at 'linked' ", "run: the worktree goes to the mirror through head_at")
     has(got, ("'%s' 9>&- ||"):format(linked_head), "run: ... at its HEAD")
     has(got, "head_of 'lib.nvim'", "run: an ordinary dependency through head_of")
+
+    -- git cannot read a linked worktree (it timed out under load): it was taken for an ordinary checkout, and git in
+    -- WSL on its `.git` file ended the check INFRA with "gitfile does not point to a valid repository"
+    local saved_git = wsl.git
+    local tries = 0
+    wsl.git = function()
+      tries = tries + 1
+      return nil
+    end
+    local wt, problem = wsl.worktree_of(linked)
+    eq(wt, nil, "worktree_of, git fails: no worktree")
+    ok(
+      problem and problem:find("is a linked worktree, but git could not read it", 1, true) ~= nil,
+      "worktree_of, git fails: a linked worktree says so: " .. tostring(problem)
+    )
+    eq(tries, 2, "worktree_of, git fails: git is asked once more")
+    eq(
+      select(2, wsl.worktree_of(main_dir)),
+      nil,
+      "worktree_of, git fails: an ordinary checkout is no problem"
+    )
+    got = nil
+    wsl.run_bash = function(s)
+      got = s
+      return 3, "", "fake"
+    end
+    local doc, why = wsl.run(linked, {}, { ["lib.nvim"] = main_dir })
+    wsl.run_bash = saved
+    wsl.git = saved_git
+    eq(doc, nil, "run, worktree unreadable: no document")
+    ok(
+      why and why:find("linked worktree", 1, true) ~= nil,
+      "run, worktree unreadable: the problem names it: " .. tostring(why)
+    )
+    eq(got, nil, "run, worktree unreadable: WSL is not started")
     vim.fn.delete(base, "rf")
   end
 
