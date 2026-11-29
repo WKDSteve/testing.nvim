@@ -18,6 +18,10 @@ local M = {}
 -- config with 50 plugins took 6 s on Windows)
 M.USER_CALL_TIMEOUT_MS = 30000
 M.USER_BOOT_TIMEOUT_MS = 60000
+-- The RPC limit of a `keys` step without a `timeout` of its own (or the child's own limit, when that is longer): the
+-- feed answers only once the typeahead is empty, so keys that run a command that computes (`:checkhealth`) wait for
+-- it. 21 sheets in 10 repositories ran `:checkhealth` as keys into the default 10 s under load (2026-11-29).
+M.KEYS_TIMEOUT_MS = 60000
 
 -- What answers a prompt, by its name (`testing.rpc.PROMPTS`).
 M.ANSWERS = {
@@ -141,10 +145,13 @@ local function run_step(child, step, ctx)
   if step.keys then
     -- an error the keys caused (`E492: Not an editor command`) fails the step; feed itself never raises
     child.lua("vim.v.errmsg = ''")
-    -- `timeout`: the RPC limit of the keys, as of a `lua` step. The feed returns once the typeahead is empty, so keys
-    -- that run a command that computes (`:checkhealth`) answer only when it is done: under load that was past the
-    -- default 10 s (cmdlog.nvim, 2026-11-29: `RPC call nvim_feedkeys timed out after 10000 ms`)
-    child.feed(step.keys, step.timeout and { timeout = step.timeout } or nil)
+    -- `timeout`: the RPC limit of the keys, as of a `lua` step; without one `M.KEYS_TIMEOUT_MS`. The feed returns once
+    -- the typeahead is empty, so keys that run a command that computes (`:checkhealth`) answer only when it is done:
+    -- under load that was past the default 10 s (cmdlog.nvim, 2026-11-29: `RPC call nvim_feedkeys timed out after
+    -- 10000 ms`)
+    child.feed(step.keys, {
+      timeout = step.timeout or math.max(M.KEYS_TIMEOUT_MS, child.call_timeout_ms or 0),
+    })
     local msg = child.lua_get("vim.v.errmsg")
     if msg ~= nil and msg ~= "" and not step.ignore_errmsg then
       return "the keys caused an error: " .. msg

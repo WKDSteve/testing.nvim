@@ -54,22 +54,33 @@ return function(H)
 
   -- 4. keys that run a command that computes (`:checkhealth`): the feed answers once the typeahead is empty, so they
   -- ran into the RPC limit under load (cmdlog.nvim, 2026-11-29: `RPC call nvim_feedkeys timed out after 10000 ms`);
-  -- a keys step takes `timeout` like a lua step ------------------------------------------------------------------------
+  -- a keys step has a limit of its own (`KEYS_TIMEOUT_MS`, 60 s: 21 sheets in 10 repositories ran `:checkhealth` as
+  -- keys) and takes `timeout` like a lua step ---------------------------------------------------------------------------
+  local driver = require("testing.sheet.driver_rpc")
   local define = { lua = "function _G.busy() " .. BUSY .. "; vim.g.done = 1 end" }
+  res = run({ define, { keys = ":lua _G.busy()<CR>" }, { expect = "vim.g.done == 1" } })
+  eq(
+    res.status,
+    "pass",
+    "keys outlive the RPC limit of the child without a timeout: " .. vim.inspect(res.failures)
+  )
+  local saved_keys = driver.KEYS_TIMEOUT_MS
+  driver.KEYS_TIMEOUT_MS = 300
   eq(
     run({ define, { keys = ":lua _G.busy()<CR>" } }).status,
     "fail",
-    "keys past the RPC limit fail"
+    "keys past their own limit fail"
   )
   res = run({
     define,
     { keys = ":lua _G.busy()<CR>", timeout = 5000 },
     { expect = "vim.g.done == 1" },
   })
+  driver.KEYS_TIMEOUT_MS = saved_keys
   eq(
     res.status,
     "pass",
-    "keys with timeout = 5000 outlive the RPC limit: " .. vim.inspect(res.failures)
+    "keys with timeout = 5000 outlive that limit: " .. vim.inspect(res.failures)
   )
   ok(
     sheet.validate({ id = "a", title = "T", steps = { { lua = "x()", timeout = 100 } } }) ~= nil,
