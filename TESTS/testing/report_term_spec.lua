@@ -222,6 +222,54 @@ return function(H)
     "output is valid UTF-8 for the editor"
   )
 
+  -- a red sheet: the job log of a hosted run showed only `error: ...ner/work/x/x/TESTS/sheets_spec.lua:17: test
+  -- sheet sandbox...`, its step and reason (at the end of the long first line) were cut off
+  do
+    local r = result.new({ id = "2026-11-29T10:00:00Z-0001", nvim = "0.12.0", os = "linux" })
+    local msg = "...ner/work/sandbox.nvim/sandbox.nvim/TESTS/sheets_spec.lua:17: test sheet sandbox.real-exec failed:"
+      .. " 160x40 step 10, container exec /tmp sbx-web bash -lc true: still false after 2000 ms\nsecond line"
+    F.add(r, {
+      file = "TESTS/sheets_spec.lua",
+      name = "sheet:sandbox.real-exec",
+      status = "error",
+      error = { message = msg, traceback = msg .. "\nstack traceback:\n\t[C]: in function 'error'" },
+    })
+    F.add(r, {
+      file = "TESTS/sheets_spec.lua",
+      name = "sheet:hangs",
+      status = "timeout",
+      error = {
+        message = "case exceeded 5000 ms while " .. ("waiting for the step of a long sheet "):rep(
+          4
+        ) .. "END",
+      },
+    })
+    local out = term.render(r, { width = 100 })
+    local text = table.concat(out, "\n")
+    ok(
+      text:find("still false after 2000 ms", 1, true) ~= nil,
+      "red sheet: the reason at the end is shown"
+    )
+    ok(text:find("160x40 step 10", 1, true) ~= nil, "red sheet: size and step are shown")
+    ok(text:find("sheet sandbox.real-exec", 1, true) ~= nil, "red sheet: the sheet id is shown")
+    ok(
+      text:find(".../sheets_spec.lua:17:", 1, true) ~= nil,
+      "red sheet: the long path keeps its file name"
+    )
+    ok(
+      text:find("ner/work", 1, true) == nil,
+      "red sheet: the folders of the long path are left out"
+    )
+    ok(
+      text:find("second line", 1, true) ~= nil,
+      "red sheet: a further line of the message is still shown"
+    )
+    ok(text:find("END", 1, true) ~= nil, "timeout: a long message is folded, not cut")
+    for _, l in ipairs(out) do
+      ok(width.display_width(l) <= 100, "red sheet: no line wider than the width: " .. l)
+    end
+  end
+
   -- workflow commands: this reporter indents every detail line, and the runner of GitHub Actions trims a line before it
   -- looks for `::`, so every text that can start a line is defused: a message, an error, a traceback, a diff context
   -- line, a plain expected value, a skip reason, a process command line, a guard message ---------------------------

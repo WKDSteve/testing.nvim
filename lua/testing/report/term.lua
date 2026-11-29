@@ -130,6 +130,44 @@ local function emit(lines, indent, text, width, first_prefix, max_lines)
   end
 end
 
+---An error message with its label, the first line folded over several lines instead of cut at the width: the cause
+---of a red sheet (`<id> failed: 160x40 step 10, ...: still false after 2000 ms`) sits at the end of a long line, and
+---a job log that showed only its start hid it. A long path in front of the message (a Lua error position,
+---`...ner/work/x/x/TESTS/sheets_spec.lua:17: `) keeps its file name and loses its folders. Further lines are cut
+---as before.
+---@param lines string[]
+---@param indent integer
+---@param label string `error: `, `timeout: `, ...
+---@param message string
+---@param width integer
+local function emit_error(lines, indent, label, message, width)
+  local W = require("lib.lua.strings.width")
+  local first, rest = message:match("^([^\r\n]*)\r?\n?(.*)$")
+  first = util.clean((first:gsub("\t", "\\t")), { c1 = true, bidi = true })
+  local where, tail = first:match("^(%S+:%d+:) (.*)$")
+  if where and #where > 40 then
+    first = ".../" .. (where:match("([^/\\]+:%d+:)$") or where) .. " " .. tail
+  end
+  first = label .. first
+  local pad = (" "):rep(indent)
+  local cols = math.max(20, width - indent)
+  local fold = 0
+  while W.display_width(first) > cols and fold < 8 do
+    local head = W.truncate(first, cols)
+    local space = head:match("^.*() ")
+    if space and space > #head / 2 then
+      head = head:sub(1, space - 1)
+    end
+    lines[#lines + 1] = pad .. head
+    first = "  " .. (first:sub(#head + 1):gsub("^%s+", ""))
+    fold = fold + 1
+  end
+  lines[#lines + 1] = pad .. fit(first, cols)
+  if rest ~= "" then
+    emit(lines, indent, rest, width)
+  end
+end
+
 -- =========================================================
 -- Diff
 -- =========================================================
@@ -302,10 +340,16 @@ local function case_details(c, indent, lines, o, paint)
     emit(lines, indent, "unexpectedly passed (expected failure)", width)
   end
   if c.status == "timeout" or c.status == "crash" then
-    emit(lines, indent, c.status .. (c.error and (": " .. (c.error.message or "")) or ""), width)
+    emit_error(
+      lines,
+      indent,
+      c.status .. (c.error and ": " or ""),
+      c.error and (c.error.message or "") or "",
+      width
+    )
   end
   if c.status == "error" and c.error then
-    emit(lines, indent, "error: " .. tostring(c.error.message), width)
+    emit_error(lines, indent, "error: ", tostring(c.error.message), width)
     local trace = c.error.traceback
     if type(trace) == "string" and trace ~= "" then
       -- a Lua traceback starts with the message already printed above
