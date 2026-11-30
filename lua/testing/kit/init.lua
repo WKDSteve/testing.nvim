@@ -117,6 +117,16 @@ function M.check(value, msg)
   return true
 end
 
+-- ── the building blocks (one file each below lua/testing/kit/, loaded on first use) ──
+
+---B1: a temporary folder with files from a table, its real path with `/`, removed when the case ends.
+---`tree` maps a relative path to a string, a list of lines, or (a path ending in `/`) an empty folder.
+---@param tree? table<string, string|string[]|true>
+---@return string dir
+function M.tmpdir(tree)
+  return require("testing.kit.tmpdir")(tree)
+end
+
 ---A failed check of a building block (see `check`).
 ---@param msg string
 ---@return boolean ok always false

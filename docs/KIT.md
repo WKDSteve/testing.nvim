@@ -44,6 +44,33 @@ kit.defer(function()
 end)
 ```
 
+## Building blocks
+
+### `kit.tmpdir(tree?)`: a fixture folder from a table
+
+A temporary folder with files, its real path with `/` (the same form on every system), removed when the case ends.
+`tree` maps a path relative to the folder to its content:
+
+| Content | Becomes |
+|---|---|
+| a string | the file, written as it is (bytes, no newline added) |
+| a list of lines | the file, each line ending with a newline (as `writefile` writes it); `{}` is an empty file |
+| any value, for a path ending in `/` | an empty folder |
+
+Folders on the way are made. A path that leaves the folder (`..`, absolute, a drive, `\`, an empty or `.` segment) is
+refused, and nothing is made then; so is a call with no case of the runner and no `kit.scope` around it.
+
+```lua
+-- before: a history file for one case, removed only if the spec remembers to
+local histfile = vim.fn.tempname() .. "-cmdlog-hist"
+vim.fn.writefile({ "2026-08-24|git status", "2026-08-24|ls -la" }, histfile)
+config.options.shell_history_path = histfile
+
+-- after
+local dir = kit.tmpdir({ hist = { "2026-08-24|git status", "2026-08-24|ls -la" } })
+config.options.shell_history_path = dir .. "/hist"
+```
+
 ## Notes
 
 - The case belongs to the runner context that runs spec bodies (`testing.run.inproc`, also in a child editor of an
