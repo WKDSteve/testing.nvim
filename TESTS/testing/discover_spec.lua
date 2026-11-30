@@ -256,10 +256,15 @@ return function(H)
   -- the same file without any harness.lua above it stays unknown
   local no_harness = project()
   roots[#roots + 1] = no_harness
-  write(no_harness .. "/TESTS/p1_spec.lua", 'return function(H)\n  H.match("a", "a", "x")\nend\n')
+  write(
+    no_harness .. "/TESTS/p1_spec.lua",
+    'return function(H)\n  H.frobnicate("a", "a", "x")\nend\n'
+  )
+  write(no_harness .. "/TESTS/p2_spec.lua", 'return function(H)\n  H.match("a", "a", "x")\nend\n')
   found = discover.discover(no_harness)
   eq(found.files[1].dialect, "unknown", "without a harness.lua the foreign helper is unknown")
   eq(found.files[1].harness, nil, "and no harness is named")
+  eq(found.files[2].dialect, "a", "a shared check word without a harness.lua: the shim has it")
 
   -- ------------------------------------------------------------------ the project's own runner
   local runner = project()

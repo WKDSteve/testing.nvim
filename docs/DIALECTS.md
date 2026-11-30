@@ -133,9 +133,9 @@ it, in a `describe` body as in an `it`.
 
 | Dialect | Spec shape | Cases per file | Used by | `H` / globals provided |
 | --- | --- | --- | --- | --- |
-| `a` | `return function(H) ... end` | 1 | lib.nvim and its siblings | `eq`, `ok`, `tmpfile`, `read_lines`, `with_patched`, `with_stdpath_config` |
+| `a` | `return function(H) ... end` | 1 | lib.nvim and its siblings, a new repository (`testing init`) | `eq`, `ok`, `tmpfile`, `read_lines`, `with_patched`, `with_stdpath_config` |
 | `b` | `return function(H) ... end` | 1 | markdown.nvim, diff.nvim | `eq`, `ok`, `scratch(ft)`, `tmproot`, `tmpdir()`, `canonical`, `write_file` |
-| `c` | `return function(H) ... end` | 1 | images.nvim | `eq`, `ok`, `falsy`, `contains`, `scratch(lines, ft)`, `tmpdir(fn)`, `write` |
+| `c` | `return function(H) ... end` | 1 | images.nvim | `eq`, `ok`, `scratch(lines, ft)`, `tmpdir(fn)`, `write` |
 | `d` | `local t = require("harness")`, `function M.run()`, `return M` | 1 | spotlight.nvim | the plugin's own `harness` module, wrapped; its `t.ok`/`t.failures` counters become assertions |
 | `h` | `return function(H) ... end` on the project's own `TESTS/harness.lua` | 1 | repositories with helpers of their own | every function of the project's harness, wrapped |
 | `script` | a self-running file: own counters, `print("[FAIL] ...")`, ends with `os.exit(n)` | 1 | pickers.nvim, cmdlog.nvim, filetree.nvim | nothing is provided: the file is started as a program in a child editor of its own |
@@ -143,6 +143,22 @@ it, in a `describe` body as in an `it`.
 
 `a`, `b` and `c` share the semantics of `H.eq` and `H.ok`: a file that only uses those two is `a`.
 Reading an `H` key that does not exist answers `nil` (feature detection must not raise).
+
+**The check words.** `a`, `b` and `c` all have `H.ask` and five check words, with the meaning the fleet's own harnesses
+give them; they decide no dialect (a file with only `eq`, `ok`, `ask` and these is `a`):
+
+| Word | Holds when | Kernel |
+|---|---|---|
+| `falsy(v, msg)` | `v` is `nil` or `false` | `a.not_ok` |
+| `contains(haystack, needle, msg)` | `haystack` is a string holding `needle` (plain text) | `a.has` |
+| `excludes(haystack, needle, msg)` | `haystack` does not hold `needle` (plain text); a haystack that is no string holds | `a.lacks` |
+| `match(s, pattern, msg)` | `s` is a string matching the Lua `pattern` | `a.matches` |
+| `eq_list(actual, expected, msg)` | two lists of the same length whose elements are `==` in order (shallow) | `a.eq_list` |
+
+A project with a `TESTS/harness.lua` keeps a file that uses `excludes`, `match` or `eq_list` on its own harness
+(dialect `h`), whether it defines them or not: their meaning cannot be read from a signature, and before the shims had
+them such a file was foreign to every shim and ran on the project's harness. `falsy` and `contains` are judged as
+before (`c`'s signature, now in all three shims).
 
 The sniffer answers `h` in one situation only: a `return function(H)` spec whose `H` keys no fixed shim
 provides (or provides with different semantics, e.g. a deep-equal `H.eq`), in a project that has a

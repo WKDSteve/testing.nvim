@@ -235,6 +235,8 @@ local SCOPED = {
   "not_nil",
   "matches",
   "has",
+  "lacks",
+  "eq_list",
   "error",
   "no_error",
   "ask",
@@ -501,6 +503,66 @@ function M.new(opts)
       M.inspect(needle),
       M.inspect(haystack)
     )
+  end
+
+  ---A plain substring is NOT there. A haystack that is no string holds (it holds no text): the meaning of the fleet's
+  ---`H.excludes`, which the fixed shims offer under that name.
+  function a.lacks(haystack, needle, msg)
+    local file, line = locate()
+    if type(haystack) == "string" and haystack:find(tostring(needle), 1, true) then
+      return fail(
+        file,
+        line,
+        "lacks",
+        msg,
+        "expected a string without %s, got %s",
+        M.inspect(needle),
+        M.inspect(haystack)
+      )
+    end
+    return pass(file, line, "lacks", msg)
+  end
+
+  ---Two lists of the same length whose elements are `==` in order (shallow: a table element compares by identity):
+  ---the meaning of the fleet's `H.eq_list`, which the fixed shims offer under that name.
+  function a.eq_list(actual, expected, msg)
+    local file, line = locate()
+    if type(actual) ~= "table" or type(expected) ~= "table" then
+      return fail(
+        file,
+        line,
+        "eq_list",
+        msg,
+        "expected a list %s, got %s",
+        M.inspect(expected),
+        M.inspect(actual)
+      )
+    end
+    if #actual ~= #expected then
+      return fail(
+        file,
+        line,
+        "eq_list",
+        msg,
+        "expected %s, got %s",
+        ("%d element(s) %s"):format(#expected, M.inspect(expected)),
+        ("%d %s"):format(#actual, M.inspect(actual))
+      )
+    end
+    for i = 1, #expected do
+      if actual[i] ~= expected[i] then
+        return fail(
+          file,
+          line,
+          "eq_list",
+          msg,
+          "expected %s, got %s",
+          ("[%d] = %s"):format(i, M.inspect(expected[i])),
+          M.inspect(actual[i])
+        )
+      end
+    end
+    return pass(file, line, "eq_list", msg)
   end
 
   ---Leave the question: restore the outer one of this thread and hand the results of `pcall` on.

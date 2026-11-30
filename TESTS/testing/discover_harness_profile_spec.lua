@@ -135,6 +135,27 @@ return function(H)
     "scratch(lines, ft) is not b's scratch(ft)"
   )
   eq(profile_mod.verdict(p, "b", { "tmpdir" }), "differs", "tmpdir(fn) is not b's tmpdir()")
+  -- the shared check words: falsy/contains are judged like c's in every shim (a file with only them is sniffed a)
+  eq(
+    profile_mod.verdict(p, "a", { "falsy", "contains" }),
+    "equivalent",
+    "falsy/contains with c's signature hold for a too"
+  )
+  -- excludes/match/eq_list are judged by meaning, which the scanner cannot read: a project's own one runs on h
+  local OWN = C:gsub("return H$", "")
+    .. "function H.excludes(haystack, needle, msg)\nend\nfunction H.eq_list(a, b, msg)\nend\nreturn H"
+  local po = profile_mod.profile(OWN)
+  for _, d in ipairs({ "a", "b", "c" }) do
+    local v, why = profile_mod.verdict(po, d, { "eq_list" })
+    eq(v, "differs", d .. ": a project's own eq_list keeps the file on its harness")
+    H.has(why, "`eq_list` of a project harness is not judged")
+  end
+  eq(profile_mod.verdict(po, "a", { "excludes" }), "differs", "the same for excludes")
+  eq(
+    profile_mod.verdict(po, "a", { "match" }),
+    "differs",
+    "match too, also when the scanner does not see it in the harness (one table literal)"
+  )
 
   local FILEOPS =
     B:gsub("function H.write_file%(path, lines%)", "function H.write_file(path, content)")

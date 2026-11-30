@@ -238,6 +238,8 @@
 ---@field not_nil fun(value: any, msg?: string): boolean
 ---@field matches fun(str: any, pattern: string, msg?: string): boolean Lua pattern match on a string.
 ---@field has fun(haystack: any, needle: string, msg?: string): boolean Plain substring.
+---@field lacks fun(haystack: any, needle: string, msg?: string): boolean Plain substring NOT there; a haystack that is no string holds.
+---@field eq_list fun(actual: any, expected: any, msg?: string): boolean Same length, elements `==` in order (shallow).
 ---@field error fun(fn: function, pattern?: string, msg?: string): boolean `fn` must throw; optional pattern on the message.
 ---@field no_error fun(fn: function, msg?: string): boolean, any `fn` must not throw; also returns its first result.
 ---@field fail fun(msg: string): boolean An explicit, unconditional failure.

@@ -26,8 +26,12 @@ function M.new(a)
   H.eq = a.eq
   H.ok = a.ok
   H.ask = a.ask
+  -- the check words every fixed shim offers alike (the fleet's names; testing.discover.sniff counts them as shared)
   H.falsy = a.not_ok
   H.contains = a.has
+  H.excludes = a.lacks
+  H.match = a.matches
+  H.eq_list = a.eq_list
 
   ---Fresh scratch buffer, made current, with optional lines and filetype.
   ---@param lines? string[]

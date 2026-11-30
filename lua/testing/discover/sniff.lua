@@ -7,8 +7,8 @@
 ---            with_stdpath_config (lib.nvim, documentation, runtime-analysis)
 ---   b        `return function(H)` using scratch / tmproot / tmpdir() / canonical / write_file
 ---            (markdown.nvim, diff.nvim)
----   c        `return function(H)` using falsy / contains / write / tmpdir(fn) / scratch(lines, ft)
----            (images.nvim)
+---   c        `return function(H)` using write / tmpdir(fn) / scratch(lines, ft) (images.nvim)
+---   (the check words falsy / contains / excludes / match / eq_list are in all three shims and decide nothing)
 ---   d        `local t = require("harness")` and `function M.run()`, `t.ok(name, cond, msg)`
 ---            (spotlight.nvim)
 ---   busted   top-level `describe(` / `it(` (plenary.busted of dap, sandbox, github_stats, ...)
@@ -22,7 +22,7 @@
 ---   * conflicting evidence (busted and `return function(H)`, helpers of b and c at once) -> `unknown`; except a
 ---     `describe`/`it` the harness file declares itself (`local function describe`, `local it = ...`), which is its own
 ---     helper, not busted (text based and scope-blind: globals and parameters are not recognised);
----   * a file that only uses `H.eq` / `H.ok` is `a`: those two behave the same in a, b and c;
+---   * a file that only uses `H.eq` / `H.ok` (and the shared check words) is `a`: they behave the same in a, b and c;
 ---   * a file that uses a key that only b or c have is NEVER `a`: helpers with several call forms
 ---     (`scratch`, `tmpdir`) are decided by the form of each call (`scratch()`, `scratch("lua")`,
 ---     `scratch({..})`, `scratch("lua", {..})`); a form that no fixed shim implements (the project's own
@@ -51,13 +51,23 @@ for _, d in ipairs(M.DIALECTS) do
   DIALECT_SET[d] = true
 end
 
+---The check words every fixed shim offers alike, with the meaning the fleet gives them (`falsy`, `contains`,
+---`excludes` plain, `match` a Lua pattern, `eq_list` shallow): shared like `eq`/`ok`, they decide no dialect.
+---@type string[]
+M.SHARED_WORDS = { "falsy", "contains", "excludes", "match", "eq_list" }
+
 ---`H` keys per dialect (what the shims in `testing.dialect.harness_*` provide).
 ---@type table<string, string[]>
 M.H_KEYS = {
   a = { "eq", "ok", "ask", "tmpfile", "read_lines", "with_patched", "with_stdpath_config" },
   b = { "eq", "ok", "ask", "scratch", "tmproot", "tmpdir", "canonical", "write_file" },
-  c = { "eq", "ok", "ask", "falsy", "contains", "scratch", "tmpdir", "write" },
+  c = { "eq", "ok", "ask", "scratch", "tmpdir", "write" },
 }
+for _, keys in pairs(M.H_KEYS) do
+  for _, word in ipairs(M.SHARED_WORDS) do
+    keys[#keys + 1] = word
+  end
+end
 
 ---@param list string[]
 ---@return table<string, boolean>

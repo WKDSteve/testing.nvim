@@ -108,11 +108,30 @@ return function(H)
     },
     {
       "c: the explicit question next to a key of c",
-      'return function(H)\n  H.ask(function() H.falsy(nil, "x") end)\nend\n',
+      'return function(H)\n  H.ask(function() H.write("p", "c") end)\nend\n',
       "c",
     },
-    { "c: falsy", 'return function(H)\n  H.falsy(nil, "x")\nend\n', "c" },
-    { "c: contains", 'return function(H)\n  H.contains("abc", "b", "x")\nend\n', "c" },
+    -- the check words are in every fixed shim alike: they decide no dialect (only eq/ok/ask and them: a)
+    { "shared: falsy", 'return function(H)\n  H.falsy(nil, "x")\nend\n', "a" },
+    { "shared: contains", 'return function(H)\n  H.contains("abc", "b", "x")\nend\n', "a" },
+    { "shared: excludes", 'return function(H)\n  H.excludes("abc", "z", "x")\nend\n', "a" },
+    { "shared: match", 'return function(H)\n  H.match("abc", "^a", "x")\nend\n', "a" },
+    { "shared: eq_list", 'return function(H)\n  H.eq_list({ 1 }, { 1 }, "x")\nend\n', "a" },
+    {
+      "shared next to a key of a",
+      'return function(H)\n  H.tmpfile()\n  H.falsy(1, "x")\nend\n',
+      "a",
+    },
+    {
+      "shared next to a key of b",
+      'return function(H)\n  H.scratch("lua")\n  H.contains("a", "a", "x")\nend\n',
+      "b",
+    },
+    {
+      "shared next to a key of c",
+      'return function(H)\n  H.write("p", "c")\n  H.eq_list({}, {}, "x")\nend\n',
+      "c",
+    },
     { "c: scratch(lines, ft)", 'return function(H)\n  H.scratch({ "a" }, "lua")\nend\n', "c" },
     { "c: tmpdir(fn)", 'return function(H)\n  H.tmpdir(function(d) H.ok(d, "x") end)\nend\n', "c" },
     { "c: write", 'return function(H)\n  H.write("p", "c")\nend\n', "c" },
@@ -151,18 +170,18 @@ return function(H)
   eq(unknown.dialect, "unknown", "nothing matches: unknown")
   has(unknown.reason, "no known signature", "with the reason")
 
-  unknown = sniff.sniff('return function(H)\n  H.match("a", "a", "x")\nend\n')
+  unknown = sniff.sniff('return function(H)\n  H.frobnicate("a", "a", "x")\nend\n')
   eq(unknown.dialect, "unknown", "a helper no fixed harness has: unknown")
-  eq(unknown.foreign_keys, { "match" }, "the foreign keys are listed")
+  eq(unknown.foreign_keys, { "frobnicate" }, "the foreign keys are listed")
   eq(unknown.h_style, true, "and flagged as an H-style spec (a project harness can run it)")
-  has(unknown.reason, "H.match", "the reason names the key")
+  has(unknown.reason, "H.frobnicate", "the reason names the key")
 
-  unknown = sniff.sniff('return function(H)\n  H.tmpfile()\n  H.falsy(1, "x")\nend\n')
+  unknown = sniff.sniff('return function(H)\n  H.tmpfile()\n  H.write("p", "c")\nend\n')
   eq(unknown.dialect, "unknown", "helpers of a and c mixed: unknown")
   has(unknown.reason, "mixed", "the reason says mixed")
   eq(unknown.h_style, true, "mixed helpers are H-style too")
 
-  unknown = sniff.sniff('return function(H)\n  H.tmpdir()\n  H.contains("a", "a", "x")\nend\n')
+  unknown = sniff.sniff('return function(H)\n  H.tmpdir()\n  H.write("p", "c")\nend\n')
   eq(unknown.dialect, "unknown", "helpers of b and c mixed: unknown")
 
   unknown =

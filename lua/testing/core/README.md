@@ -108,6 +108,8 @@ end)
 | `eq`, `same`, `deep_eq` | equality (kind `eq` / `same`) |
 | `ok`, `not_ok`, `is_nil`, `not_nil` | truthiness / nil checks |
 | `matches(str, pattern)`, `has(haystack, needle)` | Lua pattern / plain substring |
+| `lacks(haystack, needle)` | plain substring NOT there; a haystack that is no string holds (the fleet's `H.excludes`) |
+| `eq_list(actual, expected)` | same length, elements `==` in order, shallow (the fleet's `H.eq_list`) |
 | `error(fn, pattern?)`, `no_error(fn)` | `fn` must / must not throw (`no_error` also returns its result); a failed check inside counts as a throw |
 | `ask(fn, ...)` | not an assertion: `pcall` that lets a failed check inside raise (the explicit "does this fail?") |
 | `fail(msg)` | an explicit failure |

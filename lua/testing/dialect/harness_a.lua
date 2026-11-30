@@ -38,6 +38,12 @@ function M.new(a)
   H.ok = a.ok
   -- the explicit question "does this check fail?": `local ok, err = H.ask(function() H.eq(1, 2) end)`
   H.ask = a.ask
+  -- the check words every fixed shim offers alike (the fleet's names; testing.discover.sniff counts them as shared)
+  H.falsy = a.not_ok
+  H.contains = a.has
+  H.excludes = a.lacks
+  H.match = a.matches
+  H.eq_list = a.eq_list
 
   ---Fresh temp file path (not created on disk).
   ---@param suffix? string

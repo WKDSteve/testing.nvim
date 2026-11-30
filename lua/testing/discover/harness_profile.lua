@@ -36,6 +36,8 @@ local M = {}
 M.REFERENCE = {
   a = {
     ask = { "fn", "..." },
+    falsy = { "v", "msg" },
+    contains = { "haystack", "needle", "msg" },
     tmpfile = { "suffix" },
     read_lines = { "path" },
     with_patched = { "target", "key", "value", "fn" },
@@ -43,6 +45,8 @@ M.REFERENCE = {
   },
   b = {
     ask = { "fn", "..." },
+    falsy = { "v", "msg" },
+    contains = { "haystack", "needle", "msg" },
     scratch = { "ft" },
     tmproot = { "name" },
     tmpdir = {},
@@ -58,6 +62,14 @@ M.REFERENCE = {
     write = { "path", "content" },
   },
 }
+
+---Check words the shims offer alike that the scanner cannot judge by their parameter names alone (a project's
+---`eq_list` may compare deeply, its `match` use another pattern language), nor always find (a harness that is one
+---table literal): a project that has a harness keeps such a file on it, whether the scanner sees the word there or
+---not. Only a project without a harness gets the shim's. ("In doubt, `h`": before the shims had them, these words made
+---a file foreign, and a project harness ran it.)
+---@type table<string, boolean>
+M.OWN_MEANING = { excludes = true, match = true, eq_list = true }
 
 ---@class Testing.HarnessProfile.Func
 ---@field params string[] Declared parameter names (`...` kept as `...`).
@@ -156,6 +168,12 @@ function M.verdict(profile, dialect, keys, escapes)
   end
   for _, key in ipairs(keys) do
     local fn = profile.funcs[key]
+    if M.OWN_MEANING[key] then
+      return "differs",
+        ("`%s` of a project harness is not judged (its meaning is not readable): the project's harness runs it"):format(
+          key
+        )
+    end
     if not fn then
       return "missing", ("the project harness defines no `%s` (the shim does)"):format(key)
     end
