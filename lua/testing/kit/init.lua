@@ -152,6 +152,13 @@ function M.module(name, fake)
   return require("testing.kit.patch").module(name, fake)
 end
 
+---B3: the messages of `vim.notify` in a list (`{ msg, level, opts }`) until the case ends, with `:has(text, level?)`,
+---`:texts()` and `:clear()`. The messages are kept, not shown.
+---@return Testing.Kit.Notifications
+function M.notifications()
+  return require("testing.kit.notifications")()
+end
+
 ---A failed check of a building block (see `check`).
 ---@param msg string
 ---@return boolean ok always false

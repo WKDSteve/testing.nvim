@@ -118,6 +118,39 @@ end
 kit.env({ HOME = empty_home, USERPROFILE = empty_home, APPDATA = empty_home, XDG_DATA_HOME = empty_home })
 ```
 
+### `kit.notifications()`: the messages of `vim.notify`
+
+Replaces `vim.notify` until the case (or the `kit.scope`) ends and returns a list that keeps each message as
+`{ msg = ..., level = ..., opts = ... }`, in order; the messages are kept, not shown. The list is a plain list (compare
+it with `eq`), and it has methods:
+
+| Method | Does |
+|---|---|
+| `list:has(text, level?)` | is there a message that contains `text` (plain, not a pattern), at `level` when one is given (a number of `vim.log.levels`, or its name: `"WARN"`, `"warn"`)? |
+| `list:texts()` | the messages as text, in order |
+| `list:clear()` | forget the messages so far; the list goes on |
+
+A capture inside a capture gets the messages until its own case or scope ends; then the outer one gets them again.
+`vim.notify_once` goes through `vim.notify` the first time for each message, so it is captured then; `:echo` and
+`nvim_echo` are other channels and are not captured.
+
+```lua
+-- before: vim.notify stays replaced if anything between the two assignments raises
+local warned = {}
+local orig_notify = vim.notify
+vim.notify = function(msg, level)
+  warned[#warned + 1] = { msg = msg, level = level }
+end
+-- ...
+H.eq(#warned, 4, "each bad-typed numeric option warns exactly once")
+vim.notify = orig_notify
+
+-- after
+local warned = kit.notifications()
+-- ...
+H.eq(#warned, 4, "each bad-typed numeric option warns exactly once")
+```
+
 ## Notes
 
 - The case belongs to the runner context that runs spec bodies (`testing.run.inproc`, also in a child editor of an
