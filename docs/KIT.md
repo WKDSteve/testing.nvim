@@ -16,7 +16,9 @@ local kit = require("testing.kit")
 
 1. **What a block replaces or creates, it undoes when the case ends**, whatever the outcome (passed, failed,
    raised), newest first. The case is the one the runner has open: the `it` of a busted spec, the whole file of a
-   harness (`return function(H)`) or script spec. Inside `kit.scope(fn)` it is undone when `fn` returns or raises.
+   harness spec (`return function(H)`). Inside `kit.scope(fn)` it is undone when `fn` returns or raises. A script
+   spec (dialect `script`) runs as an editor of its own (`nvim -l`), without a case of the runner: there the blocks
+   need a `kit.scope(fn)` around them, and `kit.defer` outside one says so.
 2. **A block that checks something books the check in the case the runner has open**, with the line of the spec that
    called the block as its place, under every dialect (the project's own `harness.lua` too). Without a runner (a file
    started with `nvim -l`) a failed check raises `FAIL <msg>`.

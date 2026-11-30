@@ -6,8 +6,9 @@
 --- block (docs/KIT.md):
 ---
 --- 1. **What a block replaces or creates, it undoes when the case ends**, whatever the outcome, newest first:
----    `kit.defer(fn)`. The case is the one the runner has open (busted: the `it`; a harness or a script file: the
----    file), or the innermost `kit.scope(fn)` around the call, which undoes it when `fn` returns or raises.
+---    `kit.defer(fn)`. The case is the one the runner has open (busted: the `it`; a harness file: the file), or the
+---    innermost `kit.scope(fn)` around the call, which undoes it when `fn` returns or raises. A script spec runs as
+---    an editor of its own (`nvim -l`) without a case of the runner: it needs a `kit.scope(fn)`.
 --- 2. **A block that checks something books the check in the case the runner has open** (`kit.check`, `kit.fail`),
 ---    with the line of the spec that called the block as its place, under every dialect, the project's own
 ---    `harness.lua` too. Without a runner (a file started with `nvim -l`) a failed check raises `FAIL <msg>`.
