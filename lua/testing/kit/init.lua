@@ -112,7 +112,7 @@ function M.check(value, msg)
     return a.ok(value, msg)
   end
   if not value then
-    error("FAIL " .. tostring(msg), 2)
+    error("FAIL " .. tostring(msg), 0)
   end
   return true
 end
@@ -176,7 +176,7 @@ function M.fail(msg)
   if a then
     return a.fail(msg)
   end
-  error("FAIL " .. tostring(msg), 2)
+  error("FAIL " .. tostring(msg), 0)
 end
 
 return M
