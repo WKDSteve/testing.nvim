@@ -1,4 +1,7 @@
 ---@module 'testing.kit.patch'
+-- `kit.env` reads a variable by its computed name only to put the outer value back: what a spec sees is the value it
+-- set itself, never the outer one (docs/CACHE.md, "@cache-allow env").
+-- @cache-allow env
 ---@brief B2: replace a field, environment variables or a module until the case ends (docs/KIT.md).
 ---Each function checks that something will undo it before it changes anything, and books the undo first.
 
