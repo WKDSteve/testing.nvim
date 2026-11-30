@@ -1,0 +1,130 @@
+---@module 'testing.kit'
+---@brief Optional building blocks for specs: what a block replaces or creates is undone when the case ends.
+---@description
+--- `testing.kit` is the ground the building blocks of specs stand on (a fixture folder, a stand-in for a field, the
+--- messages of `vim.notify`, ...): **optional**, a spec that does not use them is unchanged. Two rules hold for every
+--- block (docs/KIT.md):
+---
+--- 1. **What a block replaces or creates, it undoes when the case ends**, whatever the outcome, newest first:
+---    `kit.defer(fn)`. The case is the one the runner has open (busted: the `it`; a harness or a script file: the
+---    file), or the innermost `kit.scope(fn)` around the call, which undoes it when `fn` returns or raises.
+--- 2. **A block that checks something books the check in the case the runner has open** (`kit.check`, `kit.fail`),
+---    with the line of the spec that called the block as its place, under every dialect, the project's own
+---    `harness.lua` too. Without a runner (a file started with `nvim -l`) a failed check raises `FAIL <msg>`.
+---
+--- ```lua
+--- local kit = require("testing.kit")
+--- local orig = vim.o.columns
+--- vim.o.columns = 40
+--- kit.defer(function() vim.o.columns = orig end)   -- back when the case ends, also after a failed check
+--- ```
+
+local M = {}
+
+---Cleanup lists of the open `kit.scope` calls, innermost last.
+---@type function[][]
+local SCOPES = {}
+
+---The runner context whose case the blocks act on, when it has one open.
+---@return Testing.Assert.Context|nil
+local function host()
+  local a = require("testing.core.assert").host()
+  if a and a.current() then
+    return a
+  end
+  return nil
+end
+
+---Is there a case or a scope to undo things in? (A block may check before it changes anything.)
+---@return boolean
+function M.active()
+  return SCOPES[#SCOPES] ~= nil or host() ~= nil
+end
+
+---Undo `fn` when the case (or the innermost `kit.scope`) ends, whatever its outcome; newest first.
+---@param fn fun()
+function M.defer(fn)
+  if type(fn) ~= "function" then
+    error("testing.kit: defer(fn) takes a function", 2)
+  end
+  local scope = SCOPES[#SCOPES]
+  if scope then
+    scope[#scope + 1] = fn
+    return
+  end
+  local a = host()
+  if a then
+    a.defer(fn)
+    return
+  end
+  error(
+    "testing.kit: nothing would undo this: no case of the runner is open and no kit.scope(fn) is around the call "
+      .. "(run the spec with testing.nvim, or wrap the code in kit.scope)",
+    2
+  )
+end
+
+---Run `fn(...)`; what it deferred is undone when it returns or raises, newest first. The error of `fn` is raised
+---again unchanged; a cleanup that fails raises after all cleanups ran (the first message).
+---Note: a failed check inside `fn` that a `pcall` of the spec asked about is booked, not raised (the scope's own
+---`pcall` is the innermost protected call; docs/DIALECTS.md): ask such a question outside the scope.
+---@param fn function
+---@return any ... What `fn` returned.
+function M.scope(fn, ...)
+  if type(fn) ~= "function" then
+    error("testing.kit: scope(fn) takes a function", 2)
+  end
+  local list = {}
+  SCOPES[#SCOPES + 1] = list
+  local res = { pcall(fn, ...) }
+  -- (an inner scope removed its own list, also when it raised: this one is on top)
+  for i = #SCOPES, 1, -1 do
+    if SCOPES[i] == list then
+      table.remove(SCOPES, i)
+      break
+    end
+  end
+  local first
+  while #list > 0 do
+    local ok, err = pcall(table.remove(list))
+    if not ok and first == nil then
+      first = tostring(err)
+    end
+  end
+  if not res[1] then
+    error(res[2], 0)
+  end
+  if first then
+    error("testing.kit: cleanup failed: " .. first, 0)
+  end
+  return (table.unpack or unpack)(res, 2, table.maxn(res))
+end
+
+---A check of a building block, booked in the open case with the line of the spec that called the block. Without a
+---case of the runner a failed check raises `FAIL <msg>`.
+---@param value any Truthy holds.
+---@param msg string What was checked: it reads as the failure line.
+---@return boolean ok
+function M.check(value, msg)
+  local a = host()
+  if a then
+    return a.ok(value, msg)
+  end
+  if not value then
+    error("FAIL " .. tostring(msg), 2)
+  end
+  return true
+end
+
+---A failed check of a building block (see `check`).
+---@param msg string
+---@return boolean ok always false
+function M.fail(msg)
+  local a = host()
+  if a then
+    return a.fail(msg)
+  end
+  error("FAIL " .. tostring(msg), 2)
+end
+
+return M

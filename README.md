@@ -465,6 +465,8 @@ Every key and its type: [docs/CONFIG.md](docs/CONFIG.md).
 - [docs/SHEETS.md](docs/SHEETS.md): test sheets (live checks as data), `testing sheets report` and `testing sheets new --from-task`.
 - [docs/EXIT-CODES.md](docs/EXIT-CODES.md): what `0`, `1`, `2` and `3` promise.
 - [docs/DIALECTS.md](docs/DIALECTS.md): which spec styles run, and exactly what each shim supports.
+- [docs/KIT.md](docs/KIT.md): `testing.kit`, optional building blocks for specs that undo what they change when the
+  case ends.
 - [docs/OUTPUT-FORMATS.md](docs/OUTPUT-FORMATS.md): reporters and the Result-IR.
 - [docs/MIGRATING.md](docs/MIGRATING.md): for plugin authors coming from busted or plenary.
 - [docs/BINDINGS.md](docs/BINDINGS.md): every keymap, user command and autocommand.

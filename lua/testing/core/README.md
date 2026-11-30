@@ -111,6 +111,11 @@ end)
 | `error(fn, pattern?)`, `no_error(fn)` | `fn` must / must not throw (`no_error` also returns its result); a failed check inside counts as a throw |
 | `ask(fn, ...)` | not an assertion: `pcall` that lets a failed check inside raise (the explicit "does this fail?") |
 | `fail(msg)` | an explicit failure |
+| `defer(fn)` | not an assertion: undo `fn()` when the open case ends, newest first; a cleanup that raises is a failed check (kind `cleanup`) |
+
+A context created with `assert_mod.new({ kit = true })` runs spec bodies (`testing.run.inproc` makes its own so): while
+it has a case open, `assert_mod.host()` returns it, and `testing.kit` ([docs/KIT.md](../../../docs/KIT.md)) books its
+cleanups and checks on that case. Contexts nest (a run inside a case); one without `kit` is never the host.
 
 `assert_mod.inspect(v)` and `assert_mod.deep_equal(a, b)` (returns `equal, raised`: a comparison that raised, or went
 deeper than 100 levels, is not "different") are the pure helpers behind the messages

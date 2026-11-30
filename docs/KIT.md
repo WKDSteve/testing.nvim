@@ -1,0 +1,52 @@
+# `testing.kit`: optional building blocks for specs
+
+Specs in many repositories write the same helpers again and again: a temporary folder with files, a stand-in for
+`vim.notify` or `vim.ui.select`, a module loaded fresh, a scratch buffer. Each copy differs a little, and the most
+common slip is the same everywhere: a stand-in that is put back only on the line after the checks, so a case that
+raises leaves it in place for every later case of the run.
+
+`testing.kit` is the ground for such blocks. It is **optional**: a spec that does not use it runs exactly as before,
+in every dialect ([DIALECTS.md](DIALECTS.md)).
+
+```lua
+local kit = require("testing.kit")
+```
+
+## The two rules
+
+1. **What a block replaces or creates, it undoes when the case ends**, whatever the outcome (passed, failed,
+   raised), newest first. The case is the one the runner has open: the `it` of a busted spec, the whole file of a
+   harness (`return function(H)`) or script spec. Inside `kit.scope(fn)` it is undone when `fn` returns or raises.
+2. **A block that checks something books the check in the case the runner has open**, with the line of the spec that
+   called the block as its place, under every dialect (the project's own `harness.lua` too). Without a runner (a file
+   started with `nvim -l`) a failed check raises `FAIL <msg>`.
+
+## Functions
+
+| Function | Does |
+|---|---|
+| `kit.defer(fn)` | Undo `fn()` when the case ends (or the innermost `kit.scope`). Cleanups run newest first, each on its own; a cleanup may defer another one. A cleanup that raises is a failed check of the case (`kind = "cleanup"`, `cleanup failed: <message>`), never a lost error. Without an open case and without a scope it raises and says so, instead of leaving things behind. |
+| `kit.scope(fn, ...)` | Run `fn(...)` and undo what it deferred when it returns or raises. Returns what `fn` returned; the error of `fn` is raised again unchanged; a cleanup that fails raises `testing.kit: cleanup failed: <message>` after all cleanups ran. Scopes nest. |
+| `kit.check(value, msg)` | A check of a block: holds when `value` is truthy, else a failed check `msg` at the spec's line. |
+| `kit.fail(msg)` | A failed check of a block. |
+| `kit.active()` | Is there a case of the runner or a scope to undo things in? |
+
+```lua
+-- a stand-in that is back when the case ends, also after a failed check or an error
+local orig = vim.ui.select
+vim.ui.select = function(_, _, on_choice)
+  on_choice(nil)
+end
+kit.defer(function()
+  vim.ui.select = orig
+end)
+```
+
+## Notes
+
+- The case belongs to the runner context that runs spec bodies (`testing.run.inproc`, also in a child editor of an
+  isolated run). A run started inside a case (a spec of the runner itself) acts on its own cases until they end.
+- A failed check inside `kit.scope(fn)` that a `pcall` of the spec asks about is booked, not raised: the scope's own
+  `pcall` is the innermost protected call ([DIALECTS.md](DIALECTS.md#a-spec-that-asks-does-this-check-fail)). Ask
+  such a question outside the scope, or with `H.ask` / `a.ask`.
+- The kernel behind it is `a.defer(fn)` of the assertion context (`testing.core.assert`), which any dialect can use.

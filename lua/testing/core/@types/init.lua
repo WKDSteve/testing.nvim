@@ -213,6 +213,7 @@
 
 ---@class Testing.Assert.Opts
 ---@field clock? Testing.Assert.Clock Defaults to `vim.uv.hrtime` when present, else `os.clock`.
+---@field kit? boolean This context runs spec bodies: while it has a case open, `testing.kit` acts on that case (`host()`).
 
 ---@alias Testing.Assert.CaseBody fun(a: Testing.Assert.Context)
 
@@ -223,6 +224,7 @@
 --- `H.eq` of dialect A.
 --- Plain dot calls: `a.eq(x, 1)`, they can be destructured (`local eq = a.eq`).
 ---@field depth integer Extra frames to skip when locating the caller (a wrapper that does not tail call sets 1).
+---@field defer fun(fn: fun()) Undo something when the open case ends, newest first; a cleanup that raises is a failed check (`kind = "cleanup"`).
 ---@field guessed integer Failed checks of the open case raised only because the stack heuristic took a pcall for a question.
 ---@field ask fun(fn: function, ...: any): boolean, ... The explicit question "does this fail?": like `pcall`, but a failed check inside raises (see `testing.core.assert`).
 ---@field raised? { text: string, entry: Testing.Result.Assertion, guessed: boolean } The last failed check that was RAISED (a spec's pcall asked); `run_case` books it as a failure when the raise gets out of the spec.

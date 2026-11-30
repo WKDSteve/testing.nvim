@@ -190,7 +190,20 @@ end
 local SHIM_SOURCES = {
   "lua/testing/core/assert.lua",
   "lua/testing/dialect/harness_a.lua",
+  -- the building blocks of `testing.kit` check on behalf of the spec that called them: the spec's line is the site
+  "lua/testing/kit/",
 }
+
+---The contexts that run spec bodies (`opts.kit`) with a case open now, innermost last: `testing.kit` books its
+---cleanups and checks on the case of the last one. A run inside a case (a spec of the runner itself) pushes its own.
+---@type Testing.Assert.Context[]
+local HOSTS = {}
+
+---The context whose case a building block of `testing.kit` acts on: the innermost runner context with an open case.
+---@return Testing.Assert.Context|nil
+function M.host()
+  return HOSTS[#HOSTS]
+end
 
 ---Frames of the code that runs the case body: the walk stops here, because whatever is above is
 ---not the test (a spec whose last statement is a tail call has lost its own frame).
@@ -251,6 +264,11 @@ function M.new(opts)
   ---@type Testing.Result.Case|nil
   local case
   local case_started = 0
+  -- what the open case asked to undo when it ends (`a.defer`), in the order it asked
+  ---@type function[]
+  local deferred = {}
+  -- `testing.kit` acts on this context while it has a case open (`M.host`)
+  local kit_host = opts.kit == true
 
   -- chunk name -> normalized file name: every assertion walks the stack and would normalize the same few names again
   local FILES, files_seen = {}, 0
@@ -615,6 +633,10 @@ function M.new(opts)
     end
     case = result.new_case(case_opts)
     case_started = clock()
+    deferred = {}
+    if kit_host then
+      HOSTS[#HOSTS + 1] = a
+    end
     -- no question outlives its case: one that was left open (an error from a count hook of the deadline guard can fire
     -- between the `pcall` of `a.ask` and the line that leaves the question) must not change the checks of the next case
     for thread in pairs(ASKS) do
@@ -623,9 +645,42 @@ function M.new(opts)
     return case
   end
 
+  ---Undo something when the open case ends, whatever its outcome: `end_case` calls these newest first, each on its
+  ---own, and a cleanup that raises is a failed check of the case (`kind = "cleanup"`), never a lost one.
+  ---@param fn fun()
+  function a.defer(fn)
+    if type(fn) ~= "function" then
+      error("testing: defer(fn) takes a function", 2)
+    end
+    if not case then
+      error("testing: defer() without an open case", 2)
+    end
+    deferred[#deferred + 1] = fn
+  end
+
+  ---Run the cleanups of the open case, newest first (a cleanup may defer another one: it runs too).
+  local function unwind()
+    while #deferred > 0 do
+      local fn = table.remove(deferred)
+      local ok, err = pcall(fn)
+      if not ok then
+        append({ ok = false, kind = "cleanup", msg = "cleanup failed: " .. tostring(err) })
+      end
+    end
+  end
+
   function a.end_case(finish)
     if not case then
       error("testing: end_case without an open case", 2)
+    end
+    unwind()
+    if kit_host then
+      for i = #HOSTS, 1, -1 do
+        if HOSTS[i] == a then
+          table.remove(HOSTS, i)
+          break
+        end
+      end
     end
     local done = case
     case = nil

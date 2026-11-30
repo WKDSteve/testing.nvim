@@ -313,7 +313,8 @@ end
 ---@return Testing.Inproc.Report
 local function run_files(opts, holder)
   local root = slashes(opts.root):gsub("/+$", "")
-  local a = assert_mod.new({ clock = opts.clock })
+  -- the context that runs the spec bodies: `testing.kit` books its cleanups and checks on its open case
+  local a = assert_mod.new({ clock = opts.clock, kit = true })
   local dialect = require("testing.dialect")
   local entries = M.entries_of(root, opts.files, opts.dialect or "a")
   local selector = opts.selector or select_mod.new({})
