@@ -159,6 +159,15 @@ function M.notifications()
   return require("testing.kit.notifications")()
 end
 
+---B4: `vim.system` answered from `script` (a list of `{ match = { argv prefix }, code, signal, stdout, stderr }` or
+---`{ match, error = "..." }`; the first line that matches wins) until the case ends. Returns the calls
+---(`{ argv, opts, stdin, line }`), in order.
+---@param script Testing.Kit.SystemLine[]
+---@return Testing.Kit.SystemCall[] calls
+function M.system(script)
+  return require("testing.kit.system")(script)
+end
+
 ---A failed check of a building block (see `check`).
 ---@param msg string
 ---@return boolean ok always false

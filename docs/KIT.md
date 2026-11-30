@@ -151,6 +151,38 @@ local warned = kit.notifications()
 H.eq(#warned, 4, "each bad-typed numeric option warns exactly once")
 ```
 
+### `kit.system(script)`: `vim.system` answered from a script
+
+Replaces `vim.system` until the case (or the `kit.scope`) ends and returns the list of calls. `script` is a list of
+lines; the first line whose `match` the argv starts with answers (a line without `match` answers every argv):
+
+```lua
+local calls = kit.system({
+  { match = { "git", "cat-file" }, code = 0, stdout = "tree abc\n" },
+  { match = { "git" }, code = 128, stderr = "fatal: not a git repository" },
+  { match = { "rg" }, error = "rg: command not found" },  -- vim.system itself raises
+})
+-- ... the code under test ...
+H.eq(calls[1].opts.cwd, root)
+```
+
+| Line field | Default | Means |
+|---|---|---|
+| `match` | every argv | the argv starts with these strings |
+| `code`, `signal` | `0` | the result of `wait()` and of `on_exit` |
+| `stdout`, `stderr` | `""` | what the program writes |
+| `error` | | `vim.system` raises it at the call (a program that cannot start) |
+
+The stand-in keeps the contract of `vim.system`: the handle has `pid`, `wait()`, `kill()`, `is_closing()` and
+`write()`, and no `code` of its own (it is on the result of `wait()`); a stream turned off (`stdout = false`) or given
+a handler is `nil` in the result, and a handler gets `(nil, data)` and then `(nil, nil)`; `text = true` turns `\r\n`
+into `\n`; `write` needs `stdin = true`; `on_exit` runs later, on the main loop. An argv no line matches raises an
+error that names it, at the call. Each call is recorded as `{ argv, opts, stdin, line }`: `stdin` holds what was
+written (`opts.stdin` first), `line` the line of the script that answered.
+
+Not covered: `vim.fn.system`, `jobstart` and `vim.uv.spawn`; real programs in the child editor of a sheet are
+`testing.fake_programs` ([CHILD.md](CHILD.md)).
+
 ## Notes
 
 - The case belongs to the runner context that runs spec bodies (`testing.run.inproc`, also in a child editor of an
