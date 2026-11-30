@@ -79,7 +79,13 @@ function M.allowed(argv)
     end
     return false
   end
-  if first == "export" or first == "call" or first == "stats" or first == "callers" then
+  if
+    first == "export"
+    or first == "call"
+    or first == "stats"
+    or first == "callers"
+    or first == "inventory"
+  then
     return true, first
   end
   if first == "lint" then

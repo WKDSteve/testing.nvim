@@ -241,6 +241,30 @@ function M.roots(root, opts)
   end
   local common = M.io.git(root, { "rev-parse", "--path-format=absolute", "--git-common-dir" })
   local own = common and vim.trim(common) ~= "" and real(vim.trim(common)) or nil
+  local fleet, fleet_notes = M.fleet(getenv)
+  for _, f in ipairs(fleet) do
+    if not f.config and own and real(f.dir .. "/.git") == own and real(f.dir) ~= real(root) then
+      notes[#notes + 1] = ("%s is the main checkout of this repository (the project in another state): not looked at"):format(
+        f.dir
+      )
+    else
+      add(f.dir)
+    end
+  end
+  vim.list_extend(notes, fleet_notes)
+  return list, notes
+end
+
+---The fleet: each checkout directly below `$REPOS_DIR` (by name; a linked worktree, whose `.git` is a file, is a copy
+---and left out), then `$NVIM_CONFIG_DIR` (the nvim config, which does not live below `$REPOS_DIR`).
+---@param getenv? fun(name: string): string|nil
+---@return { dir: string, config?: boolean }[] fleet
+---@return string[] notes A variable that is not set, and what was therefore not looked at.
+function M.fleet(getenv)
+  getenv = getenv or function(name)
+    return vim.uv.os_getenv(name)
+  end
+  local fleet, notes = {}, {}
   local repos = getenv("REPOS_DIR")
   if repos and repos ~= "" and vim.fn.isdirectory(repos) == 1 then
     local names = {}
@@ -255,13 +279,7 @@ function M.roots(root, opts)
       -- a checkout of its own: `.git` is a directory (a linked worktree has a `.git` file and is a copy)
       local st = vim.uv.fs_stat(dir .. "/.git")
       if st and st.type == "directory" then
-        if own and real(dir .. "/.git") == own and real(dir) ~= real(root) then
-          notes[#notes + 1] = ("%s is the main checkout of this repository (the project in another state): not looked at"):format(
-            dir
-          )
-        else
-          add(dir)
-        end
+        fleet[#fleet + 1] = { dir = dir }
       end
     end
   else
@@ -269,11 +287,11 @@ function M.roots(root, opts)
   end
   local config = getenv("NVIM_CONFIG_DIR")
   if config and config ~= "" and vim.fn.isdirectory(config) == 1 then
-    add(config)
+    fleet[#fleet + 1] = { dir = norm(config), config = true }
   else
     notes[#notes + 1] = "NVIM_CONFIG_DIR is not set: the nvim config was not looked at"
   end
-  return list, notes
+  return fleet, notes
 end
 
 ---@class Testing.Callers.Hit

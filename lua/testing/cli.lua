@@ -661,6 +661,14 @@ local function execute(argv, sv)
       getenv = (sv --[[@as Testing.Cli.Services]]).getenv,
     })
   end
+  -- `testing inventory`: which kinds of tests the fleet has, per repository (docs/CLI.md)
+  if argv[1] == "inventory" then
+    return require("testing.inventory").main(vim.list_slice(argv, 2), {
+      out = sv.out,
+      err = sv.err,
+      getenv = (sv --[[@as Testing.Cli.Services]]).getenv,
+    })
+  end
   -- `testing state prune`: remove the state folders of projects that are gone (docs/CLI.md)
   if argv[1] == "state" then
     return require("testing.state_prune").main(vim.list_slice(argv, 2), sv)

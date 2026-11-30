@@ -33,6 +33,7 @@ local DISPATCHED = {
   "explain",
   "export",
   "history",
+  "inventory",
   "lint",
   "perf",
   "sheets",
