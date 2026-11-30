@@ -183,6 +183,83 @@ written (`opts.stdin` first), `line` the line of the script that answered.
 Not covered: `vim.fn.system`, `jobstart` and `vim.uv.spawn`; real programs in the child editor of a sheet are
 `testing.fake_programs` ([CHILD.md](CHILD.md)).
 
+### `kit.wait_until(pred, opts)` and `kit.settle(ms)`: waiting with a purpose
+
+`kit.wait_until(pred, { timeout = 2000, what = "...", interval = 10 })` waits until `pred()` is truthy and returns its
+value (a passed check `what`). If it is not true within `timeout` ms, it is a failed check
+`<what>: not true after <ms> ms` at the spec's line, and the call returns `nil` (without a runner it raises
+`FAIL ...`). An error in `pred` is raised, not swallowed. `kit.settle(ms)` sleeps on purpose while the event loop runs:
+what `vim.wait(500, function() return false end)` means, readable as such. Times are whole ms up to 600000.
+
+```lua
+-- before: a timeout shows up as "expected true, got false"
+assert.is_true(vim.wait(3000, function()
+  return #vim.lsp.get_clients({ bufnr = buf, name = server.NAME }) > 0
+end))
+
+-- after: "the server attaches: not true after 3000 ms"
+kit.wait_until(function()
+  return #vim.lsp.get_clients({ bufnr = buf, name = server.NAME }) > 0
+end, { timeout = 3000, what = "the server attaches" })
+```
+
+### `kit.fresh(name, opts)`: a module loaded fresh
+
+Unloads `name` (with `{ prefix = true }` also every `name.*` module), `require`s it again and returns it. When the
+case ends, the modules it covers are unloaded again and the entries that were there before come back, so the next
+case does not inherit a configured state. A module that cannot load raises as `require` does.
+
+```lua
+-- before
+package.loaded["pickers.cheatsheet"] = nil
+local cheatsheet = require("pickers.cheatsheet")
+-- ...
+package.loaded["pickers.cheatsheet"] = nil
+
+-- after
+local cheatsheet = kit.fresh("pickers.cheatsheet")
+```
+
+Not covered: state a module leaves outside `package.loaded` (autocommands, keymaps, commands).
+
+### `kit.buf(lines, opts)` and `kit.lines(buf)`: a scratch buffer
+
+`kit.buf({ "# Title", "", "text" }, { ft = "markdown", cursor = { 3, 0 }, name = "x.md", current = true })` makes a
+scratch buffer (no file, no swap file) with those lines, by default the current buffer with the cursor on
+`{ row, col }` (row from 1, col from 0); `ft` sets the filetype (its autocommands run), `name` a name (no file is
+written). The buffer is wiped when the case ends. `kit.lines(buf?)` gives all lines of a buffer (default: the current
+one). A cursor needs `current = true`.
+
+```lua
+-- before
+local buf = H.scratch("markdown")
+vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "# Title", "", "text" })
+vim.api.nvim_win_set_cursor(0, { 3, 0 })
+
+-- after
+local buf = kit.buf({ "# Title", "", "text" }, { ft = "markdown", cursor = { 3, 0 } })
+```
+
+Not covered: window layouts (splits, floats); they belong to test sheets ([SHEETS.md](SHEETS.md)).
+
+### `kit.raises(fn, ...)`: expect an error, in every dialect
+
+Calls `fn(...)`, which must raise: returns the error as `fn` raised it (a string, a table) and books a passed check;
+if `fn` returns, a failed check `expected an error, got none` at the spec's line and `nil`. It asks through `a.ask` of
+the open case, like `a.error`, `H.ask` and luassert `has_error`, so it works under the project's own `harness.lua` too:
+a failed check inside `fn` raises there and counts as the error, it is not booked on its own. Without a runner it is a
+`pcall`, and a missing error raises `FAIL expected an error, got none`.
+
+```lua
+-- before
+local ok, err = pcall(config.setup, { width = "x" })
+H.ok(not ok, "a string width is refused")
+H.has(err, "width")
+
+-- after
+H.has(kit.raises(config.setup, { width = "x" }), "width")
+```
+
 ## Notes
 
 - The case belongs to the runner context that runs spec bodies (`testing.run.inproc`, also in a child editor of an

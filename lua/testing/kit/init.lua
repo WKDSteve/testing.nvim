@@ -168,6 +168,51 @@ function M.system(script)
   return require("testing.kit.system")(script)
 end
 
+---B5: wait until `pred()` is truthy and return its value; else a failed check `<what>: not true after <ms> ms`.
+---@param pred fun(): any
+---@param opts? { timeout?: integer, what?: string, interval?: integer }
+---@return any value
+function M.wait_until(pred, opts)
+  return require("testing.kit.wait").wait_until(pred, opts)
+end
+
+---B5: sleep `ms` on purpose; the event loop runs meanwhile.
+---@param ms integer
+function M.settle(ms)
+  return require("testing.kit.wait").settle(ms)
+end
+
+---B6: unload `name` (with `opts.prefix` also `name.*`), require it again and return it; unloaded again when the case
+---ends, the entries from before come back.
+---@param name string
+---@param opts? { prefix?: boolean }
+---@return any module
+function M.fresh(name, opts)
+  return require("testing.kit.fresh")(name, opts)
+end
+
+---B7: a scratch buffer with `lines` (current, `ft`, `name`, `cursor`), wiped when the case ends.
+---@param lines? string[]
+---@param opts? { ft?: string, name?: string, cursor?: integer[], current?: boolean }
+---@return integer buf
+function M.buf(lines, opts)
+  return require("testing.kit.buf").buf(lines, opts)
+end
+
+---B7: all lines of a buffer (default: the current one).
+---@param buf? integer
+---@return string[]
+function M.lines(buf)
+  return require("testing.kit.buf").lines(buf)
+end
+
+---B8: `fn(...)` must raise; returns the error (a passed check), else a failed check and nil. Built on `a.ask`.
+---@param fn function
+---@return any err
+function M.raises(fn, ...)
+  return require("testing.kit.raises")(fn, ...)
+end
+
 ---A failed check of a building block (see `check`).
 ---@param msg string
 ---@return boolean ok always false
