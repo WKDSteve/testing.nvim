@@ -137,9 +137,9 @@ return function(H)
     "scratch(var) without other evidence"
   )
   eq(
-    sniff.sniff("return function(H)\n  H.scratch(lines)\n  H.falsy(nil, 'x')\nend\n").dialect,
+    sniff.sniff("return function(H)\n  H.scratch(lines)\n  H.write('p', 'x')\nend\n").dialect,
     "c",
-    "scratch(var) next to a c helper"
+    "scratch(var) next to a c helper (write; falsy is a shared check word now)"
   )
   eq(
     sniff.sniff("return function(H)\n  H.scratch()\n  H.tmpfile()\n  H.eq(1, 1, 'x')\nend\n").dialect,
