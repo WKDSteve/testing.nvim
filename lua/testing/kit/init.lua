@@ -127,6 +127,31 @@ function M.tmpdir(tree)
   return require("testing.kit.tmpdir")(tree)
 end
 
+---B2: `target[key] = value` until the case ends; returns the value it replaced. Patching a field again and again puts
+---the first value back in the end.
+---@param target table
+---@param key any
+---@param value any
+---@return any previous
+function M.patch(target, key, value)
+  return require("testing.kit.patch").patch(target, key, value)
+end
+
+---B2: environment variables until the case ends (`vim.NIL` or `false` removes one); returns the previous values.
+---@param vars table<string, string|number|false|userdata>
+---@return table<string, string> previous
+function M.env(vars)
+  return require("testing.kit.patch").env(vars)
+end
+
+---B2: `package.loaded[name] = fake` until the case ends (`nil` unloads, the next `require` loads it fresh).
+---@param name string
+---@param fake any
+---@return any previous
+function M.module(name, fake)
+  return require("testing.kit.patch").module(name, fake)
+end
+
 ---A failed check of a building block (see `check`).
 ---@param msg string
 ---@return boolean ok always false

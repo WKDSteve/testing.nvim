@@ -71,6 +71,53 @@ local dir = kit.tmpdir({ hist = { "2026-08-24|git status", "2026-08-24|ls -la" }
 config.options.shell_history_path = dir .. "/hist"
 ```
 
+### `kit.patch`, `kit.env`, `kit.module`: replace something until the case ends
+
+| Function | Does | Returns |
+|---|---|---|
+| `kit.patch(target, key, value)` | `target[key] = value` (a table, or a userdata with fields such as `vim.o`) | the value it replaced |
+| `kit.env(vars)` | sets environment variables, `{ NAME = "value" }` (a number is set as text); `vim.NIL` or `false` removes one. The process environment changes, so a child process sees it | the previous values (absent: not set) |
+| `kit.module(name, fake)` | `package.loaded[name] = fake`, so `require(name)` returns it; `nil` unloads the module (the next `require` loads it fresh) | the entry it replaced |
+
+Each puts the old state back when the case (or the `kit.scope`) ends, also after an error: a field patched again and
+again ends with its first value, a variable that was not set is removed again, a module that was not loaded is
+unloaded again. Arguments are checked before anything changes, and without a case of the runner or a scope around
+the call nothing changes.
+
+```lua
+-- before: the stand-in stays when the check before the last line raises
+local original_select = vim.ui.select
+vim.ui.select = function(_, _, on_choice)
+  on_choice(nil)
+end
+local ok = pcall(branch.switch)
+assert(vim.wait(10000, require("gitsuite.util.gitq").idle, 10), "git still busy")
+vim.ui.select = original_select
+
+-- after
+kit.patch(vim.ui, "select", function(_, _, on_choice)
+  on_choice(nil)
+end)
+local ok = pcall(branch.switch)
+assert(vim.wait(10000, require("gitsuite.util.gitq").idle, 10), "git still busy")
+```
+
+```lua
+-- before
+local saved_env = {}
+for _, name in ipairs({ "HOME", "USERPROFILE", "APPDATA", "XDG_DATA_HOME" }) do
+  saved_env[name] = vim.env[name]
+  vim.fn.setenv(name, empty_home)
+end
+-- ... checks ...
+for name, value in pairs(saved_env) do
+  vim.fn.setenv(name, value or vim.NIL)
+end
+
+-- after
+kit.env({ HOME = empty_home, USERPROFILE = empty_home, APPDATA = empty_home, XDG_DATA_HOME = empty_home })
+```
+
 ## Notes
 
 - The case belongs to the runner context that runs spec bodies (`testing.run.inproc`, also in a child editor of an
