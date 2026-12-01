@@ -10,6 +10,17 @@ export interface TestingSheetSteps {
   types: Record<string, { lua: string; summary: string }>;
   /** Every action, in the order an error of a sheet names them. */
   steps: Step[];
+  /** The check words of the child editor of an rpc sheet; `setup = { module = "testing.sheet.words" }` makes them globals. */
+  words: Word[];
+}
+
+export interface Word {
+  name: string;
+  /** `type`: `string`, `integer` or `any`. */
+  args: { name: string; type: string; optional: boolean }[];
+  /** `boolean`, `string`, `integer`, or `true` (an error when it does not hold). */
+  returns: string;
+  summary: string;
 }
 
 export interface Step {

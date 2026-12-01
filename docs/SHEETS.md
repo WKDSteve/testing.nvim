@@ -112,6 +112,38 @@ Before step 1, in each size, after `requires`:
 A mistake in either fails the sheet before step 1 (`setup before step 1: ...`). A `restart` does not repeat them. A
 sheet without the fields runs as before.
 
+**Shared check words** (`testing.sheet.words`, rpc sheets): one set of the words that each repository's
+`TESTS/sheets/_helpers.lua` defines under its own names. `setup = { module = "testing.sheet.words" }` makes them globals
+of the child before step 1, with no `dofile`:
+
+| Word | Gives |
+| --- | --- |
+| `noted(part)` | whether a message so far (`vim.notify` since the setup, `:messages`) holds `part` |
+| `forget()` | forgets the messages so far |
+| `text(buf?)` | the lines of a buffer (default the current one), joined by a newline |
+| `line(n?)` | line `n` of the current buffer (default the cursor's line) |
+| `on_screen(part)` | whether the screen shows `part` within one row |
+| `floats()` | how many floating windows the tab has |
+| `float_text()` | the text of the first floating window (`""` when there is none) |
+| `fresh(...)` | a new scratch buffer with these lines, the cursor on the first |
+| `has(text, part)` | `text` holds `part`, else an error that shows the text |
+| `eq(got, want)` | `got` equals `want` (deep), else an error that says what came |
+
+```lua
+setup = { module = "testing.sheet.words" },
+steps = {
+  { input = ":Testing nope<CR>" },
+  { prompt = "hit-enter" },
+  { input = "<CR>" },
+  { expect = "noted(\"unknown subcommand 'nope'\")" },
+},
+```
+
+A global the child already has (one of a repository's own `_helpers.lua`, loaded by its minit) keeps its value;
+`opts = { override = true }` replaces it, and `opts = { only = { "noted", "text" } }` installs only these.
+`require("testing.sheet.words").noted(...)` works without the globals. Their names, arguments and descriptions are data in
+`testing call steps` (`words`), for an editor's dropdown.
+
 ## The steps as data (`testing call steps`)
 
 ```

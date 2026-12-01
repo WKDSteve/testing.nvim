@@ -82,7 +82,7 @@ M.STEPS = {
   {
     action = "keys",
     engines = { "rpc" },
-    summary = "type keys into the child editor",
+    summary = "type keys (mappings apply); waits until the typeahead is empty",
     fields = {
       { name = "keys", type = "keys", required = true, summary = "the keys, nvim_input notation" },
       ms("timeout", "the RPC limit of keys that run a command"),
@@ -96,8 +96,10 @@ M.STEPS = {
   {
     action = "input",
     engines = { "rpc" },
-    summary = "type text literally (no key notation)",
-    fields = { { name = "input", type = "string", required = true, summary = "the text" } },
+    summary = "queue keys through nvim_input and go on at once (into insert mode, to answer a prompt)",
+    fields = {
+      { name = "input", type = "keys", required = true, summary = "the keys, nvim_input notation" },
+    },
   },
   {
     action = "lua",
@@ -388,6 +390,73 @@ M.STEPS = {
   },
 }
 
+---@class Testing.Sheet.Catalog.Word
+---@field name string
+---@field args { name: string, type: string, optional?: boolean }[]
+---@field returns string `boolean`, `string`, `integer` or `true` (an error when it does not hold).
+---@field summary string
+
+---The check words of the child editor (`testing.sheet.words`), for the `lua`, `wait` and `expect` steps of an rpc
+---sheet: `setup = { module = "testing.sheet.words" }` makes them globals. The form "word + values" of a dropdown.
+---@type Testing.Sheet.Catalog.Word[]
+M.WORDS = {
+  {
+    name = "noted",
+    args = { { name = "part", type = "string" } },
+    returns = "boolean",
+    summary = "a message so far (vim.notify, :messages) holds part",
+  },
+  { name = "forget", args = {}, returns = "true", summary = "forget the messages so far" },
+  {
+    name = "text",
+    args = { { name = "buf", type = "integer", optional = true } },
+    returns = "string",
+    summary = "the lines of a buffer (default the current one), joined by a newline",
+  },
+  {
+    name = "line",
+    args = { { name = "n", type = "integer", optional = true } },
+    returns = "string",
+    summary = "line n of the current buffer (default the cursor's line)",
+  },
+  {
+    name = "on_screen",
+    args = { { name = "part", type = "string" } },
+    returns = "boolean",
+    summary = "the screen shows part (within one row)",
+  },
+  {
+    name = "floats",
+    args = {},
+    returns = "integer",
+    summary = "how many floating windows the tab has",
+  },
+  {
+    name = "float_text",
+    args = {},
+    returns = "string",
+    summary = "the text of the first floating window",
+  },
+  {
+    name = "fresh",
+    args = { { name = "lines", type = "string", optional = true } },
+    returns = "true",
+    summary = "a new scratch buffer with these lines (any number), the cursor on the first",
+  },
+  {
+    name = "has",
+    args = { { name = "text", type = "string" }, { name = "part", type = "string" } },
+    returns = "true",
+    summary = "text holds part, else an error that shows the text",
+  },
+  {
+    name = "eq",
+    args = { { name = "got", type = "any" }, { name = "want", type = "any" } },
+    returns = "true",
+    summary = "got equals want (deep), else an error that says what came",
+  },
+}
+
 ---The field every step may have.
 ---@type Testing.Sheet.Catalog.Field
 M.NOTE = { name = "note", type = "string", summary = "what the step is for, shown in the report" }
@@ -443,7 +512,21 @@ function M.document()
   for name, t in pairs(M.TYPES) do
     types[name] = { lua = t.lua, summary = t.summary }
   end
-  return { schema = M.SCHEMA, engines = vim.deepcopy(M.ENGINES), types = types, steps = steps }
+  local words = {}
+  for _, w in ipairs(M.WORDS) do
+    local args = {}
+    for _, a in ipairs(w.args) do
+      args[#args + 1] = { name = a.name, type = a.type, optional = a.optional == true }
+    end
+    words[#words + 1] = { name = w.name, args = args, returns = w.returns, summary = w.summary }
+  end
+  return {
+    schema = M.SCHEMA,
+    engines = vim.deepcopy(M.ENGINES),
+    types = types,
+    steps = steps,
+    words = words,
+  }
 end
 
 return M

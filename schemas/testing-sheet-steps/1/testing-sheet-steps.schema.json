@@ -4,7 +4,7 @@
   "title": "testing-sheet-steps/1",
   "description": "`testing call steps`: the steps of a sheet per engine with their fields, types and bounds (docs/SHEETS.md), from the catalog that loading a sheet is checked against (`testing.sheet.catalog`). One line of canonical JSON. An editor builds its controls from it. A reader ignores unknown fields and refuses a higher schema.",
   "type": "object",
-  "required": ["schema", "engines", "types", "steps"],
+  "required": ["schema", "engines", "types", "steps", "words"],
   "properties": {
     "schema": { "const": "testing-sheet-steps/1" },
     "engines": {
@@ -28,9 +28,35 @@
       "description": "Every action, in the order an error of a sheet names them.",
       "type": "array",
       "items": { "$ref": "#/$defs/step" }
+    },
+    "words": {
+      "description": "The check words of the child editor of an rpc sheet (`testing.sheet.words`), for its `lua`, `wait` and `expect` steps: `setup = { module = \"testing.sheet.words\" }` makes them globals.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/word" }
     }
   },
   "$defs": {
+    "word": {
+      "type": "object",
+      "required": ["name", "args", "returns", "summary"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type", "optional"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "type": { "description": "`string`, `integer` or `any`.", "type": "string", "minLength": 1 },
+              "optional": { "type": "boolean" }
+            }
+          }
+        },
+        "returns": { "description": "`boolean`, `string`, `integer`, or `true` (an error when it does not hold).", "type": "string" },
+        "summary": { "type": "string", "minLength": 1 }
+      }
+    },
     "step": {
       "type": "object",
       "required": ["action", "engines", "summary", "fields"],
