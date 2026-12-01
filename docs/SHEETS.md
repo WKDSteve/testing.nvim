@@ -802,6 +802,34 @@ timings of app.save (5 runs, ms): median, min, max, sd
   `after` with `after_n`, and `runs`, `median`, `min`, `max`, `sd`, `values`) and `measures` (per measure: `size`, `n`,
   `name`, `unit` and the same numbers). Without `--repeat` neither the lines nor the document change.
 
+### Would it start? (`check_start`, `testing check-start`)
+
+Starting an app with its window for every run is slow (seconds) and puts a window in front of the person. An app of the
+kit answers `--check-start` instead (appkit's `appkit_core::check_start`): one line `appkit-check-start/1`, with no
+window and no work of its engine. It says whether its configuration reads, its page is embedded, its engine is found
+and the WebView2 runtime is there. An app of `sheets.apps` names that question:
+
+```lua
+apps = {
+  docmap = {
+    run = { "src-tauri/target/release/docmap-desktop.exe" },
+    check_start = { exe = "src-tauri/target/release/docmap-desktop.exe", args = { "--check-start" } },
+  },
+},
+```
+
+`testing check-start [<root>]` asks every app that has it (`exe` below the root or a name on `PATH`, `args` default
+`{ "--check-start" }`). It waits for the process, since a window program on Windows does not behave like a console
+program. Each check of the answer is a case of its own (`ok   docmap/engine  ...`, `FAIL docmap/assets  missing: ...`).
+The last line says that the start was checked without a window and that **no render is proven**: no WebView was made, no
+window shown, no start script and no IPC ran. So the real start stays in the full run and in the smoke of the CI.
+
+An app whose program is not there (not built yet), that gives no answer within 30 s, or that answers with no line of
+`appkit-check-start/1` is a **skip with its reason**, never green. Exit `0` every check holds, `1` a check failed, `2`
+usage or a `.testing.lua` that does not load, `77` nothing was checked fully. In the pipeline it is the preset step
+`check-start`: a repository puts it into its fast profile (`ci = { profiles = { fast = { "check-start", ... } } }`), and a
+skip there is a skipped step, not a red one ([CI.md](CI.md)).
+
 ## Desktop sheets (`engine = "desktop"`)
 
 A sheet with `engine = "desktop"` works in the real window of a program, the way a screen reader does: by accessible

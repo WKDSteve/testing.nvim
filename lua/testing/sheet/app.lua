@@ -147,6 +147,7 @@ function M.check(spec)
       and k ~= "start"
       and k ~= "window_ms"
       and k ~= "build_timeout_ms"
+      and k ~= "check_start"
     then
       return "unknown field " .. tostring(k)
     end
@@ -205,6 +206,23 @@ function M.check(spec)
     return ("build_timeout_ms must be a whole number of milliseconds, at most %d"):format(
       M.BUILD_MAX_MS
     )
+  end
+  if spec.check_start ~= nil then
+    local cs = spec.check_start
+    if type(cs) ~= "table" or type(cs.exe) ~= "string" or cs.exe == "" then
+      return "check_start needs exe, the program (a path below the root or a name on PATH)"
+    end
+    for k in pairs(cs) do
+      if k ~= "exe" and k ~= "args" then
+        return ("check_start: unknown field %s (exe, args)"):format(tostring(k))
+      end
+    end
+    if
+      cs.args ~= nil
+      and (type(cs.args) ~= "table" or not is_argv(vim.list_extend({ cs.exe }, cs.args)))
+    then
+      return "check_start.args must be a list of strings"
+    end
   end
   if spec.ended_early ~= nil and (type(spec.ended_early) ~= "string" or spec.ended_early == "") then
     return "ended_early must be a text"
@@ -287,6 +305,8 @@ local function resolve(program, root)
   end
   return root .. "/" .. program
 end
+---The program a path or a name means, from the root (`testing.check_start` too).
+M.resolve = resolve
 
 ---A batch file runs through `cmd.exe`, which reads its arguments again: a quote, `%`, `&`, `|`, `<`, `>`, `^` or a line
 ---break in one of them would be taken for the shell's own. What a `.testing.lua` writes for it is checked, not quoted.

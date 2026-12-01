@@ -168,6 +168,14 @@ local PRESETS = {
     args = {},
     needs = {},
   },
+  -- `testing check-start` (testing.check_start): would the apps start, asked without a window; an app that cannot be
+  -- asked is a skip of the step, never green
+  ["check-start"] = {
+    name = "check-start",
+    inprocess = "check-start",
+    args = {},
+    needs = {},
+  },
   -- `testing init --workflow=public --check` (testing.ci.workflow): the workflow is the one `ci.workflow` gives, byte
   -- for byte
   ["workflow-in-sync"] = {

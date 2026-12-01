@@ -677,6 +677,10 @@ local function execute(argv, sv)
   if argv[1] == "status" then
     return require("testing.status").main(vim.list_slice(argv, 2), sv)
   end
+  -- `testing check-start`: would the apps of `sheets.apps` start, asked without a window (docs/SHEETS.md)
+  if argv[1] == "check-start" then
+    return require("testing.check_start").main(vim.list_slice(argv, 2), sv)
+  end
   -- `testing ci`: the pipeline of `.testing.lua` (`ci` section), its own arguments and exit codes (docs/CI.md)
   if argv[1] == "ci" then
     return require("testing.ci").main(vim.list_slice(argv, 2), sv)

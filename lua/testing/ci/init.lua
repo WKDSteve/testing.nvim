@@ -986,6 +986,16 @@ local function run_inprocess(planned, root, suite_args, sv, o)
     else
       result.state = code == M.EXIT_USAGE and "error" or "infra"
     end
+  elseif command == "check-start" and code == require("testing.check_start").EXIT_SKIP then
+    -- an app that could not be asked (not built, no answer): no proof, never red; the last line says why
+    local why
+    for i = #last, 1, -1 do
+      if last[i]:match("%S") then
+        why = vim.trim(last[i])
+        break
+      end
+    end
+    result.state, result.reason = "skipped", "skipped by the step" .. (why and (": " .. why) or "")
   else
     result.state = code == 0 and "green"
       or code == 1 and "red"

@@ -126,6 +126,7 @@ decision of its own.
 | `conformance` | `testing conformance <root> --gate` in this process (a gate: without `--gate` it only reports) | |
 | `surface` | `testing surface <root>` in this process | |
 | `budget` | `testing budget <root>` in this process | |
+| `check-start` | `testing check-start <root>` in this process: the apps of `sheets.apps` with `check_start` are asked without a window (`--check-start`, one line `appkit-check-start/1`), each check a case; no render is proven ([SHEETS.md](SHEETS.md#would-it-start-check_start-testing-check-start)). An app that is not built or gives no such line makes the step skipped, never green. Opt-in: named in a profile, the fast one | |
 | `workflow-in-sync` | `testing init <root> --workflow=public --check` in this process: `.github/workflows/ci.yml` is the one `ci.workflow` gives, byte for byte ([WORKFLOW-CI.md](WORKFLOW-CI.md#generated-from-testinglua---workflowpublic)). Opt-in: named in a profile | |
 
 `stylua`, `luacheck` and `luals` are also the checks of [`testing lint`](#testing-lint-the-linters-on-the-changed-files):
