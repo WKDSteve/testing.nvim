@@ -14,6 +14,40 @@
 
 local M = {}
 
+---What the `files` and `setup` of a sheet do in the child before its first step: the files in a fresh folder of its
+---sandbox (`vim.g.testing_files` names it), then `require(module).setup(opts)`.
+M.SETUP_CHUNK = [[
+local files, setup = ...
+if type(files) == "table" and next(files) ~= nil then
+  local made = vim.fn.tempname()
+  vim.fn.mkdir(made, "p")
+  local dir = (vim.uv.fs_realpath(made) or made):gsub("\\", "/"):gsub("/+$", "")
+  local paths = vim.tbl_keys(files)
+  table.sort(paths)
+  for _, rel in ipairs(paths) do
+    local path = dir .. "/" .. rel:gsub("/$", "")
+    if rel:sub(-1) == "/" then
+      vim.fn.mkdir(path, "p")
+    else
+      vim.fn.mkdir(vim.fs.dirname(path), "p")
+      local content = files[rel]
+      local text = type(content) == "table" and (table.concat(content, "\n") .. "\n") or content
+      local f = assert(io.open(path, "wb"))
+      f:write(text)
+      f:close()
+    end
+  end
+  vim.g.testing_files = dir
+end
+if type(setup) == "table" then
+  local opts = setup.opts
+  if opts == nil or opts == vim.NIL then
+    opts = {}
+  end
+  require(setup.module).setup(opts)
+end
+]]
+
 -- `config = "user"`: one call and the start of a child on the user's whole config (measured: the first draw of a
 -- config with 50 plugins took 6 s on Windows)
 M.USER_CALL_TIMEOUT_MS = 30000
@@ -514,6 +548,21 @@ function M.new(s, opts, ctx)
         end
         if not rerr then
           answer = { skip = req.reason }
+          return
+        end
+      end
+      -- the sheet's `files` and `setup`, as data: before the first step, in each size (a restart does not repeat them)
+      if s.files or s.setup then
+        local set, serr =
+          pcall(child.lua, M.SETUP_CHUNK, s.files or vim.empty_dict(), s.setup or vim.NIL)
+        if not set then
+          answer = {
+            failure = ("%s: setup before step 1: %s%s"):format(
+              tag,
+              tostring(serr),
+              M.prompt_screen(child, serr)
+            ),
+          }
           return
         end
       end

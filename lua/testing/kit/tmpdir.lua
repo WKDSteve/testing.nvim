@@ -1,27 +1,7 @@
 ---@module 'testing.kit.tmpdir'
 ---@brief `kit.tmpdir(tree?)`: a temporary folder with files from a table, gone when the case ends (docs/KIT.md, B1).
 
----A path of the tree that stays inside the folder: relative, no `..`, no drive, no empty segment.
----@param rel string
----@return string|nil problem
-local function bad_path(rel)
-  if type(rel) ~= "string" or rel == "" then
-    return "a path is a non-empty string"
-  end
-  if rel:find("\\", 1, true) then
-    return "paths use / only"
-  end
-  if rel:sub(1, 1) == "/" or rel:match("^%a:") then
-    return "a path is relative to the folder"
-  end
-  local body = rel:gsub("/$", "")
-  for seg in (body .. "/"):gmatch("([^/]*)/") do
-    if seg == "" or seg == "." or seg == ".." then
-      return "a path has no empty, . or .. segment"
-    end
-  end
-  return nil
-end
+local bad_path = require("testing.kit.relpath").problem
 
 ---@param path string
 ---@param text string

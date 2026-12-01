@@ -92,6 +92,26 @@ expression that raises fails the sheet. **Under CI** (`CI` set and not `0`/`fals
 there is a mistake of the provision, not a machine without the plugin. Outside CI it stays `n/a`; a sheet without
 `feature` stays a skip everywhere.
 
+**Setting up as data** (`files`, `setup`, rpc sheets): most rpc sheets begin with a `lua` step that writes a few files
+and calls the plugin's `setup`. As fields an editor shows them as a table instead of code:
+
+```lua
+files = { ["notes/a.md"] = "# A", ["b.txt"] = { "line 1", "line 2" }, ["empty/"] = true },
+setup = { module = "myplugin", opts = { width = 40 } },
+```
+
+Before step 1, in each size, after `requires`:
+
+1. `files` are written to a fresh folder in the child's sandbox, never into the project. `vim.g.testing_files` names
+   that folder.
+   - A path is relative, with `/` only and no `..`.
+   - The content is a string or a list of lines (each ends with a newline).
+   - A path ending in `/` is an empty folder (`true`).
+2. Then `require(module).setup(opts)` runs. `opts` is data like the rest of the sheet; without it the call gets `{}`.
+
+A mistake in either fails the sheet before step 1 (`setup before step 1: ...`). A `restart` does not repeat them. A
+sheet without the fields runs as before.
+
 ## The steps as data (`testing call steps`)
 
 ```

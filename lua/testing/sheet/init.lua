@@ -152,6 +152,8 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field notes? string
 ---@field requires? Testing.Sheet.Requirement[] Conditions the child editor must meet, else the sheet is a reported skip.
 ---@field app? string The name of a program in `sheets.apps` of the project's `.testing.lua` (`testing.sheet.app`).
+---@field files? table<string, string|string[]|true> rpc: files in a fresh folder of the child before step 1 (`vim.g.testing_files`).
+---@field setup? { module: string, opts?: table } rpc: `require(module).setup(opts)` in the child before step 1.
 ---@field path? string Where it was loaded from.
 
 ---@class Testing.Sheet.Requirement
@@ -255,7 +257,85 @@ local SHEET_KEYS = {
   native_host = "table",
   prompts = "string",
   ui = "string",
+  files = "table",
+  setup = "table",
 }
+
+---The `files` of a sheet: a path below a fresh folder of the child (`/` only, no `..`) to its content, a string or a
+---list of lines; a path ending in `/` is an empty folder (its value `true`).
+---@param files any
+---@return string|nil err
+function M.check_files(files)
+  if files == nil then
+    return nil
+  end
+  local relpath = require("testing.kit.relpath")
+  for rel, content in pairs(files) do
+    local problem = relpath.problem(rel)
+    if problem then
+      return ("files: %s (%s)"):format(problem, tostring(rel))
+    end
+    if rel:sub(-1) == "/" then
+      if content ~= true then
+        return ("files[%q]: a folder (a path ending in /) takes true"):format(rel)
+      end
+    elseif type(content) == "table" then
+      if not vim.islist(content) then
+        return ("files[%q]: a list of lines"):format(rel)
+      end
+      for i, line in ipairs(content) do
+        if type(line) ~= "string" then
+          return ("files[%q][%d] must be a string"):format(rel, i)
+        end
+      end
+    elseif type(content) ~= "string" then
+      return ("files[%q]: a string or a list of lines"):format(rel)
+    end
+  end
+  return nil
+end
+
+---Whether a value is plain data a child can be handed: strings, numbers, booleans and tables of them (no function).
+---@param v any
+---@param depth integer
+---@return boolean
+local function plain(v, depth)
+  local t = type(v)
+  if t == "string" or t == "number" or t == "boolean" then
+    return true
+  end
+  if t ~= "table" or depth > 20 then
+    return false
+  end
+  for k, x in pairs(v) do
+    if (type(k) ~= "string" and type(k) ~= "number") or not plain(x, depth + 1) then
+      return false
+    end
+  end
+  return true
+end
+
+---The `setup` of a sheet: `{ module = "x", opts = { ... } }`, `require(module).setup(opts)` in the child before the
+---first step. `opts` is data, as the rest of the sheet.
+---@param setup any
+---@return string|nil err
+function M.check_setup(setup)
+  if setup == nil then
+    return nil
+  end
+  for k in pairs(setup) do
+    if k ~= "module" and k ~= "opts" then
+      return ("setup: unknown field %s (module, opts)"):format(tostring(k))
+    end
+  end
+  if type(setup.module) ~= "string" or not setup.module:match("^[%a_][%w_.%-]*$") then
+    return "setup.module must be the name of a Lua module"
+  end
+  if setup.opts ~= nil and (type(setup.opts) ~= "table" or not plain(setup.opts, 0)) then
+    return "setup.opts must be a table of plain data (strings, numbers, booleans, tables)"
+  end
+  return nil
+end
 
 ---@param v any
 ---@return boolean
@@ -753,6 +833,13 @@ function M.validate(s)
   end
   if s.requires and s.engine ~= "rpc" then
     return nil, "requires belongs to an rpc sheet"
+  end
+  if (s.files ~= nil or s.setup ~= nil) and s.engine ~= "rpc" then
+    return nil, "files and setup belong to an rpc sheet"
+  end
+  local fserr = M.check_files(s.files) or M.check_setup(s.setup)
+  if fserr then
+    return nil, fserr
   end
   if s.args ~= nil then
     if s.engine ~= "rpc" then
