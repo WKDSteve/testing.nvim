@@ -99,8 +99,19 @@ function freePort() {
 }
 
 // The whole tree: tauri-driver starts msedgedriver, which starts the app; killing only the first leaves the others.
-function killTree(proc) {
-  if (!proc || proc.exitCode !== null) return;
+// Resolves once the root has ended and is reaped (its `exit` event, at most `ms`): a kill only asks, and on Linux the
+// root stays a zombie, a process that still answers a signal 0, until node has handled its SIGCHLD. A next try that
+// starts before that would start beside the tree of the first.
+export function killTree(proc, ms = 5000) {
+  // (a program that never started has no pid and sends no `exit`)
+  if (!proc || proc.pid === undefined || proc.exitCode !== null || proc.signalCode !== null) return Promise.resolve();
+  const ended = new Promise((done) => {
+    const timer = setTimeout(done, ms);
+    proc.once('exit', () => {
+      clearTimeout(timer);
+      done();
+    });
+  });
   if (process.platform === 'win32') {
     spawnSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
   } else {
@@ -110,6 +121,7 @@ function killTree(proc) {
       proc.kill('SIGKILL');
     }
   }
+  return ended;
 }
 
 function driver() {
@@ -159,12 +171,12 @@ function driver() {
   // A tree that did not become a session (tauri-driver, msedgedriver, the app) is ended here, also when `open` is tried
   // again for the next size: a second start must never leave the first one behind.
   const start = async (options) => {
-    killTree(tauri);
+    await killTree(tauri);
     tauri = undefined;
     try {
       await startTree(options);
     } catch (e) {
-      killTree(tauri);
+      await killTree(tauri);
       tauri = undefined;
       base = undefined;
       throw e;
@@ -227,7 +239,7 @@ function driver() {
     stopping = true;
     if (base) await call('DELETE', base, undefined, 5000).catch(() => {});
     base = undefined;
-    killTree(tauri);
+    await killTree(tauri);
     tauri = undefined;
   };
   const leave = () => process.stdout.write('', () => process.exit(0));
@@ -354,5 +366,5 @@ function driver() {
   });
 }
 
-// imported by a spec for `keyActions`: no driver then
+// imported by a spec for `killTree`: no driver then
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) driver();

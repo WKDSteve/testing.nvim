@@ -521,4 +521,30 @@ createServer((req, res) => {
   end
   ok(starts_n >= 2, ("the runner starts programs (%d found)"):format(starts_n))
   eq(hidden_n, starts_n, "... every one with windowsHide")
+
+  -- `killTree` resolves only once the root has ended and is reaped: the next try starts after it, never beside a
+  -- zombie of the first (Linux: a killed child answers a signal 0 until node has handled its SIGCHLD)
+  local probe = write(
+    "kill_probe.mjs",
+    table.concat({
+      "import { spawn } from 'node:child_process';",
+      "import { pathToFileURL } from 'node:url';",
+      "const { killTree } = await import(pathToFileURL(process.argv[2]).href);",
+      "const p = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'],",
+      "  { stdio: 'ignore', detached: process.platform !== 'win32', windowsHide: true });",
+      "await new Promise((done) => p.once('spawn', done));",
+      "await killTree(p);",
+      "const ended = p.exitCode !== null || p.signalCode !== null;",
+      "if (!ended) p.kill('SIGKILL');",
+      "process.stdout.write(JSON.stringify({ ended }), () => process.exit(0));",
+    }, "\n")
+  )
+  local killed = vim
+    .system({ node, probe, spec_dir .. "/../../lua/testing/sheet/webview_runner.mjs" }, { text = true })
+    :wait(30000)
+  local okj, doc = pcall(vim.json.decode, vim.trim(killed.stdout or ""))
+  ok(
+    okj and doc.ended == true,
+    "killTree waits for the end of the root: " .. tostring(killed.stdout) .. tostring(killed.stderr)
+  )
 end
