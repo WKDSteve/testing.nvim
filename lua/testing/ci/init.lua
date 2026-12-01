@@ -233,6 +233,34 @@ end
 ---configuration of `luals`, `testing.ci.luarc`).
 ---@field notes? string[] What the step output says about how the step runs (the library of `luals`).
 
+---The program a scoop shim starts, in place of the shim: `<name>.exe` next to `<name>.shim` that names it
+---(`path = "..."`). The shim starts its program suspended and resumes it only after putting it into a job of its own;
+---a shim that ends in between (ended from outside, or on its own) leaves the program suspended for good, holding
+---the pipes it inherited (a `git push` then waits for the end of its pre-push hook's output). A shim that passes
+---arguments of its own (`args = ...`), or names no existing program, stays the shim.
+---@param path string|nil
+---@return string|nil
+local function unshim(path)
+  if not path or not path:lower():find("%.exe$") then
+    return path
+  end
+  local f = io.open(path:sub(1, -5) .. ".shim", "rb")
+  if not f then
+    return path
+  end
+  local text = f:read("*a") or ""
+  f:close()
+  if text:find("^%s*args%s*=") or text:find("\n%s*args%s*=") then
+    return path
+  end
+  local target = text:match('^%s*path%s*=%s*"([^"\r\n]+)"')
+    or text:match('\n%s*path%s*=%s*"([^"\r\n]+)"')
+  if not target or not vim.uv.fs_stat(target) then
+    return path
+  end
+  return vim.fs.normalize(target)
+end
+
 ---Look up a tool.
 ---@param name string
 ---@return string|nil path
@@ -253,7 +281,7 @@ local function find_tool(name)
     local p = executable.path("pwsh") or executable.path("powershell")
     return p, "pwsh, powershell on PATH"
   end
-  return executable.path(name), name .. " on PATH"
+  return unshim(executable.path(name)), name .. " on PATH"
 end
 
 ---@param s string
@@ -1173,6 +1201,8 @@ M.internal = {
   git_facts = git_facts,
   start_versions = start_versions,
   collect = collect,
+  unshim = unshim,
+  find_tool = find_tool,
   this_os = this_os,
 }
 

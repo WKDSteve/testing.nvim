@@ -241,6 +241,10 @@ machine takes it).
 - A run is also partial when every step was skipped for this system (`no step ran on <os>`) and when the working
   tree changed during the run (a step wrote files: `tree_changed`).
 - The processes `testing ci` starts itself (git facts, tool versions) are started together, not one after the other.
+- A tool found on PATH as a scoop shim (`<name>.exe` next to `<name>.shim`) is started as the program the shim names,
+  for the step and for its `--version`: a shim starts its program suspended, and one that ends before resuming it
+  leaves the program suspended for good, holding the pipes of whoever started the run (a `git push` and its pre-push
+  hook). A shim with arguments of its own (`args = ...`) stays the shim.
 
 ## Verify: is this state already proven?
 
