@@ -209,6 +209,10 @@ createServer((req, res) => {
       return send(200, { [E]: 'e1' });
     }
     if (path.endsWith('/execute/sync')) {
+      // the runner's search of a target by role or text (FIND_TARGET): `{ text = "nope" }` is nowhere
+      if (json.script.includes('const roleOf')) {
+        return send(200, json.args[0].text === 'nope' ? { count: 0 } : { [E]: 'e2' });
+      }
       if (json.script.includes('THROWS')) return send(500, { error: 'javascript error', message: 'boom' });
       return send(200, json.script.includes('activeElement') ? '' : !json.script.includes('FALSY'));
     }
@@ -406,6 +410,67 @@ createServer((req, res) => {
   )
   has(one({ expect = "THROWS" }), "javascript error: boom", "a throwing expression fails the step")
   has(one({ press = "Hyper" }), 'unknown key "Hyper"', "an unknown key is refused")
+
+  -- a target by role or text is found by a script in the page (WebDriver has no role locator); `fill` clears the
+  -- field and sends the text
+  vim.fn.delete(log)
+  local by_role = sheet.run(
+    assert(sheet.validate({
+      id = "w.targets",
+      title = "T",
+      engine = "webview",
+      app = "window",
+      steps = {
+        { fill = { role = "textbox", name = "Name" }, value = "Ada" },
+        { click = { text = "Save" } },
+        { wait = { text = "Saved Ada" } },
+      },
+    })),
+    {
+      root = root,
+      out_dir = root .. "/out",
+      tools = {
+        { name = "node", path = node },
+        { name = "tauri-driver", path = "unused" },
+        { name = "msedgedriver", path = "m" },
+      },
+      tauri_driver_argv = { node, fake },
+      msedgedriver_argv = WIN and { node, fake } or nil,
+      driver_stop_ms = 4000,
+    }
+  )
+  eq({ by_role.status, by_role.failures }, { "pass", {} }, "fill, click and wait by target")
+  local seen = {}
+  for _, line in ipairs(vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}) do
+    local c = vim.json.decode(line)
+    if c.path and c.path:find("^/session/s1") then
+      local p = c.path:gsub("^/session/s1", "")
+      if p ~= "/window/rect" then
+        seen[#seen + 1] = { c.method .. " " .. p, c.body }
+      end
+    end
+  end
+  eq(
+    vim.tbl_map(function(entry)
+      return entry[1]
+    end, seen),
+    {
+      "POST /execute/sync", -- the field, by role and name
+      "POST /element/e2/clear",
+      "POST /element/e2/value",
+      "POST /execute/sync", -- the button, by text
+      "POST /element/e2/click",
+      "POST /execute/sync", -- the wait, by text
+      "DELETE ",
+    },
+    "each target is a search in the page, then the WebDriver call on its element"
+  )
+  eq(seen[3] and seen[3][2], { text = "Ada" }, "fill sends the text")
+  has(
+    one({ click = { text = "nope" } }),
+    'no element text "nope"',
+    "a target that is nowhere fails the step"
+  )
 
   -- 4. what goes wrong while opening leaves nothing behind ----------------------------------------------------------------
   local function starts()

@@ -205,6 +205,7 @@ local STEP_KEYS = {
   hover = "string",
   drag = "table",
   focus = "string",
+  fill = "string",
   blur = "boolean",
   frame = "string",
   scheme = "string",
@@ -513,6 +514,34 @@ local function check_want(v, at)
   return nil
 end
 
+---The engines of a page (browser, webview): an element step there names its element by a target.
+local PAGE_ENGINES = { browser = true, webview = true }
+---The fields whose value may be a target table in a page: `{ role = r, name = n }` or `{ text = t }`.
+local TARGET_FIELDS = { click = true, hover = true, focus = true, fill = true, wait = true }
+
+---A target of an element step in a page, other than a CSS selector: `{ role = "button", name = "Save" }` (`name`
+---optional: the accessible name) or `{ text = "Save" }` (the element whose own text is exactly this).
+---@param v table
+---@param at string
+---@return string|nil err
+function M.check_target(v, at)
+  for k, x in pairs(v) do
+    if k ~= "role" and k ~= "name" and k ~= "text" then
+      return ("%s: unknown field %s (role and name, or text)"):format(at, tostring(k))
+    end
+    if type(x) ~= "string" or x == "" then
+      return ("%s.%s must be a non-empty string"):format(at, k)
+    end
+  end
+  if (v.role ~= nil) == (v.text ~= nil) then
+    return at .. ": a target is { role = r, name = n } or { text = t }"
+  end
+  if v.name ~= nil and v.role == nil then
+    return at .. ": name belongs to a role"
+  end
+  return nil
+end
+
 ---@param step any
 ---@param i integer
 ---@param engine string
@@ -531,6 +560,16 @@ local function check_step(step, i, engine)
       local werr = check_want(v, ("%s.%s"):format(at, k))
       if werr then
         return werr
+      end
+    elseif PAGE_ENGINES[engine] and TARGET_FIELDS[k] and type(v) == "table" then
+      local terr = M.check_target(v, ("%s.%s"):format(at, k))
+      if terr then
+        return terr
+      end
+    elseif k == "value" then
+      -- a number for a `set`, the text of a `fill`: which belongs to which is checked below
+      if type(v) ~= "number" and type(v) ~= "string" then
+        return at .. ".value must be a number (set) or a text (fill)"
       end
     elseif k == "frame" then
       if v ~= false and (type(v) ~= "string" or v == "") then
@@ -607,6 +646,7 @@ local function check_step(step, i, engine)
       or action == "click"
       or action == "hover"
       or action == "focus"
+      or action == "fill"
       or action == "toggle"
       or action == "set"
       or action == "close"
@@ -634,8 +674,14 @@ local function check_step(step, i, engine)
   if action == "scheme" and step.scheme ~= "light" and step.scheme ~= "dark" then
     return at .. '.scheme: "light" or "dark"'
   end
-  if (step.value ~= nil) ~= (action == "set") then
-    return at .. ": a set step takes a value, nothing else does"
+  if (step.value ~= nil) ~= (action == "set" or action == "fill") then
+    return at .. ": a set or fill step takes a value, nothing else does"
+  end
+  if action == "set" and type(step.value) ~= "number" then
+    return at .. ".value of a set step must be a number"
+  end
+  if action == "fill" and type(step.value) ~= "string" then
+    return at .. ".value of a fill step must be the text to enter"
   end
   if action == "restart" and step.restart ~= true then
     return at .. ".restart must be true"
@@ -1158,6 +1204,14 @@ function M.value_text(v)
   if v.from ~= nil and v.to ~= nil then
     -- a `drag` step: where from, where to
     return ("%s -> %s"):format(tostring(v.from), tostring(v.to))
+  end
+  if v.role ~= nil then
+    -- a target in a page: by role and accessible name
+    return v.name ~= nil and ("role=%s %q"):format(v.role, v.name) or ("role=%s"):format(v.role)
+  end
+  if v.text ~= nil and next(v, next(v)) == nil then
+    -- a target in a page by its text (an `hl` step always names something to check besides it)
+    return ("text %q"):format(v.text)
   end
   if v.name == nil and v.contains == nil and (v.text ~= nil or v.row ~= nil) then
     -- an `hl` step: the place, then what must hold, in a fixed order

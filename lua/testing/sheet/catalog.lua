@@ -31,6 +31,14 @@ M.TYPES = {
     summary = "keys: nvim_input notation (rpc), a chord such as Control+k (page)",
   },
   selector = { lua = "string", summary = "a CSS selector" },
+  target = {
+    lua = "string|table",
+    summary = "a CSS selector, { role = r, name = n } (the accessible name) or { text = t }",
+  },
+  js_or_target = {
+    lua = "string|table",
+    summary = "a JavaScript expression, or a target ({ role, name } or { text }) that must be visible",
+  },
   element = { lua = "string", summary = "the accessible name of an element (desktop)" },
   lua = { lua = "string", summary = "Lua in the child editor" },
   js = { lua = "string", summary = "a JavaScript expression in the page" },
@@ -131,7 +139,7 @@ M.STEPS = {
         name = "wait",
         type = "lua",
         required = true,
-        by_engine = { browser = "js", webview = "js", desktop = "want" },
+        by_engine = { browser = "js_or_target", webview = "js_or_target", desktop = "want" },
         summary = "the condition",
       },
       ms("timeout", "how long to wait (one poll may take as long)"),
@@ -203,7 +211,7 @@ M.STEPS = {
     fields = {
       {
         name = "click",
-        type = "selector",
+        type = "target",
         required = true,
         by_engine = { desktop = "element" },
         summary = "the element",
@@ -214,7 +222,7 @@ M.STEPS = {
     action = "hover",
     engines = { "browser", "webview" },
     summary = "move the pointer over an element (a later shot shows :hover)",
-    fields = { { name = "hover", type = "selector", required = true, summary = "the element" } },
+    fields = { { name = "hover", type = "target", required = true, summary = "the element" } },
   },
   {
     action = "drag",
@@ -233,7 +241,16 @@ M.STEPS = {
     action = "focus",
     engines = { "browser", "webview" },
     summary = "give an element the keyboard focus",
-    fields = { { name = "focus", type = "selector", required = true, summary = "the element" } },
+    fields = { { name = "focus", type = "target", required = true, summary = "the element" } },
+  },
+  {
+    action = "fill",
+    engines = { "browser", "webview" },
+    summary = "clear a field and enter a text",
+    fields = {
+      { name = "fill", type = "target", required = true, summary = "the field" },
+      { name = "value", type = "string", required = true, summary = "the text" },
+    },
   },
   {
     action = "blur",

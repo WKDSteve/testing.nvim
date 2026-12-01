@@ -877,7 +877,8 @@ return {
 
 A sheet with `engine = "webview"` works in the page inside the WebView2 of an app (Tauri on Windows and Linux), with
 the steps of a browser sheet: what the desktop engine cannot reach by accessible name (an edge of an SVG graph, a
-`<details>`, a canvas) is a CSS selector or JavaScript here. It goes through W3C WebDriver: `webview_runner.mjs`
+`<details>`, a canvas) is a CSS selector or JavaScript here. `click`, `hover`, `focus`, `fill` and `wait` take a target
+by role or text as in a browser sheet ([Browser sheets](#browser-sheets-engine--browser)). It goes through W3C WebDriver: `webview_runner.mjs`
 (node, no client library) starts the driver, and the driver starts the app: on Windows `msedgedriver` itself, elsewhere
 `tauri-driver` with `msedgedriver` as its native driver. On Windows tauri-driver does nothing but map `tauri:options`
 to `ms:edgeOptions`, and it cannot pass `excludeSwitches`; the runner does that mapping and excludes msedgedriver's
@@ -1008,17 +1009,41 @@ data like the others, but they are a different set; `wait` and `expect` are Java
 |---|---|---|
 | `open = target` | loads a URL, or a file (relative to the project root) | the page does not load |
 | `press = key` | a key by Playwright name (`Tab`, `Shift+Tab`, `Escape`, `Control+k`) | never |
-| `click = selector` | clicks the first element that matches the CSS selector | none matches in 5 s |
-| `hover = selector` | moves the pointer over the element and leaves it there: a later `expect` or `shot` sees its `:hover` state (JavaScript cannot trigger `:hover`) | none matches in 5 s |
+| `click = target` | clicks the element (a target: below the table) | none matches in 5 s, or more than one matches a `{ role }` or `{ text }` |
+| `hover = target` | moves the pointer over the element and leaves it there: a later `expect` or `shot` sees its `:hover` state (JavaScript cannot trigger `:hover`) | none matches in 5 s |
 | `drag = { from = selector, to = selector }` | presses the pointer on `from`, moves it onto `to` and lets go there: HTML5 drag and drop (`draggable`, `drop` events) and pointer handlers both see it | either does not match in 5 s |
-| `focus = selector` | gives the element the keyboard focus (`:focus`, the focus ring) | none matches in 5 s |
+| `focus = target` | gives the element the keyboard focus (`:focus`, the focus ring) | none matches in 5 s |
+| `fill = target`, `value = text` | clears the field and enters the text (input events fire as for typing) | none matches in 5 s, or it is no field |
 | `blur = true` | takes the keyboard focus from whatever has it (the next key goes to the page): the way back from a `focus`, without an `expect` that does it on the side | something but the page itself holds the focus afterwards (a handler gave it to another element) |
 | `frame = selector` or `false` | the steps after it (`click`, `hover`, `drag`, `focus`, `blur`, `wait`, `expect`, `shot` of an `element`) act in the iframe the selector names, also one of another origin; a frame inside it is a second `frame` step; `false` goes back to the window. `press` and a whole `shot` stay with the page, an `open` starts in the window again | none matches in 5 s, or it is no iframe |
 | `scheme = "light"\|"dark"` | the page's `prefers-color-scheme` from now on, without a reload | never |
-| `wait = js` (`timeout` ms, default 2000) | waits until the expression is truthy | it is not truthy in time |
+| `wait = js` or `target` (`timeout` ms, default 2000) | waits until the expression is truthy, or until the target is there and visible | it is not truthy (not there) in time |
 | `expect = js` | evaluates the expression now | it is not truthy |
 | `measure = js` (`name`, `min`, `max`, `unit`, `runs`, `timeout` ms per reading, default 2000) | reads a number in the page, `runs` times, and takes the median, as in an rpc sheet; an expression that gives a promise is awaited, so it can time an action in the page itself: `(async () => { const t = performance.now(); document.querySelector('#save').click(); while (!saved()) await new Promise((r) => setTimeout(r, 5)); return performance.now() - t })()` | the median is above `max` or below `min` (the value is kept), the expression gives no finite number, or a reading takes longer than `timeout` (`<name>: no reading within <ms>ms`) |
 | `shot = name` | a screenshot `TESTS/sheets/out/<id>.<name>.<w>x<h>.png` (the input of the AI judge) | never |
+
+**A target** is a CSS selector (`"#save"`), or as an end-to-end test finds an element:
+
+- `{ role = "button", name = "Save" }` by its role and its accessible name (exact; `name` may be left out),
+- `{ text = "Saved" }` by its own text (exact).
+
+A target by role or text that matches more than one element is a failure of the step, not a guess. In a browser sheet
+Playwright finds it (`getByRole`, `getByText`). In a webview sheet a script in the page finds it, since WebDriver has no
+such locator. That script knows the usual implicit roles of HTML (button, link, textbox, checkbox, radio, combobox,
+listbox, heading, img, list, listitem, dialog, navigation, main) and the common sources of a name (`aria-label`,
+`aria-labelledby`, a `<label>`, `alt`, the value of an input button, the text, `title`, `placeholder`). It does not
+follow the whole accessible-name computation; a page that needs more names its element with a selector.
+
+```lua
+{ fill = { role = "textbox", name = "Name" }, value = "Ada" },
+{ click = { role = "button", name = "Save" } },
+{ wait = { text = "Saved Ada" } },
+```
+
+**No network stand-in in a sheet.** An end-to-end test often replaces the answers of a server (Playwright's
+`page.route`, in about a quarter of the E2E files of the fleet). A sheet does not: a sheet is data and starts nothing,
+and an answer per URL is logic (status, body, a delay, a count of calls) that would make it a program. A page that needs
+a stand-in server stays a Playwright file, or the sheet opens a page of the project that brings its own fixture data.
 
 The runner gets as long for the whole plan as its steps may take, for every size, and 60 s for the browser: a `wait`
 its `timeout`, a `measure` its `timeout` times its `runs`, an `open` 30 s, any other step 5 s; never less than 120 s.
@@ -1027,7 +1052,7 @@ them. A plan that runs past it anyway ends as `the browser runner failed (exit 1
 <ms> ms`.
 
 A `shot` name is part of a file name: letters, digits, `_` and `-` only; `open`, `press`, `click`, `hover` and `focus`
-must not be empty and `scheme` is `light` or `dark` (all of them are refused when the sheet loads). The looks of a
+(and `fill`) must not be empty and `scheme` is `light` or `dark` (all of them are refused when the sheet loads). The looks of a
 control in one sheet: `{ scheme = "dark" }`, `{ hover = "#save" }`, `{ shot = "save-hover-dark" }`, `{ focus = "#save" }`,
 `{ shot = "save-focus-dark" }`, `{ blur = true }`, and a `judge` line for the person who looks at the shots.
 

@@ -14,21 +14,37 @@ import { pathToFileURL } from 'node:url';
 
 const SKIP = 77;
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
-const ACTIONS = ['open', 'press', 'click', 'hover', 'drag', 'focus', 'blur', 'frame', 'scheme', 'wait', 'expect', 'measure', 'shot'];
+const ACTIONS = ['open', 'press', 'click', 'hover', 'drag', 'focus', 'fill', 'blur', 'frame', 'scheme', 'wait', 'expect', 'measure', 'shot'];
 // The steps that do something to the page: a later `wait` is timed from the start of the last of them as well
 // (`after_ms`, a click until the page shows what it did).
-const ACTING = ['open', 'press', 'click', 'hover', 'drag', 'focus', 'blur', 'scheme'];
+const ACTING = ['open', 'press', 'click', 'hover', 'drag', 'focus', 'fill', 'blur', 'scheme'];
 
 function describe(step) {
   for (const a of ACTIONS) {
     if (step[a] !== undefined) {
       // a `drag` is { from, to }: both are named (as testing.sheet.value_text does)
-      const value = a === 'drag' ? `${step.drag.from} -> ${step.drag.to}` : String(step[a]);
+      const value = a === 'drag' ? `${step.drag.from} -> ${step.drag.to}` : targetText(step[a]);
       const what = `${a} ${value.replace(/\s+/g, ' ').slice(0, 60)}`;
       return step.note ? `${step.note} (${what})` : what;
     }
   }
   return '?';
+}
+
+// A target as testing.sheet.value_text names it: a CSS selector, `role=button "Save"`, `text "Save"`.
+function targetText(t) {
+  if (t === null || typeof t !== 'object') return String(t);
+  if (t.role !== undefined) return t.name !== undefined ? `role=${t.role} ${JSON.stringify(t.name)}` : `role=${t.role}`;
+  if (t.text !== undefined) return `text ${JSON.stringify(t.text)}`;
+  return JSON.stringify(t);
+}
+
+// The element of a step: a CSS selector, `{ role, name }` (the accessible name, exact) or `{ text }` (exact), as
+// Playwright's getByRole and getByText find them. More than one match is a failure of the step (strict).
+function locate(scope, t) {
+  if (typeof t === 'string') return scope.locator(t);
+  if (t.role !== undefined) return scope.getByRole(t.role, t.name !== undefined ? { name: t.name, exact: true } : {});
+  return scope.getByText(t.text, { exact: true });
 }
 
 // A URL keeps its scheme; anything else is a file, relative to the project root.
@@ -98,15 +114,18 @@ async function runStep(page, step, where) {
   } else if (step.press !== undefined) {
     await page.keyboard.press(step.press);
   } else if (step.click !== undefined) {
-    await scope.click(step.click, { timeout: 5000 });
+    await locate(scope, step.click).click({ timeout: 5000 });
   } else if (step.hover !== undefined) {
     // the pointer stays over the element: a later `shot` shows its :hover state (JS cannot trigger :hover)
-    await scope.hover(step.hover, { timeout: 5000 });
+    await locate(scope, step.hover).hover({ timeout: 5000 });
   } else if (step.drag !== undefined) {
     // pointer down on `from`, moved onto `to`, released there: HTML5 drag and drop and pointer handlers both see it
     await scope.dragAndDrop(step.drag.from, step.drag.to, { timeout: 5000 });
   } else if (step.focus !== undefined) {
-    await scope.focus(step.focus, { timeout: 5000 });
+    await locate(scope, step.focus).focus({ timeout: 5000 });
+  } else if (step.fill !== undefined) {
+    // the field is cleared, then the text entered (input events fire as for typing)
+    await locate(scope, step.fill).fill(step.value, { timeout: 5000 });
   } else if (step.blur !== undefined) {
     // the keyboard focus leaves whatever has it; a handler that gives it to another element is a failure of the step
     const holder = await scope.evaluate(() => {
@@ -119,7 +138,12 @@ async function runStep(page, step, where) {
     // prefers-color-scheme for the page from now on (light or dark), without reloading it
     await page.emulateMedia({ colorScheme: step.scheme });
   } else if (step.wait !== undefined) {
-    await waitFor(scope, step.wait, step.timeout ?? 2000);
+    if (typeof step.wait === 'object') {
+      // a target: until it is there and visible
+      await locate(scope, step.wait).waitFor({ state: 'visible', timeout: step.timeout ?? 2000 });
+    } else {
+      await waitFor(scope, step.wait, step.timeout ?? 2000);
+    }
   } else if (step.expect !== undefined) {
     const value = await scope.evaluate(step.expect);
     if (!value) throw new Error(`got ${JSON.stringify(value)}`);

@@ -98,6 +98,73 @@ function freePort() {
   });
 }
 
+// A target as testing.sheet.value_text names it: a CSS selector, `role=button "Save"`, `text "Save"`.
+export function targetText(t) {
+  if (t === null || typeof t !== 'object') return String(t);
+  if (t.role !== undefined) return t.name !== undefined ? `role=${t.role} ${JSON.stringify(t.name)}` : `role=${t.role}`;
+  if (t.text !== undefined) return `text ${JSON.stringify(t.text)}`;
+  return JSON.stringify(t);
+}
+
+// The visible element of `{ role, name }` or `{ text }` in the page, run by WebDriver's Execute Script: the element, or
+// `{ count }` when none or more than one matches. The role is the `role` attribute, else the usual implicit role of the
+// tag (button, link, textbox, checkbox, radio, combobox, listbox, heading, img, ...); the name is aria-label,
+// aria-labelledby, a <label>, alt, the value of an input button, title, placeholder or the text, as browsers compute it
+// for the common cases (not the whole of the accessible name computation). A text matches the element whose own
+// normalized text is exactly it, the innermost one.
+export const FIND_TARGET = `
+const t = arguments[0];
+const norm = (s) => String(s ?? '').replace(/\\s+/g, ' ').trim();
+const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+const roleOf = (el) => {
+  const own = el.getAttribute('role');
+  if (own) return own.trim().split(/\\s+/)[0];
+  const tag = el.tagName.toLowerCase();
+  const type = (el.getAttribute('type') || '').toLowerCase();
+  if (tag === 'button') return 'button';
+  if (tag === 'a' && el.hasAttribute('href')) return 'link';
+  if (tag === 'textarea') return 'textbox';
+  if (tag === 'select') return el.multiple || el.size > 1 ? 'listbox' : 'combobox';
+  if (/^h[1-6]$/.test(tag)) return 'heading';
+  if (tag === 'img') return el.getAttribute('alt') === '' ? 'presentation' : 'img';
+  if (tag === 'input') {
+    if (['button', 'submit', 'reset', 'image'].includes(type)) return 'button';
+    if (type === 'checkbox') return 'checkbox';
+    if (type === 'radio') return 'radio';
+    if (type === 'range') return 'slider';
+    if (type === 'number') return 'spinbutton';
+    if (type === 'search') return 'searchbox';
+    if (['', 'text', 'email', 'tel', 'url', 'password'].includes(type)) return 'textbox';
+  }
+  if (tag === 'li') return 'listitem';
+  if (tag === 'ul' || tag === 'ol') return 'list';
+  if (tag === 'dialog') return 'dialog';
+  if (tag === 'nav') return 'navigation';
+  if (tag === 'main') return 'main';
+  return null;
+};
+const nameOf = (el) => {
+  const label = el.getAttribute('aria-label');
+  if (label && norm(label)) return norm(label);
+  const by = el.getAttribute('aria-labelledby');
+  if (by) return norm(by.split(/\\s+/).map((id) => document.getElementById(id)?.textContent ?? '').join(' '));
+  if (el.labels && el.labels.length > 0) return norm([...el.labels].map((l) => l.textContent).join(' '));
+  if (el.tagName === 'IMG') return norm(el.getAttribute('alt'));
+  if (el.tagName === 'INPUT' && ['button', 'submit', 'reset'].includes((el.type || '').toLowerCase())) return norm(el.value);
+  const text = norm(el.textContent);
+  if (text) return text;
+  return norm(el.getAttribute('title') || el.getAttribute('placeholder'));
+};
+const all = [...document.querySelectorAll('*')].filter(visible);
+let found;
+if (t.role !== undefined) {
+  found = all.filter((el) => roleOf(el) === t.role && (t.name === undefined || nameOf(el) === t.name));
+} else {
+  found = all.filter((el) => norm(el.textContent) === t.text && ![...el.children].some((c) => norm(c.textContent) === t.text));
+}
+return found.length === 1 ? found[0] : { count: found.length };
+`;
+
 // The whole tree: tauri-driver starts msedgedriver, which starts the app; killing only the first leaves the others.
 // Resolves once the root has ended and is reaped (its `exit` event, at most `ms`): a kill only asks, and on Linux the
 // root stays a zombie, a process that still answers a signal 0, until node has handled its SIGCHLD. A next try that
@@ -165,6 +232,22 @@ function driver() {
     }
   };
   const ref = (id) => ({ [ELEMENT]: id });
+  // A target that is not a CSS selector, `{ role, name }` or `{ text }`, found by a script in the page (WebDriver has
+  // no role locator): the element returned is a reference, more than one match is a failure as in a browser sheet.
+  const target = async (t) => {
+    if (typeof t === 'string') return element(t);
+    const deadline = Date.now() + FIND_MS;
+    let last = 'nothing matches';
+    for (;;) {
+      const found = await script(FIND_TARGET, [t]).catch((e) => ({ problem: e.message }));
+      const id = found?.[ELEMENT] ?? found?.ELEMENT;
+      if (typeof id === 'string') return encodeURIComponent(id);
+      if (found && typeof found.count === 'number') last = `${found.count} elements match`;
+      else if (found?.problem) last = found.problem;
+      if (Date.now() >= deadline) throw new Error(`no element ${targetText(t)} in ${FIND_MS} ms (${last})`);
+      await new Promise((done) => setTimeout(done, 100));
+    }
+  };
   // an expression of the sheet, as the body of a function: no eval, which the page's CSP may refuse
   const evaluate = (expression) => script(`return (\n${expression}\n);`);
 
@@ -255,10 +338,10 @@ function driver() {
       await session('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions: keyActions(step.press) }] });
       await session('DELETE', '/actions');
     } else if (step.click !== undefined) {
-      await session('POST', `/element/${await element(step.click)}/click`, {});
+      await session('POST', `/element/${await target(step.click)}/click`, {});
     } else if (step.hover !== undefined) {
       // the pointer stays over the element: a later `shot` shows its :hover state
-      const id = await element(step.hover);
+      const id = await target(step.hover);
       await session('POST', '/actions', {
         actions: [
           {
@@ -270,8 +353,13 @@ function driver() {
         ],
       });
     } else if (step.focus !== undefined) {
-      const id = await element(step.focus);
+      const id = await target(step.focus);
       await script('arguments[0].focus();', [ref(id)]);
+    } else if (step.fill !== undefined) {
+      // WebDriver's Element Clear, then Element Send Keys with the text (input events fire as for typing)
+      const id = await target(step.fill);
+      await session('POST', `/element/${id}/clear`, {});
+      await session('POST', `/element/${id}/value`, { text: step.value });
     } else if (step.blur !== undefined) {
       const holder = await script(`
         document.activeElement && document.activeElement.blur();
@@ -285,7 +373,15 @@ function driver() {
       for (;;) {
         // the app's page may still be loading (an element is not there yet), or reload in between: an error is no
         // failure of a wait, the next poll asks again; the last one is named at the deadline
-        const value = await evaluate(step.wait).catch((e) => {
+        // a target: until exactly one visible element matches
+        const probe = typeof step.wait === 'object'
+          ? script(FIND_TARGET, [step.wait]).then((found) => {
+              if (found?.[ELEMENT] ?? found?.ELEMENT) return true;
+              last = `${found?.count ?? 0} elements match ${targetText(step.wait)}`;
+              return false;
+            })
+          : evaluate(step.wait);
+        const value = await probe.catch((e) => {
           last = e.message;
           return false;
         });

@@ -25,7 +25,8 @@ return function(H)
           ("%s.%s: the type %s is described"):format(s.action, f.name, other)
         )
       end
-      in_catalog[f.name] = t and t.lua or "?"
+      in_catalog[f.name] = (in_catalog[f.name] and (in_catalog[f.name] .. "|") or "")
+        .. (t and t.lua or "?")
     end
   end
   for key, want in pairs(sheet.STEP_KEYS) do
@@ -47,6 +48,8 @@ return function(H)
     name = "a",
     keys = "Enter",
     selector = "#a",
+    target = "#a",
+    js_or_target = "true",
     element = "Save",
     lua = "true",
     js = "true",
@@ -150,12 +153,68 @@ return function(H)
   end
   eq(
     wait and wait.by_engine and wait.by_engine.browser,
-    "js",
-    "call steps: a wait is JavaScript in a page"
+    "js_or_target",
+    "call steps: a wait in a page is JavaScript or a target"
   )
 
   code = cli.main({ "call", "steps", "x" }, { out = function() end, err = function() end })
   eq(code, 2, "call steps takes no arguments")
   code = cli.main({ "call", "steps", "--params=-" }, { out = function() end, err = function() end })
   eq(code, 2, "call steps takes no parameters")
+
+  -- targets and fill: what loads and what is refused
+  local function page(engine, step)
+    local s = { id = "p", title = "T", engine = engine, steps = { step } }
+    if engine ~= "browser" then
+      s.app = "a"
+    end
+    return sheet.validate(s)
+  end
+  local function refused(engine, step, needle, msg)
+    local s, why = page(engine, step)
+    ok(
+      s == nil and tostring(why):find(needle, 1, true) ~= nil,
+      msg .. " (got " .. tostring(why) .. ")"
+    )
+  end
+  ok(page("browser", { click = { role = "button", name = "Save" } }), "a role target loads")
+  ok(page("webview", { hover = { role = "link" } }), "a role without a name loads")
+  ok(page("browser", { wait = { text = "Done" } }), "a wait for a text loads")
+  ok(page("webview", { fill = "#n", value = "Ada" }), "fill by a selector loads")
+  refused(
+    "desktop",
+    { click = { role = "button" } },
+    "must be a string",
+    "a target table is for a page only"
+  )
+  refused(
+    "browser",
+    { click = { role = "button", text = "x" } },
+    "{ text = t }",
+    "role and text together"
+  )
+  refused("browser", { click = { name = "Save" } }, "{ text = t }", "a name without a role")
+  refused(
+    "browser",
+    { click = { label = "x" } },
+    "unknown field label",
+    "an unknown field of a target"
+  )
+  refused("browser", { click = { text = "" } }, "non-empty", "an empty text")
+  refused("browser", { fill = "#n" }, "takes a value", "fill without a value")
+  refused("browser", { fill = "#n", value = 3 }, "the text to enter", "fill with a number")
+  refused("desktop", { set = "Volume", value = "3" }, "must be a number", "set with a text")
+  refused("browser", { click = "#a", value = "x" }, "takes a value", "a value on a click")
+  refused(
+    "rpc",
+    { fill = "#n", value = "x" },
+    "not a step of a rpc sheet",
+    "fill is no step of an rpc sheet"
+  )
+  eq(
+    sheet.value_text({ role = "button", name = "Save" }),
+    'role=button "Save"',
+    "a role target is named"
+  )
+  eq(sheet.value_text({ text = "Save" }), 'text "Save"', "a text target is named")
 end

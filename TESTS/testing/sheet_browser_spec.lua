@@ -162,6 +162,105 @@ return function(H)
     "a wrong expectation is red and names its note"
   )
 
+  -- 3b. a form by role, name and text, as an E2E test finds it: fill a field, press a button, wait for a text
+  local form = assert(io.open(root .. "/form.html", "wb"))
+  form:write(table.concat({
+    "<!doctype html>",
+    '<label for="n">Name</label><input id="n">',
+    "<button id=\"save\" onclick=\"document.getElementById('out').textContent = 'Saved ' + n.value\">Save</button>",
+    '<button aria-label="Close dialog">x</button><a href="#top">Top</a><h2>Settings</h2>',
+    '<p id="out"></p>',
+  }, "\n"))
+  form:close()
+  local filled = sheet.run(
+    assert(sheet.validate({
+      id = "page.form",
+      title = "Fill and save",
+      engine = "browser",
+      steps = {
+        { open = "form.html" },
+        { fill = { role = "textbox", name = "Name" }, value = "Ada" },
+        {
+          expect = "document.getElementById('n').value === 'Ada'",
+          note = "the field holds the text",
+        },
+        { fill = "#n", value = "Grace" },
+        {
+          expect = "document.getElementById('n').value === 'Grace'",
+          note = "filled again by a selector",
+        },
+        { click = { role = "button", name = "Save" } },
+        { wait = { text = "Saved Grace" }, note = "the page shows what the click did" },
+        { focus = { role = "button", name = "Close dialog" } },
+        { expect = "document.activeElement.getAttribute('aria-label') === 'Close dialog'" },
+        { hover = { text = "Top" } },
+      },
+    })),
+    { root = root, playwright_dir = pw_dir }
+  )
+  ok(
+    filled.ok,
+    "fill, role and text targets on a real page: " .. table.concat(filled.failures, "; ")
+  )
+  local missing = sheet.run(
+    assert(sheet.validate({
+      id = "page.missing",
+      title = "No such button",
+      engine = "browser",
+      steps = { { open = "form.html" }, { click = { role = "button", name = "Delete" } } },
+    })),
+    { root = root, playwright_dir = pw_dir }
+  )
+  ok(
+    not missing.ok and (missing.failures[1] or ""):find('role=button "Delete"', 1, true) ~= nil,
+    "a target that is not there is red and named: " .. tostring(missing.failures[1])
+  )
+
+  -- the search of the webview runner (WebDriver has no role locator: FIND_TARGET) finds the same elements here
+  local runner_src = table.concat(
+    vim.fn.readfile(
+      vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
+        .. "/../../lua/testing/sheet/webview_runner.mjs"
+    ),
+    "\n"
+  )
+  local body = runner_src:match("export const FIND_TARGET = `(.-)`;")
+  ok(body ~= nil, "the runner has FIND_TARGET")
+  -- the template literal's `\\` is one backslash in the script the page runs
+  body = (body or ""):gsub("\\\\", "\\")
+  local function finds(t, id)
+    return ("(function () { %s }).call(null, %s) === document.getElementById(%q)"):format(
+      body,
+      vim.json.encode(t),
+      id
+    )
+  end
+  local found = sheet.run(
+    assert(sheet.validate({
+      id = "page.find",
+      title = "The webview's search",
+      engine = "browser",
+      steps = {
+        { open = "form.html" },
+        { expect = finds({ role = "textbox", name = "Name" }, "n"), note = "a field by its label" },
+        {
+          expect = finds({ role = "button", name = "Save" }, "save"),
+          note = "a button by its text",
+        },
+        { expect = finds({ text = "Save" }, "save"), note = "by text" },
+        {
+          expect = ("(function () { %s }).call(null, %s).count === 2"):format(
+            body,
+            vim.json.encode({ role = "button" })
+          ),
+          note = "two buttons: no single match",
+        },
+      },
+    })),
+    { root = root, playwright_dir = pw_dir }
+  )
+  ok(found.ok, "FIND_TARGET in a real page: " .. table.concat(found.failures, "; "))
+
   -- 4. the looks of a control: under the pointer, with the focus, light and dark (the hand test "hover, focus, colours")
   local looks = assert(io.open(root .. "/looks.html", "wb"))
   looks:write(table.concat({
