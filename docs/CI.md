@@ -254,6 +254,10 @@ resolved pipeline and the version of every tool of the profile. The suite is ask
 on its stamp ([CLI.md](CLI.md#stamp-and-verify)), which brings the trust levels of a stamp along (a local stamp is
 no proof in CI, `--require-hmac`).
 
+A tool that started but does not answer its `--version` within 10 s (a busy machine; a scoop shim that is slow to
+resume its program) is asked once more and waits up to 60 s: no answer is not another version. Only another answer,
+or none twice (`now no answer`), rejects the proof; a probe that does not answer is ended with its whole tree.
+
 | Answer | Meaning | Exit |
 | --- | --- | --- |
 | `verified` | same tree, system, Neovim, pipeline and tools, the suite's stamp verifies; the last line is `TESTING_CI_OK` | `0` |

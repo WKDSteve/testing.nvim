@@ -315,6 +315,58 @@ return function(H)
       d.partial = true
     end)
     has(res.out, "ci verify: invalid", "a partial document is no proof")
+    -- a tool that does not answer its version in time (a scoop shim on a busy machine) is asked once more, longer;
+    -- only another answer, or none twice, rejects the proof. Stand-ins for the probe: `answers` is what each
+    -- question gets, `false` for no answer in time.
+    do
+      local internal = ci.internal
+      local real_start, real_collect = internal.start_versions, internal.collect
+      local answers, waits = {}, {}
+      internal.start_versions = function(planned)
+        local out = {}
+        for _, p in ipairs(planned) do
+          if p.step.name == "echo" then
+            out.echo = { stand_in = true }
+          end
+        end
+        return out
+      end
+      internal.collect = function(obj, ms)
+        if type(obj) == "table" and obj.stand_in then
+          waits[#waits + 1] = ms or 10000
+          return table.remove(answers, 1) or nil
+        end
+        return real_collect(obj, ms)
+      end
+      local function versioned(d)
+        for _, s in ipairs(d.steps) do
+          if s.name == "echo" then
+            s.tool_version = "echo 1"
+          end
+        end
+      end
+      local done, err = pcall(function()
+        answers, waits = { false, "echo 1" }, {}
+        res = with(versioned)
+        eq(res.code, 0, "a slow tool: verified on the second question (" .. res.out .. ")")
+        eq(#waits, 2, "a slow tool: asked twice")
+        ok(
+          waits[2] >= 30000,
+          "a slow tool: the second question waits longer: " .. tostring(waits[2])
+        )
+        answers, waits = { false, false }, {}
+        res = with(versioned)
+        has(res.out, "ci verify: rejected", "a tool that never answers: rejected")
+        has(res.out, "now no answer", "a tool that never answers: said so")
+        answers, waits = { "echo 2" }, {}
+        res = with(versioned)
+        has(res.out, "proof with echo 1, now echo 2", "another version: rejected")
+        eq(#waits, 1, "another version: asked once")
+      end)
+      internal.start_versions, internal.collect = real_start, real_collect
+      ok(done, "the stand-ins ran: " .. tostring(err))
+    end
+
     write(path, "not json")
     has(vrun(root).out, "ci verify: invalid", "garbage is invalid")
     write(path, good)

@@ -57,6 +57,9 @@ M.USAGE = table.concat({
 ---@field help boolean
 ---@field on? string `--on=<target>`: the proof of a container run.
 
+---How long the second question for a tool's version waits, after the first got no answer in time (ms).
+M.VERSION_RETRY_MS = 60000
+
 local VALUED = { profile = true, ["max-age"] = true, ["state-dir"] = true, root = true, on = true }
 
 ---@param argv string[] The arguments after `verify`.
@@ -332,11 +335,20 @@ local function check(args, sv)
     local name = p.step.name
     local s = proven[name]
     if not from_wsl and not p.skip and not p.step.inprocess then
-      local line = internal.collect(started[name])
-      line = line and vim.trim(line:match("[^\r\n]+") or "") or nil
       local was = s and s.tool_version
+      local line = internal.collect(started[name])
+      if line == nil and type(was) == "string" and started[name] ~= nil then
+        -- a tool that started but did not answer in time (a busy machine, a scoop shim that is slow to resume its
+        -- program) is not another tool: once more, longer, as `git rev-parse` after a run
+        line = internal.collect(internal.start_versions({ p })[name], M.VERSION_RETRY_MS)
+      end
+      line = line and vim.trim(line:match("[^\r\n]+") or "") or nil
       if type(was) == "string" and line ~= was then
-        rejected[#rejected + 1] = ("%s: proof with %s, now %s"):format(name, was, tostring(line))
+        rejected[#rejected + 1] = ("%s: proof with %s, now %s"):format(
+          name,
+          was,
+          line or "no answer"
+        )
       end
     end
   end
