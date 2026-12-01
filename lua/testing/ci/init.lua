@@ -529,9 +529,10 @@ local function collect(obj, ms)
   if not obj then
     return nil
   end
+  -- fast events only, as `SystemObj:wait` does: no scheduled callback of an editor runs in between
   local ended = vim.wait(ms or 10000, function()
     return obj:is_closing()
-  end, 10)
+  end, 10, true)
   if not ended then
     kill_tree(obj)
   end
