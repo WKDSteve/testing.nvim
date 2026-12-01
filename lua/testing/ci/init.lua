@@ -503,7 +503,25 @@ local function start(argv, cwd)
   return ok and obj or nil
 end
 
----Collect a process from `start`: its trimmed stdout when it exited 0.
+---End a process from `start` with its whole tree, and wait for that (Windows: `taskkill /T /F`; elsewhere SIGKILL).
+---A wrapper's child goes with it: a scoop shim starts the real program suspended and resumes it only after it has
+---put it into a job of its own; `vim.system`'s kill on a timeout ends the shim alone, and if that happens in between,
+---the program stays suspended forever, holding the pipes of whoever started the run (a `git push` that waits for the
+---end of the pre-push hook's output, `testing ci land`).
+---@param obj table
+local function kill_tree(obj)
+  if vim.fn.has("win32") == 1 and obj.pid then
+    local root = vim.uv.os_getenv("SystemRoot") or vim.uv.os_getenv("windir")
+    local exe = root and (root .. "/System32/taskkill.exe") or "taskkill"
+    pcall(function()
+      vim.system({ exe, "/PID", tostring(obj.pid), "/T", "/F" }, { text = true }):wait(5000)
+    end)
+  end
+  pcall(obj.kill, obj, 9)
+end
+
+---Collect a process from `start`: its trimmed stdout when it exited 0. One that does not end in time is ended with its
+---whole tree (`kill_tree`), never the direct child alone.
 ---@param obj table|nil
 ---@param ms? integer How long to wait (default 10 s).
 ---@return string|nil
@@ -511,7 +529,13 @@ local function collect(obj, ms)
   if not obj then
     return nil
   end
-  local ok, res = pcall(obj.wait, obj, ms or 10000)
+  local ended = vim.wait(ms or 10000, function()
+    return obj:is_closing()
+  end, 10)
+  if not ended then
+    kill_tree(obj)
+  end
+  local ok, res = pcall(obj.wait, obj, ended and (ms or 10000) or 2000)
   if not ok or not res or res.code ~= 0 then
     return nil
   end
