@@ -48,17 +48,13 @@ return function(H)
     "plain data",
     "setup: opts are data, no function"
   )
-  refused(
-    {
-      id = "b",
-      title = "T",
-      engine = "browser",
-      setup = { module = "demo" },
-      steps = { { expect = "true" } },
-    },
-    "rpc sheet",
-    "setup belongs to an rpc sheet"
-  )
+  refused({
+    id = "b",
+    title = "T",
+    engine = "browser",
+    setup = { module = "demo" },
+    steps = { { expect = "true" } },
+  }, "rpc sheet", "setup belongs to an rpc sheet")
 
   -- a run: the module is set up and the files are there before the first step, in each size
   local root = vim.fs.normalize(vim.fn.tempname()) .. "-sheet-setup"
@@ -113,13 +109,11 @@ return function(H)
     "... before step 1, and says so: " .. tostring(rb.failures[1])
   )
 
-  local plain = assert(
-    sheet.validate({
-      id = "plain",
-      title = "T",
-      steps = { { expect = "vim.g.testing_files == nil" } },
-    })
-  )
+  local plain = assert(sheet.validate({
+    id = "plain",
+    title = "T",
+    steps = { { expect = "vim.g.testing_files == nil" } },
+  }))
   eq(
     sheet.run(plain, { root = root, ci = false, update = false }).status,
     "pass",
