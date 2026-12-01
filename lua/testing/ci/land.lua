@@ -24,6 +24,8 @@
 ---    workflow of `ci.workflow.land.also` / `--also`: a red one holds `<branch>` as well). Every system green:
 ---    fetch again, push `<sha>:<branch>` (no force: a branch that moved meanwhile refuses it). Red: `<branch>` stays, the
 ---    report names the systems. The check branch is deleted either way (`--keep` leaves it).
+---    At the start, check branches of this repository whose commit is on `<branch>` already go (an earlier land killed
+---    before its cleanup left them); `--keep` leaves them too.
 ---
 --- It waits (default up to 90 minutes, a look every 30 s) and is meant to run in the background: the machine stays free.
 --- Exit codes: 0 landed (or already there), 1 red or `<branch>` moved, 2 usage (no land in the workflow), 3 git, GitHub
@@ -47,7 +49,7 @@ M.USAGE = table.concat({
   "  --branch=<name>   the branch that moves to it when the hosted CI is green (default main)",
   "  --remote=<name>   default origin",
   "  --timeout=<min>   how long to wait for the run (default 90)",
-  "  --keep            leave the check branch ci/<repo>-<sha> on the remote",
+  "  --keep            leave the check branch ci/<repo>-<sha> on the remote, and landed ones of earlier lands",
   "  --also=<name>     wait for this workflow too (its name; repeatable, comma-separated), besides",
   "                    ci.workflow.land = { also = { ... } } of .testing.lua",
   "  --ignore-local    land although the newest local `ci commit` verdict of a commit is regression",
@@ -390,7 +392,44 @@ function M.run(args, say, state_dir)
   if not pos then
     say("land: " .. tostring(base))
     return M.EXIT_INFRA
-  elseif pos == "same" then
+  end
+
+  -- the repository's name, also from a linked worktree of it (`testing.metrics.repo_name`), not the folder's
+  local repo = require("testing.metrics").repo_name(root):gsub("[^%w._-]", "-")
+  local check = ("ci/%s-%s"):format(repo, sha:sub(1, 12))
+
+  -- check branches an earlier land left behind (killed before its cleanup: 2026-11-30, an outer `timeout` ended a land
+  -- while the hosted CI ran) go once their commit is on main; a branch whose commit is not there (a land still waiting,
+  -- a red one) stays. A commit missing here is not on the fetched main either, so it stays too.
+  if not args.keep then
+    local prefix = ("refs/heads/ci/%s-"):format(repo)
+    local lc, lout = git("ls-remote", args.remote, prefix .. "*")
+    for line in (lc == 0 and lout or ""):gmatch("[^\n]+") do
+      local tip, ref = line:match("^(%x+)%s+(%S+)$")
+      local tail = ref and ref:sub(1, #prefix) == prefix and ref:sub(#prefix + 1) or nil
+      if
+        tip
+        and tail
+        and tail:match("^%x+$")
+        and git("merge-base", "--is-ancestor", tip, upstream) == 0
+      then
+        local name = ref:sub(#"refs/heads/" + 1)
+        local dc, _, de = git("push", "--quiet", args.remote, "--delete", ref)
+        if dc == 0 then
+          say(("land: %s is on %s already, its check branch goes"):format(name, upstream))
+        else
+          say(
+            ("land: the landed check branch %s could not be deleted: %s"):format(
+              name,
+              reason(dc, de)
+            )
+          )
+        end
+      end
+    end
+  end
+
+  if pos == "same" then
     say(("land: %s is %s already"):format(short, upstream))
     return M.EXIT_OK
   elseif pos == "moved" then
@@ -471,10 +510,6 @@ function M.run(args, say, state_dir)
       workflows[#workflows + 1] = name
     end
   end
-
-  -- the repository's name, also from a linked worktree of it (`testing.metrics.repo_name`), not the folder's
-  local repo = require("testing.metrics").repo_name(root):gsub("[^%w._-]", "-")
-  local check = ("ci/%s-%s"):format(repo, sha:sub(1, 12))
 
   -- the runs of the commit before its check branch is pushed: one that is green and completed already (an earlier land
   -- that gave up, or whose push of main failed) is the verdict, nothing is checked twice; any other is told apart from

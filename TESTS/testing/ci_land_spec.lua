@@ -74,6 +74,16 @@ return function(H)
       elseif cmd == "ls-remote" then
         -- `o.remote_refs[branch]`: where the branch is on the remote
         local ref = args[#args]:gsub("^refs/heads/", "")
+        -- `o.ci_branches[branch]`: the check branches the pattern ci/<repo>-* finds, and where they are
+        if ref:sub(-1) == "*" then
+          w.listed = ref
+          local lines = {}
+          for name, at in pairs(o.ci_branches or {}) do
+            lines[#lines + 1] = at .. "\trefs/heads/" .. name
+          end
+          table.sort(lines)
+          return 0, table.concat(lines, "\n") .. (#lines > 0 and "\n" or ""), ""
+        end
         local at = o.remote_refs and o.remote_refs[ref]
         return 0, at and (at .. "\trefs/heads/" .. ref .. "\n") or "", ""
       end
@@ -531,6 +541,52 @@ return function(H)
   w = scenario({ states = { { overall = "success" } } }, { "--keep" })
   eq(#w.pushes, 2, "keep: no deletion")
   has(w.text, "stays (--keep)", "keep: says so")
+
+  -- check branches an earlier land left behind: the one whose commit is on main goes, before anything else is pushed;
+  -- one whose commit is not (a land still waiting, a red one) and one that is no check branch of a commit stay
+  local PREFIX = CHECK:gsub("%x+$", "")
+  local LANDED, WAITING, ODD = PREFIX .. "bbbbbbbbbbbb", PREFIX .. "cccccccccccc", PREFIX .. "notes"
+  w = scenario({
+    states = { { overall = "success" } },
+    ci_branches = { [LANDED] = BASE, [WAITING] = OTHER, [ODD] = BASE },
+  })
+  eq(w.code, 0, "sweep: landed")
+  eq(
+    w.listed,
+    PREFIX .. "*",
+    "sweep: asks the remote for the check branches of this repository only"
+  )
+  eq(
+    w.pushes[1],
+    "push --quiet origin --delete refs/heads/" .. LANDED,
+    "sweep: the landed one goes first"
+  )
+  eq(
+    #w.pushes,
+    4,
+    "sweep: then check branch, main and its deletion; the waiting and the odd one stay"
+  )
+  has(w.text, LANDED .. " is on origin/main already", "sweep: names the branch it deletes")
+  ok(not w.text:find(WAITING, 1, true), "sweep: says nothing of the waiting one")
+
+  -- the commit is main already: the leftovers still go
+  w = scenario({
+    base = SHA,
+    states = { { overall = "success" } },
+    ci_branches = { [LANDED] = BASE },
+  })
+  eq(
+    { w.code, w.pushes },
+    { 0, { "push --quiet origin --delete refs/heads/" .. LANDED } },
+    "sweep: also when there is nothing to land"
+  )
+
+  -- --keep leaves them too
+  w = scenario(
+    { states = { { overall = "success" } }, ci_branches = { [LANDED] = BASE } },
+    { "--keep" }
+  )
+  eq({ w.listed, #w.pushes }, { nil, 2 }, "sweep: --keep does not even look")
 
   -- ci.workflow.land.also: main moves only when the other workflows of the commit are green too (mdview.nvim's
   -- native.yml beside the generated ci.yml: a red native run did not hold main)

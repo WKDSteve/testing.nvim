@@ -641,7 +641,10 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
   ...`). Each must run on `ci/**` as well (`on: push: branches: [main, "ci/**"]`), else land gives up after 5 minutes
   naming it. `.testing.lua` is read from the checkout before anything is pushed; when it cannot be read, nothing is
   pushed (exit 2). The generated `ci.yml` is the same as with `land = true`.
-- The check branch is deleted afterwards, green or red (`--keep` leaves it).
+- The check branch is deleted afterwards, green or red (`--keep` leaves it). At the start (after fetching `<branch>`),
+  land also deletes every `ci/<repo>-<sha>` branch an earlier land left behind (killed before its cleanup) whose commit
+  is on `<branch>` already, one line each (`land: ci/<repo>-<sha> is on origin/main already, its check branch goes`);
+  one whose commit is not there (a land still waiting, a red one) stays. `--keep` skips this too.
 - It waits up to 90 minutes, a look every 30 s; a run that does not appear within 5 minutes means the pushed workflow
   does not run on `ci/**` (exit 3). Run it in the background: the machine stays free.
 - Exit codes: 0 landed (or already there), 1 red or `<branch>` moved, 2 usage (no land in the workflow), 3 git, GitHub
