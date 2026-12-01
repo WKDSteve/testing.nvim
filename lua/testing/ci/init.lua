@@ -510,7 +510,7 @@ end
 ---end of the pre-push hook's output, `testing ci land`).
 ---@param obj table
 local function kill_tree(obj)
-  if vim.fn.has("win32") == 1 and obj.pid then
+  if require("testing.platform").is_windows() and obj.pid then
     local root = vim.uv.os_getenv("SystemRoot") or vim.uv.os_getenv("windir")
     local exe = root and (root .. "/System32/taskkill.exe") or "taskkill"
     pcall(function()
@@ -529,14 +529,19 @@ local function collect(obj, ms)
   if not obj then
     return nil
   end
-  -- fast events only, as `SystemObj:wait` does: no scheduled callback of an editor runs in between
-  local ended = vim.wait(ms or 10000, function()
-    return obj:is_closing()
-  end, 10, true)
-  if not ended then
-    kill_tree(obj)
+  local wait_ms = ms or 10000
+  -- (a stand-in without `is_closing`, as specs pass, keeps the plain wait)
+  if type(obj.is_closing) == "function" then
+    -- fast events only, as `SystemObj:wait` does: no scheduled callback of an editor runs in between
+    local ended = vim.wait(wait_ms, function()
+      return obj:is_closing()
+    end, 10, true)
+    if not ended then
+      kill_tree(obj)
+      wait_ms = 2000
+    end
   end
-  local ok, res = pcall(obj.wait, obj, ended and (ms or 10000) or 2000)
+  local ok, res = pcall(obj.wait, obj, wait_ms)
   if not ok or not res or res.code ~= 0 then
     return nil
   end
