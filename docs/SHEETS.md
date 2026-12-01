@@ -92,6 +92,26 @@ expression that raises fails the sheet. **Under CI** (`CI` set and not `0`/`fals
 there is a mistake of the provision, not a machine without the plugin. Outside CI it stays `n/a`; a sheet without
 `feature` stays a skip everywhere.
 
+## The steps as data (`testing call steps`)
+
+```
+testing call steps
+```
+
+One line of canonical JSON, the document `testing-sheet-steps/1`
+([schema](../schemas/testing-sheet-steps/1/testing-sheet-steps.schema.json),
+[types](../schemas/testing-sheet-steps/1/testing-sheet-steps.d.ts)). It lists every action with:
+
+- the engines it runs in,
+- its fields: name, type, whether it is required, bounds (`min`, `max`), the values of an `enum`, and another type per
+  engine (`by_engine`: a `wait` is Lua in an rpc sheet, JavaScript in a page and an accessible name on the desktop),
+- a short description.
+
+`note` closes the fields of every step. The types are named in `types`: `keys`, `selector`, `element`, `lua`, `js`,
+`want`, `ms`, `enum` and the rest. An editor builds its controls from it (a dropdown of actions, a value field per
+type) instead of copying them. The document comes from the catalog (`testing.sheet.catalog`) that the loading of a
+sheet takes its actions from, so the two cannot drift apart. Nothing runs, and no repository is needed.
+
 ## Feature sheets and the catalog (`feature`, `TESTS/sheets/features.lua`)
 
 A sheet checks one command; a **feature sheet** checks one functionality as its user meets it: a realistic start (a

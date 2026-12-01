@@ -1,0 +1,449 @@
+---@module 'testing.sheet.catalog'
+---@brief The steps of a sheet as data: each action, the engines it runs in, its fields with type, bounds and a short
+---description. `testing.sheet` takes its list of actions and the actions of each engine from here, so the catalog
+---and what loading a sheet accepts cannot drift apart; `testing call steps` prints it as `testing-sheet-steps/1`, from
+---which an editor builds its controls instead of copying them.
+---@description
+--- Field types (`M.TYPES`): `string`, `name` (letters, digits, `_`, `-`: a part of a file name), `keys` (Neovim's
+--- `nvim_input` notation in an rpc sheet, a key chord such as `Control+k` in a page), `selector` (CSS), `element` (an
+--- accessible name in a desktop sheet), `lua` (an expression or a chunk in the child editor), `js` (an expression in
+--- the page), `want` (a desktop `wait`/`expect`: an accessible name, or `{ name|contains, state, value, window }`),
+--- `ms` (whole milliseconds), `integer`, `number`, `boolean`, `enum` (one of `values`), `true` (only `true`),
+--- `selector_or_false`, `table` (a structure of its own, described in `summary`).
+
+local M = {}
+
+M.SCHEMA = "testing-sheet-steps/1"
+
+---The longest wait, timeout or settle of a step (ms): an endless one is a mistake, not a check.
+M.MAX_MS = 10 * 60 * 1000
+---The most runs of a `measure` step.
+M.MAX_RUNS = 20
+
+M.ENGINES = { "rpc", "browser", "webview", "desktop" }
+
+---@type table<string, { lua: string, summary: string }>
+M.TYPES = {
+  string = { lua = "string", summary = "a text" },
+  name = { lua = "string", summary = "letters, digits, '_' and '-' (a part of a file name)" },
+  keys = {
+    lua = "string",
+    summary = "keys: nvim_input notation (rpc), a chord such as Control+k (page)",
+  },
+  selector = { lua = "string", summary = "a CSS selector" },
+  element = { lua = "string", summary = "the accessible name of an element (desktop)" },
+  lua = { lua = "string", summary = "Lua in the child editor" },
+  js = { lua = "string", summary = "a JavaScript expression in the page" },
+  want = {
+    lua = "string|table",
+    summary = "an accessible name, or { name|contains, state, value, window }",
+  },
+  ms = { lua = "number", summary = "whole milliseconds" },
+  integer = { lua = "number", summary = "a whole number" },
+  number = { lua = "number", summary = "a finite number" },
+  boolean = { lua = "boolean", summary = "true or false" },
+  enum = { lua = "string", summary = "one of the values" },
+  ["true"] = { lua = "boolean", summary = "only true" },
+  selector_or_false = { lua = "string|boolean", summary = "a CSS selector, or false" },
+  table = { lua = "table", summary = "a structure, see the field" },
+}
+
+---@class Testing.Sheet.Catalog.Field
+---@field name string
+---@field type string A key of `M.TYPES`.
+---@field required? boolean
+---@field min? number
+---@field max? number
+---@field values? string[] An `enum`'s values.
+---@field by_engine? table<string, string> Another type in these engines (`wait`: `js` in a page).
+---@field summary string
+
+---@class Testing.Sheet.Catalog.Step
+---@field action string The field that names the step's action.
+---@field engines string[]
+---@field summary string
+---@field fields Testing.Sheet.Catalog.Field[] The action's own field first, then the others; `note` belongs to every step.
+
+local function ms(name, summary, required)
+  return {
+    name = name,
+    type = "ms",
+    required = required,
+    min = 1,
+    max = M.MAX_MS,
+    summary = summary,
+  }
+end
+local TIMEOUT = ms("timeout", "how long it may take")
+
+---Every action, in the order a sheet's error names them.
+---@type Testing.Sheet.Catalog.Step[]
+M.STEPS = {
+  {
+    action = "keys",
+    engines = { "rpc" },
+    summary = "type keys into the child editor",
+    fields = {
+      { name = "keys", type = "keys", required = true, summary = "the keys, nvim_input notation" },
+      ms("timeout", "the RPC limit of keys that run a command"),
+      {
+        name = "ignore_errmsg",
+        type = "boolean",
+        summary = "an error message of the keys is no failure",
+      },
+    },
+  },
+  {
+    action = "input",
+    engines = { "rpc" },
+    summary = "type text literally (no key notation)",
+    fields = { { name = "input", type = "string", required = true, summary = "the text" } },
+  },
+  {
+    action = "lua",
+    engines = { "rpc" },
+    summary = "run Lua in the child editor",
+    fields = {
+      { name = "lua", type = "lua", required = true, summary = "a Lua chunk" },
+      ms("timeout", "the RPC limit of the chunk"),
+    },
+  },
+  {
+    action = "settle",
+    engines = { "rpc" },
+    summary = "wait until the child is quiet (no handle, no scheduled callback), at most this long",
+    fields = { ms("settle", "the most to wait", true) },
+  },
+  {
+    action = "steady",
+    engines = { "rpc" },
+    summary = "wait until the screen stayed unchanged this long",
+    fields = { ms("steady", "how long the screen must not change", true), TIMEOUT },
+  },
+  {
+    action = "wait",
+    engines = { "rpc", "browser", "webview", "desktop" },
+    summary = "wait until a condition holds",
+    fields = {
+      {
+        name = "wait",
+        type = "lua",
+        required = true,
+        by_engine = { browser = "js", webview = "js", desktop = "want" },
+        summary = "the condition",
+      },
+      ms("timeout", "how long to wait (one poll may take as long)"),
+    },
+  },
+  {
+    action = "expect",
+    engines = { "rpc", "browser", "webview", "desktop" },
+    summary = "check a condition now",
+    fields = {
+      {
+        name = "expect",
+        type = "lua",
+        required = true,
+        by_engine = { browser = "js", webview = "js", desktop = "want" },
+        summary = "the condition",
+      },
+    },
+  },
+  {
+    action = "screen",
+    engines = { "rpc" },
+    summary = "compare the screen with its stored snapshot",
+    fields = {
+      { name = "screen", type = "name", required = true, summary = "the snapshot's name" },
+      {
+        name = "masks",
+        type = "table",
+        summary = "parts of the screen left out (patterns or { row, col, cols })",
+      },
+      {
+        name = "cursor",
+        type = "boolean",
+        summary = "the cursor position belongs to the snapshot",
+      },
+      { name = "mode", type = "boolean", summary = "the mode belongs to the snapshot" },
+      {
+        name = "groups",
+        type = "boolean",
+        summary = "the highlight groups belong to the snapshot",
+      },
+    },
+  },
+  {
+    action = "open",
+    engines = { "browser" },
+    summary = "open a page",
+    fields = {
+      {
+        name = "open",
+        type = "string",
+        required = true,
+        summary = "a URL or a file below the root",
+      },
+    },
+  },
+  {
+    action = "press",
+    engines = { "browser", "webview" },
+    summary = "press a key chord",
+    fields = {
+      { name = "press", type = "keys", required = true, summary = "the chord, e.g. Control+k" },
+    },
+  },
+  {
+    action = "click",
+    engines = { "browser", "webview", "desktop" },
+    summary = "click an element",
+    fields = {
+      {
+        name = "click",
+        type = "selector",
+        required = true,
+        by_engine = { desktop = "element" },
+        summary = "the element",
+      },
+    },
+  },
+  {
+    action = "hover",
+    engines = { "browser", "webview" },
+    summary = "move the pointer over an element (a later shot shows :hover)",
+    fields = { { name = "hover", type = "selector", required = true, summary = "the element" } },
+  },
+  {
+    action = "drag",
+    engines = { "browser" },
+    summary = "drag one element onto another",
+    fields = {
+      {
+        name = "drag",
+        type = "table",
+        required = true,
+        summary = "{ from = selector, to = selector }",
+      },
+    },
+  },
+  {
+    action = "focus",
+    engines = { "browser", "webview" },
+    summary = "give an element the keyboard focus",
+    fields = { { name = "focus", type = "selector", required = true, summary = "the element" } },
+  },
+  {
+    action = "blur",
+    engines = { "browser", "webview" },
+    summary = "take the keyboard focus from whatever has it",
+    fields = { { name = "blur", type = "true", required = true, summary = "true" } },
+  },
+  {
+    action = "frame",
+    engines = { "browser", "webview" },
+    summary = "act in an iframe from now on (false: the window again)",
+    fields = {
+      {
+        name = "frame",
+        type = "selector_or_false",
+        required = true,
+        summary = "the iframe, or false",
+      },
+    },
+  },
+  {
+    action = "scheme",
+    engines = { "browser" },
+    summary = "the page's prefers-color-scheme from now on",
+    fields = {
+      {
+        name = "scheme",
+        type = "enum",
+        required = true,
+        values = { "light", "dark" },
+        summary = "the scheme",
+      },
+    },
+  },
+  {
+    action = "shot",
+    engines = { "rpc", "browser", "webview", "desktop" },
+    summary = "take a screenshot",
+    fields = {
+      { name = "shot", type = "name", required = true, summary = "a part of the file name" },
+    },
+  },
+  {
+    action = "toggle",
+    engines = { "desktop" },
+    summary = "toggle a check box or switch",
+    fields = { { name = "toggle", type = "element", required = true, summary = "the element" } },
+  },
+  {
+    action = "set",
+    engines = { "desktop" },
+    summary = "set a slider or a number field",
+    fields = {
+      { name = "set", type = "element", required = true, summary = "the element" },
+      { name = "value", type = "number", required = true, summary = "the value" },
+    },
+  },
+  {
+    action = "close",
+    engines = { "desktop" },
+    summary = "close the one window of another program (never a kill)",
+    fields = {
+      { name = "close", type = "string", required = true, summary = "a part of its title" },
+      ms("timeout", "how long to wait for the window"),
+    },
+  },
+  {
+    action = "procs",
+    engines = { "webview", "desktop" },
+    summary = "no shell and no console window of the app up to here",
+    fields = {
+      { name = "procs", type = "enum", required = true, values = { "clean" }, summary = "clean" },
+    },
+  },
+  {
+    action = "ask",
+    engines = { "rpc", "browser", "webview", "desktop" },
+    summary = "a question to a person (a judge criterion when nobody steps)",
+    fields = { { name = "ask", type = "string", required = true, summary = "the question" } },
+  },
+  {
+    action = "restart",
+    engines = { "rpc" },
+    summary = "quit the child and start it again in the same sandbox",
+    fields = {
+      { name = "restart", type = "true", required = true, summary = "true" },
+      { name = "args", type = "table", summary = "its command line (+cmd, -c, --cmd, files)" },
+    },
+  },
+  {
+    action = "rebaseline",
+    engines = { "rpc" },
+    summary = "take the handles active now as the quiet of settle",
+    fields = { { name = "rebaseline", type = "true", required = true, summary = "true" } },
+  },
+  {
+    action = "hl",
+    engines = { "rpc" },
+    summary = "check the highlight of a place on the screen",
+    fields = {
+      {
+        name = "hl",
+        type = "table",
+        required = true,
+        summary = "{ text | row, col[, cols], group, fg, bg, sp, bold, italic, ... }",
+      },
+    },
+  },
+  {
+    action = "prompt",
+    engines = { "rpc" },
+    summary = "wait until the child shows this prompt",
+    fields = {
+      {
+        name = "prompt",
+        type = "enum",
+        required = true,
+        values = { "hit-enter", "more", "confirm" },
+        summary = "the prompt",
+      },
+      TIMEOUT,
+    },
+  },
+  {
+    action = "measure",
+    engines = { "rpc", "browser" },
+    summary = "measure a number",
+    fields = {
+      {
+        name = "measure",
+        type = "lua",
+        required = true,
+        by_engine = { browser = "js" },
+        summary = "an expression that gives a number",
+      },
+      {
+        name = "name",
+        type = "string",
+        required = true,
+        summary = "what is measured (at most 60)",
+      },
+      { name = "min", type = "number", summary = "the least it may be" },
+      { name = "max", type = "number", summary = "the most it may be" },
+      { name = "unit", type = "string", summary = "its unit (at most 16 bytes)" },
+      {
+        name = "runs",
+        type = "integer",
+        min = 1,
+        max = M.MAX_RUNS,
+        summary = "how often, the median counts",
+      },
+      ms("timeout", "the limit of one reading"),
+    },
+  },
+}
+
+---The field every step may have.
+---@type Testing.Sheet.Catalog.Field
+M.NOTE = { name = "note", type = "string", summary = "what the step is for, shown in the report" }
+
+---@return string[]
+function M.actions()
+  local out = {}
+  for _, s in ipairs(M.STEPS) do
+    out[#out + 1] = s.action
+  end
+  return out
+end
+
+---The actions of each engine.
+---@return table<string, table<string, true>>
+function M.engine_actions()
+  local out = {}
+  for _, e in ipairs(M.ENGINES) do
+    out[e] = {}
+  end
+  for _, s in ipairs(M.STEPS) do
+    for _, e in ipairs(s.engines) do
+      out[e][s.action] = true
+    end
+  end
+  return out
+end
+
+---The document `testing-sheet-steps/1`.
+---@return table
+function M.document()
+  local steps = {}
+  for _, s in ipairs(M.STEPS) do
+    local fields = {}
+    for _, f in ipairs(s.fields) do
+      fields[#fields + 1] = vim.deepcopy(f)
+    end
+    fields[#fields + 1] = vim.deepcopy(M.NOTE)
+    for _, f in ipairs(fields) do
+      f.required = f.required == true
+      if f.by_engine then
+        f.by_engine = vim.deepcopy(f.by_engine)
+      end
+    end
+    steps[#steps + 1] = {
+      action = s.action,
+      engines = vim.deepcopy(s.engines),
+      summary = s.summary,
+      fields = fields,
+    }
+  end
+  local types = {}
+  for name, t in pairs(M.TYPES) do
+    types[name] = { lua = t.lua, summary = t.summary }
+  end
+  return { schema = M.SCHEMA, engines = vim.deepcopy(M.ENGINES), types = types, steps = steps }
+end
+
+return M

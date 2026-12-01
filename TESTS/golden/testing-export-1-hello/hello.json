@@ -9,7 +9,8 @@
     "metrics",
     "params",
     "remote_token",
-    "repo"
+    "repo",
+    "steps"
   ],
   "engine": {
     "git": "fixture",

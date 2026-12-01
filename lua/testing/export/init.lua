@@ -67,6 +67,7 @@ M.HELLO_CAPABILITIES = {
   "params",
   "remote_token",
   "repo",
+  "steps",
 }
 
 ---The kinds a reader of this version knows.

@@ -67,108 +67,16 @@ M.VERSION = 1
 ---The engines whose size is a window or a viewport in pixels, not cells.
 M.PIXEL_ENGINES = { browser = true, desktop = true, webview = true }
 M.ENGINES = { rpc = true, manual = true, browser = true, desktop = true, webview = true }
-M.ACTIONS = {
-  "keys",
-  "input",
-  "lua",
-  "settle",
-  "steady",
-  "wait",
-  "expect",
-  "screen",
-  "open",
-  "press",
-  "click",
-  "hover",
-  "drag",
-  "focus",
-  "blur",
-  "frame",
-  "scheme",
-  "shot",
-  "toggle",
-  "set",
-  "close",
-  "procs",
-  "ask",
-  "restart",
-  "rebaseline",
-  "hl",
-  "prompt",
-  "measure",
-}
----The steps of each engine: `wait` and `expect` exist in both, in the browser they are JavaScript in the page.
-M.ENGINE_ACTIONS = {
-  rpc = {
-    keys = true,
-    input = true,
-    lua = true,
-    settle = true,
-    steady = true,
-    wait = true,
-    expect = true,
-    screen = true,
-    ask = true,
-    restart = true,
-    rebaseline = true,
-    hl = true,
-    prompt = true,
-    measure = true,
-    -- the screen drawn as a page and photographed by the browser engine (`testing.sheet.shot`)
-    shot = true,
-  },
-  browser = {
-    open = true,
-    press = true,
-    click = true,
-    hover = true,
-    drag = true,
-    focus = true,
-    blur = true,
-    frame = true,
-    scheme = true,
-    wait = true,
-    expect = true,
-    shot = true,
-    ask = true,
-    -- a JavaScript expression in the page that gives a number (an async one is awaited)
-    measure = true,
-  },
-  -- the page in the WebView2 of an app, through WebDriver (tauri-driver): as browser, without `open` (the app shows its
-  -- page), `scheme` and `drag` (WebDriver has neither the media emulation nor HTML5 drag and drop)
-  webview = {
-    press = true,
-    click = true,
-    hover = true,
-    focus = true,
-    blur = true,
-    frame = true,
-    wait = true,
-    expect = true,
-    shot = true,
-    ask = true,
-    -- the verdict of app-proc-watch on the driver process, whose tauri-driver starts the app (`testing.sheet.proc_watch`)
-    procs = true,
-  },
-  -- by accessible name, `wait` and `expect` also as { name, state, value }
-  desktop = {
-    wait = true,
-    expect = true,
-    toggle = true,
-    click = true,
-    set = true,
-    shot = true,
-    -- the one window of another program, by a part of its title (WindowPattern.Close, never a kill)
-    close = true,
-    -- the verdict of app-proc-watch on the app's process tree up to here (`testing.sheet.proc_watch`)
-    procs = true,
-    ask = true,
-  },
-}
+-- the actions and the steps of each engine come from the catalog (`testing.sheet.catalog`, `testing call steps`): what
+-- loading a sheet accepts and what an editor is offered cannot drift apart
+local catalog = require("testing.sheet.catalog")
+M.ACTIONS = catalog.actions()
+---The steps of each engine: `wait` and `expect` exist in all of them, in a page they are JavaScript.
+M.ENGINE_ACTIONS = catalog.engine_actions()
 M.DEFAULT_MINIT = "TESTS/minimal_init.lua"
 M.DEFAULT_WAIT_MS = 2000
 ---The most runs of a `measure` step.
-M.MAX_RUNS = 20
+M.MAX_RUNS = catalog.MAX_RUNS
 ---The prompts a `prompt` step waits for (`testing.rpc.PROMPTS`).
 M.PROMPT_NAMES = { ["hit-enter"] = true, more = true, confirm = true }
 M.MAX_BYTES = 256 * 1024
@@ -323,6 +231,8 @@ local STEP_KEYS = {
   hl = "table",
   groups = "boolean",
 }
+---The fields a step may have and their Lua type (the catalog's fields are checked against it: `sheet_catalog_spec`).
+M.STEP_KEYS = STEP_KEYS
 local SHEET_KEYS = {
   id = "string",
   title = "string",
@@ -371,7 +281,7 @@ local function is_list(v)
 end
 
 ---Upper bounds: an endless wait (`timeout = 1/0`) or a screen of a billion rows is a mistake, not a check.
-M.MAX_MS = 10 * 60 * 1000
+M.MAX_MS = catalog.MAX_MS
 M.MAX_CELLS = 1000
 ---A browser, desktop or webview sheet's size is pixels, not cells: a page taller than a screen is a normal thing to shoot.
 M.MAX_PIXELS = 4000

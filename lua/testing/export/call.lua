@@ -33,7 +33,7 @@ local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE, M.EXIT_INFRA = 0, 2, 3
 
-M.METHODS = { fleet = true, repo = true, finding = true, hello = true }
+M.METHODS = { fleet = true, repo = true, finding = true, hello = true, steps = true }
 
 ---The variable that names the repositories root of a call without one (the hub sets it for its child).
 M.ROOT_VAR = "TESTING_REPOS_ROOT"
@@ -69,8 +69,10 @@ M.USAGE = table.concat({
   "       testing call repo [<dir>] [--export] [--remote] [--state-dir=<dir>]",
   "       testing call finding [<dir>] [--fp=<16 hex>] [--state-dir=<dir>]",
   "       testing call hello",
+  "       testing call steps",
   "       testing call fleet|repo|finding --params=-|<json>",
   "  hello               what this engine is: its build, the versions of the contract, what it answers",
+  "  steps               the steps of a sheet per engine, with their fields (document testing-sheet-steps/1)",
   "  fleet               one row per repository (document testing-export/1, kind fleet)",
   "  repo                one repository with its red cases (kind repo; <dir> defaults to the current directory)",
   "  finding             the findings of the last run of a repository (documents testing-finding/1), one line each;",
@@ -141,7 +143,7 @@ function M.parse(argv)
     return args
   end
   if not M.METHODS[first] then
-    return nil, ("unknown method %s (fleet, repo, finding, hello)"):format(first)
+    return nil, ("unknown method %s (fleet, repo, finding, hello, steps)"):format(first)
   end
   args.method = first
   -- `hello` takes nothing; `--params` stands alone (the request is the whole of it, not added to switches)
@@ -157,8 +159,8 @@ function M.parse(argv)
     if a == "-h" or key == "help" then
       args.help = true
     elseif key == "params" then
-      if args.method == "hello" then
-        return nil, "hello takes no parameters"
+      if args.method == "hello" or args.method == "steps" then
+        return nil, args.method .. " takes no parameters"
       end
       if value == nil or value == "" then
         return nil, "--params needs - (stdin) or a JSON object"
@@ -167,8 +169,8 @@ function M.parse(argv)
         return nil, "--params is given twice"
       end
       args.params = value
-    elseif args.method == "hello" then
-      return nil, ("hello takes no arguments (got %s)"):format(a)
+    elseif args.method == "hello" or args.method == "steps" then
+      return nil, ("%s takes no arguments (got %s)"):format(args.method, a)
     elseif (key == "export" or key == "remote") and value == nil then
       args[key] = true
     elseif key and VALUED[key] then
@@ -429,6 +431,18 @@ function M.main(argv, sv)
   end
   if args.help then
     sv.out(M.USAGE)
+    return M.EXIT_OK
+  end
+  if args.method == "steps" then
+    -- the catalog the loading of a sheet is checked against (`testing.sheet.catalog`): no repository, nothing runs
+    local okd, text = pcall(function()
+      return require("lib.nvim.json.canonical").encode(require("testing.sheet.catalog").document())
+    end)
+    if not okd then
+      sv.err("testing call: " .. tostring(text))
+      return M.EXIT_INFRA
+    end
+    sv.out(text)
     return M.EXIT_OK
   end
   local export = require("testing.export")

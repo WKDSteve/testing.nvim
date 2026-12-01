@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-sheet-steps/1/testing-sheet-steps.schema.json",
+  "title": "testing-sheet-steps/1",
+  "description": "`testing call steps`: the steps of a sheet per engine with their fields, types and bounds (docs/SHEETS.md), from the catalog that loading a sheet is checked against (`testing.sheet.catalog`). One line of canonical JSON. An editor builds its controls from it. A reader ignores unknown fields and refuses a higher schema.",
+  "type": "object",
+  "required": ["schema", "engines", "types", "steps"],
+  "properties": {
+    "schema": { "const": "testing-sheet-steps/1" },
+    "engines": {
+      "description": "The engines that run steps (a manual sheet has none).",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "types": {
+      "description": "Every field type a step uses, by name: the Lua type of its value and what it means.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["lua", "summary"],
+        "properties": {
+          "lua": { "description": "The Lua type(s) of the value, `|` between alternatives.", "type": "string", "minLength": 1 },
+          "summary": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "steps": {
+      "description": "Every action, in the order an error of a sheet names them.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/step" }
+    }
+  },
+  "$defs": {
+    "step": {
+      "type": "object",
+      "required": ["action", "engines", "summary", "fields"],
+      "properties": {
+        "action": { "description": "The field that names the step's action; a step has exactly one.", "type": "string", "minLength": 1 },
+        "engines": { "description": "The engines this step runs in.", "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "summary": { "type": "string", "minLength": 1 },
+        "fields": {
+          "description": "The action's own field first, then the others it takes; the last is `note`, which every step takes.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/field" }
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "required": ["name", "type", "required", "summary"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "type": { "description": "A key of `types`.", "type": "string", "minLength": 1 },
+        "required": { "type": "boolean" },
+        "min": { "description": "The least value (`ms`, `integer`).", "type": "number" },
+        "max": { "description": "The most value (`ms`, `integer`).", "type": "number" },
+        "values": { "description": "The values of an `enum`.", "type": "array", "items": { "type": "string" } },
+        "by_engine": {
+          "description": "Another type in these engines (a `wait` is `lua` in rpc, `js` in a page, `want` on the desktop).",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "summary": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
