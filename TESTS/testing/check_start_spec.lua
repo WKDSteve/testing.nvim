@@ -111,6 +111,49 @@ return function(H)
   eq(code, cs.EXIT_SKIP, "a program that is not there: a skip")
   ok(out:find("bin/gone.exe is not there", 1, true) ~= nil, "... that says why: " .. out)
 
+  -- the app's env goes along, `${temp}` a folder of the question that is gone after it: a build that ignores
+  -- `--check-start` starts as in a sheet (off the screens, its config in the run's folder), not as the person's app
+  write(
+    "envy.lua",
+    ([[
+local t = os.getenv("CS_TEMP") or "unset"
+local f = assert(io.open(%q, "wb"))
+f:write(t)
+f:close()
+local here = vim.uv.fs_stat(vim.fs.dirname(t)) ~= nil
+io.stdout:write(vim.json.encode({ schema = "appkit-check-start/1", ok = here, version = "1", proves = "no window",
+  checks = { { name = "env", ok = here, detail = os.getenv("CS_FLAG") or "unset" } } }) .. "\n")
+os.exit(here and 0 or 1)
+]]):format(root .. "/seen.txt")
+  )
+  write(
+    ".testing.lua",
+    ([[return { plugin = 'p', minit = false, guards = { fs = 'off' }, sheets = { apps = { e = { run = { "app.exe" },
+  env = { CS_FLAG = "1", CS_TEMP = "${temp}/config" },
+  check_start = { exe = %q, args = { "--headless", "-u", "NONE", "-n", "-i", "NONE", "-l", "envy.lua" } } } } } }
+]]):format(nv)
+  )
+  code, out = call({ "check-start", root })
+  eq(code, 0, "the app's env is set and ${temp} is there while it answers: " .. out)
+  ok(
+    out:find("ok   e/env  1", 1, true) ~= nil,
+    "... the flag of the entry reached the app: " .. out
+  )
+  local seen = assert(io.open(root .. "/seen.txt", "rb"))
+  local temp = seen:read("*a")
+  seen:close()
+  ok(temp:find("check%-start/config$") ~= nil, "${temp} is a folder of the question: " .. temp)
+  eq(vim.uv.fs_stat(vim.fs.dirname(temp)), nil, "... removed after it")
+  write(
+    ".testing.lua",
+    ([[return { plugin = 'p', minit = false, sheets = { apps = { e = { run = { "app.exe" },
+  env = { CS_TEMP = "${nope}" }, check_start = { exe = %q } } } } }
+]]):format(nv)
+  )
+  code, out = call({ "check-start", root })
+  eq(code, cs.EXIT_SKIP, "an env that does not expand: a skip")
+  ok(out:find("env CS_TEMP: unknown ${nope}", 1, true) ~= nil, "... that says why: " .. out)
+
   write(".testing.lua", "return { plugin = 'p', minit = false }\n")
   code, out = call({ "check-start", root })
   eq(code, cs.EXIT_SKIP, "no app with check_start: a skip")

@@ -60,15 +60,15 @@ function M.parse(stdout)
 end
 
 ---@class Testing.CheckStart.Deps
----@field run fun(argv: string[], root: string, ms: integer): { code: integer, stdout: string, stderr: string }
+---@field run fun(argv: string[], root: string, ms: integer, env?: table<string, string>): { code: integer, stdout: string, stderr: string }
 ---@field exists fun(path: string): boolean
 
 ---@type Testing.CheckStart.Deps
 M.deps = {
-  run = function(argv, root, ms)
+  run = function(argv, root, ms, env)
     -- a window program on Windows: wait for the process, its exit code is the answer (never assume it behaves like a
     -- console program and returns at once)
-    local ok, obj = pcall(vim.system, argv, { cwd = root, text = true })
+    local ok, obj = pcall(vim.system, argv, { cwd = root, text = true, env = env })
     if not ok then
       return { code = -1, stdout = "", stderr = tostring(obj) }
     end
@@ -80,20 +80,37 @@ M.deps = {
   end,
 }
 
----Ask one app.
+---Ask one app. It runs with the `env` of the app's entry, `${temp}` a folder of this question that is removed after
+---it: a build that does not know `--check-start` starts as the app would in a sheet (its window off the screens, its
+---config in the run's folder), never with the window and the folders of whoever runs it.
 ---@param name string
 ---@param spec { exe: string, args?: string[] }
 ---@param root string
+---@param app_env? table<string, string> The `env` of the app's entry.
 ---@return Testing.CheckStart.Case[] cases
 ---@return string|nil skip Why the app was not checked.
-function M.ask(name, spec, root)
-  local exe = require("testing.sheet.app").resolve(spec.exe, root)
+function M.ask(name, spec, root, app_env)
+  local app = require("testing.sheet.app")
+  local exe = app.resolve(spec.exe, root)
   if not M.deps.exists(exe) then
     return {}, ("%s: %s is not there (build it first)"):format(name, spec.exe)
   end
   local argv = { exe }
   vim.list_extend(argv, spec.args or { "--check-start" })
-  local r = M.deps.run(argv, root, M.TIMEOUT_MS)
+  local temp = vim.fs.normalize(vim.fn.tempname()) .. "-check-start"
+  vim.fn.mkdir(temp, "p")
+  local env
+  for k, v in pairs(app_env or {}) do
+    local e, eerr = app.expand(tostring(v), { temp = temp })
+    if not e then
+      pcall(vim.fn.delete, temp, "rf")
+      return {}, ("%s: env %s: %s"):format(name, k, eerr)
+    end
+    env = env or {}
+    env[k] = e
+  end
+  local r = M.deps.run(argv, root, M.TIMEOUT_MS, env)
+  pcall(vim.fn.delete, temp, "rf")
   if r.code == -1 then
     return {}, ("%s: could not start: %s"):format(name, vim.trim(r.stderr))
   end
@@ -157,7 +174,7 @@ function M.main(argv, sv)
     if problem then
       cases, skip = {}, ("%s: %s"):format(name, problem)
     else
-      cases, skip = M.ask(name, spec.check_start, root)
+      cases, skip = M.ask(name, spec.check_start, root, spec.env)
     end
     if skip then
       skipped[#skipped + 1] = skip

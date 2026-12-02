@@ -820,7 +820,9 @@ apps = {
 
 `testing check-start [<root>]` asks every app that has it (`exe` below the root or a name on `PATH`, `args` default
 `{ "--check-start" }`). It waits for the process, since a window program on Windows does not behave like a console
-program. Each check of the answer is a case of its own (`ok   docmap/engine  ...`, `FAIL docmap/assets  missing: ...`).
+program. The program gets the `env` of the app's entry, `${temp}` a folder of this question that is removed after it:
+a build older than its `--check-start` that starts as a plain app then starts as in a sheet (off the screens, its config
+in the run's folder), never with the window and the folders of whoever runs it. Each check of the answer is a case of its own (`ok   docmap/engine  ...`, `FAIL docmap/assets  missing: ...`).
 The last line says that the start was checked without a window and that **no render is proven**: no WebView was made, no
 window shown, no start script and no IPC ran. So the real start stays in the full run and in the smoke of the CI.
 
