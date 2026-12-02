@@ -1,0 +1,19 @@
+{
+  "schema": "testing-case/1",
+  "kind": "case",
+  "id": "sign-in",
+  "title": "Sign in with a known user",
+  "task": "testing-desktop/schema-testing-case-1",
+  "engine": "browser",
+  "sizes": [{"cols":1000,"rows":700}],
+  "steps": [
+    {"open":"http://127.0.0.1:8080/login","note":"the page of the example"},
+    {"fill":{"module":"login","target":"user"},"value":"ada"},
+    {"fill":{"module":"login","target":"password"},"value":"secret"},
+    {"click":{"module":"login","target":"submit"},"note":"sign in"},
+    {"wait":{"module":"login","target":"welcome"},"timeout":5000},
+    {"expect":"document.title === \"Welcome\""},
+    {"measure":"performance.now()","name":"time to welcome","max":2500.5,"unit":"ms"}
+  ],
+  "judge": ["the welcome reads well"]
+}

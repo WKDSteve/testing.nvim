@@ -1,0 +1,71 @@
+/**
+ * testing-case/1: a test case of the editor (`TESTS/cases/<id>.case.json`), a module of named targets
+ * (`<id>.module.json`) or a run list (`<id>.list.json`), told apart by `kind`. Written in the canonical form of
+ * `testing.case` (docs/SHEETS.md, "Test cases"). A reader keeps fields it does not know and refuses a higher schema.
+ */
+export type TestingCaseFile = TestingCase | TestingCaseModule | TestingCaseList;
+
+/** A target of a module in place of the target itself: `targets[target]` of `<module>.module.json` next to the case. */
+export interface TestingCaseUse {
+  module: string;
+  target: string;
+}
+
+/**
+ * A step of `testing-sheet-steps/1`: its action field first, then the fields the action takes, `note` last. Where a
+ * field takes a target, a `TestingCaseUse` may stand for it.
+ */
+export interface TestingCaseStep {
+  note?: string;
+  [field: string]: unknown;
+}
+
+export interface TestingCase {
+  schema: "testing-case/1";
+  kind: "case";
+  id: string;
+  title: string;
+  task?: string;
+  feature?: string;
+  engine: "rpc" | "browser" | "desktop" | "webview" | "manual";
+  app?: string;
+  minit?: string;
+  config?: "user";
+  sizes?: { rows: number; cols: number }[];
+  args?: string[];
+  prompts?: "cancel" | "real";
+  ui?: "after-start" | "before-enter";
+  fakes?: string[];
+  extension?: string;
+  native_host?: Record<string, unknown>;
+  requires?: { lua: string; reason: string }[];
+  files?: Record<string, string | string[] | true>;
+  setup?: { module: string; opts?: Record<string, unknown> };
+  live?: Record<string, unknown>;
+  steps: TestingCaseStep[];
+  judge?: string[];
+  manual?: string[];
+  notes?: string;
+  [field: string]: unknown;
+}
+
+export interface TestingCaseModule {
+  schema: "testing-case/1";
+  kind: "module";
+  id: string;
+  title?: string;
+  engine: "browser" | "desktop" | "webview";
+  /** Name to target: a selector or an accessible name, or `{ role, name }` / `{ text }`. */
+  targets: Record<string, string | Record<string, unknown>>;
+  [field: string]: unknown;
+}
+
+export interface TestingCaseList {
+  schema: "testing-case/1";
+  kind: "list";
+  id: string;
+  title: string;
+  /** The ids of the cases, in the order they run (`<id>.case.json` next to the list). */
+  cases: string[];
+  [field: string]: unknown;
+}

@@ -1,0 +1,310 @@
+-- TESTS/testing/case_spec.lua -- the test cases of the editor (`testing-case/1`, `testing.case`): the examples of the
+-- schema are valid and canonical, the canonical form is the one docs/SHEETS.md describes, a case runs as the sheet it
+-- stands for (its modules resolved, the step numbers of the file), and `testing.sheet` finds cases next to the sheets.
+-- @cache-allow spawn
+return function(H)
+  local eq, ok = H.eq, H.ok
+  local case = require("testing.case")
+  local sheet = require("testing.sheet")
+  local schema = require("testing.export.schema")
+
+  local here = vim.fs.dirname(debug.getinfo(1, "S").source:sub(2))
+  local dir = vim.fs.normalize(here .. "/../../schemas/testing-case/1")
+  local function read(path)
+    local f = assert(io.open(path, "rb"))
+    local text = f:read("*a")
+    f:close()
+    return text
+  end
+  local sdoc = vim.json.decode(read(dir .. "/testing-case.schema.json"))
+  local function valid(doc)
+    local _, problems = schema.validate(sdoc, doc)
+    return problems
+  end
+
+  -- the examples: valid against the schema, and written back byte for byte
+  local examples =
+    { "sign-in.case.json", "float.case.json", "login.module.json", "smoke.list.json" }
+  for _, name in ipairs(examples) do
+    local path = dir .. "/examples/" .. name
+    local text = read(path)
+    local doc, err = case.decode(text, path)
+    ok(doc ~= nil, name .. ": decodes (" .. tostring(err) .. ")")
+    eq(valid(doc or {}), {}, name .. ": valid against testing-case/1")
+    eq(doc and case.encode(doc), text, name .. ": the canonical form is the file")
+  end
+
+  -- what the schema refuses
+  local function problems_of(text)
+    return #valid(vim.json.decode(text))
+  end
+  ok(
+    problems_of('{"schema":"testing-case/1","kind":"other","id":"a","title":"t"}') > 0,
+    "an unknown kind"
+  )
+  ok(
+    problems_of('{"schema":"testing-case/1","kind":"case","id":"a","title":"t","steps":[]}') > 0,
+    "a case names its engine"
+  )
+  ok(
+    problems_of(
+      '{"schema":"testing-case/1","kind":"case","id":"a","title":"t","engine":"rpc","steps":[{}]}'
+    ) > 0,
+    "an empty step"
+  )
+  ok(
+    problems_of('{"schema":"testing-case/1","kind":"module","id":"m","engine":"rpc","targets":{}}')
+      > 0,
+    "a module is for an engine that finds elements"
+  )
+  ok(
+    problems_of('{"schema":"testing-case/1","kind":"list","id":"l","title":"t","cases":[]}') > 0,
+    "a list names a case"
+  )
+  ok(
+    problems_of(
+      '{"schema":"testing-case/1","kind":"case","id":"../x","title":"t","engine":"rpc","steps":[]}'
+    ) > 0,
+    "an id is no path"
+  )
+
+  -- the canonical form, from a file written otherwise: fields in their order, unknown ones after them by bytes, a
+  -- step's action first and `note` after its fields, nested fields by bytes, strings escaped only where JSON must
+  local messy = table.concat({
+    '{ "zeta": 1, "steps": [ { "note": "n", "value": "v/ä", "fill": { "role": "textbox", "name": "Name" },',
+    ' "extra": true } , {"wait": "x", "timeout": 2000.0} ], "engine": "browser", "alpha": {"b": [], "a": {}},',
+    ' "title": "T\\n\\t\\u0001", "id": "x", "kind": "case", "schema": "testing-case/1", "judge": [],',
+    ' "sizes": [ {"rows": 700, "cols": 1000} ], "notes": "0.1" }',
+  })
+  local doc = assert(case.decode(messy, "x.case.json"))
+  eq(
+    case.encode(doc),
+    table.concat({
+      "{",
+      '  "schema": "testing-case/1",',
+      '  "kind": "case",',
+      '  "id": "x",',
+      '  "title": "T\\n\\t\\u0001",',
+      '  "engine": "browser",',
+      '  "sizes": [{"cols":1000,"rows":700}],',
+      '  "steps": [',
+      '    {"fill":{"name":"Name","role":"textbox"},"value":"v/ä","note":"n","extra":true},',
+      '    {"wait":"x","timeout":2000}',
+      "  ],",
+      '  "judge": [],',
+      '  "notes": "0.1",',
+      '  "alpha": {"a":{},"b":[]},',
+      '  "zeta": 1',
+      "}",
+      "",
+    }, "\n"),
+    "the canonical form"
+  )
+  eq(case.compact(0.1), "0.1", "a fraction, shortest")
+  eq(case.compact(2500.5), "2500.5", "a fraction")
+  eq(case.compact(-3), "-3", "a whole number")
+  eq(
+    case.encode({
+      schema = case.SCHEMA,
+      kind = "module",
+      id = "m",
+      engine = "browser",
+      targets = vim.empty_dict(),
+    }),
+    '{\n  "schema": "testing-case/1",\n  "kind": "module",\n  "id": "m",\n  "engine": "browser",\n  "targets": {}\n}\n',
+    "no targets: {} on the line of its field"
+  )
+
+  -- reading: a newer schema is refused with what to do, the kind and the file name must agree
+  eq(
+    select(2, case.decode('{"schema":"testing-case/2","kind":"case","id":"a"}', "a.case.json")),
+    "a.case.json: written for testing-case/2, this testing reads testing-case/1 (update testing.nvim)",
+    "a newer schema"
+  )
+  ok(
+    (
+      select(2, case.decode('{"schema":"testing-case/1","kind":"module","id":"a"}', "a.case.json"))
+      or ""
+    ):find("a module is a file *.module.json", 1, true) ~= nil,
+    "kind and file name"
+  )
+  eq(
+    select(2, case.decode('{"schema":"testing-case/1","kind":"case","id":"b"}', "dir/a.case.json")),
+    'dir/a.case.json: id is "b", the file is named "a"',
+    "the id is the file name (a list finds a case by it)"
+  )
+  ok(
+    (select(2, case.decode("{ nope", "a.case.json")) or ""):find("not JSON", 1, true) ~= nil,
+    "not JSON"
+  )
+
+  -- a case runs as its sheet: the modules resolved in place, the steps of the file
+  local s, err = sheet.load(dir .. "/examples/sign-in.case.json")
+  ok(s ~= nil, "the browser example loads as a sheet (" .. tostring(err) .. ")")
+  if s then
+    eq(s.engine, "browser", "engine")
+    eq(s.steps[2].fill, "#user", "a target of the module: a selector")
+    eq(
+      s.steps[4].click,
+      { name = "Sign in", role = "button" },
+      "a target of the module: role and name"
+    )
+    eq(s.steps[5].wait, { text = "Welcome" }, "a target of the module in a wait")
+    eq(s.schema, nil, "no field of the file format in the sheet")
+    eq(s.path, dir .. "/examples/sign-in.case.json", "the path is the case")
+  end
+  local fs, ferr = sheet.load(dir .. "/examples/float.case.json")
+  local ls = assert(sheet.load_text(
+    [[return {
+      id = "float",
+      title = ":UI option float",
+      engine = "rpc",
+      sizes = { { rows = 24, cols = 80 } },
+      steps = {
+        { lua = 'require("ui").setup({ usrcmds = true })' },
+        { keys = ":UI<CR>", note = "open the float" },
+        { wait = "vim.api.nvim_win_get_config(0).relative ~= ''" },
+        { screen = "float", masks = { { row = 24 } } },
+        { keys = "q" },
+        { expect = "vim.api.nvim_win_get_config(0).relative == ''", note = "the float is gone" },
+      },
+      judge = { "the rows and texts read well" },
+      manual = { "the cheatsheet key <M-h> of the real config opens it" },
+    }]],
+    "float.sheet.lua"
+  ))
+  ok(fs ~= nil, "the rpc example loads (" .. tostring(ferr) .. ")")
+  if fs then
+    fs.path = nil
+    eq(fs, ls, "the rpc case is the sheet it stands for")
+  end
+
+  -- errors name the file and the step of the file
+  local root = vim.fs.normalize(vim.fn.tempname()) .. "-case"
+  vim.fn.mkdir(root .. "/TESTS/sheets", "p")
+  vim.fn.mkdir(root .. "/TESTS/cases", "p")
+  local function write(rel, text)
+    local f = assert(io.open(root .. "/" .. rel, "wb"))
+    f:write(text)
+    f:close()
+    return root .. "/" .. rel
+  end
+  write("TESTS/cases/login.module.json", read(dir .. "/examples/login.module.json"))
+  write(
+    "TESTS/cases/desk.module.json",
+    '{"schema":"testing-case/1","kind":"module","id":"desk","engine":"desktop","targets":{"ok":"OK"}}'
+  )
+  local function case_with(id, engine, steps)
+    return write(
+      "TESTS/cases/" .. id .. ".case.json",
+      ('{"schema":"testing-case/1","kind":"case","id":"%s","title":"t","engine":"%s","steps":[%s]}'):format(
+        id,
+        engine,
+        steps
+      )
+    )
+  end
+  local function load_err(path)
+    return select(2, sheet.load(path)) or ""
+  end
+  local p = case_with("a", "browser", '{"open":"x"},{"click":{"module":"login","target":"nope"}}')
+  eq(load_err(p), p .. ": steps[2].click: module login has no target nope", "an unknown target")
+  p = case_with("b", "browser", '{"click":{"module":"desk","target":"ok"}}')
+  eq(
+    load_err(p),
+    p .. ": steps[1].click: module desk is for desktop, the case for browser",
+    "another engine"
+  )
+  p = case_with("c", "browser", '{"click":{"module":"gone","target":"ok"}}')
+  ok(load_err(p):find("steps[1].click: cannot read", 1, true) ~= nil, "a module that is not there")
+  p = case_with("d", "browser", '{"open":"x"},{"keys":"q"}')
+  eq(
+    load_err(p),
+    p .. ": steps[2]: keys is not a step of a browser sheet",
+    "a step the engine does not have"
+  )
+  p = write(
+    "TESTS/cases/m.module.json",
+    '{"schema":"testing-case/1","kind":"module","id":"m","engine":"browser","targets":{}}'
+  )
+  eq(
+    select(2, case.to_sheet(assert(case.read(p)), root .. "/TESTS/cases")),
+    'kind is "module", a sheet is run from a case',
+    "a module is no sheet"
+  )
+
+  -- the sheets of a project: the cases come after the sheets, modules and lists are not sheets
+  write("TESTS/sheets/z.sheet.lua", 'return { id = "z", title = "z", steps = { { keys = "q" } } }')
+  local found = vim.tbl_map(function(f)
+    return f:sub(#root + 2)
+  end, sheet.files(root .. "/TESTS/sheets"))
+  eq(found, {
+    "TESTS/sheets/z.sheet.lua",
+    "TESTS/cases/a.case.json",
+    "TESTS/cases/b.case.json",
+    "TESTS/cases/c.case.json",
+    "TESTS/cases/d.case.json",
+  }, "sheets, then cases")
+  eq(#sheet.files(root .. "/TESTS/cases"), 0, "only a sheets folder brings the cases next to it")
+  eq(sheet.base_name(root .. "/TESTS/cases/a.case.json"), "a", "the name of a case")
+  eq(sheet.base_name("TESTS/sheets/z.sheet.lua"), "z", "the name of a sheet")
+
+  -- a list: its cases in its order, a missing one named
+  local lp = write(
+    "TESTS/cases/smoke.list.json",
+    '{"schema":"testing-case/1","kind":"list","id":"smoke","title":"t","cases":["d","a"]}'
+  )
+  eq(
+    case.list_cases(lp),
+    { root .. "/TESTS/cases/d.case.json", root .. "/TESTS/cases/a.case.json" },
+    "the cases of a list, in its order"
+  )
+  lp = write(
+    "TESTS/cases/bad.list.json",
+    '{"schema":"testing-case/1","kind":"list","id":"bad","title":"t","cases":["a","nope"]}'
+  )
+  ok((select(2, case.list_cases(lp)) or ""):find("cases[2]: no ", 1, true) ~= nil, "a missing case")
+
+  -- a real run: an rpc case in a child editor, green and red, and the report sees it next to the sheets
+  write("TESTS/minimal_init.lua", "vim.o.swapfile = false\n")
+  local green = write(
+    "TESTS/cases/run.case.json",
+    table.concat({
+      "{",
+      '  "schema": "testing-case/1",',
+      '  "kind": "case",',
+      '  "id": "run",',
+      '  "title": "A case runs",',
+      '  "engine": "rpc",',
+      '  "steps": [',
+      '    {"lua":"vim.g.from_case = 41 + 1"},',
+      '    {"expect":"vim.g.from_case == 42","note":"the value is there"}',
+      "  ]",
+      "}",
+      "",
+    }, "\n")
+  )
+  local res = sheet.run(assert(sheet.load(green)), { root = root, ci = true })
+  eq({ res.ok, res.status }, { true, "pass" }, "an rpc case runs green")
+  local red = write(
+    "TESTS/cases/red.case.json",
+    '{"schema":"testing-case/1","kind":"case","id":"red","title":"t","engine":"rpc","steps":'
+      .. '[{"lua":"vim.g.x = 1"},{"expect":"vim.g.x == 2","note":"wrong on purpose"}]}'
+  )
+  local rres = sheet.run(assert(sheet.load(red)), { root = root, ci = true })
+  ok(not rres.ok, "a failing case is red")
+  ok(
+    (rres.failures[1] or ""):find("step 2", 1, true) ~= nil
+      and (rres.failures[1] or ""):find("wrong on purpose", 1, true) ~= nil,
+    "the failure names the step of the file: " .. tostring(rres.failures[1])
+  )
+  local entries = require("testing.sheet.report").collect({ root }, { cases = {} })
+  local rels = {}
+  for _, e in ipairs(entries) do
+    rels[e.rel] = e.sheet and e.sheet.id or false
+  end
+  eq(rels["TESTS/cases/run.case.json"], "run", "the report lists the case")
+  eq(rels["TESTS/sheets/z.sheet.lua"], "z", "and the sheet")
+
+  vim.fn.delete(root, "rf")
+end

@@ -1104,6 +1104,10 @@ end
 ---@param path string
 ---@return Testing.Sheet|nil sheet, string|nil err
 function M.load(path)
+  if path:match("%.case%.json$") then
+    -- a case of the editor (`testing-case/1`) is a sheet as data
+    return require("testing.case").load_sheet(path)
+  end
   local f = io.open(path, "rb")
   if not f then
     return nil, "cannot read " .. path
@@ -1169,22 +1173,43 @@ function M.load_text(text, name)
   return s, nil
 end
 
----The sheet files below `dir`, sorted (`*.sheet.lua`).
+---The files below `dir` whose name matches `pattern`, sorted.
 ---@param dir string
+---@param pattern string
 ---@return string[]
-function M.files(dir)
+local function files_below(dir, pattern)
   local out = {}
-  dir = vim.fs.normalize(dir)
   if vim.fn.isdirectory(dir) == 0 then
     return out
   end
   for name, kind in vim.fs.dir(dir, { depth = 4 }) do
-    if (kind == "file" or kind == "link") and name:match("%.sheet%.lua$") then
+    if (kind == "file" or kind == "link") and name:match(pattern) then
       out[#out + 1] = dir .. "/" .. name
     end
   end
   table.sort(out)
   return out
+end
+
+---The sheet files below `dir`, sorted (`*.sheet.lua`); for a `TESTS/sheets` folder also the cases of the editor next
+---to it (`TESTS/cases/*.case.json`, `testing-case/1`), after the sheets.
+---@param dir string
+---@return string[]
+function M.files(dir)
+  dir = vim.fs.normalize(dir)
+  local out = files_below(dir, "%.sheet%.lua$")
+  if vim.fs.basename(dir) == "sheets" then
+    vim.list_extend(out, files_below(vim.fs.dirname(dir) .. "/cases", "%.case%.json$"))
+  end
+  return out
+end
+
+---The name of a sheet or case file without its folder and ending: `float` of `TESTS/sheets/float.sheet.lua`.
+---@param path string
+---@return string
+function M.base_name(path)
+  local base = vim.fs.basename(tostring(path))
+  return (base:gsub("%.sheet%.lua$", ""):gsub("%.case%.json$", ""))
 end
 
 ---The name of the spec case that runs a sheet; the report finds the last result by it.

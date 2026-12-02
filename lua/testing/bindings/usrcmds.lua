@@ -624,7 +624,7 @@ function M.sheet_step(ctx)
   vim.ui.select(files, {
     prompt = "Which test sheet?",
     format_item = function(file)
-      return (vim.fs.basename(file):gsub("%.sheet%.lua$", ""))
+      return require("testing.sheet").base_name(file)
     end,
   }, function(file)
     if file then

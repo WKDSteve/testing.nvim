@@ -164,6 +164,64 @@ One line of canonical JSON, the document `testing-sheet-steps/1`
 type) instead of copying them. The document comes from the catalog (`testing.sheet.catalog`) that the loading of a
 sheet takes its actions from, so the two cannot drift apart. Nothing runs, and no repository is needed.
 
+## Test cases (`TESTS/cases`, `testing-case/1`)
+
+A sheet written by an editor instead of by hand is a **test case**: the same fields and the same steps as a
+`.sheet.lua`, as JSON, in one canonical form, so that the editor writes it back byte for byte and a diff shows the one
+step that changed. Hand-written sheets stay what they are; a case is for data only (no helper functions, no loops).
+The files are documents of `testing-case/1`
+([schema](../schemas/testing-case/1/testing-case.schema.json),
+[types](../schemas/testing-case/1/testing-case.d.ts),
+[examples](../schemas/testing-case/1/examples)), told apart by `kind`, each named after its `id`:
+
+| File | `kind` | Holds |
+|---|---|---|
+| `TESTS/cases/<id>.case.json` | `case` | a sheet: `id`, `title`, `engine` (required, no default), the other fields of a sheet as above, `steps` |
+| `TESTS/cases/<id>.module.json` | `module` | named targets of one engine (`browser`, `desktop` or `webview`): `targets = { name: target }` |
+| `TESTS/cases/<id>.list.json` | `list` | cases to run, in order: `cases = [ id, ... ]` |
+
+```json
+{
+  "schema": "testing-case/1",
+  "kind": "case",
+  "id": "sign-in",
+  "title": "Sign in with a known user",
+  "engine": "browser",
+  "steps": [
+    {"open":"http://127.0.0.1:8080/login"},
+    {"fill":{"module":"login","target":"user"},"value":"ada"},
+    {"click":{"module":"login","target":"submit"},"note":"sign in"}
+  ]
+}
+```
+
+**Modules.** Where a step takes a target (a selector, `{ role, name }`, `{ text }`, an accessible name on the
+desktop), `{"module": "<id>", "target": "<name>"}` takes it from `targets` of `<id>.module.json` next to the case. A
+module is for one engine, the case's. The step stays one step: a case runs as the sheet it stands for, with the step
+numbers of the file, so an error names the step you see in the file (`steps[2].click: module login has no target nope`).
+
+**Running.** `testing sheets run`, `testing sheets step`, the report and the spec of the sheets take the cases of
+`TESTS/cases/` with the sheets of `TESTS/sheets/` (after them), and refuse what a sheet would refuse. The spec case is
+`sheet:<id>` as for a sheet.
+
+**The canonical form** (`require("testing.case").encode`):
+
+- UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
+- The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
+  example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
+  `ui`, `fakes`, `extension`, `native_host`, `requires`, `files`, `setup`, `live`), `steps`, `judge`, `manual`,
+  `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
+  `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
+- `steps`, `cases` and `targets` have one item per line, indented by four (`[]` or `{}` when empty). Every other value
+  stays on the line of its field.
+- A step starts with its action, then the fields of the action in the order of `testing call steps`, then `note`,
+  then fields unknown to the catalog by their bytes.
+- A value on one line is compact JSON: no blank, the fields of an object sorted by their bytes, a whole number
+  without a fraction (`2000`, not `2000.0`), a fraction as the shortest decimal that reads back the same (`0.1`).
+  A string escapes only `"`, `\` and control characters (`\n`, `\t`, `\u0001`); `/` and non-ASCII stay as they are.
+
+A file with a higher schema (`testing-case/2`) is refused with a note to update testing.nvim, never guessed at.
+
 ## Feature sheets and the catalog (`feature`, `TESTS/sheets/features.lua`)
 
 A sheet checks one command; a **feature sheet** checks one functionality as its user meets it: a realistic start (a

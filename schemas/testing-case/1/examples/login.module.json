@@ -1,0 +1,13 @@
+{
+  "schema": "testing-case/1",
+  "kind": "module",
+  "id": "login",
+  "title": "The sign-in form",
+  "engine": "browser",
+  "targets": {
+    "password": "#password",
+    "submit": {"name":"Sign in","role":"button"},
+    "user": "#user",
+    "welcome": {"text":"Welcome"}
+  }
+}

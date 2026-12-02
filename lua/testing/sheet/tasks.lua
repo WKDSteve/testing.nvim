@@ -270,7 +270,7 @@ end
 ---@param e Testing.SheetReport.Entry
 ---@return string
 local function state_key(e)
-  local key = e.sheet and e.sheet.id or vim.fs.basename(e.rel):gsub("%.sheet%.lua$", "")
+  local key = e.sheet and e.sheet.id or require("testing.sheet").base_name(e.rel)
   return (key:gsub("[^%w_.%-]", "-"))
 end
 

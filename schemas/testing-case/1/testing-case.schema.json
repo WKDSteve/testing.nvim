@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-case/1/testing-case.schema.json",
+  "title": "testing-case/1",
+  "description": "A test case of the editor (`TESTS/cases/<name>.case.json`), a module of named targets (`<id>.module.json`) or a run list (`<id>.list.json`), told apart by `kind` (docs/SHEETS.md, `Test cases`). A case is a sheet as data: the same fields as a `.sheet.lua`, the same steps (`testing-sheet-steps/1`). The files are written in the canonical form of `testing.case` (one line per step). A reader keeps fields it does not know and refuses a higher schema.",
+  "oneOf": [
+    { "$ref": "#/$defs/case" },
+    { "$ref": "#/$defs/module" },
+    { "$ref": "#/$defs/list" }
+  ],
+  "$defs": {
+    "id": {
+      "description": "Letters, digits, '_', '-', '.'; the file is named after it: `<id>.case.json`, `<id>.module.json`, `<id>.list.json`.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "case": {
+      "type": "object",
+      "required": ["schema", "kind", "id", "title", "engine", "steps"],
+      "properties": {
+        "schema": { "const": "testing-case/1" },
+        "kind": { "const": "case" },
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1 },
+        "task": { "description": "Where the check comes from (a task id).", "type": "string" },
+        "feature": { "$ref": "#/$defs/id" },
+        "engine": { "enum": ["rpc", "browser", "desktop", "webview", "manual"] },
+        "app": { "description": "An app of `.testing.lua` (`sheets.apps`).", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+        "minit": { "type": "string" },
+        "config": { "const": "user" },
+        "sizes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["rows", "cols"],
+            "properties": {
+              "rows": { "type": "integer", "minimum": 1 },
+              "cols": { "type": "integer", "minimum": 1 }
+            },
+            "additionalProperties": false
+          }
+        },
+        "args": { "$ref": "#/$defs/strings" },
+        "prompts": { "enum": ["cancel", "real"] },
+        "ui": { "enum": ["after-start", "before-enter"] },
+        "fakes": { "$ref": "#/$defs/strings" },
+        "extension": { "type": "string" },
+        "native_host": { "type": "object" },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["lua", "reason"],
+            "properties": { "lua": { "type": "string" }, "reason": { "type": "string" } }
+          }
+        },
+        "files": {
+          "description": "A path below a fresh folder of the child to its content: a string, a list of lines, or `true` for an empty folder (a path ending in `/`).",
+          "type": "object",
+          "additionalProperties": { "anyOf": [{ "type": "string" }, { "$ref": "#/$defs/strings" }, { "const": true }] }
+        },
+        "setup": {
+          "type": "object",
+          "required": ["module"],
+          "properties": { "module": { "type": "string", "minLength": 1 }, "opts": { "type": "object" } }
+        },
+        "live": { "type": "object" },
+        "steps": {
+          "description": "The steps in the order they run.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/step" }
+        },
+        "judge": { "$ref": "#/$defs/strings" },
+        "manual": { "$ref": "#/$defs/strings" },
+        "notes": { "type": "string" }
+      }
+    },
+    "step": {
+      "description": "A step of `testing-sheet-steps/1`: its action field first (`click`, `expect`, ...), then the fields the action takes, `note` last. Where a field takes a target (`target`, `element`, `js_or_target`, `want`), a `use` names one of a module instead.",
+      "type": "object",
+      "properties": { "note": { "type": "string" } },
+      "not": { "type": "object", "additionalProperties": false }
+    },
+    "use": {
+      "description": "A target of a module, in place of the target itself: `{\"module\": \"login\", \"target\": \"ok\"}` reads `targets.ok` of `login.module.json` next to the case.",
+      "type": "object",
+      "required": ["module", "target"],
+      "properties": {
+        "module": { "$ref": "#/$defs/id" },
+        "target": { "$ref": "#/$defs/target_name" }
+      },
+      "additionalProperties": false
+    },
+    "target_name": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "module": {
+      "type": "object",
+      "required": ["schema", "kind", "id", "engine", "targets"],
+      "properties": {
+        "schema": { "const": "testing-case/1" },
+        "kind": { "const": "module" },
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string" },
+        "engine": { "description": "A module is for one engine, one that finds elements.", "enum": ["browser", "desktop", "webview"] },
+        "targets": {
+          "description": "Name to target: a CSS selector or an accessible name (a string), or `{ role, name }` / `{ text }` (an object), as the step takes it.",
+          "type": "object",
+          "additionalProperties": { "type": ["string", "object"] }
+        }
+      }
+    },
+    "list": {
+      "type": "object",
+      "required": ["schema", "kind", "id", "title", "cases"],
+      "properties": {
+        "schema": { "const": "testing-case/1" },
+        "kind": { "const": "list" },
+        "id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1 },
+        "cases": {
+          "description": "The ids of the cases to run, in this order (`<id>.case.json` next to the list).",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    }
+  }
+}

@@ -419,7 +419,8 @@ local function parse(argv)
   return o, nil
 end
 
----A file, or an id or file name below `<root>/TESTS/sheets`. The root of a file below `TESTS/sheets` is its project.
+---A file, or an id or file name below `<root>/TESTS/sheets` (or a case below `TESTS/cases`). The root of a file there
+---is its project.
 ---@param o table
 ---@return Testing.Sheet|nil sheet, string root_or_err
 local function find_sheet(o)
@@ -435,7 +436,7 @@ local function find_sheet(o)
     path = abs(o.root .. "/" .. target)
   end
   local root = o.root and abs(o.root):gsub("/+$", "")
-    or (path and path:match("^(.*)/TESTS/sheets/"))
+    or (path and (path:match("^(.*)/TESTS/sheets/") or path:match("^(.*)/TESTS/cases/")))
     or abs("."):gsub("/+$", "")
   if vim.fn.isdirectory(root) ~= 1 then
     return nil, ("--root %s is not a directory"):format(root)
@@ -443,7 +444,7 @@ local function find_sheet(o)
   if not path then
     for _, file in ipairs(sheet.files(root .. "/TESTS/sheets")) do
       local s = sheet.load(file)
-      local base = vim.fs.basename(file):gsub("%.sheet%.lua$", "")
+      local base = sheet.base_name(file)
       if base == target or (s and s.id == target) then
         path = file
         break

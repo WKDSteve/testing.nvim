@@ -1,0 +1,18 @@
+{
+  "schema": "testing-case/1",
+  "kind": "case",
+  "id": "float",
+  "title": ":UI option float",
+  "engine": "rpc",
+  "sizes": [{"cols":80,"rows":24}],
+  "steps": [
+    {"lua":"require(\"ui\").setup({ usrcmds = true })"},
+    {"keys":":UI<CR>","note":"open the float"},
+    {"wait":"vim.api.nvim_win_get_config(0).relative ~= ''"},
+    {"screen":"float","masks":[{"row":24}]},
+    {"keys":"q"},
+    {"expect":"vim.api.nvim_win_get_config(0).relative == ''","note":"the float is gone"}
+  ],
+  "judge": ["the rows and texts read well"],
+  "manual": ["the cheatsheet key <M-h> of the real config opens it"]
+}

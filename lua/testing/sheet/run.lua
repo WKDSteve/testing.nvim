@@ -137,7 +137,7 @@ function M.area_root(area, vault, getenv)
   return nil, table.concat(tried, ", ")
 end
 
----Which name of `wanted` picks the entry: its id, else its file name without `.sheet.lua` (a sheet that does not load
+---Which name of `wanted` picks the entry: its id, else its file name without `.sheet.lua` or `.case.json` (a sheet that does not load
 ---has only that). Nil when none does.
 ---@param e Testing.SheetReport.Entry
 ---@param wanted table<string, true>
@@ -146,7 +146,7 @@ function M.picked(e, wanted)
   if e.sheet and wanted[e.sheet.id] then
     return e.sheet.id
   end
-  local base = vim.fs.basename(tostring(e.rel)):gsub("%.sheet%.lua$", "")
+  local base = require("testing.sheet").base_name(e.rel)
   if wanted[base] then
     return base
   end

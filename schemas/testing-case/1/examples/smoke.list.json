@@ -1,0 +1,10 @@
+{
+  "schema": "testing-case/1",
+  "kind": "list",
+  "id": "smoke",
+  "title": "The quick checks",
+  "cases": [
+    "sign-in",
+    "float"
+  ]
+}
