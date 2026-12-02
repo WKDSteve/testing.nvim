@@ -241,6 +241,39 @@ end
     eq(session:result().status, "pass", "and a green run is green")
   end
 
+  -- 2b. a case of the editor (testing-case/1) runs through the same driver, its module resolved ------------------------
+  do
+    vim.fn.delete(log)
+    vim.fn.mkdir(root .. "/TESTS/cases", "p")
+    write(
+      "TESTS/cases/desk.module.json",
+      '{"schema":"testing-case/1","kind":"module","id":"desk","engine":"desktop",'
+        .. '"targets":{"mute":"mute","gone":"nope"}}'
+    )
+    local path = write(
+      "TESTS/cases/desk.case.json",
+      '{"schema":"testing-case/1","kind":"case","id":"desk","title":"T","engine":"desktop","app":"window",'
+        .. '"steps":[{"toggle":{"module":"desk","target":"mute"}},'
+        .. '{"toggle":{"module":"desk","target":"gone"},"note":"fails"}]}'
+    )
+    local s = assert(sheet.load(path))
+    local res = sheet.run(s, opts())
+    eq(res.status, "fail", "a desktop case goes through the driver")
+    eq(
+      res.failures,
+      { "1000x700 step 2, fails (toggle nope): no element is called nope" },
+      "the line names the step of the file, the target resolved"
+    )
+    local steps = {}
+    for _, line in ipairs(vim.fn.readfile(log)) do
+      local doc = vim.json.decode(line)
+      if doc.step then
+        steps[#steps + 1] = doc.step
+      end
+    end
+    eq(steps[1], { toggle = "mute" }, "the driver gets the target of the module")
+  end
+
   -- 3. no driver, a second instance -----------------------------------------------------------------------------------
   do
     local s = desktop("window", { { wait = "a" } })
