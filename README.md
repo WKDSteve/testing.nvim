@@ -33,17 +33,11 @@
 > runtime truth for plugins (telemetry, live module inspection), the counterpart to what a test
 > run tells you about them.
 
-A test runner and orchestration layer for Neovim plugins, built on
-[lib.nvim](https://github.com/WKDSteve/lib.nvim). The goal is to replace busted and plenary for
-the author's plugins and to replace, extend and improve their hand-written test harnesses, with the
-existing specs running **unchanged**. What is true today: the runner runs `describe`/`it` specs
-**without plenary or busted** (verified on the 13 plenary repositories of the fleet, with a probe that
-fails when plenary is reachable), runs the harness-style specs of the fleet (`return function(H)` and
-the like, on the project's own harness where there is one), runs self-running scripts, can run every
-spec file in a child editor of its own, tests this very repository with its own runner, and reports
-through a terminal reporter, GitHub annotations, JUnit XML and a JSON result format. How close the
-fleet is to the goal is measured, not claimed: see [Fleet status](#fleet-status). Moving the fleet's
-repositories over has not happened.
+A test runner for Neovim plugins, built on [lib.nvim](https://github.com/WKDSteve/lib.nvim),
+meant to replace busted and plenary with the existing specs unchanged. It runs `describe`/`it`
+specs, harness-style specs and self-running scripts, optionally each file in its own child
+editor, and reports to the terminal, GitHub annotations, JUnit XML and JSON. How far the plugins
+are: [Fleet status](#fleet-status).
 
 ## Table of contents
 
