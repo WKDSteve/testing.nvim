@@ -280,5 +280,104 @@ return function(H)
     eq(rcat.status, "fail", "a catalog that does not load fails the check")
     eq(rcat.findings[1].file, "TESTS/sheets/features.lua", "on the catalog")
     has(rcat.findings[1].message, "[1].title is required", "naming the field")
+
+    -- ===================================================================
+    -- 7. a vault checkout behind origin/main (a shared one that no session pulls): what it lacks is looked up in
+    -- the part of origin/main its areas need, written into the cache, the vault untouched; not behind: not at all
+    local base = vim.fs.normalize(vim.fn.tempname()) .. "-k16o"
+    local gv = base .. "/tasks-vault"
+    vim.fn.mkdir(gv, "p")
+    local function g(...)
+      local args = { ... }
+      local res = vim.system(vim.list_extend({ "git", "-C", gv }, args), { text = true }):wait()
+      ok(res.code == 0, "git " .. table.concat(args, " ") .. ": " .. tostring(res.stderr))
+      return vim.trim(res.stdout or "")
+    end
+    g("init", "-q")
+    S.write(gv .. "/README.md", "vault\n")
+    S.write(gv .. "/a/ROADMAP/tasks/old-task.md", "x\n")
+    g("add", "-A")
+    g("commit", "-q", "-m", "one")
+    S.write(gv .. "/a/Backlog/FEATURES/2026-12-03_late-task.md", "x\n")
+    S.write(gv .. "/a/ROADMAP/tasks/new-open.md", "x\n")
+    S.write(gv .. "/big/ROADMAP/tasks/other.md", "x\n")
+    g("add", "-A")
+    g("commit", "-q", "-m", "two")
+    g("update-ref", "refs/remotes/origin/main", "HEAD")
+    g("reset", "-q", "--hard", "HEAD~1")
+
+    -- the engine of a vault folder, read from its files: open = ROADMAP/tasks/<slug>.md, finished = Backlog/*/<date>_<slug>.md
+    local asked_at = {}
+    local function engine_at(folder)
+      asked_at[#asked_at + 1] = folder
+      return function(method, params)
+        if method == "order" then
+          local ids = {}
+          for _, p in ipairs(vim.fn.glob(folder .. "/*/ROADMAP/tasks/*.md", false, true)) do
+            p = vim.fs.normalize(p)
+            ids[#ids + 1] = p:match("([^/]+)/ROADMAP/tasks/") .. "/" .. p:match("([^/]+)%.md$")
+          end
+          return { kind = "tasks.order", ids = ids }
+        end
+        local items = {}
+        for _, p in
+          ipairs(vim.fn.glob(folder .. "/" .. params.area .. "/Backlog/*/*.md", false, true))
+        do
+          local slug = vim.fs.normalize(p):match("/%d+%-%d+%-%d+_([^/]+)%.md$")
+          if slug then
+            items[#items + 1] = { id = params.area .. "/" .. slug }
+          end
+        end
+        return { kind = "tasks.finished", items = items }
+      end
+    end
+    local behind = S.new_repo()
+    sheet(behind, "old", "a/old-task")
+    sheet(behind, "late", "a/late-task")
+    sheet(behind, "fresh", "a/new-open")
+    sheet(behind, "gone", "a/gone-task")
+    local here_call = engine({ ["a/old-task"] = true }, { a = {} }, 10)
+    local snaps = base .. "/snapshots"
+    local rbh = S.check(
+      run(behind, { call = here_call, vault = gv, call_at = engine_at, snapshots = snaps }),
+      "K16"
+    )
+    local files = {}
+    for _, f in ipairs(rbh.findings) do
+      files[#files + 1] = f.file
+    end
+    eq(files, { "TESTS/sheets/gone.sheet.lua" }, "only the task that is nowhere is missing")
+    has(
+      table.concat(rbh.notes, "\n"),
+      "2 task(s) found only on origin/main",
+      "the note says where the others were"
+    )
+    eq(#asked_at, 1, "the snapshot was asked")
+    local snap = asked_at[1] or ""
+    ok(vim.startswith(snap, snaps .. "/"), "the snapshot is in the cache: " .. snap)
+    ok(vim.fn.filereadable(snap .. "/README.md") == 1, "with the files at the root")
+    ok(vim.fn.isdirectory(snap .. "/big") == 0, "and no area that was not looked for")
+    eq(g("status", "--porcelain"), "", "the vault checkout is untouched")
+    ok(
+      vim.fn.filereadable(gv .. "/a/ROADMAP/tasks/new-open.md") == 0,
+      "its files stay as they were"
+    )
+    -- the same commit again: the snapshot is taken as it is
+    run(behind, { call = here_call, vault = gv, call_at = engine_at, snapshots = snaps })
+    eq(asked_at[2], snap, "the same snapshot the second time")
+    -- pulled: nothing is looked up there any more
+    g("reset", "-q", "--hard", "origin/main")
+    asked_at = {}
+    local rpulled = S.check(
+      run(behind, { call = here_call, vault = gv, call_at = engine_at, snapshots = snaps }),
+      "K16"
+    )
+    eq(#asked_at, 0, "a checkout that has origin/main needs no snapshot")
+    eq(
+      #rpulled.findings,
+      3,
+      "the engine of the checkout alone decides (the fake knows only a/old-task)"
+    )
+    vim.fn.delete(base, "rf")
   end)
 end

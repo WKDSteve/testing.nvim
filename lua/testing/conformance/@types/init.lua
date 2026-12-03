@@ -98,6 +98,8 @@
 ---@field vault? string The vault (default: `$TASKS_VAULT`, else `tasks-vault` beside the repository).
 ---@field call? Testing.SheetTasks.Call Replaces tasks.nvim's engine (specs).
 ---@field getenv? fun(name: string): string|nil Replaces the environment (specs).
+---@field call_at? fun(vault: string): Testing.SheetTasks.Call The engine for another vault folder (the snapshot of `origin/main`, `testing.sheet.vault_origin`); replaces tasks.nvim's there (specs).
+---@field snapshots? string Where the snapshots of `origin/main` go (default: `testing.sheet.vault_origin.default_dir()`).
 
 -- #####################################################################
 -- report

@@ -18,7 +18,10 @@
 --- a document stops the lookup: the check is `error`, and no task reads as missing. The vault is `$TASKS_VAULT`,
 --- else `tasks-vault` beside the repository (`testing.sheet.new.find_vault`); without one, or without the engine,
 --- the lookup is skipped and the check is `n/a` (a CI runner has no vault), never a failure. No reason names a
---- path of this machine. The sheets are the ones `testing.sheet.files` runs (up to 4 levels below
+--- path of this machine. A task the checkout lacks is looked up once more in `origin/main` of the vault when the
+--- checkout is behind it (`testing.sheet.vault_origin`: the part of that commit the engine needs, written into the
+--- cache of testing.nvim, nothing fetched): a shared checkout that no session pulls would otherwise call every task
+--- of the last days missing. That it was found only there is a note. The sheets are the ones `testing.sheet.files` runs (up to 4 levels below
 --- `TESTS/sheets`; a symbolic link is not followed here), read through `ctx.fs` and loaded as data
 --- (`testing.sheet.load_text`, under its instruction limit).
 
@@ -38,11 +41,11 @@ M.MAX_DEPTH = 4
 
 ---The caller of the engine and the paths its messages must not show, or why there is none (no path in it).
 ---@param ctx Testing.Conformance.Ctx
----@return Testing.SheetTasks.Call|nil call, string[]|string hide_or_why
+---@return Testing.SheetTasks.Call|nil call, string[]|string hide_or_why, { vault: string, at: (fun(dir: string): Testing.SheetTasks.Call)|nil }|nil origin
 local function connect(ctx)
   local t = ctx.tasks or {}
   if t.call then
-    return t.call, {}
+    return t.call, {}, t.vault and { vault = vim.fs.normalize(t.vault), at = t.call_at } or nil
   end
   local vault =
     require("testing.sheet.new").find_vault(ctx.root, t.vault, t.getenv or vim.uv.os_getenv)
@@ -55,8 +58,18 @@ local function connect(ctx)
     return nil,
       "tasks.nvim not found (TASKS_NVIM_DIR, <vault>/.deps/tasks.nvim, <vault>/../tasks.nvim, lazy)"
   end
-  return tasks.caller(cli, vault), { vault, vim.fs.dirname(vim.fs.dirname(cli)) }
+  return tasks.caller(cli, vault),
+    { vault, vim.fs.dirname(vim.fs.dirname(cli)) },
+    {
+      vault = vault,
+      at = function(dir)
+        return tasks.caller(cli, dir)
+      end,
+    }
 end
+
+-- what a path of this machine in a message is replaced with, in the order of `hide`
+local HIDDEN = { "<VAULT>", "<TASKS_NVIM>", "<VAULT@origin/main>" }
 
 ---The first line of an engine message with the vault and the engine's checkout replaced.
 ---@param msg any
@@ -65,7 +78,7 @@ end
 local function redact(msg, hide)
   local s = tostring(msg):match("^[^\r\n]*") or ""
   for i, p in ipairs(hide) do
-    local name = i == 1 and "<VAULT>" or "<TASKS_NVIM>"
+    local name = HIDDEN[i] or "<PATH>"
     for _, form in ipairs({ p, (p:gsub("/", "\\")) }) do
       s = s:gsub(vim.pesc(form), (name:gsub("%%", "%%%%")))
     end
@@ -205,7 +218,7 @@ function M.run(ctx)
   if #order == 0 then
     return { findings = findings, notes = notes }
   end
-  local call, hide = connect(ctx)
+  local call, hide, origin = connect(ctx)
   if not call then
     local why = "the tasks were not looked up: " .. tostring(hide)
     if #findings == 0 then
@@ -227,34 +240,85 @@ function M.run(ctx)
     return failed(oerr)
   end
   table.sort(order)
-  local done_of = {}
-  for _, id in ipairs(order) do
-    local found = open[id] == true
-    local area = id:match("^([^/]+)/[^/]+$")
-    if not found and area then
-      if not done_of[area] then
-        local ids, ferr, code = ids_of(call, "finished", { area = area })
-        if not ids then
-          -- an area the engine does not know (or cannot take as one) has no finished task
-          if code ~= "not_found" and code ~= "invalid_argument" then
-            return failed(ferr)
+  ---The ids of `list` that `c` knows neither as open (`opened`) nor as finished; nil and the error when it fails.
+  ---@param c Testing.SheetTasks.Call
+  ---@param opened table<string, boolean>
+  ---@param list string[]
+  ---@return string[]|nil missing, string|nil err
+  local function unknown(c, opened, list)
+    local done_of, out = {}, {}
+    for _, id in ipairs(list) do
+      local found = opened[id] == true
+      local area = id:match("^([^/]+)/[^/]+$")
+      if not found and area then
+        if not done_of[area] then
+          local ids, ferr, code = ids_of(c, "finished", { area = area })
+          if not ids then
+            -- an area the engine does not know (or cannot take as one) has no finished task
+            if code ~= "not_found" and code ~= "invalid_argument" then
+              return nil, ferr
+            end
+            ids = {}
           end
-          ids = {}
+          done_of[area] = ids
         end
-        done_of[area] = ids
+        found = done_of[area][id] == true
       end
-      found = done_of[area][id] == true
+      if not found then
+        out[#out + 1] = id
+      end
     end
-    if not found then
-      for _, rel in ipairs(wanted[id]) do
-        findings[#findings + 1] = util.finding(
-          "K16",
-          "sheet",
-          "error",
-          ("task %s is neither an open task nor in the Backlog of the vault"):format(id),
-          rel
-        )
+    return out
+  end
+  local missing, merr = unknown(call, open, order)
+  if not missing then
+    return failed(merr)
+  end
+  -- A shared checkout of the vault is pulled by nobody (each session reads origin/main): a task created or finished
+  -- since is only there. What the checkout lacks is looked up once more in the part of origin/main its areas need.
+  if #missing > 0 and origin and origin.at then
+    local areas, seen = {}, {}
+    for _, id in ipairs(missing) do
+      local area = id:match("^([^/]+)/[^/]+$")
+      if area and not seen[area] then
+        seen[area], areas[#areas + 1] = true, area
       end
+    end
+    local snap = require("testing.sheet.vault_origin").snapshot(
+      origin.vault,
+      areas,
+      { dir = (ctx.tasks or {}).snapshots }
+    )
+    if snap then
+      hide[#hide + 1] = snap
+      local at = origin.at(snap)
+      local open_there, oerr2 = ids_of(at, "order", {})
+      local still, serr
+      if open_there then
+        still, serr = unknown(at, open_there, missing)
+      end
+      if still then
+        if #still < #missing then
+          notes[#notes + 1] = ("%d task(s) found only on origin/main of the vault (its checkout is behind)"):format(
+            #missing - #still
+          )
+        end
+        missing = still
+      else
+        notes[#notes + 1] = "origin/main of the vault could not be asked: "
+          .. redact(oerr2 or serr, hide)
+      end
+    end
+  end
+  for _, id in ipairs(missing) do
+    for _, rel in ipairs(wanted[id]) do
+      findings[#findings + 1] = util.finding(
+        "K16",
+        "sheet",
+        "error",
+        ("task %s is neither an open task nor in the Backlog of the vault"):format(id),
+        rel
+      )
     end
   end
   return { findings = findings, notes = notes }
