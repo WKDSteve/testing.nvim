@@ -9,7 +9,7 @@
 --- through an index file of its own (`GIT_INDEX_FILE`), so neither the vault's index nor its files change. Nothing
 --- is fetched (no network): `origin/main` is what the last `git fetch` of any session left. A checkout that has
 --- `origin/main` already (HEAD descends from it) needs no snapshot. One snapshot per commit and set of areas is
---- kept; an older one is removed when a new one is written.
+--- kept; those of older commits are removed when a new one is written.
 
 local M = {}
 
@@ -128,14 +128,15 @@ function M.snapshot(vault, areas, opts)
       return nil, "the snapshot could not be put in place"
     end
   end
-  -- the older snapshots go (a snapshot another run is writing has its own .tmp- name and stays)
+  -- the snapshots of older commits go (another run on this commit, for other areas, keeps its own; one being
+  -- written has its own .tmp- name)
   local handle = vim.uv.fs_scandir(root)
   while handle do
     local name = vim.uv.fs_scandir_next(handle)
     if not name then
       break
     end
-    if name ~= key and not name:find(".tmp-", 1, true) then
+    if name:sub(1, 12) ~= key:sub(1, 12) and not name:find(".tmp-", 1, true) then
       vim.fn.delete(root .. "/" .. name, "rf")
     end
   end

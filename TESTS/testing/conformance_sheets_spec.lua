@@ -365,6 +365,12 @@ return function(H)
     -- the same commit again: the snapshot is taken as it is
     run(behind, { call = here_call, vault = gv, call_at = engine_at, snapshots = snaps })
     eq(asked_at[2], snap, "the same snapshot the second time")
+    -- another set of areas on the same commit: a snapshot of its own, the first one stays
+    local vo = require("testing.sheet.vault_origin")
+    local other = vo.snapshot(gv, { "big" }, { dir = snaps })
+    ok(other ~= nil and other ~= snap, "a snapshot of its own for other areas")
+    ok(vim.fn.filereadable((other or "") .. "/big/ROADMAP/tasks/other.md") == 1, "with that area")
+    ok(vim.fn.isdirectory(snap) == 1, "the snapshot of the same commit stays")
     -- pulled: nothing is looked up there any more
     g("reset", "-q", "--hard", "origin/main")
     asked_at = {}
