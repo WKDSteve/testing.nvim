@@ -40,9 +40,11 @@ function targetText(t) {
 }
 
 // The element of a step: a CSS selector, `{ role, name }` (the accessible name, exact) or `{ text }` (exact), as
-// Playwright's getByRole and getByText find them. More than one match is a failure of the step (strict).
+// Playwright's getByRole and getByText find them. More than one match by role or text is a failure of the step
+// (strict); a CSS selector takes the first element that matches, as `page.click(selector)` did and as the webview
+// runner does (sheets written before targets existed rely on it).
 function locate(scope, t) {
-  if (typeof t === 'string') return scope.locator(t);
+  if (typeof t === 'string') return scope.locator(t).first();
   if (t.role !== undefined) return scope.getByRole(t.role, t.name !== undefined ? { name: t.name, exact: true } : {});
   return scope.getByText(t.text, { exact: true });
 }

@@ -1115,7 +1115,8 @@ data like the others, but they are a different set; `wait` and `expect` are Java
 - `{ role = "button", name = "Save" }` by its role and its accessible name (exact; `name` may be left out),
 - `{ text = "Saved" }` by its own text (exact).
 
-A target by role or text that matches more than one element is a failure of the step, not a guess. In a browser sheet
+A target by role or text that matches more than one element is a failure of the step, not a guess; a CSS selector takes
+the first element that matches, in both engines. In a browser sheet
 Playwright finds it (`getByRole`, `getByText`). In a webview sheet a script in the page finds it, since WebDriver has no
 such locator. That script knows the usual implicit roles of HTML (button, link, textbox, checkbox, radio, combobox,
 listbox, heading, img, list, listitem, dialog, navigation, main) and the common sources of a name (`aria-label`,

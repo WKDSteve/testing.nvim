@@ -215,6 +215,42 @@ return function(H)
     not missing.ok and (missing.failures[1] or ""):find('role=button "Delete"', 1, true) ~= nil,
     "a target that is not there is red and named: " .. tostring(missing.failures[1])
   )
+  -- a CSS selector that matches several elements takes the first (Save comes before Close dialog), as sheets written
+  -- before role and text targets expect (docmap.nvim's edge-hover hovers `#hsvg .hedge-hit` over many arrows)
+  local first = sheet.run(
+    assert(sheet.validate({
+      id = "page.first",
+      title = "A selector with two matches",
+      engine = "browser",
+      steps = {
+        { open = "form.html" },
+        { fill = "input", value = "Lin" },
+        { click = "button" },
+        { wait = { text = "Saved Lin" }, note = "the first button was clicked" },
+        { hover = "button" },
+        { focus = "button" },
+        {
+          expect = "document.activeElement.id === 'save'",
+          note = "the first button has the focus",
+        },
+      },
+    })),
+    { root = root, playwright_dir = pw_dir }
+  )
+  ok(
+    first.ok,
+    "a selector with several matches takes the first: " .. table.concat(first.failures, "; ")
+  )
+  local ambiguous = sheet.run(
+    assert(sheet.validate({
+      id = "page.ambiguous",
+      title = "Two buttons by role",
+      engine = "browser",
+      steps = { { open = "form.html" }, { click = { role = "button" } } },
+    })),
+    { root = root, playwright_dir = pw_dir }
+  )
+  ok(not ambiguous.ok, "a role target with two matches stays red (strict)")
 
   -- the search of the webview runner (WebDriver has no role locator: FIND_TARGET) finds the same elements here
   local runner_src = table.concat(
