@@ -207,16 +207,18 @@ require("testing").setup({
   ci = { repos = { roots = {}, include = {}, exclude = {} }, export_remote = "always" },
   lint = { on_save = false },
   tree = true,
+  diagnostics = true,
 })
 ```
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `notify_prefix` | non-empty string | `"[testing]"` | Prefix of every message the plugin shows. |
-| `keymaps` | `table<string, string\|string[]\|false>` or `false` | `{}` | Moves or drops named keymap actions; `false` binds no key at all. See [BINDINGS.md](BINDINGS.md). The one action, `hover`, has no default key. |
+| `keymaps` | `table<string, string\|string[]\|false>` or `false` | `{}` | Moves or drops named keymap actions; `false` binds no key at all. See [BINDINGS.md](BINDINGS.md). No action (`hover`, `run`, `nearest`, `file`, `last`, `failed`, `watch`) has a default key. |
 | `hover` | `{ max_width?, max_height?, max_diff_lines? }` | `{ 80, 20, 12 }` | Size of the hover over a test (`:Testing hover`, hover.nvim): longest line in display columns, most lines, lines of a failure diff. Positive integers. |
 | `surface_view` | `{ keys?: { jump?, status?, kind?, export? } }`, each an lhs or `false` | `{ keys = { jump = "<CR>", status = "s", kind = "t", export = "e" } }` | Keys of the matrix view of `:Testing surface --matrix`, buffer-local to that view; `false` leaves one out. Two actions on the same key (with the defaults counted, `<cr>` is `<CR>`) or one on the view's own `?`, `q`, `<Esc>` is refused. The winbar legend and the `?` cheatsheet are built from the same table ([SURFACE.md](SURFACE.md#the-matrix-view-testing-surface---matrix)). |
 | `tree` | `true`, `false` or `{ keys?: { run?, failed? } }`, each an lhs, a list of them or `false` | `true` | The last result in a tree view (filetree.nvim's own tree): a badge on spec files and the view `tests` ([STATE.md](STATE.md#in-a-tree-view)). `false` registers nothing. `keys` moves the keys of the view (`run`: `r`, for a test run and on the nodes of the pipeline for a pipeline run; `failed`: `R`); `false` leaves an action without a key, it stays in the tree's menu. |
+| `diagnostics` | boolean | `true` | A run from the editor (`:Testing run`, `file`, `nearest`, `failed`, `last`, `watch`) puts each red case as a diagnostic (namespace `testing`, severity ERROR) at its first failing assertion, the same place as its quickfix entry. Each file the run touched is set anew (a green file loses its diagnostics); files it did not touch keep theirs. `false`: the quickfix list only ([BINDINGS.md](BINDINGS.md)). |
 | `ci.repos` | `{ roots?, include?, exclude? }`, each a list of non-empty strings | `{ roots = {}, include = {}, exclude = {} }` | The repositories of `:Testing ci repos`: every directory directly below a root (`"$VAR"` is expanded) whose `.testing.lua` has a `ci` section, narrowed by directory name. The editor passes them to the child as `--repos-root`, `--repos-include`, `--repos-exclude` ([CI.md](CI.md#several-repositories)). |
 | `ci.export_dir` | a folder | none | The folder of `:Testing export` without an argument. Anything but a non-empty string is reported and ignored. |
 | `ci.export_remote` | `"always"`, `"never"` or `"ask"` | `"always"` | Whether `:Testing ci repos --export=<dir>` asks the CI adapter (GitHub) and writes `ci_remote` into the export: always (only the released repositories; a failure is `remote.error`, never an exit code), never (`ci_remote` stays `null`), or ask each time (a question in the editor before the run; Esc cancels, nothing starts). Another value is reported naming `ci.export_remote` and falls back to `"always"`; the rest of `ci` is kept. Reaches the child as `--export-remote=<always\|never>`; a `--export-remote` flag of the command wins. A `testing ci` started from a terminal does not read your Neovim config: there `--export-remote` decides, default `always` ([CI.md](CI.md#several-repositories)). |

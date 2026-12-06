@@ -149,6 +149,9 @@ function M.failure_items(ir, root)
           why = a.msg or ("expected " .. tostring(a.expected) .. ", got " .. tostring(a.actual))
           if type(a.file) == "string" and a.file ~= "" then
             file, line = a.file, a.line or line
+          elseif type(a.line) == "number" then
+            -- no file: the assertion was written in the file of the case
+            line = a.line
           end
           break
         end
@@ -170,6 +173,24 @@ function M.failure_items(ir, root)
     end
   end
   return items
+end
+
+---The files the cases of an IR name, absolute, each once (what a run touched, green or red).
+---@param ir table Decoded `Testing.Result`.
+---@param root string
+---@return string[]
+function M.case_files(ir, root)
+  local seen, out = {}, {}
+  for _, case in ipairs(type(ir) == "table" and type(ir.cases) == "table" and ir.cases or {}) do
+    if type(case) == "table" and type(case.file) == "string" and case.file ~= "" then
+      local file = M.resolve_path(case.file, root)
+      if not seen[file] then
+        seen[file] = true
+        out[#out + 1] = file
+      end
+    end
+  end
+  return out
 end
 
 ---Read and decode the IR a run wrote; nil with a reason when there is none.
@@ -260,6 +281,7 @@ function M.interpret(sub, res, opts)
     local ir = read_ir(opts.json)
     local s = ir and ir.summary or nil
     return {
+      files = ir and M.case_files(ir, opts.root) or nil,
       level = "info",
       message = s and ("all green: %d passed, %d skipped, %d expected failures"):format(
         s.pass or 0,
@@ -286,6 +308,7 @@ function M.interpret(sub, res, opts)
     local s = ir.summary
     local bad = (s.fail or 0) + (s.error or 0) + (s.timeout or 0) + (s.crash or 0) + (s.xpass or 0)
     return {
+      files = M.case_files(ir, opts.root),
       level = "error",
       message = ("%d failed (%d passed, %d skipped); %d in the quickfix list"):format(
         bad,
@@ -319,6 +342,12 @@ function M.show(verdict, title)
   end
   if #verdict.items > 0 then
     require("lib.nvim.ui.list").qf(verdict.items, "testing: failures", { open = "auto" })
+  end
+  if verdict.files or #verdict.items > 0 then
+    local ok_diag, err = pcall(require("testing.bindings.diagnostics").apply, verdict)
+    if not ok_diag then
+      notify.warn("cannot set the diagnostics of the run: " .. tostring(err))
+    end
   end
   if verdict.lines and #verdict.lines > 0 then
     local prefix = require("testing.config").get().notify_prefix

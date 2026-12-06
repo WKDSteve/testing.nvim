@@ -726,6 +726,92 @@ local function check_tier3(health)
   end
 end
 
+---The project root of a plugin name: an existing directory as it is, else the runtimepath entry whose last
+---part is the name, `<name>.nvim` or `nvim-<name>`. Nothing is loaded or required.
+---@param plugin string
+---@return string|nil root
+function M.plugin_root(plugin)
+  if vim.fn.isdirectory(plugin) == 1 then
+    return (vim.fs.normalize(vim.fn.fnamemodify(plugin, ":p")):gsub("/+$", ""))
+  end
+  local wanted = { [plugin] = true, [plugin .. ".nvim"] = true, ["nvim-" .. plugin] = true }
+  for _, dir in ipairs(vim.api.nvim_list_runtime_paths()) do
+    local norm = (vim.fs.normalize(dir):gsub("/+$", ""))
+    if wanted[vim.fs.basename(norm)] then
+      return norm
+    end
+  end
+  return nil
+end
+
+---@class Testing.Health.LastRun
+---@field root string
+---@field run? string Id of the run; nil when none is recorded.
+---@field ts? integer
+---@field partial boolean
+---@field cases integer
+---@field failed integer
+---@field stale integer Spec files changed since their result was recorded.
+---@field summary table<string, integer>
+
+---The last recorded test run of a plugin, reported into the `:checkhealth` section that is open, for a
+---`health.lua` of any plugin (`require("testing.health").last_run("myplugin")`). Reads the stored result only
+---(`testing.state`): no run, no subprocess, no plugin is loaded. A missing run is `info` (nothing is broken),
+---red cases are `warn` with the command that runs them again, a stale result is `info`.
+---@param plugin string A name on the runtimepath (`myplugin`, `myplugin.nvim`) or a project directory.
+---@param opts? { state_dir?: string, health?: Testing.Health.Reporter, now?: integer }
+---@return Testing.Health.LastRun|nil last
+---@return string|nil err Why there is nothing (the plugin was not found).
+function M.last_run(plugin, opts)
+  opts = opts or {}
+  local health = opts.health or vim.health --[[@as Testing.Health.Reporter]]
+  local root = type(plugin) == "string" and plugin ~= "" and M.plugin_root(plugin) or nil
+  if not root then
+    local why = ("%s is neither a directory nor on the runtimepath"):format(vim.inspect(plugin))
+    health.info("last test run: " .. why)
+    return nil, why
+  end
+  local state = require("testing.state")
+  local st = state.load(root, { state_dir = opts.state_dir })
+  local snap = state.snapshot(st)
+  ---@type Testing.Health.LastRun
+  local last = {
+    root = root,
+    run = snap.run,
+    ts = snap.ts,
+    partial = snap.partial,
+    cases = snap.cases,
+    failed = snap.failed,
+    stale = snap.stale,
+    summary = snap.summary,
+  }
+  if not snap.run then
+    health.info(
+      ("last test run: none recorded for %s (`:Testing run` there records one)"):format(root)
+    )
+    return last
+  end
+  local ago = require("testing.hover.format").ago(snap.ts, opts.now or os.time())
+  local scope = snap.partial and "partial run" or "run"
+  -- one-sentence test (UI-57): red cases are something the user acts on (run them again, fix them)
+  if snap.failed > 0 then
+    health.warn(
+      ("last test %s (%s): %d of %d cases failed"):format(scope, ago, snap.failed, snap.cases),
+      { ("Run them again: :Testing failed %s"):format(root) }
+    )
+  else
+    health.ok(("last test %s (%s): %d cases, none failed"):format(scope, ago, snap.cases))
+  end
+  if snap.stale > 0 then
+    health.info(
+      ("%d spec file(s) changed since their result was recorded: the result is older than the code"):format(
+        snap.stale
+      )
+    )
+  end
+  return last
+end
+
 ---@return nil
 function M.check()
   ---@type Testing.Health.Reporter
@@ -751,6 +837,14 @@ function M.check()
   check_extensions(health)
   check_lint(health, project)
   check_tier3(health)
+
+  health.start("testing.nvim: last run")
+  local okr, rerr = pcall(M.last_run, M.project_dir(), { health = health })
+  if not okr then
+    health.error("the last result cannot be read: " .. tostring(rerr), {
+      "This is a defect of testing.nvim",
+    })
+  end
 
   health.start("testing.nvim: hover")
   local okh, hover = pcall(require, "testing.hover")

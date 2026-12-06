@@ -34,6 +34,9 @@ local DEFAULTS = {
   -- `tests`. `true`, `false` (nothing is registered), or `{ keys = { run = "r", failed = "R" } }` for the keys of
   -- that view (an lhs, a list of them, or false: the action stays in the menu).
   tree = true,
+  -- A run from the editor puts each red case as a diagnostic (namespace `testing`) at its failing assertion, next to
+  -- the quickfix list. false: the quickfix list only.
+  diagnostics = true,
   -- Defaults of `.testing.lua` in a project root.
   project = {
     -- Lua module root of the project (conformance and coverage need it); "" = the directory name

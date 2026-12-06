@@ -251,8 +251,18 @@ file configures them (modes, allowances, pool size; a warning when every guard
 is off, an error when a module of the isolation machinery does not load); the
 effective configuration; whether the result cache directory can be written, whether
 the docmap.nvim module graph of the affected selection is available and
-current, and whether the conformance suite and the surface report load; and
-whether |:Testing| is registered.
+current, and whether the conformance suite and the surface report load; the
+last recorded test run of the current directory; and whether |:Testing| is
+registered.
+
+                                                  *testing.health.last_run()*
+require("testing.health").last_run({plugin})
+        Report the last recorded test run of {plugin} (a name on the
+        runtimepath, also as `<name>.nvim` or `nvim-<name>`, or a directory)
+        into the open `:checkhealth` section: none recorded is info, red cases
+        warn (advice `:Testing failed <root>`), green is ok, changed spec files
+        add an info. Reads the stored result only. Returns the numbers, or nil
+        and the reason. For the health.lua of any plugin.
 
 It is read-only and loads no plugin that is lazy-loaded; the processes it
 starts are the version calls of the lint tools and one question to the

@@ -21,6 +21,7 @@ local cfg = require("lib.lua.config").new(DEFAULTS, {
     hover = "table",
     surface_view = "table",
     tree = "table|boolean",
+    diagnostics = "boolean",
   },
 })
 
@@ -44,6 +45,9 @@ local CHECKS = {
   end,
   keymaps = function(v)
     return v == false or type(v) == "table"
+  end,
+  diagnostics = function(v)
+    return type(v) == "boolean"
   end,
   hover = function(v)
     if type(v) ~= "table" then

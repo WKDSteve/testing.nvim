@@ -67,6 +67,7 @@
 ---@field lint Testing.LintConfig `:Testing lint` and the check on save.
 ---@field tree boolean|Testing.TreeConfigOptions The last result in a tree view (`testing.integrations.tree`); false registers nothing.
 ---@field surface_view Testing.SurfaceViewConfig The keys of the matrix view of `:Testing surface --matrix`.
+---@field diagnostics boolean A run from the editor sets its red cases as diagnostics (namespace `testing`).
 ---@field project Testing.ProjectConfig Defaults of a project's `.testing.lua`; not settable through `setup()`.
 
 -- #####################################################################
@@ -217,5 +218,6 @@
 ---@field lint? Testing.LintConfigOptions
 ---@field tree? boolean|Testing.TreeConfigOptions
 ---@field surface_view? Testing.SurfaceViewConfigOptions
+---@field diagnostics? boolean
 
 return {}

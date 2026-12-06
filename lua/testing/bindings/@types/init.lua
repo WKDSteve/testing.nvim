@@ -41,6 +41,7 @@
 ---@field level "info"|"warn"|"error"
 ---@field message string One notification text (may span lines).
 ---@field items table[] Quickfix items of the failures (empty when none).
+---@field files? string[] Absolute files the cases of a `run` named (green or red): their diagnostics are set anew.
 ---@field lines? string[] Output to show in a viewer (`list`, `doctor`).
 
 ---@class Testing.Usrcmds.MigrateCtx

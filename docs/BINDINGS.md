@@ -77,7 +77,7 @@ the winbar legend and the `?` cheatsheet are built from the same table.
 | `:Testing ci hook remove` | `--root=<dir>` | Remove it again (a hook that is not ours stays). |
 | `:Testing cache stats [<root>]` | none | Show entries, size and directory of the result cache of the project. |
 | `:Testing cache clear [<root>]` | none | Delete the result cache of the project. It is regenerable: deleting it costs time, never correctness. |
-| `:Testing health` | none | Run `:checkhealth testing`. |
+| `:Testing health` | none | Run `:checkhealth testing`. Its section "last run" reports the stored result of the project of the current directory (`testing.health.last_run`, below). |
 | `:Testing config` | none | Show the effective configuration. |
 | `:Testing doctor [<root>]` | none | Show the project's resolved `.testing.lua` and where each dependency was found (or all four places that were searched). |
 
@@ -107,7 +107,9 @@ Runs never happen in the editor's own process. The driver
 every value its own argument) and the project root as its working directory. The
 result is shown as one notification and, when something failed, as a quickfix
 list (`:copen`) with one entry per failed case, pointing at the failing
-assertion. The verdict is the child's exit code: 0 green, 1 failed, 2 usage or
+assertion, and as a diagnostic at the same line (namespace `testing`, severity ERROR; every file the run
+touched is set anew, so a file that is green now loses its diagnostics, while files the run did not touch keep
+theirs; `setup({ diagnostics = false })` keeps only the quickfix list). The verdict is the child's exit code: 0 green, 1 failed, 2 usage or
 configuration error, 3 infrastructure error; a summary is only ever "green" for
 code 0, and a run that produced no readable result says so instead of "0 failed".
 
@@ -139,6 +141,29 @@ Not a Neovim binding, but the other way in: `nvim -n -i NONE --headless -u NONE 
 (exit 0 done, 1 `--check` found work, 2 refused or bad usage, 3 unreadable root). Options and
 exit codes are in the README and in `:help testing-cli`. It registers no command, keymap or
 autocommand in an interactive session.
+
+## Health of other plugins
+
+`require("testing.health").last_run(plugin)` reports the last recorded test run of a plugin into the
+`:checkhealth` section that is open, for the `health.lua` of any plugin:
+
+```lua
+-- lua/myplugin/health.lua
+return {
+  check = function()
+    vim.health.start("myplugin: tests")
+    local ok, testing = pcall(require, "testing.health")
+    if ok then
+      testing.last_run("myplugin") -- a name on the runtimepath (myplugin, myplugin.nvim, nvim-myplugin) or a directory
+    end
+  end,
+}
+```
+
+None recorded is `info`, red cases are `warn` with `:Testing failed <root>` as the advice, a green run is `ok`, spec
+files changed since their result add an `info`. It reads the stored result only (`testing.state`, [STATE.md](STATE.md)):
+nothing runs and no plugin is loaded. It returns the numbers (`root`, `run`, `ts`, `partial`, `cases`, `failed`,
+`stale`, `summary`), or nil and the reason when the plugin is not found.
 
 ## Statusline
 
