@@ -608,7 +608,9 @@ usually through `--rtp=<osv dir>`; without it the run ends with exit 2 and says 
 * osv listens on `127.0.0.1` only, on `<port>` (1024 to 65535) or on a free port the system picks, and the run names it
   on stderr once it listens: `testing debug: listening on 127.0.0.1:<port>`;
 * the run waits until a client has attached and finished its configuration (dap.nvim: adapter `nlua`, `request =
-  "attach"`, that host and port), then runs; a breakpoint in a spec stops it there.
+  "attach"`, that host and port), then runs; a breakpoint in a spec stops it there;
+* when the run is over, osv tells the client (`terminated`, `exited`) and stops, so the debugger closes its session
+  instead of finding the connection broken.
 
 From the editor `:Testing debug` does all of it for the case under the cursor ([BINDINGS.md](BINDINGS.md)). osv has no
 authentication: whichever local process connects first is the debugger, as with every local debug port. The port is

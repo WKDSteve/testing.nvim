@@ -122,6 +122,31 @@ return function(H)
   eq(seen_opts.blocking, true, "and waits for the debugger")
   eq(written, { "testing debug: listening on 127.0.0.1:4711\n" }, "the port goes to stderr once")
   ok(print ~= nil and written[2] == nil, "print is back afterwards")
+  ok(type(run_debug.server) == "table", "the launched osv is kept for finish")
+
+  -- finish: osv says terminated/exited through its helper, whose stop waits so the two events get out
+  local stops, waited = 0, nil
+  run_debug.server = {
+    stop = function()
+      stops = stops + 1
+      local t = vim.uv.hrtime()
+      pcall(vim.fn.jobstop, -1)
+      waited = (vim.uv.hrtime() - t) / 1e6
+    end,
+  }
+  local real_ms = run_debug.FINISH_MS
+  run_debug.FINISH_MS = 60
+  eq(run_debug.finish(), true, "finish stops a launched server")
+  run_debug.FINISH_MS = real_ms
+  eq(stops, 1, "once")
+  ok(
+    waited ~= nil and waited >= 50,
+    "the helper is stopped only after a wait: " .. tostring(waited)
+  )
+  local t0 = vim.uv.hrtime()
+  pcall(vim.fn.jobstop, -1)
+  ok((vim.uv.hrtime() - t0) / 1e6 < 50, "jobstop is itself again afterwards")
+  eq(run_debug.finish(), false, "a second finish does nothing")
   run_debug.load, run_debug.write = real_load, real_write
 
   -- ---------------------------------------------------------------- :Testing debug (fake child, fake dap)

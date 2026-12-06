@@ -15,7 +15,10 @@
 ---      what an editor waits for before it attaches (`testing.bindings.debug`). osv prints the same fact through
 ---      `print`, which `nvim -l` buffers on stdout; that print is caught for the launch and only the stderr line is
 ---      written. Then the call blocks until the client is configured;
----   3. the run goes on as usual.
+---   3. the run goes on as usual;
+---   4. `finish()`: osv says `terminated` and `exited` to the debugger and stops its helper. Without it the process
+---      ends under the debugger and its connection breaks (dap.nvim keeps a dead session and says ECONNRESET):
+---      osv does this itself only at `VimLeavePre`, which a runner that ends with `os.exit` never reaches.
 ---
 --- Security (D.8): only with `--debug`, only on 127.0.0.1, a fresh port by default. osv has no authentication: any
 --- process of this machine that connects first is the debugger, as with every local debug port. The window is
@@ -95,6 +98,7 @@ function M.launch(port)
   end
   local ok, server = pcall(osv.launch, { host = "127.0.0.1", port = port, blocking = true })
   _G.print = real_print
+  M.server = ok and osv or nil
   if not ok then
     return false, "the debug server did not start: " .. tostring(server)
   end
@@ -106,6 +110,33 @@ function M.launch(port)
     return false, "the debug server did not start (osv named no port)"
   end
   return true
+end
+
+---The osv of a launched server (what `finish` stops); nil before a launch or after `finish`.
+---@type table|nil
+M.server = nil
+
+---How long the helper of osv gets to pass the last events on before it is stopped (ms).
+M.FINISH_MS = 300
+
+---Tell the debugger that the run is over and stop the server. Nothing when no server runs.
+---@return boolean stopped
+function M.finish()
+  local osv = M.server
+  M.server = nil
+  if not osv or type(osv.stop) ~= "function" then
+    return false
+  end
+  -- osv hands the two events to its helper asynchronously and stops the helper right after: the stop waits
+  -- FINISH_MS first, so the helper can pass them on to the debugger
+  local jobstop = vim.fn.jobstop
+  vim.fn.jobstop = function(...)
+    vim.wait(M.FINISH_MS)
+    return jobstop(...)
+  end
+  local ok = pcall(osv.stop)
+  vim.fn.jobstop = jobstop
+  return ok
 end
 
 return M

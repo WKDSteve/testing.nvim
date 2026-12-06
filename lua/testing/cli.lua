@@ -1004,6 +1004,10 @@ local function execute(argv, sv)
     return run_measured(plan, sv)
   end)
   queue.release(handle)
+  if args.debug then
+    -- the debugger hears that the run is over, before the process ends and its connection breaks
+    require("testing.run.debug").finish()
+  end
   if not ok_run then
     error(code, 0)
   end
