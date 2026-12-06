@@ -104,6 +104,61 @@ return function(H)
   eq(child(cfile, "a::b").status, nil, "a describe has no status of its own")
   ok(child(cfile, "a::b").id ~= child(child(cfile, "a"), "b").id, "the two groups have two ids")
 
+  -- compressed describe chains ----------------------------------------------------
+  local chain_cases = {
+    case("TESTS/k_spec.lua", { "hover", "markdown", "lists" }, "one", "pass", { line = 2 }),
+    case("TESTS/k_spec.lua", { "hover", "markdown", "lists" }, "two", "fail", { line = 4 }),
+    case("TESTS/k_spec.lua", { "other", "x" }, "three", "pass", { line = 8 }),
+    case("TESTS/k_spec.lua", { "other" }, "four", "pass", { line = 9 }),
+  }
+  local plain = nodes.build({ root = ROOT, cases = chain_cases })
+  local kplain = child(child(plain, "TESTS"), "k_spec.lua")
+  eq(labels(kplain), { "hover", "other" }, "without the option every describe is a row")
+  local packed = nodes.build({
+    root = ROOT,
+    cases = chain_cases,
+    compress_describes = true,
+    files = { "TESTS/never_spec.lua" },
+    positions = function()
+      return {
+        { kind = "describe", name = "a", line = 1, path = {}, dynamic = false },
+        { kind = "describe", name = "b", line = 2, path = { "a" }, dynamic = false },
+        { kind = "it", name = "c", line = 3, path = { "a", "b" }, dynamic = false },
+      }
+    end,
+  })
+  local ktests = child(packed, "TESTS")
+  local kfile = child(ktests, "k_spec.lua")
+  eq(
+    labels(kfile),
+    { "hover › markdown › lists", "other" },
+    "a chain of single describes is one row"
+  )
+  local row = child(kfile, "hover › markdown › lists")
+  eq(
+    row.id,
+    "tests:describe:TESTS/k_spec.lua::hover::markdown::lists",
+    "the row is the deepest describe of the chain"
+  )
+  eq(
+    row.data.testing.describe,
+    { "hover", "markdown", "lists" },
+    "r on it runs the deepest describe"
+  )
+  eq(labels(row), { "one", "two" }, "its cases are below it")
+  eq(labels(child(kfile, "other")), { "x", "four" }, "a describe with two children stays a row")
+  local lazy
+  child(ktests, "never_spec.lua").children(nil, function(list)
+    lazy = list
+  end)
+  eq(
+    vim.tbl_map(function(n)
+      return n.label
+    end, lazy or {}),
+    { "a › b" },
+    "a spec that never ran is compressed when its children come"
+  )
+
   -- the shape ---------------------------------------------------------------------
   eq({ root.id, root.kind, root.label }, { "tests:root", "root", "Tests" }, "the root")
   eq(labels(root), { "TESTS" }, "one spec folder below the root")

@@ -57,6 +57,7 @@
 
 ---@class Testing.TreeConfigOptions
 ---@field keys? { run?: string|string[]|false, failed?: string|string[]|false } Keys of the view `tests` in a tree (default `r`, `R`); false keeps the action in the menu only.
+---@field compress_describes? boolean A describe whose only child is a describe is one row `outer › inner` (default false).
 
 ---@class Testing.Config
 --- The effective configuration: `DEFAULTS` with the user's valid options merged on top.

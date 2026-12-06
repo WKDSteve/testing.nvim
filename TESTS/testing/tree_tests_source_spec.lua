@@ -338,12 +338,15 @@ return function(H)
     eq(problems, {}, "tree: keys as an lhs or a list of them")
     _, problems = config.validate({ tree = false })
     eq(problems, {}, "tree: false")
+    _, problems = config.validate({ tree = { compress_describes = true } })
+    eq(problems, {}, "tree: compress_describes as a boolean")
     for name, bad in pairs({
       ["a number"] = 1,
       ["an unknown key"] = { colour = true },
       ["an unknown action"] = { keys = { walk = "w" } },
       ["an empty lhs"] = { keys = { run = "" } },
       ["an empty list"] = { keys = { run = {} } },
+      ["compress_describes as text"] = { compress_describes = "yes" },
     }) do
       _, problems = config.validate({ tree = bad })
       eq(#problems, 1, "tree: " .. name .. " is refused")

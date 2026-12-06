@@ -140,6 +140,7 @@ end
 ---@field files? string[]  Spec files there are (relative), whether they ran or not.
 ---@field positions? fun(file: string): Testing.Position[]|nil  The describe/it calls of a spec file that never ran; asked when its node is opened.
 ---@field first? table[]  Nodes that stand before the folders (the pipeline of `testing.explorer.ci`).
+---@field compress_describes? boolean  A describe whose only child is a describe is one row (`compress`).
 
 ---One spelling for a path, the one a tree asks with: `/`-separated, drive letter upper case.
 ---@param path string
@@ -641,6 +642,37 @@ local function file_node(root, file, cases, stale, live)
   return node
 end
 
+---The separator of a compressed describe chain (`compress`).
+M.CHAIN = " › "
+
+---Compress describe chains below `node`, in place: a describe whose only child is a describe becomes one row
+---`outer › inner` (like compact folders). The row is the deepest describe of the chain: its id, its children, its
+---data (what `r` runs), so an update and the fold state find it as before. Cases and files are never merged.
+---@param node table
+---@return table node
+function M.compress(node)
+  if type(node.children) ~= "table" then
+    -- no children, or children a tree asks for later (a spec file that never ran): compressed when they come
+    return node
+  end
+  for i, c in ipairs(node.children) do
+    if c.kind == "describe" then
+      local row = c
+      while
+        type(row.children) == "table"
+        and #row.children == 1
+        and row.children[1].kind == "describe"
+      do
+        local inner = row.children[1]
+        row = vim.tbl_extend("force", inner, { label = row.label .. M.CHAIN .. inner.label })
+      end
+      node.children[i] = row
+    end
+    M.compress(node.children[i])
+  end
+  return node
+end
+
 ---The root node of the view.
 ---@param input Testing.Explorer.Input
 ---@return table root
@@ -710,7 +742,11 @@ function M.build(input)
       if positions then
         node.children = function(_, cb)
           local ok, found = pcall(positions, file)
-          cb(M.position_nodes(root, file, ok and type(found) == "table" and found or {}))
+          local list = M.position_nodes(root, file, ok and type(found) == "table" and found or {})
+          if input.compress_describes then
+            list = M.compress({ children = list }).children
+          end
+          cb(list)
         end
       end
     else
@@ -737,6 +773,9 @@ function M.build(input)
   local only = top.children[#top.children]
   if folders == 1 and only.kind == "dir" then
     M.data(only).unfold = true
+  end
+  if input.compress_describes then
+    M.compress(top)
   end
   M.restyle(top)
   return top

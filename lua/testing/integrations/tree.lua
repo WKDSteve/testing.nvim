@@ -69,6 +69,7 @@ local IDLE = { skip = true }
 ---@field files? fun(root: string): string[]  The spec files there are, relative to the root (default: what the last run discovered, and `*_spec.lua` below `TESTS`; see `M.spec_files`).
 ---@field run? fun(opts: { root: string, flags: table })  Starts a run (default: `require("testing").run`).
 ---@field ci_run? fun(opts: { root: string, profile: string, steps?: string[] })  Starts a pipeline run (default: `testing.ci.editor.run`).
+---@field compress_describes? boolean  A describe whose only child is a describe is one row `outer › inner` (default false).
 
 ---@type Testing.Tree.Opts
 local options = {}
@@ -523,6 +524,7 @@ function M.root_node()
     stale = stale,
     live = live and live.marks or nil,
     first = (ok_ci and doc) and { ci.node(nodes.norm(root), doc) } or nil,
+    compress_describes = options.compress_describes == true,
     files = M.spec_files(root, st),
     positions = function(file)
       return positions_of(root, file)

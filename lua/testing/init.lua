@@ -32,7 +32,8 @@ function M.setup(opts)
       require("testing.integrations.tree").unregister()
     else
       require("testing.integrations.tree").register(
-        type(tree) == "table" and { keys = tree.keys } or nil
+        type(tree) == "table" and { keys = tree.keys, compress_describes = tree.compress_describes }
+          or nil
       )
     end
   end)

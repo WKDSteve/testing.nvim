@@ -113,9 +113,12 @@ local CHECKS = {
       return false
     end
     for key in pairs(v) do
-      if key ~= "keys" then
+      if key ~= "keys" and key ~= "compress_describes" then
         return false
       end
+    end
+    if v.compress_describes ~= nil and type(v.compress_describes) ~= "boolean" then
+      return false
     end
     if v.keys == nil then
       return true
