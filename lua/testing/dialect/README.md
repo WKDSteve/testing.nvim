@@ -66,7 +66,7 @@ case, because a script ends its own process: the child driver runs it in a proce
 
 ## Assertion policy and skips (`testing.policy`)
 
-A case without assertions is a failure by default (P4). Honest exits, applied by every dialect to the finished
+A case without assertions is a failure by default (P4). Exit rules, applied by every dialect to the finished
 case:
 
 * **skip convention**: no assertion at all and a printed line starting with `skip` (`skip  git_spec.lua: git not

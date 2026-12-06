@@ -83,7 +83,7 @@ ids, 500 bytes per id, 1 MiB; written atomically. Untrusted when read back: size
 decoded under `pcall` and validated, bad lines dropped and counted, a garbage file is ignored with a
 note. It is never part of the verdict: a failing write is a note.
 
-## Timeouts, honestly
+## Timeouts
 
 `timeouts.case_ms` / `timeouts.file_ms` of `.testing.lua`, overridden by `--case-timeout` /
 `--file-timeout`. In-process Lua cannot be preempted, so the guard injects an error:
