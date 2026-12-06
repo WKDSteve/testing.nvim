@@ -6,6 +6,9 @@
 ---   :Testing [run] [<root>] [--file=..] [--filter=..] [--reporter=..] [--rtp=..] [--config=..]
 ---   :Testing file [<spec>]       run the spec of the current buffer (mapping a source file to its spec is M3)
 ---   :Testing last                repeat the last run
+---   :Testing nearest             run the case (or describe) under the cursor of a spec buffer
+---   :Testing failed [<root>]     run only what failed last time (--lf)
+---   :Testing watch [stop]        toggle (stop) the watch: a change runs the specs it can reach (--changed --ff)
 ---   :Testing list [<root>] ...   list what would run (the flags of `run` without --cached and --reporter)
 ---   :Testing init [<root>] [--force] [--plugin=<name>] [--hooks] [--workflow=<kind>]   generate the test setup of a plugin repo (--hooks: the git and agent hook recipes instead, never over an existing file; --workflow: only ci.yml, self-hosted plus hosted macOS)
 ---   :Testing migrate [dry-run|apply] [<root>] [--fleet-root=<dir>]   plan (or write) the move of a repo to testing.nvim
@@ -232,12 +235,18 @@ function M.child_flags(flags)
   }
 end
 
+---Where a child is started; a spec replaces it. Same contract as `testing.bindings.child.start`.
+---@type fun(sub: string, opts: Testing.Child.Opts, on_done?: fun(verdict: Testing.Child.Verdict)): boolean, string|nil
+M.start_child = function(sub, opts, on_done)
+  return require("testing.bindings.child").start(sub, opts, on_done)
+end
+
 ---@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"
 ---@param opts Testing.Child.Opts
 ---@param on_done? fun(verdict: Testing.Child.Verdict) Default: the notification, the quickfix list, the viewer.
 local function start(sub, opts, on_done)
   local notify = require("testing.notify").get()
-  local ok, err = require("testing.bindings.child").start(sub, opts, on_done)
+  local ok, err = M.start_child(sub, opts, on_done)
   if not ok then
     notify.error(("cannot start the test process: %s"):format(tostring(err)))
     return
@@ -317,6 +326,56 @@ function M.current_spec(path)
     return nil, nil, ("%s is outside the project root %s"):format(file, root)
   end
   return root, rel
+end
+
+---`:Testing nearest`: the case (or describe) under the cursor of a spec buffer, as a run of its file with a
+---`--filter` (`testing.bindings.nearest`); the whole file where nothing literal is under the cursor.
+---@param ctx { args: table<string, any>, flags: table<string, any> }
+function M.run_nearest(ctx)
+  local notify = require("testing.notify").get()
+  local root, rel, err = M.current_spec()
+  if not root then
+    notify.warn(tostring(err))
+    return
+  end
+  local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+  local row = vim.api.nvim_win_get_cursor(0)[1]
+  local target = require("testing.bindings.nearest").target(table.concat(lines, "\n"), row)
+  start("run", {
+    root = root,
+    flags = {
+      file = { rel },
+      filter = target.filter and { target.filter } or nil,
+      rtp = ctx.flags.rtp,
+    },
+  })
+  notify.info(("testing nearest: %s"):format(target.label))
+end
+
+---`:Testing watch [stop]`: toggle (or stop) the watch of the project of the current buffer.
+---@param stop_only boolean
+function M.watch(stop_only)
+  local notify = require("testing.notify").get()
+  local watch = require("testing.bindings.watch")
+  local root = M.resolve_root(nil, vim.api.nvim_buf_get_name(0))
+  if stop_only then
+    if watch.stop(root) then
+      notify.info(("testing watch: off (%s)"):format(root))
+    else
+      notify.warn(("testing watch: %s is not watched"):format(root))
+    end
+    return
+  end
+  local on, err = watch.toggle(root)
+  if not on then
+    notify.info(("testing watch: off (%s)"):format(root))
+    return
+  end
+  if err then
+    notify.warn(("testing watch: on (%s), but: %s"):format(root, err))
+  else
+    notify.info(("testing watch: on (%s); a change runs the specs it can reach"):format(root))
+  end
 end
 
 ---Handler of `:Testing run` and of the bare `:Testing`.
@@ -934,6 +993,38 @@ function M.routes()
           return
         end
         start(last.sub, last.opts)
+      end,
+    },
+    {
+      path = { "nearest" },
+      desc = "Run the case (or describe) under the cursor of a spec buffer",
+      flags = { rtp_flag() },
+      run = M.run_nearest,
+    },
+    {
+      path = { "failed" },
+      desc = "Run only what failed last time (--lf)",
+      args = { { name = "root", type = "DIR", optional = true } },
+      flags = { rtp_flag() },
+      run = function(ctx)
+        start("run", {
+          root = M.resolve_root(ctx.args.root, vim.api.nvim_buf_get_name(0)),
+          flags = { lf = true, rtp = ctx.flags.rtp },
+        })
+      end,
+    },
+    {
+      path = { "watch" },
+      desc = "Toggle the watch: a change below the project runs the specs it can reach",
+      run = function()
+        M.watch(false)
+      end,
+    },
+    {
+      path = { "watch", "stop" },
+      desc = "Stop the watch of the project",
+      run = function()
+        M.watch(true)
       end,
     },
     {
@@ -1664,7 +1755,7 @@ function M.register()
     local composer = require("lib.nvim.bindings.usercmd.composer")
     register_types(composer)
     composer.verb("Testing", {
-      desc = "testing.nvim: run, file, last, list, init, migrate, conformance, surface, budget, ci, lint, cache, health, config, doctor",
+      desc = "testing.nvim: run, file, last, nearest, failed, watch, list, init, migrate, conformance, surface, budget, ci, lint, cache, health, config, doctor",
       default = function()
         M.run_all({ args = {}, flags = {} })
       end,

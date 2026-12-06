@@ -133,6 +133,14 @@ tree ~
         partial run, never the "all green" last line).
 :Testing file [{spec}]    Run the spec of the current buffer.
 :Testing last             Repeat the last run.
+:Testing nearest          Run the case (or describe) under the cursor of a
+                         spec buffer: its file with a `--filter` of the case
+                         id; the whole file where no literal name is there.
+:Testing failed [{root}]  Run only what failed last time (`--lf`).
+:Testing watch [stop]     Toggle (stop) the watch: a change below `lua/`,
+                         `TESTS/`, ... or a `:write` below the project runs
+                         the specs the uncommitted changes reach, failed
+                         first (`--changed --ff`), one run at a time.
 :Testing hover            Last result of the test under the cursor (float); also hover.nvim
                          `:Hover show` over a test file, a describe
                          block or a spec path in any buffer. With the `hover`

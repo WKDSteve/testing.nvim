@@ -95,6 +95,8 @@ function M.build_argv(sub, opts)
   add_flag(argv, "changed", flags.changed)
   add_flag(argv, "since", flags.since)
   add_flag(argv, "shard", flags.shard)
+  add_flag(argv, "lf", flags.lf)
+  add_flag(argv, "ff", flags.ff)
   -- arguments of a subcommand with its own grammar (`conformance --gate`, `surface --from=...`): verbatim
   for _, a in ipairs(flags.raw or {}) do
     argv[#argv + 1] = tostring(a)

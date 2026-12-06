@@ -62,6 +62,7 @@ return function(H)
     "conformance",
     "doctor",
     "export",
+    "failed",
     "file",
     "health",
     "hover",
@@ -70,10 +71,12 @@ return function(H)
     "lint",
     "list",
     "migrate",
+    "nearest",
     "run",
     "sheet",
     "surface",
     "terminal",
+    "watch",
   }
   eq(sorted(complete("Testing ")), subcommands, "every subcommand is offered")
   eq(complete("Testing r"), { "run" }, "a prefix narrows the subcommands")

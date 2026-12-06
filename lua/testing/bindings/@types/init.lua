@@ -24,6 +24,8 @@
 ---@field changed? boolean `--changed`: only the specs the working tree can reach
 ---@field since? string `--since=<rev>`
 ---@field shard? string `--shard=<i>/<n>`
+---@field lf? boolean `--lf`: only what failed last time
+---@field ff? boolean `--ff`: what failed last time first
 ---@field raw? string[] Arguments passed verbatim (`conformance`, `surface`, `budget` have their own grammar).
 
 ---@class Testing.Child.Opts

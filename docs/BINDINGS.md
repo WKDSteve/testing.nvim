@@ -4,11 +4,17 @@ Every keymap, user command and autocommand testing.nvim registers.
 
 ## Keymaps
 
-None bound by default. One named action exists, without a default key, so a user opts in:
+None bound by default. Named actions exist, without a default key, so a user opts in:
 
 | Action | Default | Does |
 | --- | --- | --- |
 | `hover` | none | Same as `:Testing hover`: the last result of the test under the cursor, in a float. |
+| `run` | none | Same as `:Testing run`: the specs of the project. |
+| `nearest` | none | Same as `:Testing nearest`: the case (or describe) under the cursor. |
+| `file` | none | Same as `:Testing file`: the spec of the current buffer. |
+| `last` | none | Same as `:Testing last`: repeat the last run. |
+| `failed` | none | Same as `:Testing failed`: only what failed last time. |
+| `watch` | none | Same as `:Testing watch`: toggle the watch of the project. |
 
 Actions are bound through `lib.nvim.bindings.keymap.register`; each can be moved or dropped:
 
@@ -16,6 +22,8 @@ Actions are bound through `lib.nvim.bindings.keymap.register`; each can be moved
 require("testing").setup({
   keymaps = {
     hover = "<leader>th", -- <action> = "<lhs>" | { "<lhs>", ... } | false
+    nearest = "<leader>tn",
+    file = "<leader>tf",
   },
 })
 ```
@@ -45,6 +53,9 @@ the winbar legend and the `?` cheatsheet are built from the same table.
 | `:Testing run [<root>]` | `--file=<text>` (repeatable), `--filter=<text>` (repeatable), `--reporter=<name>`, `--rtp=<dir>` (repeatable), `--config=<file>`, `--cached`, `--no-cache`, `--changed`, `--since=<rev>`, `--shard=<i>/<n>` | Run the spec files of the project in a headless child Neovim. `<root>` defaults to the nearest ancestor of the working directory that holds `.testing.lua`, `TESTS` or `.git`. `--cached` skips spec files whose inputs did not change since a green run (their cases are reported as cached, [CACHE.md](CACHE.md)); `--changed` / `--since=<rev>` run only the specs the working tree / that revision can reach; a run with either is a partial run (no sentinel). |
 | `:Testing file [<spec>]` | `--rtp=<dir>` | Run the spec file of the current buffer (or of `<spec>`). A file that is not a `*_spec.lua` is refused: running the spec that belongs to a source file is not implemented yet. |
 | `:Testing last` | none | Repeat the last `run`/`file` of this session. |
+| `:Testing nearest` | `--rtp=<dir>` | Run the case under the cursor of a spec buffer: its file with `--filter=::<describes>::<name>`. On a `describe` line, the cases below it (`::<describes>::<name>::`). The positions are the ones of the discovery (tree-sitter, the line scanner where no parser loads; that one knows no end of a call and takes the last position above the cursor). A case whose name is not a string literal, or a `pending` one, falls back to its closest describe with literal names; nothing literal around the cursor, or a file of one case (dialect A to D), runs the whole file. The filter is a substring of the case id, so a sibling whose name starts with the same text runs too: more, never less. The notification says what runs. |
+| `:Testing failed [<root>]` | `--rtp=<dir>` | Run only what failed last time (`--lf`), in the project of the current buffer. |
+| `:Testing watch` / `:Testing watch stop` | none | Toggle (stop) the watch of the project of the current buffer. While it is on, a change below `lua/`, `plugin/`, `TESTS/`, `tests/`, `test/` or `spec/` (watched with `lib.nvim.fs.watch`, recursive; Linux inotify watches the top level only) or a `:write` of a buffer below the root starts, after 300 ms of quiet, one run of the specs the uncommitted changes can reach, failed first (`--changed --ff`). Never two runs at once: a change during a run starts one more when it ends. The result shows like any run (notification, quickfix). |
 | `:Testing hover` | none | The last result of what is under the cursor, in a float (the `hover` keymap action does the same). On an `it` line: status, duration, age and for a red case the first failing assertion with a small diff; on a `describe` line: the cases below it; on any other line of a spec: the file summary (cases green/red, slowest, last run); a file that is one case (dialect A) shows its result and every failing assertion as `file:line`. A spec path written in another buffer (a note, a task, a report) answers with the file summary. Never a stale green: an outdated result (file changed or gone, or the buffer has unsaved changes) is worded in the past tense and titled `(outdated)`; a case or file without a result says `not run yet`. Cases are matched to the text by describe path and name (cleaned the way the store keeps titles; a repeated title takes the nearest recorded line), so a file that grew above them still finds them. A line inside the body of an `it` answers with that case, also in a nested `describe`: the body is every line from below the `it` line to above its closing line, as the Lua parser (tree-sitter) reads the call, so a long string at column 0 or unformatted code belongs to it too; where no parser loads, the body is the run of deeper-indented lines under the `it` line (formatted code, like the discovery's regex backend). The closing `end)` line, a line between two cases and a one-line `it` have no body and answer with the file. A file counts when its name matches `_spec.lua` (the default `spec_pattern`) or the store has a result for it; other files under `TESTS/` (`harness.lua`, helpers) are no specs. Only plain file buffers answer: a `fugitive://`, `oil://`, `diffview://` or `term://` buffer, a scratch buffer or a UNC path does not. The `file` preview for a path in another buffer looks at `_spec.lua` names only, before any file is touched, and leaves every other file to hover.nvim's own preview. The same text is registered with [hover.nvim](https://github.com/WKDSteve/hover.nvim) softly (no `require` at load time): a position (`:Hover show`, `on_request`, never the automatic trigger) and a `file` preview for spec paths. hover.nvim is never `require`d by `setup()` (under a lazy loader that would load it): when it is not loaded yet, a retry waits in the augroup `TestingHoverRegister` (`VimEnter`, `User LazyLoad`, `User VeryLazy`) and `:Testing hover` tries on first use; `:checkhealth testing` says registered / not registered / absent. The first line of the float is coloured `HoverError` (red) or `TestingHoverWarn` (outdated, not run; linked to `DiagnosticWarn`), both defined with `default = true`. Without hover.nvim only the command and the key exist. Size from `hover = { max_width, max_height, max_diff_lines }` ([CONFIG.md](CONFIG.md)); it applies to the float as well as to hover.nvim. Titles, messages and values are cleaned of control characters and cut. Reads `testing.state` (`docs/STATE.md`), runs nothing. |
 | `:Testing terminal` | none | Repeat the last `run`/`file` (else run the project) as the job of a [terminal.nvim](https://github.com/WKDSteve/terminal.nvim) terminal named `testing`: the reporter's own output to scroll and copy, nothing parsed, no quickfix list. Needs terminal.nvim. |
 | `:Testing list [<root>]` | as `run`, without `--cached` and `--reporter` | List the spec files that would run; run nothing. The list opens in a viewer. Nothing runs, so there is no result cache to skip files with and no output to format: the two flags are not offered (a wrong flag is a usage error, not a silent no-op). `--no-cache` stays for `--changed` / `--since`: it analyses every file again instead of reading the stored index. |

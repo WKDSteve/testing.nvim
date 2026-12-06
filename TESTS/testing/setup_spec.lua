@@ -34,10 +34,19 @@ return function(H)
   testing.setup({ notify_prefix = 42 })
   eq(testing.get_config().notify_prefix, "[testing]", "an invalid option falls back to the default")
 
-  -- nothing is bound by default: the one action (`hover`) declares no default key
+  -- nothing is bound by default: no action declares a default key
   local actions = require("testing.bindings.keymaps").ACTIONS
-  eq(vim.tbl_keys(actions), { "hover" }, "the only keymap action is hover")
-  eq(actions.hover.default, nil, "hover has no default key")
+  local names = vim.tbl_keys(actions)
+  table.sort(names)
+  eq(
+    names,
+    { "failed", "file", "hover", "last", "nearest", "run", "watch" },
+    "the keymap actions are the :Testing subcommands of the same name"
+  )
+  for name, action in pairs(actions) do
+    eq(action.default, nil, name .. " has no default key")
+    ok(type(action.desc) == "string" and action.desc ~= "", name .. " has a desc (REL-21)")
+  end
   local function mapped(lhs)
     return vim.fn.maparg(lhs, "n", false, true).desc
   end

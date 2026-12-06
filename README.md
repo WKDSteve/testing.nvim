@@ -403,6 +403,9 @@ with `lib.nvim.mcp.server`.
 :Testing run          " run the specs of the current project in a headless child
 :Testing file         " the spec of the current buffer
 :Testing last         " repeat the last run
+:Testing nearest      " the case (or describe) under the cursor
+:Testing failed       " only what failed last time
+:Testing watch        " toggle: a change runs the specs it can reach (failed first)
 :Testing hover        " the last result of the test, describe block or spec path under the cursor (also via hover.nvim `:Hover show`)
 :Testing terminal     " the same run as a terminal.nvim terminal (output to scroll and copy)
 :Testing health       " same as :checkhealth testing
