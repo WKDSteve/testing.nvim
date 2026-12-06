@@ -4,7 +4,8 @@
 --- Findings (`M.THRESHOLDS`, a report, never a gate):
 ---
 --- * `freeze`     a start that blocked the editor longer than `freeze_ms` (a synchronous call, a `wait()`);
---- * `burst`      more than `burst` starts of the plugin in one step (one user action);
+--- * `burst`      more than `burst` starts of the plugin in one tick of the event loop (in one step; a trace
+---                without ticks: in the step);
 --- * `memory`     a process whose working set peaked above `memory_mb`;
 --- * `cpu`        a process that used more than `cpu_s` CPU seconds;
 --- * `left`       a process the plugin started that still runs after the last step (an LSP server is named as such);
@@ -241,7 +242,7 @@ function M.findings(repo, sh, t)
     end
     g.steps[tostring(sp.step)] = true
   end
-  local per_step = {}
+  local per_step, per_tick = {}, {}
   local last_seen = {}
   ---@type table<string, integer> repository -> how often a git changed it so far in this sheet
   local written = {}
@@ -278,6 +279,15 @@ function M.findings(repo, sh, t)
         local key = sp.step .. "\0" .. (sp.size or "") .. "\0" .. (sp.plugin or "?")
         per_step[key] = per_step[key] or { n = 0, sp = sp }
         per_step[key].n = per_step[key].n + 1
+        -- a burst is starts in one tick of the event loop: a plugin that spreads them over ticks lets the editor
+        -- redraw and take keys between them (a trace without ticks, of an older testing.nvim, counts per step)
+        local tkey = key
+          .. "\0"
+          .. (sp.child and ("child " .. tostring(sp.pid)) or "")
+          .. "\0"
+          .. tostring(sp.tick or "step")
+        per_tick[tkey] = per_tick[tkey] or { n = 0, sp = sp, step = per_step[key] }
+        per_tick[tkey].n = per_tick[tkey].n + 1
       end
       -- the same command in the same directory: in another one it may answer differently (a project's toolchain); a
       -- git that changed that repository since (`M.git_write`) makes the next read needed, it is no repeat
@@ -308,9 +318,11 @@ function M.findings(repo, sh, t)
       last_seen[same] = sp
     end
   end
-  for _, e in pairs(per_step) do
+  for _, e in pairs(per_tick) do
     if e.n > t.burst then
-      add("burst", e.sp, e.n, "starts", ("%d starts in one step"):format(e.n))
+      local text = e.sp.tick and ("%d starts in one tick (%d in the step)"):format(e.n, e.step.n)
+        or ("%d starts in one step"):format(e.n)
+      add("burst", e.sp, e.n, "starts", text)
     end
   end
   for _, g in ipairs(out) do
@@ -571,7 +583,7 @@ function M.markdown(doc, base)
   add(("# Performance-Lauf %s"):format(doc.started))
   add()
   add(
-    ("Maschine: %s (%s), Abtastung %d ms, echt geschaltet: %s. Auffällig: Freeze > %d ms, > %d Starts je Schritt, > %d MB, > %d s CPU, läuft nach dem letzten Schritt, gleiche Zeile binnen %d ms."):format(
+    ("Maschine: %s (%s), Abtastung %d ms, echt geschaltet: %s. Auffällig: Freeze > %d ms, > %d Starts je Tick, > %d MB, > %d s CPU, läuft nach dem letzten Schritt, gleiche Zeile binnen %d ms."):format(
       cell(doc.machine.host),
       cell(doc.machine.os),
       doc.interval_ms,

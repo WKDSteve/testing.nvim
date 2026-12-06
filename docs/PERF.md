@@ -61,7 +61,10 @@ snapshot is a failure and is never written. On top of that:
 * **The steps**: their bounds are taken in the parent; every start falls into a step and the size it ran at (`start`
   before the first step of a size: that size's child booting with the plugin's setup; `after` after the last). What
   starts while a size is torn down (before the next size's child) belongs to the last step of that size, not to the
-  next `start`. A `burst` counts per step and size. A live sheet's guard wraps the trace; the frames of its process
+  next `start`. A `burst` counts the starts of one tick of the event loop, per step and size: the trace numbers the
+  ticks (starts in one callback share one, each callback planned with `vim.schedule` gets its own), so a plugin that
+  spreads its starts one per tick is no burst however many a `wait` step spans; the finding names the starts of the
+  step too. A trace of an older testing.nvim (without ticks) counts per step. A live sheet's guard wraps the trace; the frames of its process
   wrappers (`guard/process_net.lua`) are not taken for the caller, the rest of `guard/` is (testing.nvim measured
   itself). The trace leaves `vim.lsp` unloaded until something requires it, and `io.type` of an `io.popen` handle
   stays `"file"`.
@@ -79,7 +82,7 @@ snapshot is a failure and is never written. On top of that:
 | `memory` | a process's working set peaked above | 300 MB |
 | `cpu` | a process used more CPU than | 10 s |
 | `left` | a process the plugin started still runs after the last step (language servers are not counted) | |
-| `burst` | more starts of the plugin in one step than | 5 |
+| `burst` | more starts of the plugin in one tick of the event loop (in one step and size) than | 5 |
 | `repeat` | the same command line again in the same directory (`cwd` of the start) and with the same input on stdin (a digest of it; one written later is never the same) within, one line per command line (`git -C a` and `git -C b` of one call site are two), unless a git that may change that repository (`add`, `reset`, `commit`, ...: any subcommand but a read such as `status`, `diff`, `log`) ran between | 2000 ms |
 
 The same call in a loop is one line with a count (grouped by kind, program and calling line). The thresholds are

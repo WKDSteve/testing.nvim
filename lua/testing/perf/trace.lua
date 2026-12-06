@@ -9,7 +9,7 @@
 ---
 --- and writes a line per start into `opts.out` (appended, flushed at once, so a child that is killed keeps its lines):
 ---
----   { ev = "start", id, us, kind, argv, cwd, sync?, pid?, site?, origin?, plugin }
+---   { ev = "start", id, us, tick, kind, argv, cwd, sync?, pid?, site?, origin?, plugin }
 ---   { ev = "end", id, us, ms, code? }       -- a process ended (its exit callback) or a synchronous call returned
 ---   { ev = "wait", id, us, ms }             -- `vim.system(...):wait()` blocked the editor this long
 ---
@@ -17,7 +17,9 @@
 --- the bounds of its sheet steps. `vim.system` starts through `uv.spawn`: the two are folded into one start of kind
 --- `vim.system` whose end comes from the exit callback of the spawn. `site` is the first frame outside Neovim's own
 --- runtime (where the start was asked for, maybe in lib.nvim), `origin` the first frame outside lib.nvim too (the
---- plugin's own line), `plugin` the repository of `origin`. The argv is redacted (`testing.core.ledger.format_argv`).
+--- plugin's own line), `plugin` the repository of `origin`. `tick` counts the rounds of the event loop: starts in one
+--- callback share it, each callback planned with `vim.schedule` (wrapped while the trace is installed) gets a new one.
+--- The argv is redacted (`testing.core.ledger.format_argv`).
 ---
 --- `real(name)` tells a sheet which stand-ins the run wants real (`TESTING_PERF_REAL`, `testing perf --real=...`): a
 --- step can skip its network stub with `if not require("testing.perf.trace").real("network") then ... end`.
@@ -46,6 +48,8 @@ end
 ---@field config_dir? string
 ---@field running table<integer, boolean> the starts nobody waits for yet (a `vim.wait` meanwhile waits for them)
 ---@field in_wait? integer how deep the trace is in a `wait()` of `vim.system` (its own `vim.wait` is not counted)
+---@field tick integer the event-loop tick of this editor (`M.tick`)
+---@field tick_armed? boolean a round of the loop is planned to end the current tick
 ---@type Testing.Perf.TraceState|nil
 local S
 
@@ -261,10 +265,20 @@ local function start(kind, cmd, extra)
   -- (`rustc --print sysroot` answers per project). `uv.cwd`: a start may come from a callback, where `getcwd` is not
   -- allowed
   local cwd = extra and extra.cwd or uv.cwd()
+  -- the tick ends with this round of the loop: a start in a later round counts in another one
+  if not S.tick_armed then
+    S.tick_armed = true
+    S.orig.schedule(function()
+      if S then
+        S.tick, S.tick_armed = S.tick + 1, false
+      end
+    end)
+  end
   local rec = vim.tbl_extend("force", {
     ev = "start",
     id = id,
     us = now_us(),
+    tick = S.tick,
     kind = kind,
     argv = argv_text(cmd),
     cwd = type(cwd) == "string" and (cwd:gsub("\\", "/")) or nil,
@@ -402,6 +416,7 @@ function M.install(opts)
     next_id = 0,
     jobs = {},
     running = {},
+    tick = 1,
     orig = {},
     term_calls = 0,
     terms = {},
@@ -409,6 +424,21 @@ function M.install(opts)
   }
   local O = S.orig
   write({ ev = "install", us = now_us(), pid = uv.os_getpid(), config_dir = S.config_dir })
+
+  -- every callback planned with `vim.schedule` (and `schedule_wrap`, `defer_fn`, which go through it) runs in a tick
+  -- of its own: a plugin that plans the next start before it starts one (one start per tick) is seen as such
+  O.schedule = vim.schedule
+  vim.schedule = function(fn)
+    if not S or type(fn) ~= "function" then
+      return O.schedule(fn)
+    end
+    return O.schedule(function(...)
+      if S then
+        S.tick = S.tick + 1
+      end
+      return fn(...)
+    end)
+  end
 
   O.system = vim.system
   vim.system = function(cmd, sopts, on_exit)
@@ -845,6 +875,7 @@ function M.uninstall()
     return
   end
   local O = S.orig
+  vim.schedule = O.schedule
   vim.system = O.system
   uv.spawn = O.spawn
   vim.fn.system = O.fn_system
@@ -954,6 +985,7 @@ function M.fold(records)
   ---@field alive_at_end? boolean
   ---@field stack? string[] every caller up the stack (`file:line`, innermost first)
   ---@field child? boolean started in an editor the measured one started with a script (its own trace file)
+  ---@field tick? integer the event-loop tick of its editor it started in (nil: a trace of an older testing.nvim)
   local by_id, list, by_id_sync = {}, {}, {}
   for _, r in ipairs(records) do
     if r.ev == "install" then
@@ -973,6 +1005,7 @@ function M.fold(records)
         origin = r.origin,
         plugin = r.plugin or "?",
         stack = r.stack,
+        tick = r.tick,
       }
       by_id[r.id] = s
       by_id_sync[r.id] = r.sync == true
