@@ -196,7 +196,9 @@ lib.nvim has no feature sheets of its own: its process helpers run when a consum
 stack keeps the frames inside lib.nvim (its `site` is the first frame outside it), so `testing perf --all <dir>` sums
 them up: a start site of lib.nvim (the same scan as `testing perf scan <lib.nvim>`) counts as reached when a start of
 any consumer had a frame on it. A consumer that runs another checkout of lib.nvim (`.deps/lib.nvim`) counts for it
-when the file has the same content. The library is `<dir>/lib.nvim`, else the one `testing.deps` resolves.
+when the file has the same content. A tail call in lib.nvim (`return vim.system(cmd)`) leaves no frame of its own:
+the consumer's line that calls the function reaches it. The library is `<dir>/lib.nvim`, else the one `testing.deps`
+resolves.
 
 The report has a section "lib.nvim": reached of static sites, per reached site the consumers that reached it, the
 unreached sites as gaps and the conditional ones apart (not counted); the JSON document has it as `lib`. A run of

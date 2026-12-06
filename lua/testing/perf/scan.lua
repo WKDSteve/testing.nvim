@@ -1031,10 +1031,11 @@ function M.copy_relative(place, root, copies, cache)
   return cache[key] and (cache[key] .. ":" .. line) or nil
 end
 
----The line of a file below the root (cached for one coverage).
+---The line of a file below the root, or of a file outside it named by its absolute path (cached for one coverage).
 local function line_at(cache, root, rel, n)
   if cache[rel] == nil then
-    local f = io.open(root .. "/" .. rel, "rb")
+    local absolute = rel:match("^%a:/") or rel:sub(1, 1) == "/"
+    local f = io.open(absolute and rel or (root .. "/" .. rel), "rb")
     local lines = {}
     if f then
       for l in f:lines() do
@@ -1055,8 +1056,10 @@ end
 ---@param root string
 ---@param ci? boolean case-insensitive paths (Windows)
 ---@param reaches? { stack: string[] }[]
+---@param outside? boolean the calls on frames outside the root count too (absolute paths), never as a hit: a library's
+---tail-call site is reached through the caller in a consumer (`lib_coverage`)
 ---@return { covered: Testing.Perf.Site[], missing: Testing.Perf.Site[], ratio: number|nil }
-function M.coverage(sites, spawns, root, ci, reaches)
+function M.coverage(sites, spawns, root, ci, reaches, outside)
   local hit, frames = {}, {}
   local seen = {}
   local copies, copy_cache = {}, {}
@@ -1067,6 +1070,13 @@ function M.coverage(sites, spawns, root, ci, reaches)
       hit[ci and rel:lower() or rel] = true
       local file, n = rel:match("^(.*):(%d+)$")
       if file then
+        frames[#frames + 1] = { file = file, line = tonumber(n) }
+      end
+    elseif not rel and outside and place then
+      local p = place:gsub("\\", "/")
+      local file, n = p:match("^(.*):(%d+)$")
+      if file and (file:match("^%a:/") or file:sub(1, 1) == "/") and not seen[p] then
+        seen[p] = true
         frames[#frames + 1] = { file = file, line = tonumber(n) }
       end
     end
@@ -1285,7 +1295,7 @@ function M.lib_coverage(lib_root, roots, ci, sites)
       vim.list_extend(reaches, sh.reaches or {})
     end
     if #spawns > 0 or #reaches > 0 then
-      local cov = M.coverage(sites, spawns, lib_root, ci, reaches)
+      local cov = M.coverage(sites, spawns, lib_root, ci, reaches, true)
       for _, site in ipairs(cov.covered) do
         local key = ("%s:%d"):format(site.file, site.line)
         by_site[key] = by_site[key] or {}

@@ -109,6 +109,30 @@ return function(H)
   local only_a = scan.lib_coverage(lib, { runs["a.nvim"] }, false)
   eq(#only_a.covered, 1, "one consumer alone reaches one site")
 
+  -- a tail call in the library (`return vim.system(cmd)`) has no frame of its own at run time: the consumer's line
+  -- that calls the function reaches it
+  do
+    local tlib = all .. "/tail/lib.nvim"
+    write(
+      tlib .. "/lua/lib/nvim/tail.lua",
+      "local M = {}\nfunction M.go(cmd)\n  return vim.system(cmd)\nend\nreturn M\n"
+    )
+    local user = all .. "/tail/c.nvim/lua/c/init.lua"
+    write(user, 'local t = require("lib.nvim.tail")\nt.go({ "x" })\nreturn {}\n')
+    local tsites = scan.sites(tlib, scan.spawning_modules(tlib))
+    eq(#tsites, 1, "one site in the library")
+    eq(tsites[1].tail_fn, "go", "a tail call")
+    local c = root_run("c.nvim", { { user .. ":2" } })
+    local tcov = scan.lib_coverage(tlib, { c }, false, tsites)
+    eq(#tcov.covered, 1, "the caller in the consumer reaches the tail-call site")
+    eq(tcov.covered[1] and tcov.covered[1].consumers, { "c.nvim" }, "... named with the consumer")
+    eq(
+      #scan.coverage(tsites, c.sheets[1].spawns, tlib, false).covered,
+      0,
+      "without `outside` a frame outside the root reaches nothing (the run of one repository)"
+    )
+  end
+
   -- `testing perf --all <dir>`: the report has the section lib.nvim
   local lines, roots_ran = {}, {}
   local sv = {
