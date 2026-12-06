@@ -96,11 +96,26 @@ return function(H)
       {
         launch = function(o)
           seen_opts = o
+          print("osv", "says", 1)
           print("Server started on port 4711")
           return { host = o.host, port = 4711 }
         end,
       }
   end
+  local outer_print, printed = print, {}
+  local function recorder(...)
+    printed[#printed + 1] = table.concat(vim.tbl_map(tostring, { ... }), " ")
+  end
+  _G.print = recorder
+  local ok_launch, launch_err = pcall(run_debug.launch, nil)
+  local wrapped_print = print
+  _G.print = outer_print
+  if not ok_launch then
+    error(launch_err, 0)
+  end
+  eq(printed, { "osv says 1" }, "other prints still reach print, the port line does not")
+  ok(wrapped_print == recorder, "print is restored after the launch")
+  written = {}
   launched = run_debug.launch(nil)
   eq(launched, true, "with osv it starts")
   eq(seen_opts.host, "127.0.0.1", "on 127.0.0.1 only")

@@ -89,6 +89,8 @@ function M.launch(port)
     if got then
       announced = true
       M.write(M.LINE:format(tonumber(got)) .. "\n")
+    else
+      real_print(...)
     end
   end
   local ok, server = pcall(osv.launch, { host = "127.0.0.1", port = port, blocking = true })
