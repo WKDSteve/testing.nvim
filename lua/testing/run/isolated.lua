@@ -299,6 +299,16 @@ local function own_file_timeout(cases)
   return nil
 end
 
+---The limits of one file: the run's, replaced by what its header names (`-- @timeout case=... file=...`,
+---`testing.run.select.timeouts_for`). They reach the child's own guards and the hard limits of the supervisor alike.
+---@param timeouts Testing.Child.Timeouts
+---@param root string
+---@param rel string
+---@return Testing.Child.Timeouts
+function M.timeouts_of(timeouts, root, rel)
+  return select_mod.timeouts_for(timeouts or {}, root .. "/" .. rel)
+end
+
 ---Turn what a child left behind into the cases of its file. Pure: inputs in, cases out.
 ---@param input Testing.Isolated.ClassifyInput
 ---@return Testing.Result.Case[] cases
@@ -880,9 +890,10 @@ end
 ---@param kind "cases"|"script"
 ---@param ended Testing.Isolated.Ended
 local function conclude(ctx, slot, kind, ended)
-  local opts, o, root, timeouts, grace = ctx.opts, ctx.o, ctx.root, ctx.timeouts, ctx.grace
+  local opts, o, root, grace = ctx.opts, ctx.o, ctx.root, ctx.grace
   local notes, unattached = ctx.notes, ctx.unattached
   local rel = slot.entry.rel
+  local timeouts = M.timeouts_of(ctx.timeouts, root, rel)
   local h = ended.h
   local frag = fragment_mod.read(ended.fragment)
   slot.output = ended.out
@@ -1003,8 +1014,7 @@ end
 ---@param ctx Testing.Isolated.Ctx
 ---@param slot Testing.Isolated.Slot
 local function run_child(ctx, slot)
-  local opts, o, root, child, timeouts, grace =
-    ctx.opts, ctx.o, ctx.root, ctx.child, ctx.timeouts, ctx.grace
+  local opts, o, root, child, grace = ctx.opts, ctx.o, ctx.root, ctx.child, ctx.grace
   local state, live = ctx.state, ctx.live
   if state.stopped then
     slot.state = "done"
@@ -1012,6 +1022,7 @@ local function run_child(ctx, slot)
   end
   local entry = slot.entry
   local rel = entry.rel
+  local timeouts = M.timeouts_of(ctx.timeouts, root, rel)
   local kind = entry.dialect == "script" and "script" or "cases"
   local plan = child.build({
     entry = serializable(entry),
@@ -1282,12 +1293,12 @@ end
 ---@param slot Testing.Isolated.Slot
 ---@return boolean handled
 local function run_pooled(ctx, slot)
-  local opts, o, root, child, timeouts, grace =
-    ctx.opts, ctx.o, ctx.root, ctx.child, ctx.timeouts, ctx.grace
+  local opts, o, root, child, grace = ctx.opts, ctx.o, ctx.root, ctx.child, ctx.grace
   local state, live, state_mode = ctx.state, ctx.live, ctx.state_mode
   local hrtime = vim.uv.hrtime
   local entry = slot.entry
   local rel = entry.rel
+  local timeouts = M.timeouts_of(ctx.timeouts, root, rel)
   local pl = get_pool(ctx)
   local acquired = async.await(function(resume)
     pl:acquire(function(m, e)
@@ -1840,6 +1851,7 @@ end
 ---@param lf_ids table<string, true>|nil
 ---@return Testing.Isolated.Listing
 function M.begin_listing(opts, o, root, entry, timeouts, lf_ids)
+  timeouts = M.timeouts_of(timeouts, root, entry.rel)
   local child = opts.child or require("testing.child")
   local lf_list
   if lf_ids then

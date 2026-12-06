@@ -711,6 +711,42 @@ return function(H)
   end
   eq(of_file, 3, "and no case of the file is lost")
 
+  -- a file's own limits in its header (`-- @timeout case=... file=...`) replace the project's for that file only
+  do
+    local tsel = require("testing.run.select")
+    eq(
+      tsel.header_timeouts("-- x\n-- @timeout case=30000 file=180000\nreturn {}\n"),
+      { case_ms = 30000, file_ms = 180000 },
+      "@timeout: both limits"
+    )
+    eq(tsel.header_timeouts("--  @timeout: file=9000"), { file_ms = 9000 }, "@timeout: one of them")
+    eq(tsel.header_timeouts("-- @timeout case=0 foo=5\n"), nil, "@timeout: nothing valid, nothing")
+    eq(
+      tsel.header_timeouts(("--\n"):rep(tsel.HEADER_LINES) .. "-- @timeout case=5\n"),
+      nil,
+      "@timeout: only in the header"
+    )
+    local spin =
+      "  it('works', function()\n    local t = vim.uv.hrtime()\n    while vim.uv.hrtime() - t < 500e6 do end\n    assert.are.equal(1, 1)\n  end)\n"
+    write(
+      T .. "a_hang_spec.lua",
+      "-- @timeout case=20000\ndescribe('own', function()\n" .. spin .. "end)\n"
+    )
+    report = run_root(root, { timeouts = { case_ms = 200, file_ms = 30000 } })
+    eq(
+      by_id_or_file(report)["TESTS/a_hang_spec.lua::own::works"].status,
+      "pass",
+      "@timeout: a case slower than the project's limit passes under the file's own"
+    )
+    write(T .. "a_hang_spec.lua", "describe('own', function()\n" .. spin .. "end)\n")
+    report = run_root(root, { timeouts = { case_ms = 200, file_ms = 30000 } })
+    eq(
+      by_id_or_file(report)["TESTS/a_hang_spec.lua::own::works"].status,
+      "timeout",
+      "@timeout: without the header the project's limit holds"
+    )
+  end
+
   -- without limits nothing is guarded
   write(T .. "a_hang_spec.lua", 'return function(H)\n  H.eq(1, 1, "no limit")\nend\n')
   report = run_root(root, {})

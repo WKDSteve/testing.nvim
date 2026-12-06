@@ -99,6 +99,50 @@ function M.file_header_tags(path)
   return M.header_tags(text)
 end
 
+---The time limits a spec names for itself in its header (`-- @timeout case=30000 file=180000`, milliseconds, either or
+---both): a file of slow cases (docmap.nvim's browser sheets, one per case) gets more time without every spec of the
+---project reporting a real hang later. nil when the header names none.
+---@param text string
+---@return { case_ms?: integer, file_ms?: integer }|nil
+function M.header_timeouts(text)
+  local n, out = 0, nil
+  for line in (text .. "\n"):gmatch("([^\n]*)\n") do
+    n = n + 1
+    if n > M.HEADER_LINES then
+      break
+    end
+    local rest = line:match("^%s*%-%-+%s*@timeout:?%s+(.*)$")
+    if rest then
+      for key, ms in rest:gmatch("(%a+)%s*=%s*(%d+)") do
+        local v = tonumber(ms)
+        if (key == "case" or key == "file") and v and v > 0 then
+          out = out or {}
+          out[key .. "_ms"] = v
+        end
+      end
+    end
+  end
+  return out
+end
+
+---The limits for one spec file: the project's (`timeouts.case_ms`, `timeouts.file_ms`, or the command line's), each
+---replaced by what the file's header names (`M.header_timeouts`). The same table when the header names nothing.
+---@param timeouts { case_ms?: integer, file_ms?: integer }
+---@param path string The spec file.
+---@return { case_ms?: integer, file_ms?: integer }
+function M.timeouts_for(timeouts, path)
+  local f = io.open(path, "rb")
+  if not f then
+    return timeouts
+  end
+  local own = M.header_timeouts(f:read(M.HEADER_BYTES) or "")
+  f:close()
+  if not own then
+    return timeouts
+  end
+  return vim.tbl_extend("force", timeouts or {}, own)
+end
+
 ---Union of two tag lists, order kept.
 ---@param a string[]
 ---@param b string[]

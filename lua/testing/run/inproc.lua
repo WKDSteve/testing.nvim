@@ -399,6 +399,8 @@ local function run_files(opts, holder)
 
   for _, entry in ipairs(entries) do
     local rel = entry.rel
+    -- the file's own limits (`-- @timeout case=... file=...` in its header) replace the project's
+    local file_timeouts = select_mod.timeouts_for(timeouts, root .. "/" .. rel)
     if not stopped and not over_budget and opts.out_of_budget and opts.out_of_budget() then
       over_budget = true
     end
@@ -468,8 +470,8 @@ local function run_files(opts, holder)
         end
         local guard = timeout.start({
           label = rel,
-          file_ms = timeouts.file_ms,
-          case_ms = is_busted and timeouts.case_ms or nil,
+          file_ms = file_timeouts.file_ms,
+          case_ms = is_busted and file_timeouts.case_ms or nil,
           defer_case = true,
         })
         file_guard = guard
@@ -579,7 +581,7 @@ local function run_files(opts, holder)
                 "timeout",
                 ("%s file exceeded %s ms: %s"):format(
                   timeout.MARKER,
-                  tostring(timeouts.file_ms),
+                  tostring(file_timeouts.file_ms),
                   rel
                 )
               )

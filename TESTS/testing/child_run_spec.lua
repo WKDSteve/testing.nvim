@@ -455,6 +455,41 @@ end)
     { "pass" },
     "a file that is slow to finish and quit after its last case is not killed as a stuck case"
   )
+
+  -- a file that names its own limits in its header (`-- @timeout case=...`) is held to them, hard in the child too:
+  -- a slow case there passes (docmap.nvim's browser sheets under load), the same case in a file without one is killed
+  local rooto = S.new_root()
+  local slow_case = [==[
+describe("slow", function()
+  it("is quick", function()
+    assert.is_true(true)
+  end)
+  it("takes longer than the project's case limit", function()
+    vim.uv.sleep(1500)
+    assert.is_true(true)
+  end)
+end)
+]==]
+  local eo = S.project(rooto, {
+    ["TESTS/own_spec.lua"] = "-- @timeout case=8000 file=60000\n" .. slow_case,
+    ["TESTS/plain_spec.lua"] = slow_case,
+  }, { "TESTS/own_spec.lua", "TESTS/plain_spec.lua" }, "busted")
+  local repo_ = S.run(rooto, eo, { timeouts = { case_ms = 400, file_ms = 60000 }, grace_ms = 300 })
+  local own_status = { ["TESTS/own_spec.lua"] = {}, ["TESTS/plain_spec.lua"] = {} }
+  for _, oc in ipairs(repo_.result.cases) do
+    local list = own_status[oc.file]
+    list[#list + 1] = oc.status
+  end
+  eq(
+    own_status["TESTS/own_spec.lua"],
+    { "pass", "pass" },
+    "@timeout: the file's own case limit in the child"
+  )
+  eq(
+    own_status["TESTS/plain_spec.lua"],
+    { "pass", "timeout" },
+    "@timeout: a file without one keeps the project's"
+  )
   -- the scan behind it: complete lines only, a half-written line is scanned again once it is complete
   local isolated = require("testing.run.isolated")
   local scan_path = S.new_root() .. "/frag.ndjson"

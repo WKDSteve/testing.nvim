@@ -567,6 +567,8 @@ unknown keys are warnings (the default stays); an unusable file is exit 2.
   minit        false|string Minimal init, run before the specs.
   deps         string[]     Dependencies that must resolve (exit 3 if not).
   timeouts     table        case_ms (10000), file_ms (60000); hard in a child.
+                            A spec replaces them for itself with a header
+                            line `-- @timeout case=30000 file=180000`.
   setup        table        Options `setup()` is called with by conformance
                             and surface.
   coverage      table       bindings, commands, autocmds: 0..1 thresholds of
