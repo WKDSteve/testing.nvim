@@ -141,18 +141,27 @@ function M.area_root(area, vault, getenv)
   return nil, table.concat(tried, ", ")
 end
 
----A path made absolute and normalized: the files of a list and the entries of the roots compare by it.
+---A path made absolute and normalized.
+---@param path string
+---@return string
+local function full(path)
+  return (vim.fs.normalize(vim.fn.fnamemodify(path, ":p")):gsub("/+$", ""))
+end
+
+---The key the files of a list and the entries of the roots compare by: the full path, on Windows without regard to
+---case, as the file system does (`--root E:/Repos/x` holds `e:/repos/x/TESTS/cases/a.case.json`).
 ---@param path string
 ---@return string
 function M.abs(path)
-  return (vim.fs.normalize(vim.fn.fnamemodify(path, ":p")):gsub("/+$", ""))
+  local p = full(path)
+  return require("testing.child").platform.windows and p:lower() or p
 end
 
 ---The root of an execution list without `--root`: the project whose `TESTS/cases` holds it, else the current folder.
 ---@param path string
 ---@return string
 function M.list_root(path)
-  local abs = M.abs(path)
+  local abs = full(path)
   local at = abs:find("/TESTS/cases/", 1, true)
   return at and abs:sub(1, at - 1) or "."
 end

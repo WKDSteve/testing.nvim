@@ -102,6 +102,14 @@ return function(H)
   code, ran = go({ "--list", cases .. "/smoke.list.json" }, { a = fail })
   eq({ code, ran }, { 1, { "c", "a" } }, "the root comes from the list, a red case is exit 1")
 
+  -- Windows: a root written in another case than the list is the same folder
+  if require("testing.child").platform.windows then
+    code, ran = go({ "--list", cases .. "/smoke.list.json", "--root", repo:upper() })
+    eq({ code, ran }, { 0, { "c", "a" } }, "a root in another case holds the cases of the list")
+  else
+    print("n/a  the case of a path matters on this system")
+  end
+
   -- a list that does not read: exit 2, its reason, nothing started
   -- (a file not named *.json: one that is would be refused for its name before its kind is read)
   local broken = {
