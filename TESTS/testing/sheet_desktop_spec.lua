@@ -284,6 +284,12 @@ end
     eq({ none.ok, none.status }, { true, "skip" }, "a driver that cannot run: a reported skip")
     has(none.skipped, "cannot be run", "... says why")
 
+    -- the fake second instance is an editor that ends at once; under load its start alone took longer than the watch
+    -- for an early end (`EARLY_MS`, 2026-11-22: `pass` instead of `skip`, a run beside one in WSL2). The watch ends
+    -- when the program ends, so a long one costs these runs nothing
+    local app = require("testing.sheet.app")
+    local early = app.EARLY_MS
+    app.EARLY_MS = 30000
     local handed = sheet.run(desktop("second", { { wait = "a" } }), opts())
     eq(
       { handed.status, handed.skipped },
@@ -294,6 +300,7 @@ end
     eq(silent.status, "fail", "without ended_early it is a failure")
     has(silent.failures[1], "before its window", "... by name")
     local crash = sheet.run(desktop("crashes", { { wait = "a" } }), opts())
+    app.EARLY_MS = early
     eq(crash.status, "fail", "ended_early is for success only, a crash stays a failure")
     has(crash.failures[1], "exit 1", "... with its code")
   end
