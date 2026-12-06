@@ -840,6 +840,13 @@ local function run_inprocess(planned, root, suite_args, sv, o)
     end
   end
   local argv = { command, root }
+  if command == "sheets" then
+    -- `testing sheets run` takes its roots as `--root` (repeatable): the pipeline's root unless the step names its own
+    argv = { "sheets", "run" }
+    if not select(2, last_option(rest, "root")) then
+      vim.list_extend(argv, { "--root", root })
+    end
+  end
   vim.list_extend(argv, ours)
   vim.list_extend(argv, rest)
 

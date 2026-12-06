@@ -176,6 +176,15 @@ local PRESETS = {
     args = {},
     needs = {},
   },
+  -- `testing sheets run` (testing.sheet.run) in this process: the test sheets of the root (`--root <root>` unless
+  -- `args` names roots of its own); `args` selects and sets the engine (`--all`, `--sheet <id>`, `--list <file>`,
+  -- `--engine <name>`, `--strict`). A red sheet (under `--strict` a skipped one too) makes the step red.
+  sheets = {
+    name = "sheets",
+    inprocess = "sheets",
+    args = { "--all" },
+    needs = {},
+  },
   -- `testing init --workflow=public --check` (testing.ci.workflow): the workflow is the one `ci.workflow` gives, byte
   -- for byte
   ["workflow-in-sync"] = {

@@ -181,7 +181,8 @@ local function resolve_step(step_name, raw, problems)
     elseif preset.inprocess then
       for _, a in ipairs(raw.args) do
         local opt = a:match("^(%-%-?[%w%-]+)")
-        if opt and M.NO_RUN_OPTIONS[opt] then
+        -- `testing sheets run --list <file>` runs the sheets the file lists
+        if opt and M.NO_RUN_OPTIONS[opt] and not (preset.name == "sheets" and opt == "--list") then
           problems[#problems + 1] = ("%s.args: %s runs no %s (the step would read as green)"):format(
             where,
             opt,

@@ -61,7 +61,7 @@ found like `deps` of `.testing.lua`: `$<NAME>_DIR`, `.deps/<name>`, a sibling ch
 **Every problem in the section is an error** (exit `2`): an unknown key, a typo in a step, an unknown preset, a
 profile cycle, a name that is neither a profile, a step nor a preset, `env` names that differ only in case (one
 variable on Windows), a `timeout` on an in-process preset, an option in a suite step's `args` that runs no suite
-(`--help`, `--cache-clear`, `--list`, `--dry-run`, `--watch`). Elsewhere in `.testing.lua` a bad key is a warning and
+(`--help`, `--cache-clear`, `--list`, `--dry-run`, `--watch`; for `sheets`, `--list <file>` is a run). Elsewhere in `.testing.lua` a bad key is a warning and
 the default stays; a pipeline with a typo must not run green.
 
 Also refused before anything runs (exit `2`): a relative `run` path that leaves the root (`../x.sh`; use an absolute
@@ -127,6 +127,7 @@ decision of its own.
 | `surface` | `testing surface <root>` in this process | |
 | `budget` | `testing budget <root>` in this process | |
 | `check-start` | `testing check-start <root>` in this process: the apps of `sheets.apps` with `check_start` are asked without a window (`--check-start`, one line `appkit-check-start/1`), each check a case; no render is proven ([SHEETS.md](SHEETS.md#would-it-start-check_start-testing-check-start)). An app that is not built or gives no such line makes the step skipped, never green. Opt-in: named in a profile, the fast one | |
+| `sheets` | `testing sheets run --root <root> --all` in this process: the test sheets of the repository ([SHEETS.md](SHEETS.md)); `args` replaces `--all` and selects or sets the engine (`--sheet <id>`, `--list <file>`, `--engine browser`, `--strict`). `--root` in `args` replaces the pipeline's root. A red sheet makes the step red, under `--strict` a skipped one too. Opt-in: named in a profile, e.g. the `browser` profile of a native app | |
 | `workflow-in-sync` | `testing init <root> --workflow=public --check` in this process: `.github/workflows/ci.yml` is the one `ci.workflow` gives, byte for byte ([WORKFLOW-CI.md](WORKFLOW-CI.md#generated-from-testinglua---workflowpublic)). Opt-in: named in a profile | |
 
 `stylua`, `luacheck` and `luals` are also the checks of [`testing lint`](#testing-lint-the-linters-on-the-changed-files):
@@ -862,6 +863,14 @@ ci = {
 A worktree has no `target/` and no `node_modules`: set `CARGO_TARGET_DIR` to the checkout's `target` in the
 environment that starts the run (cargo locks it, so two builds wait for each other rather than collide) and the
 first build is an incremental one; pnpm links from its store. The machine-wide queue still applies.
+
+The test sheets of such an app go into its `ci` section through the preset `sheets`, without the path of
+testing.nvim in a process step:
+
+```lua
+browser = { "e2e", "sheets" },  -- a profile
+sheets = { preset = "sheets", args = { "--all", "--engine", "browser", "--strict" } },  -- a step
+```
 
 `testing ci commit <sha> --quick` works here too, but there is no suite to narrow: without a suite step `--quick`
 selects nothing and runs **every step** of the profile (`--profile=`, else `ci.default`), with no `--affected`. What
