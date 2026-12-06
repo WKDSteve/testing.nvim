@@ -174,6 +174,7 @@ end
 
 ---@class Testing.Rpc.State
 ---@field opts Testing.Rpc.Opts
+---@field seq? integer The place of this child among those registered (`M.mark`, `M.reap_since`); a restart takes a new one.
 ---@field root string
 ---@field proc Testing.Child.Handle Set by `start` (before the first call).
 ---@field plan Testing.Child.Plan
@@ -200,6 +201,8 @@ end
 ---@type table<Testing.Rpc.State, boolean>
 local registry = {}
 local leave_hooked = false
+---The number of children registered so far (`S.seq`, `M.mark`).
+local registered = 0
 
 ---@return table<integer, string>
 local function level_names()
@@ -680,6 +683,33 @@ local function unregister(S)
   end
 end
 
+---The mark of the children registered so far: `M.reap_since(mark)` ends those registered after it.
+---@return integer
+function M.mark()
+  return registered
+end
+
+---End the children registered after `mark` (`M.mark`) as `child.kill` does: the process tree, the sandbox, the
+---registration (and with the last one the `VimLeavePre` reaper). A runner calls it when a case ran out of time: the
+---case never reached its `child.close()`, and its editor would live to the end of the run. A child registered before
+---the mark (one a file shares between its cases) is left alone. Never raises.
+---@param mark integer
+---@return integer ended
+function M.reap_since(mark)
+  local victims = {}
+  for S in pairs(registry) do
+    if (S.seq or 0) > mark then
+      victims[#victims + 1] = S
+    end
+  end
+  for _, S in ipairs(victims) do
+    pcall(kill_process, S, "kill")
+    pcall(remove_sandbox, S)
+    unregister(S)
+  end
+  return #victims
+end
+
 ---The arguments of `nvim_ui_attach` for a screen of `size` (default 24x80). `ext_hlstate`: every attribute comes with
 ---the highlight groups it is made of (`hl_attr_define`).
 ---@param size? { rows?: integer, cols?: integer }
@@ -917,6 +947,8 @@ local function start(S, async_cb)
     return false, serr
   end
   S.proc = proc
+  registered = registered + 1
+  S.seq = registered
   registry[S] = true
   hook_leave()
 

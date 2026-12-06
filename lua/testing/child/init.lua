@@ -380,6 +380,7 @@ end
 
 ---@class Testing.Child.Handle
 ---@field plan Testing.Child.Plan
+---@field seq? integer The place of this child among those started (`M.mark`, `M.reap_since`).
 ---@field uv_handle? uv.uv_process_t The process handle (nil once closed).
 ---@field pid integer
 ---@field started_ms number Monotonic clock at the start.
@@ -460,6 +461,11 @@ end
 ---@type table<integer, Testing.Child.Handle>
 local live = {}
 local leave_hooked = false
+---The number of children started so far: each handle carries its own (`h.seq`), `M.mark` hands it out.
+local spawned = 0
+---Children that are started and not settled yet (their `on_exit` and the reaper's removal have not run), by handle.
+---@type table<Testing.Child.Handle, true>
+local unsettled = {}
 
 ---POSIX roots a kill froze (SIGSTOP) and has not killed yet, by pid. The kill reads the process table between the two
 ---signals; a killer that ends in that window (its own `os.exit`, a deadly signal) would leave the root stopped for
@@ -481,6 +487,48 @@ function M.kill_all()
     end
   end
   M.kill_trees(all)
+end
+
+---The mark of the children started so far: `M.reap_since(mark)` ends those started after it.
+---@return integer
+function M.mark()
+  return spawned
+end
+
+---How long `M.reap_since` waits for the children it ended to settle (ms).
+M.REAP_SETTLE_MS = 3000
+
+---End the children started after `mark` (`M.mark`) and wait until they settled: their process trees killed, their
+---`on_exit` run and the `VimLeavePre` reaper removed when no child is left. A runner calls it when a case ran out of
+---time: the case never reached its own cleanup, and its children would live to the end of the run (the state guard
+---would name the reaper as the case's leftover). Children started before the mark are left alone. Never raises.
+---@param mark integer
+---@param settle_ms? integer At most this long for the children to settle (default `M.REAP_SETTLE_MS`).
+---@return integer ended The number of children that were still running.
+function M.reap_since(mark, settle_ms)
+  local victims, waiting = {}, {}
+  for h in pairs(unsettled) do
+    if (h.seq or 0) > mark then
+      waiting[#waiting + 1] = h
+      if live[h.pid] == h then
+        victims[#victims + 1] = h
+      end
+    end
+  end
+  if #victims > 0 then
+    pcall(M.kill_trees, victims)
+  end
+  if #waiting > 0 then
+    pcall(vim.wait, settle_ms or M.REAP_SETTLE_MS, function()
+      for _, h in ipairs(waiting) do
+        if unsettled[h] then
+          return false
+        end
+      end
+      return true
+    end, 10)
+  end
+  return #victims
 end
 
 local function hook_leave()
@@ -637,6 +685,7 @@ function M.spawn(plan, on_exit, popts)
       live[h.pid] = nil
     end
     vim.schedule(function()
+      unsettled[h] = nil
       on_exit(h)
       unhook_leave()
     end)
@@ -679,6 +728,9 @@ function M.spawn(plan, on_exit, popts)
   end
   h.uv_handle = handle
   h.pid = pid
+  spawned = spawned + 1
+  h.seq = spawned
+  unsettled[h] = true
   live[h.pid] = h
   hook_leave()
 

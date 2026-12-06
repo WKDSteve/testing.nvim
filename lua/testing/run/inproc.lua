@@ -39,6 +39,44 @@ local M = {}
 ---in M1, not because nothing happened (a consumer must not read "not collected" as "none").
 local EFFECTS_NOTE = "effects: not collected (M1); the empty effects lists are not a measurement"
 
+---The modules that start processes a case owns: their marks before a case or file (`mark` of each), so that what
+---a case that ran out of time started can be ended (`reap`). Only a module that is loaded is asked: one that is not
+---has started nothing yet, and its mark is 0.
+local REAPED = { "testing.rpc", "testing.child" }
+
+---@return table<string, integer>
+local function reap_marks()
+  local marks = {}
+  for _, name in ipairs(REAPED) do
+    local mod = package.loaded[name]
+    marks[name] = type(mod) == "table" and type(mod.mark) == "function" and mod.mark() or 0
+  end
+  return marks
+end
+
+---End the RPC editors and child processes started since `marks` (a case or file that ran out of time never reached
+---its own cleanup: they would live to the end of the run, and the state guard would name their `VimLeavePre` reapers
+---as the case's leftovers). The editors first: ending one ends its child process, which `testing.child` then waits
+---to settle. A note on `case` says what was ended.
+---@param marks table<string, integer>
+---@param case? Testing.Result.Case
+local function reap_since(marks, case)
+  local ended = {}
+  for _, name in ipairs(REAPED) do
+    local mod = package.loaded[name]
+    if type(mod) == "table" and type(mod.reap_since) == "function" then
+      local okr, n = pcall(mod.reap_since, marks[name] or 0)
+      ended[name] = okr and n or 0
+    end
+  end
+  local rpc, child = ended["testing.rpc"] or 0, ended["testing.child"] or 0
+  if case and (rpc > 0 or child > 0) then
+    local what = ("%d RPC editor(s), %d other child process(es)"):format(rpc, child)
+    case.notes[#case.notes + 1] = "timeout: ended what the case started and could not clean up: "
+      .. what
+  end
+end
+
 ---Statuses that make a run red. `skip` is not among them: it is reported, never green, and red
 ---only under `strict`.
 ---@type table<string, true>
@@ -475,6 +513,9 @@ local function run_files(opts, holder)
           defer_case = true,
         })
         file_guard = guard
+        -- what the file and each case start, to end it when they run out of time (`reap_since`)
+        local file_marks = reap_marks()
+        local case_marks
         a.orphans = {}
         local seen_in_file = 0
         ---@type Testing.Result.Case[]|nil
@@ -509,10 +550,12 @@ local function run_files(opts, holder)
               select = accept,
               assertions = opts.assertions,
               on_case_start = function()
+                case_marks = reap_marks()
                 guard:first_case()
               end,
               on_case = function(case)
-                if guard:take_case() then
+                local timed_out = guard:take_case()
+                if timed_out then
                   case.status = "timeout"
                 end
                 seen_in_file = seen_in_file + 1
@@ -522,6 +565,10 @@ local function run_files(opts, holder)
                 -- runner's own hooks (a child streams the case to its parent) run, all outside the deadlines. The next
                 -- case's window opens only afterwards, so the runner's own time is not billed to it.
                 guard:suspend(function()
+                  if timed_out or case.status == "timeout" then
+                    -- before the guards close the case: what it started is its own, not a leftover of the next one
+                    reap_since(case_marks or file_marks, case)
+                  end
                   if gsess then
                     local gf, ge = gsess:close()
                     vim.list_extend(unattached, prefixed(rel, guards_mod.attach({ case }, gf, ge)))
@@ -587,6 +634,15 @@ local function run_files(opts, holder)
               )
             end
           end
+        end
+
+        -- the file ran out of time, or a one-case dialect did: what it started goes before the guards close the file
+        local file_timed_out = file_fired
+        for _, c in ipairs(cases) do
+          file_timed_out = file_timed_out or (not is_busted and c.status == "timeout")
+        end
+        if file_timed_out then
+          reap_since(file_marks, cases[#cases])
         end
 
         -- what the guards saw and what the soft isolation had to undo: on the file's cases
