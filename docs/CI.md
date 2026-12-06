@@ -341,7 +341,12 @@ follows that HEAD, and an old dependency makes findings fixed there look like re
 (`HEAD`, a branch, `@{upstream}`, both ends of `--range`, `--base`) are turned into commit ids here first: in the mirror
 those names would be its own refs. The mirror fetches each of those commits by its id, so a `--base=origin/main` that is
 on no local branch (fetched, not pulled) is found; a commit the Windows checkout lacks ends the check with
-`testing: wsl: commit <id> is not in the checkout of <repo> ...: git fetch there, or check with --no-wsl`. Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
+`testing: wsl: commit <id> is not in the checkout of <repo> ...: git fetch there, or check with --no-wsl`. The
+third-party checkouts the hosted CI pins (`ci.workflow.checkouts` with a full commit id: neo-tree.nvim, gitsigns.nvim)
+are laid out at their pins too: one clone per repository from GitHub below `~/.cache/testing-wsl/.pins/<owner>/<name>`,
+one worktree per pin beside it (`<name>@<sha>`, kept for the next check), handed to the run as `$<NAME>_DIR`
+(`NEO_TREE_NVIM_DIR`); a pin that cannot be fetched is named, and the check runs without it. A checkout at
+`ci-verified` is not mirrored. Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
 `--cache-dir` of the suite: Windows paths). It takes no turn in the queue (a minute must not wait behind a Windows run
 of ten) and writes its metrics line with `os = "wsl"`; two `--wsl` checks at once wait for each other on a lock of
 the mirror (`flock`), since the second would check the dependencies out under the first one's suite. The lock is held

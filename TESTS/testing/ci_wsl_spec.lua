@@ -221,6 +221,116 @@ return function(H)
     end
   end
 
+  -- the pinned third-party checkouts of `ci.workflow.checkouts` are laid out at their pins and handed to the run as
+  -- `$<NAME>_DIR`: WSL had none or old ones (filetree.nvim's neo-tree suites n/a, gitsuite.nvim's gitsigns of June)
+  do
+    local pin_a, pin_b = ("1"):rep(40), ("2"):rep(40)
+    local dir = vim.fs.normalize(vim.fn.tempname()) .. "-pins"
+    vim.fn.mkdir(dir, "p")
+    local f = assert(io.open(dir .. "/.testing.lua", "wb"))
+    f:write(([[return {
+  ci = { workflow = { name = "x", checkouts = {
+    { repo = "nvim-neo-tree/neo-tree.nvim", ref = "%s", why = "pinned" },
+    { repo = "WKDSteve/open.nvim", ref = "ci-verified", why = "the owner's" },
+    { repo = "lewis6991/gitsigns.nvim", ref = "%s" },
+  } } },
+}
+]]):format(pin_a, pin_b:upper()))
+    f:close()
+    eq(wsl.pins(dir), {
+      { repo = "nvim-neo-tree/neo-tree.nvim", ref = pin_a, name = "neo-tree.nvim" },
+      { repo = "lewis6991/gitsigns.nvim", ref = pin_b, name = "gitsigns.nvim" },
+    }, "pins: the 40-hex checkouts, not ci-verified")
+    eq(wsl.pins(dir .. "/none"), {}, "pins: none without a .testing.lua")
+    local saved = wsl.run_bash
+    local got
+    wsl.run_bash = function(s)
+      got = s
+      return 3, "", "fake"
+    end
+    wsl.run(dir, {}, { ["lib.nvim"] = "E:/repos/lib.nvim" })
+    wsl.run_bash = saved
+    has(
+      got,
+      ("pin 'nvim-neo-tree/neo-tree.nvim' '%s' 9>&- && export NEO_TREE_NVIM_DIR=\"$M/.pins/nvim-neo-tree/neo-tree.nvim@%s\" ||"):format(
+        pin_a,
+        pin_a
+      ),
+      "run: a pin is laid out and handed to the run as $<NAME>_DIR"
+    )
+    has(got, "export GITSIGNS_NVIM_DIR=", "run: every pin")
+    has(got, "could not be fetched; the check runs without it", "run: a failed pin is said")
+    ok(not (got or ""):find("open.nvim", 1, true), "run: no checkout at ci-verified")
+    local pin_at, run_at = got:find("pin 'nvim", 1, true), got:find("env TESTING_WSL_RUN=", 1, true)
+    ok(pin_at and run_at and pin_at < run_at, "run: the pins before the run")
+    vim.fn.delete(dir, "rf")
+
+    -- the shell function for real: cloned once from the base, a worktree per pin, the next check from the cache
+    local bash = vim.fn.has("win32") == 1 and "C:/Program Files/Git/bin/bash.exe"
+      or vim.fn.exepath("bash")
+    if bash == "" or vim.fn.executable(bash) ~= 1 then
+      print("n/a  no bash to run the mirror functions")
+    else
+      local pin_fn = got:match("(pin%(%) {\n.-\n})")
+      ok(pin_fn ~= nil, "script: pin")
+      local base = vim.fs.normalize(vim.fn.tempname()) .. "-pinbase"
+      local up, mirror = base .. "/gh/o/dep.nvim", base .. "/M"
+      vim.fn.mkdir(up, "p")
+      vim.fn.mkdir(mirror, "p")
+      local function g(...)
+        local res = vim
+          .system({
+            "git",
+            "-C",
+            up,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            ...,
+          }, { text = true })
+          :wait()
+        return vim.trim(res.stdout or "")
+      end
+      g("init", "-q")
+      g("commit", "-q", "--allow-empty", "-m", "one")
+      local one = g("rev-parse", "HEAD")
+      g("commit", "-q", "--allow-empty", "-m", "two")
+      local two = g("rev-parse", "HEAD")
+      local sh = base .. "/run.sh"
+      local fh = assert(io.open(sh, "wb"))
+      fh:write(
+        'M="$1"\n'
+          .. (pin_fn or "")
+          .. '\npin o/dep.nvim "$2" && git -C "$M/.pins/o/dep.nvim@$2" rev-parse HEAD\n'
+      )
+      fh:close()
+      local function run(sha)
+        return vim
+          .system(
+            { bash, sh, mirror, sha },
+            { text = true, env = { TESTING_WSL_PIN_BASE = base .. "/gh" } }
+          )
+          :wait(60000)
+      end
+      local r1 = run(one)
+      eq(
+        vim.trim(r1.stdout or ""),
+        one,
+        "pin: the checkout at the pin (" .. tostring(r1.stderr) .. ")"
+      )
+      local r2 = run(two)
+      eq(vim.trim(r2.stdout or ""), two, "pin: a second pin of the same repository beside it")
+      vim.fn.delete(base .. "/gh", "rf")
+      local r3 = run(one)
+      eq(vim.trim(r3.stdout or ""), one, "pin: the next check from the cache, without the source")
+      eq(run(("3"):rep(40)).code ~= 0, true, "pin: a pin that cannot be fetched fails")
+      vim.fn.delete(base, "rf")
+    end
+  end
+
   local lock_at, first_sync = script:find("flock -w ", 1, true), script:find("head_of '", 1, true)
   ok(
     lock_at and first_sync and lock_at < first_sync,

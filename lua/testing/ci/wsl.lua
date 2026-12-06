@@ -223,6 +223,28 @@ function M.run_line(cmd)
   return ('env TESTING_WSL_RUN="$M" %s 9>&-'):format(cmd)
 end
 
+---The third-party checkouts the hosted CI pins (`ci.workflow.checkouts` with a 40-hex `ref`), which the mirror lays
+---out at their pins: the WSL distribution has no such copies, or old ones (filetree.nvim's neo-tree suites ran n/a,
+---gitsuite.nvim's sheet against a gitsigns of June). A checkout at `ci-verified` (a repository of the owner) is not
+---pinned and not mirrored. Nothing on a project without `ci.workflow`, an untrusted one, or one that does not validate.
+---@param root string The repository (Windows path).
+---@return { repo: string, ref: string, name: string }[]
+function M.pins(root)
+  local ok, loaded = pcall(require("testing.config.project").load, root)
+  local ci = ok and not loaded.error and loaded.config.ci
+  if type(ci) ~= "table" or type(ci.workflow) ~= "table" then
+    return {}
+  end
+  local cfg = require("testing.ci.workflow").validate(ci.workflow)
+  local pins = {}
+  for _, c in ipairs(cfg and cfg.checkouts or {}) do
+    if c.ref:match("^" .. ("%x"):rep(40) .. "$") then
+      pins[#pins + 1] = { repo = c.repo, ref = c.ref:lower(), name = c.repo:match("/(.+)$") }
+    end
+  end
+  return pins
+end
+
 ---The commit ids among the options of the inner `ci commit` (before a `--`): the revisions, `--base`, both ends of
 ---`--range`, as the Windows side resolved them. Each once, in order.
 ---@param argv string[]
@@ -245,10 +267,10 @@ function M.commit_ids(argv)
 end
 
 ---The bash script that syncs the mirror and runs `ci commit` there.
----@param o { repo: string, root: string, deps: table<string, string>, argv: string[], json: string, worktrees?: table<string, { src: string, head: string }> }
+---@param o { repo: string, root: string, deps: table<string, string>, argv: string[], json: string, worktrees?: table<string, { src: string, head: string }>, pins?: { repo: string, ref: string, name: string }[] }
 ---`repo` the directory name, `root` its Windows path, `deps` name -> Windows path, `argv` the arguments of the inner
 ---`ci commit`, `json` where the document goes (a Windows path), `worktrees` name -> `M.worktree_of` of the checkouts
----that are linked worktrees.
+---that are linked worktrees, `pins` the pinned third-party checkouts (`M.pins`).
 ---@return string
 function M.script(o)
   local worktrees = o.worktrees or {}
@@ -300,6 +322,20 @@ function M.script(o)
       .. ' git fetch there, or check with --no-wsl" >&2',
     "  return 1",
     "}",
+    -- a pinned third-party checkout (`M.pins`): one clone per repository below `$M/.pins/<owner>/<name>`, fetched from
+    -- GitHub once, and one worktree per pin beside it (`<name>@<sha>`), kept for the next check
+    "pin() {",
+    '  c="$M/.pins/$1"; d="$c@$2"',
+    '  [ "$(git -C "$d" rev-parse HEAD 2>/dev/null)" = "$2" ] && return 0',
+    '  if [ ! -d "$c/.git" ]; then',
+    '    rm -rf "$c"',
+    '    git -c core.autocrlf=false clone -q --no-checkout "${TESTING_WSL_PIN_BASE:-https://github.com}/$1" "$c" '
+      .. "|| return 1",
+    "  fi",
+    '  git -C "$c" cat-file -e "$2^{commit}" 2>/dev/null || git -C "$c" fetch -q origin "$2" || return 1',
+    '  rm -rf "$d"; git -C "$c" worktree prune',
+    '  git -C "$c" -c core.autocrlf=false worktree add -q --detach "$d" "$2" || return 1',
+    "}",
   })
   ---@param name string
   ---@param path string Windows path of the checkout.
@@ -328,6 +364,24 @@ function M.script(o)
   local repo_src = worktrees[o.repo] and M.wsl_path(worktrees[o.repo].src) or M.wsl_path(o.root)
   for _, sha in ipairs(M.commit_ids(o.argv)) do
     lines[#lines + 1] = ("have %s %s %s 9>&- || exit 3"):format(q(o.repo), q(repo_src), q(sha))
+  end
+  -- the pins reach the specs as `$<NAME>_DIR` (asked first by testing.deps and by the suites that look on their own):
+  -- the inner check runs every commit in a worktree of its own, where no `.deps/` of the mirror would be seen. A pin
+  -- that cannot be fetched (no network) is said, and the check runs as before without it.
+  for _, p in ipairs(o.pins or {}) do
+    lines[#lines + 1] = ('pin %s %s 9>&- && export %s="$M/.pins/%s@%s" || echo %s >&2'):format(
+      q(p.repo),
+      q(p.ref),
+      require("testing.deps").env_name(p.name),
+      p.repo,
+      p.ref,
+      q(
+        ("testing: wsl: the pinned checkout %s@%s could not be fetched; the check runs without it"):format(
+          p.repo,
+          p.ref:sub(1, 7)
+        )
+      )
+    )
   end
   local args = {}
   for _, a in ipairs(o.argv) do
@@ -420,6 +474,7 @@ function M.run(root, argv, deps)
     argv = argv,
     json = json,
     worktrees = worktrees,
+    pins = M.pins(root),
   })
   -- before the run: a stale dependency is named first, not found later behind a REGRESSION
   for _, line in ipairs(M.behind(deps)) do
