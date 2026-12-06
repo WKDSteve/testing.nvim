@@ -150,11 +150,13 @@ return function(H)
     )
     eq(#calls, 0, "nothing is started inside the call (the work is scheduled)")
 
-    -- the main loop stays free while the table and the kill are going on
-    local ticks = 0
+    -- the main loop stays free while the table and the kill are going on: a timer of the loop runs before taskkill is
+    -- started. Counted by time stamp, not by number: a repeating timer fires once per round of the loop, and under
+    -- load the whole wait for the table can pass in one round (one tick, 2026-11-22, a run beside one in WSL2)
+    local tick_at = {}
     local timer = assert(vim.uv.new_timer())
     timer:start(10, 10, function()
-      ticks = ticks + 1
+      tick_at[#tick_at + 1] = vim.uv.hrtime()
     end)
     local done = vim.wait(3000, function()
       local _, kills = tables_and_kills(calls)
@@ -167,7 +169,25 @@ return function(H)
     local reads, kills = tables_and_kills(calls)
     eq(reads, 1, "two requests of one tick share one process table")
     eq(kills[1], { "taskkill", "/PID", "100", "/PID", "101", "/T", "/F" }, "and one taskkill call")
-    ok(ticks >= 3, ("the main loop kept running while the table was read (%d ticks)"):format(ticks))
+    local kill_at
+    for _, c in ipairs(calls) do
+      if c.argv[1] == "taskkill" then
+        kill_at = kill_at or c.at
+      end
+    end
+    local before = 0
+    for _, at in ipairs(tick_at) do
+      if kill_at and at < kill_at then
+        before = before + 1
+      end
+    end
+    ok(
+      before >= 1,
+      ("the main loop kept running while the table was read (%d of %d ticks before taskkill)"):format(
+        before,
+        #tick_at
+      )
+    )
     for _, c in ipairs(calls) do
       ok(c.async, "every command of the asynchronous kill is started without waiting")
     end
