@@ -153,7 +153,7 @@ return function(H)
     eq(none[1], 2, "no weight known at all: every file weighs 1")
   end
 
-  -- hash: adding a file moves no other file (the whole point of this mode)
+  -- hash: adding a file moves no other file (the point of this mode)
   do
     local before = shard.partition(items, 6, { balance = "hash" })
     local plus =
