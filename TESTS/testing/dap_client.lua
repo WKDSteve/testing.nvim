@@ -7,7 +7,8 @@
 -- waits for the debuggee to stop. Then it prints one line `STOPPED <reason> <line> <path>` (or `NO-STOP`), lets the
 -- debuggee go on and disconnects. Not a spec (no `_spec` in the name).
 
-local port, file, line = tonumber(arg[1]), arg[2], tonumber(arg[3])
+local port = assert(tonumber(arg[1]), "usage: <port> <file> <line>") --[[@as integer]]
+local file, line = arg[2], tonumber(arg[3])
 local out = function(s)
   io.stdout:write(s .. "\n")
   io.stdout:flush()
