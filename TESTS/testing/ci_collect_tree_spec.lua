@@ -43,21 +43,31 @@ return function(H)
     ("local child = vim.system(%s, { detach = true })"):format(vim.inspect(argv)),
     ("local f = assert(io.open(%q, 'wb'))"):format(pidfile),
     "f:write(tostring(child.pid))",
+    -- the file exists but stays empty until close: the wait below must not read it too early (it once did, on a
+    -- loaded Windows runner); the pause makes that window certain instead of rare
+    "vim.uv.sleep(200)",
     "f:close()",
     "vim.uv.sleep(60000)",
   })
   local wargv = vim.deepcopy(nvim)
   wargv[#wargv + 1] = wrapper
   local probe = vim.system(wargv, { text = true })
-  -- the child is there before the probe is given up
-  vim.wait(20000, function()
-    return vim.uv.fs_stat(pidfile) ~= nil
-  end, 20)
-  local f = io.open(pidfile, "rb")
-  local pid = f and tonumber(f:read("*a"))
-  if f then
+  -- the child is there before the probe is given up. Wait for a readable pid, not for the file: the wrapper's
+  -- io.open creates it empty and the number lands only at f:close(), so under load the file exists while empty.
+  local function read_pid()
+    local f = io.open(pidfile, "rb")
+    if not f then
+      return nil
+    end
+    local pid = tonumber(f:read("*a"))
     f:close()
+    return pid
   end
+  local pid
+  vim.wait(20000, function()
+    pid = read_pid()
+    return pid ~= nil
+  end, 20)
   ok(alive(pid), "the wrapper's child runs before the probe is given up: " .. tostring(pid))
 
   local t0 = vim.uv.hrtime()
