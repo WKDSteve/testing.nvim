@@ -59,8 +59,12 @@ snapshot is a failure and is never written. On top of that:
   of the child's `package.loaders`: the plugin's own modules are found first. An editor without `-l` (an `--embed`
   child, a plain `nvim --version`) is left as it is.
 * **The steps**: their bounds are taken in the parent; every start falls into a step and the size it ran at (`start`
-  before the first step of a size: that size's child booting with the plugin's setup; `after` after the last).
-  A `burst` counts per step and size. A live sheet's guard wraps the trace; its frames are not taken for the caller.
+  before the first step of a size: that size's child booting with the plugin's setup; `after` after the last). What
+  starts while a size is torn down (before the next size's child) belongs to the last step of that size, not to the
+  next `start`. A `burst` counts per step and size. A live sheet's guard wraps the trace; the frames of its process
+  wrappers (`guard/process_net.lua`) are not taken for the caller, the rest of `guard/` is (testing.nvim measured
+  itself). The trace leaves `vim.lsp` unloaded until something requires it, and `io.type` of an `io.popen` handle
+  stays `"file"`.
 * **The process tree** (`testing.perf.tree`): every descendant of the running editor (the child and what it starts),
   sampled every `--interval` ms. On Windows one long-lived PowerShell (`lua/testing/perf/tree.ps1`, a CIM query per
   sample); on Linux `/proc`. It adds the largest working set and the CPU seconds to the starts it saw, and which
@@ -129,7 +133,7 @@ in-process server whose `cmd` is a function). It is a heuristic on purpose: it f
 were reached; an unreached site is a functionality without a sheet, a sheet that does not go far enough, or a case for
 `perf` below.
 
-In a linked Git worktree the repository is named after its main checkout, and the dependencies the main checkout
+In a linked Git worktree the repository is named after its main checkout (in the progress line as in the report), and the dependencies the main checkout
 resolves are passed to the child editors (`$<NAME>_DIR`), as `ci commit` does.
 
 A sheet minit that loads the plugin from a COPY (it copies `lua/` and `plugin/` to a temp folder) puts the frames

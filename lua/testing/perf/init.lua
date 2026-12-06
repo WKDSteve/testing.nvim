@@ -110,6 +110,22 @@ local function machine()
   }
 end
 
+---The progress line of one measured sheet: named after the repository, as the report names it (a linked worktree is
+---named after its main checkout, not after its own folder).
+---@param sh Testing.Perf.SheetRun
+---@param repo string|nil The repository's name from `run_root`.
+---@param root string
+---@return string
+function M.sheet_line(sh, repo, root)
+  return ("%s  %-44s %-6s %3d starts %6d ms"):format(
+    repo or vim.fs.basename(root),
+    sh.id,
+    sh.status,
+    #(sh.spawns or {}),
+    sh.ms or 0
+  )
+end
+
 ---@param argv string[]
 ---@param sv { out: (fun(s: string)), err: (fun(s: string)), getenv?: (fun(n: string): string|nil), trust_check?: (fun(root: string): string|nil), run_root?: function }
 ---@return integer exit_code
@@ -197,16 +213,8 @@ function M.main(argv, sv)
         getenv = sv.getenv,
         user_config_dir = user and user.config and vim.fs.normalize(user.config) or nil,
         keep_traces = o.keep_traces,
-        on_sheet = function(sh)
-          sv.out(
-            ("%s  %-44s %-6s %3d starts %6d ms"):format(
-              vim.fs.basename(root),
-              sh.id,
-              sh.status,
-              #(sh.spawns or {}),
-              sh.ms or 0
-            )
-          )
+        on_sheet = function(sh, repo)
+          sv.out(M.sheet_line(sh, repo, root))
         end,
       })
     end

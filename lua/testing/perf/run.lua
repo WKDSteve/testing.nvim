@@ -31,6 +31,7 @@ end
 ---@field note? string
 ---@field t0 integer
 ---@field t1 integer
+---@field closed? integer When the teardown of its size ended (the last step of a size only: `close_size` in the next `peek`).
 ---@field ms integer
 ---@field status string
 
@@ -98,6 +99,10 @@ function M.step_of(steps, us)
     elseif not nxt and st.t0 > us then
       nxt = st
     end
+  end
+  if nxt and prev and nxt.n == 1 and prev.closed and us <= prev.closed then
+    -- the teardown of the size before (`close_size` in the `peek` of the next one) is that size's
+    return prev.n, prev.size
   end
   if nxt and (not prev or nxt.n == 1) then
     -- before the first step of a size: its child booting
@@ -199,6 +204,20 @@ local function run_sheet(o, root, s, rel, tree)
     spawn = spawn,
     getenv = o.getenv,
   })
+  -- the end of the teardown of a size (its child closed in the `peek` that opens the next size): what started until
+  -- then is that size's, not the `start` of the next one
+  local drv = type(session) == "table" and rawget(session, "driver")
+  if type(drv) == "table" and type(drv.close_size) == "function" then
+    local close_size = drv.close_size
+    drv.close_size = function(...)
+      local r = { close_size(...) }
+      local last = res.steps[#res.steps]
+      if last then
+        last.closed = now_us()
+      end
+      return unpack(r, 1, table.maxn(r))
+    end
+  end
   while true do
     local nxt = session:peek()
     if not nxt then
@@ -303,7 +322,7 @@ end
 
 ---Run the sheets of one repository.
 ---@param root string
----@param o { dir: string, real?: string[], sheets?: string[], features?: string[], tree?: Testing.Perf.Tree, getenv?: (fun(n: string): string|nil), user_config_dir?: string, session?: table, settle_ms?: integer, keep_traces?: boolean, on_sheet?: (fun(r: Testing.Perf.SheetRun)), interval_ms?: integer, lib_root?: string }
+---@param o { dir: string, real?: string[], sheets?: string[], features?: string[], tree?: Testing.Perf.Tree, getenv?: (fun(n: string): string|nil), user_config_dir?: string, session?: table, settle_ms?: integer, keep_traces?: boolean, on_sheet?: (fun(r: Testing.Perf.SheetRun, repo: string)), interval_ms?: integer, lib_root?: string }
 ---@return Testing.Perf.RootRun
 function M.run_root(root, o)
   root = vim.fs.normalize(vim.fn.fnamemodify(root, ":p")):gsub("/+$", "")
@@ -359,7 +378,7 @@ function M.run_root(root, o)
       vim.list_extend(all_spawns, r.spawns)
       vim.list_extend(all_reaches, r.reaches or {})
       if o.on_sheet then
-        o.on_sheet(r)
+        o.on_sheet(r, repo)
       end
     end
   end

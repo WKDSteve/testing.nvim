@@ -103,8 +103,9 @@ local function is_runtime(src)
     or p:find("/runtime/lua/vim/", 1, true) ~= nil
     or p:find("/share/nvim/runtime/", 1, true) ~= nil
     or p:find("testing/perf/trace.lua", 1, true) ~= nil
-    -- a live sheet's guard is installed after the trace and wraps it: its frames are no caller either
-    or p:find("/lua/testing/guard/", 1, true) ~= nil
+    -- a live sheet's guard is installed after the trace and wraps the starts: the frames of its wrappers are no caller
+    -- either. Only that file: the rest of `guard/` is testing.nvim's own code when testing.nvim itself is measured
+    or p:find("/lua/testing/guard/process_net.lua", 1, true) ~= nil
     -- runtime-analysis's telemetry wraps the functions it counts (vim.system too, in the user's config): its wrapper
     -- frames are no caller. Only the files that build the wrappers: the rest of `telemetry/` (`command.lua`,
     -- `:RATelemetry open`) starts processes of its own and must count when runtime-analysis.nvim is measured
@@ -322,7 +323,7 @@ function M.child_cmd(base)
   local lua_dir = own_root() .. "/lua"
   return table.concat({
     ("lua local d = %q"):format(lua_dir),
-    "table.insert(package.loaders or package.searchers, function(n) "
+    "table.insert(package.loaders, function(n) "
       .. "if n:sub(1, 8) ~= 'testing.' then return nil end "
       .. "local f = package.searchpath(n, d .. '/?.lua;' .. d .. '/?/init.lua') "
       .. "if f then return assert(loadfile(f)) end end)",
@@ -491,9 +492,13 @@ function M.install(opts)
     return handle, pid, errname
   end
 
-  if vim.lsp and type(vim.lsp.start) == "function" then
-    O.lsp_start = vim.lsp.start
-    vim.lsp.start = function(config, ...)
+  ---@param lsp table
+  local function wrap_lsp(lsp)
+    if type(lsp) ~= "table" or type(lsp.start) ~= "function" or O.lsp_start then
+      return
+    end
+    O.lsp, O.lsp_start = lsp, lsp.start
+    lsp.start = function(config, ...)
       if S then
         local _, _, _, stack = callers()
         local inproc = type(config) == "table" and type(config.cmd) == "function"
@@ -507,6 +512,27 @@ function M.install(opts)
         })
       end
       return O.lsp_start(config, ...)
+    end
+  end
+  -- `vim.lsp` is not touched before the minit (reading it loads the whole client, about 20 ms, and the measured
+  -- editor would pay that for every plugin): wrapped now when something loaded it, else when it is first required
+  local loaded = rawget(vim, "lsp") or package.loaded["vim.lsp"]
+  if loaded then
+    wrap_lsp(loaded)
+  else
+    O.lsp_preload_set, O.lsp_preload = true, package.preload["vim.lsp"]
+    package.preload["vim.lsp"] = function(name, ...)
+      package.preload["vim.lsp"], O.lsp_preload_set = O.lsp_preload, nil
+      local mod
+      for _, searcher in ipairs(package.loaders) do
+        local f = searcher(name)
+        if type(f) == "function" then
+          mod = f(name, ...)
+          break
+        end
+      end
+      wrap_lsp(mod)
+      return mod
     end
   end
 
@@ -608,6 +634,12 @@ function M.install(opts)
     return unpack(r, 1, table.maxn(r))
   end
 
+  -- `io.type` of a popen proxy is the file's ("file"), as without the trace
+  O.io_type = io_lib.type
+  set(io_lib, "type", function(obj)
+    local fh = M.proxied[obj]
+    return O.io_type(fh or obj)
+  end)
   O.popen = io_lib.popen
   set(io_lib, "popen", function(cmd, mode)
     if not S then
@@ -643,6 +675,9 @@ function M.install(opts)
   return true, nil
 end
 
+---The file behind each popen proxy (weak keys), for `io.type`.
+M.proxied = setmetatable({}, { __mode = "k" })
+
 ---A stand-in for the file of `io.popen` that reports the end of the command once: at its close, at the end of its
 ---output (a `read("*a")`, a read or a `lines()` that gives nil), or when the handle is collected unclosed. Every
 ---method is the file's, called on the file. (LuaJIT's close gives no exit code: the end carries none.)
@@ -664,6 +699,7 @@ function M.popen_proxy(fh, on_end)
     getmetatable(sentinel).__gc = done
   end
   proxy.__sentinel = sentinel
+  M.proxied[proxy] = fh
   return setmetatable(proxy, {
     __index = function(_, key)
       local v = fh[key]
@@ -821,8 +857,12 @@ function M.uninstall()
   vim.fn.jobwait = O.jobwait
   vim.wait = O.wait
   if O.lsp_start then
-    vim.lsp.start = O.lsp_start
+    O.lsp.start = O.lsp_start
   end
+  if O.lsp_preload_set then
+    package.preload["vim.lsp"] = O.lsp_preload
+  end
+  set(io_lib, "type", O.io_type)
   set(io_lib, "popen", O.popen)
   set(os_lib, "execute", O.execute)
   if S.augroup then

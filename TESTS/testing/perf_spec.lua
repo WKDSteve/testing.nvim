@@ -115,9 +115,13 @@ return function(H)
       return 1
     end
     local out2 = tmp .. "/trace2.jsonl"
+    local real_io_type = io.type
     assert(trace.install({ out = out2 }))
     local fh = assert(io.popen(('"%s" --version'):format(exe)))
+    eq(io.type(fh), "file", "io.type of the proxy is the file's")
+    eq(io.type({}), nil, "io.type of anything else as before")
     has(fh:read("*a"), "NVIM", "the proxy reads like the file")
+    eq(io.type(fh), "file", "... also after its end")
     fh:close()
     vim.lsp.start({ name = "inproc", cmd = function() end })
     local job2 = vim.fn.jobstart({ exe, "--version" })
@@ -131,6 +135,7 @@ return function(H)
     eq(vim.fn.jobwait({ job3 }, 0)[1], -1, "the job still runs at the poll")
     vim.fn.jobwait({ job3 }, 20000)
     trace.uninstall()
+    ok(io.type == real_io_type, "io.type is back")
     ok(vim.lsp.start ~= real_lsp_start, "the stub is back, not the original")
     vim.lsp.start = real_lsp_start
     local s2 = trace.fold(trace.read(out2))
@@ -160,7 +165,11 @@ return function(H)
     )
     ok(
       trace._is_runtime("@E:/repos/testing.nvim/lua/testing/guard/process_net.lua"),
-      "the guard is no caller"
+      "the guard's process wrappers are no caller"
+    )
+    ok(
+      not trace._is_runtime("@E:/repos/testing.nvim/lua/testing/guard/fs.lua"),
+      "the rest of the guard is testing.nvim's own code (measuring testing.nvim itself)"
     )
     ok(not trace._is_runtime("@E:/repos/foo.nvim/lua/foo/init.lua"), "a plugin is")
     -- runtime-analysis's telemetry: the wrappers it builds are no caller, its commands are (they start processes)
@@ -1391,6 +1400,135 @@ return function(H)
     eq({ run.step_of(two, 620) }, { 1, "120x40" }, "between steps of a size")
     eq({ run.step_of(two, 680) }, { 2, "120x40" }, "inside a step, with its size")
     eq({ run.step_of(two, 800) }, { "after", "120x40" }, "after the last")
+    -- the teardown of the first size (in the `peek` that opens the next) is that size's, not the next one's start
+    two[2].closed = 350
+    eq({ run.step_of(two, 340) }, { 2, "80x24" }, "the teardown of a size: its last step")
+    eq({ run.step_of(two, 400) }, { "start", "120x40" }, "after the teardown: the next start")
+
+    -- run_root marks the end of each teardown (through the driver's close_size) and names the repository of a
+    -- linked worktree in the progress line as the report does
+    local main_dir, wt = tmp .. "/mainproj.nvim", tmp .. "/wtproj-ab12"
+    vim.fn.mkdir(main_dir .. "/.git/worktrees/w", "p")
+    write("wtproj-ab12/.git", { "gitdir: ../mainproj.nvim/.git/worktrees/w" })
+    write("wtproj-ab12/TESTS/sheets/two.sheet.lua", {
+      "return {",
+      '  id = "p.two",',
+      '  title = "two sizes",',
+      "  sizes = { { cols = 80, rows = 24 }, { cols = 120, rows = 40 } },",
+      '  steps = { { lua = "return 1" } },',
+      "}",
+    })
+    local fake_session = {
+      open = function()
+        local sess = { driver = {}, size_i = 1, step_i = 0, closes = 0 }
+        sess.driver.close_size = function()
+          sess.closes = sess.closes + 1
+          vim.uv.sleep(5)
+        end
+        function sess:peek()
+          while not self.finished do
+            if self.step_i < 1 then
+              return { size = self.size_i == 1 and "80x24" or "120x40", n = 1, total = 1 }
+            end
+            self.driver.close_size()
+            if self.size_i >= 2 then
+              self.finished = true
+            else
+              self.size_i, self.step_i = self.size_i + 1, 0
+            end
+          end
+          return nil
+        end
+        function sess:step()
+          local nxt = self:peek()
+          if not nxt then
+            return nil
+          end
+          self.step_i = 1
+          return { n = 1, size = nxt.size, action = "lua", status = "pass" }
+        end
+        function sess:close() end
+        function sess:result()
+          return { status = "pass", failures = {} }
+        end
+        return sess
+      end,
+    }
+    local named
+    local rr = run.run_root(wt, {
+      dir = tmp .. "/perfdir",
+      session = fake_session,
+      settle_ms = 0,
+      lib_root = tmp .. "/nolib",
+      tree = {
+        count = function()
+          return 0
+        end,
+        between = function()
+          return {}
+        end,
+        forget = function() end,
+        done = true,
+      },
+      on_sheet = function(sh, repo)
+        named = require("testing.perf").sheet_line(sh, repo, wt)
+      end,
+    })
+    local st = rr.sheets[1] and rr.sheets[1].steps or {}
+    eq(#st, 2, "run_root: one step per size")
+    ok(
+      st[1] and st[1].closed and st[1].closed >= st[1].t1 and st[1].closed <= st[2].t0,
+      "run_root: the teardown of the first size ends between its step and the next size's"
+    )
+    eq(rr.repo, "mainproj.nvim", "run_root: the worktree is named after its repository")
+    has(named or "", "mainproj.nvim  p.two", "the progress line names it so too")
+    ok(not (named or ""):find("wtproj", 1, true), "not after the worktree's folder")
+  end
+
+  -- ── the trace does not load vim.lsp before the minit, it wraps vim.lsp.start when it is first required ─────
+  do
+    local trace = require("testing.perf.trace")
+    local saved_loaded, saved_field = package.loaded["vim.lsp"], rawget(vim, "lsp")
+    local loaders = package.loaders
+    local fake_lsp = {
+      start = function()
+        return 7
+      end,
+    }
+    local function searcher(name)
+      if name == "vim.lsp" then
+        return function()
+          return fake_lsp
+        end
+      end
+    end
+    package.loaded["vim.lsp"] = nil
+    rawset(vim, "lsp", nil)
+    table.insert(loaders, 2, searcher)
+    local out3 = tmp .. "/trace3.jsonl"
+    local pok, perr = pcall(function()
+      assert(trace.install({ out = out3 }))
+      ok(rawget(vim, "lsp") == nil and package.loaded["vim.lsp"] == nil, "install loads no vim.lsp")
+      local lsp = require("vim.lsp")
+      ok(lsp == fake_lsp, "the module as its loader gives it")
+      eq(lsp.start({ name = "x", cmd = function() end }), 7, "its start still works")
+      trace.uninstall()
+      eq(package.preload["vim.lsp"], nil, "no preload left behind")
+      eq(lsp.start(), 7, "uninstalled: the original start is back")
+      local reach = trace.reaches(trace.read(out3))
+      eq(reach[1] and reach[1].kind, "lsp.start(in-process)", "a start after the require is traced")
+    end)
+    trace.uninstall()
+    for i, f in ipairs(loaders) do
+      if f == searcher then
+        table.remove(loaders, i)
+        break
+      end
+    end
+    package.preload["vim.lsp"] = nil
+    package.loaded["vim.lsp"] = saved_loaded
+    rawset(vim, "lsp", saved_field)
+    ok(pok, "the lazy vim.lsp: " .. tostring(perr))
   end
 
   -- ── the catalog's perf field ──────────────────────────────────────────
