@@ -288,7 +288,7 @@ return function(H)
     has(
       docs.text,
       "landed on main WITHOUT a hosted run (docs only, skipped by marker)",
-      "skipped + docs: says it honestly"
+      "skipped + docs: says it lands without a hosted run"
     )
     eq(
       docs.text:find("green on the hosted CI", 1, true),

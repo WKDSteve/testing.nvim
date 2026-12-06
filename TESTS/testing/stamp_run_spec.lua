@@ -446,7 +446,7 @@ return function(H)
   eq(
     doc.status,
     "verified",
-    "an honest rebuild of the same facts verifies (no secret: the digest is all there is)"
+    "a plain rebuild of the same facts verifies (no secret: the digest is all there is)"
   )
   local SECRET = ("s3cret-"):rep(4)
   E.TESTING_STAMP_SECRET = SECRET
