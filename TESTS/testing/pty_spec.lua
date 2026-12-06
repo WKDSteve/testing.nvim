@@ -114,6 +114,9 @@ return function(H)
   local seen = s:wait_for("hello", 30000)
   ok(seen, "the program's text reaches the screen")
   ok(s:screen():find("world", 1, true) ~= nil, "... the whole line")
+  -- the raw stream is read apart from the screen and may come later: wait for it too (red twice on 2026-11-22, a
+  -- check in WSL2 beside one on Windows)
+  ok(s:wait_for(" world", 30000, "raw"), "the line reaches the raw stream")
   ok(
     s:raw():find("\27]1337;File=inline=1:QUJD\7", 1, true) ~= nil,
     "the raw stream keeps the OSC-1337 sequence the screen drops"
