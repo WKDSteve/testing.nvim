@@ -26,6 +26,19 @@ M.FINDINGS_GOLDEN = vim.fs.normalize(
     .. "/golden/testing-export-1-findings/findings.json"
 )
 
+---The golden `cases` (`testing call cases`, of the repository beta with `M.CASE_CHANGES`): beside it too.
+M.CASES_GOLDEN = vim.fs.normalize(
+  vim.fs.dirname(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)))
+    .. "/golden/testing-export-1-cases/cases.json"
+)
+
+---The files of `TESTS/cases` the golden `cases` names: one of each state, one below a folder.
+M.CASE_CHANGES = {
+  { file = "flows/checkout.case.json", state = "new" },
+  { file = "old.case.json", state = "deleted" },
+  { file = "sign-in.case.json", state = "modified" },
+}
+
 M.NOW_ISO = "2026-10-31T12:00:00Z"
 M.ENGINE = { version = "0.1.0-dev", git = "fixture", nvim = "0.0.0" }
 M.TS = 1793448000 -- 2026-10-31T12:00:00Z

@@ -37,6 +37,14 @@ local findings, ferr = require("testing.export").encode(
   require("testing.export").findings(require("testing.export").deps.key(fx.beta), found or {}),
   { indent = 2 }
 )
+-- `testing call cases` of the repository beta, its changes as the fixture names them (the same spec compares it)
+local cases, cerr = require("testing.export").encode(
+  require("testing.export").cases(
+    require("testing.export").deps.key(fx.beta),
+    vim.deepcopy(fixture.CASE_CHANGES)
+  ),
+  { indent = 2 }
+)
 restore()
 if not hello then
   io.stderr:write("regenerate_export: hello: " .. tostring(herr) .. "\n")
@@ -46,6 +54,12 @@ if not found or not findings then
   io.stderr:write("regenerate_export: findings: " .. tostring(ferr) .. "\n")
   os.exit(1)
 end
+if not cases then
+  io.stderr:write("regenerate_export: cases: " .. tostring(cerr) .. "\n")
+  os.exit(1)
+end
+fixture.write(fixture.CASES_GOLDEN, cases)
+io.stdout:write(("wrote %s (%d bytes)\n"):format(vim.fs.basename(fixture.CASES_GOLDEN), #cases))
 fixture.write(fixture.HELLO_GOLDEN, hello)
 io.stdout:write(("wrote %s (%d bytes)\n"):format(vim.fs.basename(fixture.HELLO_GOLDEN), #hello))
 fixture.write(fixture.FINDINGS_GOLDEN, findings)

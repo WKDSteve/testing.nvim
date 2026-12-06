@@ -8,7 +8,8 @@
     { "$ref": "#/$defs/repo_doc" },
     { "$ref": "#/$defs/manifest" },
     { "$ref": "#/$defs/hello" },
-    { "$ref": "#/$defs/findings_doc" }
+    { "$ref": "#/$defs/findings_doc" },
+    { "$ref": "#/$defs/cases_doc" }
   ],
   "$defs": {
     "schema": { "const": "testing-export/1" },
@@ -667,6 +668,44 @@
               "fp": { "type": "string" },
               "kind": { "type": "string" }
             }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "cases_doc": {
+      "description": "The files of `TESTS/cases` of one repository that differ from its last commit (`testing call cases`), so that an editor can mark them without running git itself. Read from `git status` (read-only); a directory outside git gives an empty list. Only names below the folder, never an absolute path. Never in an export folder.",
+      "type": "object",
+      "required": ["schema", "plugin", "kind", "form", "generated_at", "engine", "rev", "digest", "capabilities", "repo", "files"],
+      "properties": {
+        "schema": { "$ref": "#/$defs/schema" },
+        "plugin": { "$ref": "#/$defs/plugin" },
+        "kind": { "const": "cases" },
+        "form": { "const": "export" },
+        "generated_at": { "$ref": "#/$defs/time" },
+        "engine": { "$ref": "#/$defs/engine" },
+        "rev": { "$ref": "#/$defs/rev" },
+        "digest": { "$ref": "#/$defs/digest" },
+        "capabilities": { "$ref": "#/$defs/capabilities" },
+        "repo": { "$ref": "#/$defs/key" },
+        "files": {
+          "description": "The files that differ, sorted by `file`; a file not listed is as committed (or ignored). None is an empty list.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "state"],
+            "properties": {
+              "file": {
+                "description": "The path below `TESTS/cases`, with `/` (`sign-in.case.json`, `flows/a.case.json`).",
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "description": "Against the last commit: `modified` (differs, a conflict too), `new` (not in it: untracked or only added to the index), `deleted` (gone from the worktree or the index). A renamed file is its old name deleted and its new name new.",
+                "enum": ["modified", "new", "deleted"]
+              }
+            },
+            "additionalProperties": false
           }
         }
       },

@@ -5,6 +5,7 @@
 --- testing call fleet [<repo>...] [--repos-root=<dir>] [--include=<names>] [--exclude=<names>]
 ---                    [--export] [--remote] [--state-dir=<dir>]
 --- testing call repo [<dir>] [--export] [--remote] [--state-dir=<dir>]
+--- testing call cases [<dir>]
 --- ```
 ---
 --- One line of canonical JSON (keys sorted, no whitespace) on stdout, nothing else; a problem is one line on stderr.
@@ -33,7 +34,7 @@ local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE, M.EXIT_INFRA = 0, 2, 3
 
-M.METHODS = { fleet = true, repo = true, finding = true, hello = true, steps = true }
+M.METHODS = { fleet = true, repo = true, finding = true, cases = true, hello = true, steps = true }
 
 ---The variable that names the repositories root of a call without one (the hub sets it for its child).
 M.ROOT_VAR = "TESTING_REPOS_ROOT"
@@ -57,7 +58,7 @@ M.PARAMS = {
   remote = { type = "boolean", methods = { fleet = true, repo = true } },
   github_token = { type = "string", methods = { fleet = true, repo = true } },
   remote_max_age = { type = "number", methods = { fleet = true, repo = true } },
-  repo = { type = "string", methods = { repo = true, finding = true } },
+  repo = { type = "string", methods = { repo = true, finding = true, cases = true } },
   fp = { type = "string", methods = { finding = true } },
   include = { type = "names", methods = { fleet = true } },
   exclude = { type = "names", methods = { fleet = true } },
@@ -68,9 +69,10 @@ M.USAGE = table.concat({
   "                          [--export] [--remote] [--state-dir=<dir>]",
   "       testing call repo [<dir>] [--export] [--remote] [--state-dir=<dir>]",
   "       testing call finding [<dir>] [--fp=<16 hex>] [--state-dir=<dir>]",
+  "       testing call cases [<dir>]",
   "       testing call hello",
   "       testing call steps",
-  "       testing call fleet|repo|finding --params=-|<json>",
+  "       testing call fleet|repo|finding|cases --params=-|<json>",
   "  hello               what this engine is: its build, the versions of the contract, what it answers",
   "  steps               the steps of a sheet per engine, with their fields (document testing-sheet-steps/1)",
   "  fleet               one row per repository (document testing-export/1, kind fleet)",
@@ -78,6 +80,8 @@ M.USAGE = table.concat({
   "  finding             the findings of the last run of a repository (documents testing-finding/1), one line each;",
   "                      with --fp only that one (exit 2 when there is none, or the data classes do not release it);",
   "                      with --params one document instead (kind findings), also when there is no finding",
+  "  cases               the files of TESTS/cases that differ from the last commit: modified, new, deleted",
+  "                      (kind cases; git status, read-only; outside git an empty list)",
   "  --repos-root=<dir>  the repositories below <dir> (workflows or a .testing.lua; no vault; repeatable)",
   "  --include=<names>   also these directory names below --repos-root (besides lib.nvim)",
   "  --exclude=<names>   leave these directory names out",
@@ -87,7 +91,7 @@ M.USAGE = table.concat({
   "  --state-dir=<dir>   the state directory (default: stdpath('state'))",
   "  --params=-|<json>   the request as one JSON object (on stdin with -), alone, in place of the options:",
   "                      state_dir, areas (the areas.json of the data classes), export, remote, include, exclude",
-  "                      (fleet), repo (a key of fleet below $TESTING_REPOS_ROOT; repo, finding), fp (finding),",
+  "                      (fleet), repo (a key of fleet below $TESTING_REPOS_ROOT; repo, finding, cases), fp (finding),",
   "                      metrics (the metrics.jsonl of the heavy runs; fleet, repo);",
   "                      with remote also github_token (on stdin only) and remote_max_age (whole seconds)",
   "  $TESTING_REPOS_ROOT the repositories root of fleet when it is given none",
@@ -143,7 +147,7 @@ function M.parse(argv)
     return args
   end
   if not M.METHODS[first] then
-    return nil, ("unknown method %s (fleet, repo, finding, hello, steps)"):format(first)
+    return nil, ("unknown method %s (fleet, repo, finding, cases, hello, steps)"):format(first)
   end
   args.method = first
   -- `hello` takes nothing; `--params` stands alone (the request is the whole of it, not added to switches)
@@ -219,7 +223,10 @@ function M.parse(argv)
   if args.params and others > 0 then
     return nil, "--params stands alone: the request holds every option"
   end
-  if (args.method == "repo" or args.method == "finding") and #args.roots > 1 then
+  if
+    (args.method == "repo" or args.method == "finding" or args.method == "cases")
+    and #args.roots > 1
+  then
     return nil, args.method .. " takes one directory"
   end
   return args
@@ -418,6 +425,43 @@ function M.finding(args, state_dir, sv, as_document)
   return M.EXIT_OK
 end
 
+---`testing call cases [<dir>]`: the files of `TESTS/cases` that differ from the last commit (`testing.export.cases`),
+---one document whether it came by argument or by `--params`. Read-only (`git status`), runs nothing of the repository.
+---@param args Testing.Export.Call.Args
+---@param sv { out: fun(s: string), err: fun(s: string) }
+---@return integer exit_code
+function M.cases(args, sv)
+  local dir = args.roots[1] or "."
+  if vim.fn.isdirectory(dir) ~= 1 then
+    sv.err(("testing call: %s is not a directory"):format(dir))
+    return M.EXIT_USAGE
+  end
+  dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("([^:/])/+$", "%1")
+  local export = require("testing.export")
+  -- a key costs git calls: the one of the request was just found to be this repository's
+  local key = args.repo
+  if not key then
+    local okk, k = pcall(export.deps.key, dir)
+    if not okk then
+      sv.err("testing call: the key of this repository is not known")
+      return M.EXIT_INFRA
+    end
+    key = k
+  end
+  local files, problem = export.deps.case_changes(dir)
+  if not files then
+    sv.err("testing call: the state of TESTS/cases is not known: " .. tostring(problem))
+    return M.EXIT_INFRA
+  end
+  local text, eerr = export.encode(export.cases(key, files))
+  if not text then
+    sv.err("testing call: " .. tostring(eerr))
+    return M.EXIT_INFRA
+  end
+  sv.out(text)
+  return M.EXIT_OK
+end
+
 ---`testing call ...`.
 ---@param argv string[] The arguments after `call`.
 ---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, env?: table<string, string|nil>, stdin?: fun(): string|nil } `stdin` replaces the read of the parameters (specs).
@@ -498,6 +542,9 @@ function M.main(argv, sv)
     or sv.state_dir
   if args.method == "finding" then
     return M.finding(args, state_dir, sv, by_params)
+  end
+  if args.method == "cases" then
+    return M.cases(args, sv)
   end
   ---@type Testing.Export.Opts
   local opts = {

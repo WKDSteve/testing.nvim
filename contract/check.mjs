@@ -104,6 +104,20 @@ for (const need of ["fleet", "manifest", "repo:beta.nvim"]) {
     report(validate(hello), "golden hello.json (hello)");
   }
 }
+// `testing call cases`: its own golden folder too
+{
+  const file = path.join(repo, "TESTS/golden/testing-export-1-cases/cases.json");
+  const found = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  report(found !== null && found.kind === "cases", "golden document cases present");
+  if (found !== null) {
+    docs.cases = found;
+    report(validate(found), "golden cases.json (cases)");
+    report(
+      new Set(found.files.map((f) => f.state)).size === 3,
+      "the golden cases.json names each state (modified, new, deleted)",
+    );
+  }
+}
 // `testing call finding --params`: its own golden folder too; each finding is valid against its own schema as well
 {
   const file = path.join(repo, "TESTS/golden/testing-export-1-findings/findings.json");

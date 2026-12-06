@@ -3,7 +3,7 @@
 /**
  * The documents testing.nvim writes for an app or a web page: the fleet, one repository, the manifest of an export folder. The engine writes them, never the app (docs/OUTPUT-FORMATS.md). This schema describes exactly what this version writes (a field nobody listed is refused here); a READER ignores unknown fields, refuses a higher schema and treats a missing or null value as unknown, never as 0.
  */
-export type TestingExport1 = Fleet | RepoDoc | Manifest | Hello | FindingsDoc;
+export type TestingExport1 = Fleet | RepoDoc | Manifest | Hello | FindingsDoc | CasesDoc;
 export type Schema = "testing-export/1";
 export type Plugin = "testing.nvim";
 /**
@@ -440,5 +440,33 @@ export interface FindingsDoc {
     schema: "testing-finding/1";
     fp: string;
     kind: string;
+  }[];
+}
+/**
+ * The files of `TESTS/cases` of one repository that differ from its last commit (`testing call cases`), so that an editor can mark them without running git itself. Read from `git status` (read-only); a directory outside git gives an empty list. Only names below the folder, never an absolute path. Never in an export folder.
+ */
+export interface CasesDoc {
+  schema: Schema;
+  plugin: Plugin;
+  kind: "cases";
+  form: "export";
+  generated_at: Time;
+  engine: Engine;
+  rev: Rev;
+  digest: Digest;
+  capabilities: Capabilities;
+  repo: Key;
+  /**
+   * The files that differ, sorted by `file`; a file not listed is as committed (or ignored). None is an empty list.
+   */
+  files: {
+    /**
+     * The path below `TESTS/cases`, with `/` (`sign-in.case.json`, `flows/a.case.json`).
+     */
+    file: string;
+    /**
+     * Against the last commit: `modified` (differs, a conflict too), `new` (not in it: untracked or only added to the index), `deleted` (gone from the worktree or the index). A renamed file is its old name deleted and its new name new.
+     */
+    state: "modified" | "new" | "deleted";
   }[];
 }

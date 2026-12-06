@@ -1,0 +1,37 @@
+{
+  "capabilities": [
+    "data_classes",
+    "fleet",
+    "fleet_metrics",
+    "manifest",
+    "metrics",
+    "repo"
+  ],
+  "digest": "sha256:f7170ccd5e7302b4",
+  "engine": {
+    "git": "fixture",
+    "nvim": "0.0.0",
+    "version": "0.1.0-dev"
+  },
+  "files": [
+    {
+      "file": "flows/checkout.case.json",
+      "state": "new"
+    },
+    {
+      "file": "old.case.json",
+      "state": "deleted"
+    },
+    {
+      "file": "sign-in.case.json",
+      "state": "modified"
+    }
+  ],
+  "form": "export",
+  "generated_at": "2026-10-31T12:00:00Z",
+  "kind": "cases",
+  "plugin": "testing.nvim",
+  "repo": "beta.nvim-ac6d3a4ece7f",
+  "rev": "rev:755db7",
+  "schema": "testing-export/1"
+}

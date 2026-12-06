@@ -483,11 +483,11 @@ stdin (`--params=<json>` takes it inline), alone, in place of the options:
 | `github_token` | a GitHub token | fleet, repo, with `remote` | the token the adapter takes before `$TESTING_GITHUB_TOKEN` and `gh auth token`, for a child without an environment. Only on stdin (`--params=-`): inline it is refused, there is no switch. In no document, no message, no cache; redacted as `<TOKEN>` like every token of the adapter. `hello` names it as the capability `remote_token`. |
 | `remote_max_age` | whole seconds, 1 to 86400 | fleet, repo, with `remote` | stored answers of the commit younger than this stand in for a request: however often a hub asks, GitHub is asked at most once in that time per repository. A failed request stores nothing and is tried at the next asking. |
 | `include`, `exclude` | list of directory names | fleet | as `--include`, `--exclude` |
-| `repo` | a key of `fleet` | repo, finding | the repository below `$TESTING_REPOS_ROOT` with that key |
+| `repo` | a key of `fleet` | repo, finding, cases | the repository below `$TESTING_REPOS_ROOT` with that key |
 | `fp` | 16 hex | finding | as `--fp` |
 
-The repositories root comes in `$TESTING_REPOS_ROOT`: `fleet` reads it when it is given no root, `repo` and `finding`
-find `params.repo` below it. A request that is not exactly a request of the method (not an object, an unknown key, a
+The repositories root comes in `$TESTING_REPOS_ROOT`: `fleet` reads it when it is given no root, `repo`, `finding` and
+`cases` find `params.repo` below it. A request that is not exactly a request of the method (not an object, an unknown key, a
 wrong type, a path that is not whole or climbs with `..`, a key that is no key, more than 64 KiB, a switch beside it)
 is exit `2` before anything is read.
 
@@ -495,6 +495,16 @@ A hub reads one document per question, so `finding` by `--params` answers with o
 `export`, never in an export folder): `repo` (the key) and `findings`, the documents of `testing-finding/1` sorted by
 `fp`. No finding is an empty list; an `fp` that is not there, and a repository that is not released, are exit `2`. By the
 switches `finding` keeps its form, one line per finding (see *The finding* below).
+
+`testing call cases [<dir>]` (or `cases` with `params.repo`) answers with one document, kind `cases` (`form` `export`,
+never in an export folder), for an editor that marks the test cases not committed yet without running git itself:
+`repo` (the key) and `files`, the files below `TESTS/cases` that differ from the last commit, sorted by `file` (the
+path below the folder, with `/`), each with `state` `modified` (differs, a conflict too), `new` (untracked, or only
+added to the index) or `deleted` (gone from the worktree or the index); a renamed file is its old name `deleted` and
+its new name `new`, an ignored file is never named. It reads `git status` (read-only, 10 s per git question) and runs
+nothing of the repository. A directory outside git and a repository without `TESTS/cases` give an empty list (exit
+`0`); git out of time or failing is exit `3` with the reason on stderr, never an empty list. `hello` names it as the
+capability `cases`. Golden: `TESTS/golden/testing-export-1-cases/cases.json`.
 
 ### The export folder (`testing export --out`)
 

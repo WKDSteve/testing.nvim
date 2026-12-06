@@ -54,9 +54,11 @@ M.ENGINE_VERSION = "0.1.0-dev"
 M.CAPABILITIES = { "data_classes", "fleet", "fleet_metrics", "manifest", "metrics", "repo" }
 
 ---What `testing call hello` says this engine answers: the capabilities of its documents, the findings
----(`testing-finding/1`), `hello` itself and the request on stdin (`--params=-`); sorted.
+---(`testing-finding/1`), the files of `TESTS/cases` not committed yet (`cases`), `hello` itself and the request on
+---stdin (`--params=-`); sorted.
 ---@type string[]
 M.HELLO_CAPABILITIES = {
+  "cases",
   "data_classes",
   "finding",
   "fleet",
@@ -82,6 +84,10 @@ M.TEXT_MAX = 4096
 M.NOTE_MAX = 300
 ---Red cases listed in a `repo` document; the rest is counted in `cases_omitted`.
 M.MAX_CASES = 500
+---The folder of the test cases of a repository (`testing-case/1`), from its root; `testing call cases` reads its state.
+M.CASES_DIR = "TESTS/cases"
+---The time a git question of `testing call cases` may take.
+M.CASES_GIT_TIMEOUT_MS = 10000
 ---The name of the manifest in an export folder.
 M.MANIFEST = "testing-export.json"
 ---Where the JSON Schema of this version lives, relative to the plugin.
@@ -162,6 +168,7 @@ end
 ---@field head fun(dir: string): Testing.Export.Head|nil
 ---@field pushes fun(dir: string): integer[]
 ---@field remote fun(repos: { dir: string, from_root: boolean }[], opts: { state_dir: string }): table[], table
+---@field case_changes fun(dir: string): { file: string, state: string }[]|nil, string|nil
 
 ---What `prefetch` found per directory (the answers of the five git questions of a repository), or nil: asked one by
 ---one. Set for the duration of one build only.
@@ -269,6 +276,43 @@ M.deps = {
   ---@return integer[]
   pushes = function(dir)
     return require("testing.stats").pushes(dir)
+  end,
+  ---The files below `TESTS/cases` of a checkout that differ from its last commit (`git status`, read-only, with a
+  ---time limit; `M.case_changes` reads it), as `{ file = <path below TESTS/cases>, state = "modified"|"new"|"deleted" }`
+  ---sorted by `file`. A directory outside git (or without git on the PATH) has none: an empty list. nil and the reason
+  ---when git ran out of time or failed: "nothing changed" would be a claim the engine cannot make then.
+  ---@param dir string
+  ---@return { file: string, state: string }[]|nil changes
+  ---@return string|nil problem
+  case_changes = function(dir)
+    local git = require("lib.nvim.git")
+    local ro =
+      { dir = dir, timeout_ms = M.CASES_GIT_TIMEOUT_MS, read_only = true, no_lazy_fetch = true }
+    -- `git status --porcelain` names paths from the top of the repository: the prefix of `dir` below it is cut off
+    local pre = git.run({ "rev-parse", "--show-prefix" }, ro)
+    if pre and pre.timed_out then
+      return nil, "git ran out of time"
+    end
+    if not pre or pre.code ~= 0 or type(pre.stdout) ~= "string" then
+      return {}
+    end
+    -- `--no-renames`: a renamed case is its old file deleted and its new one new, both by their own names
+    local res = git.run({
+      "status",
+      "--porcelain",
+      "-z",
+      "--untracked-files=all",
+      "--no-renames",
+      "--",
+      M.CASES_DIR,
+    }, ro)
+    if not res or res.timed_out then
+      return nil, "git ran out of time"
+    end
+    if res.code ~= 0 or type(res.stdout) ~= "string" then
+      return nil, "git status failed: " .. vim.trim(((res.stderr or ""):match("^[^\n]*")) or "")
+    end
+    return M.case_states(git.parse_status(res.stdout), vim.trim(pre.stdout) .. M.CASES_DIR .. "/")
   end,
   ---The key of a repository (`M.repo_key` of its identity).
   ---@param dir string
@@ -855,6 +899,58 @@ function M.findings(key, findings)
   local lines = { key }
   for _, f in ipairs(findings) do
     lines[#lines + 1] = f.fp
+  end
+  return seal(doc, lines)
+end
+
+---The state of each file below `base` in a map of `lib.nvim.git.parse_status` (taken with `--no-renames`), against
+---the last commit: `new` (not in it: untracked, or added to the index), `deleted` (gone from the worktree or the
+---index), `modified` (anything else that differs, a conflict too). A file added and then deleted again is in neither
+---the commit nor the worktree: not named. Ignored files are never named.
+---@param map table<string, { code: string }>
+---@param base string The path of the folder from the top of the repository, with a trailing `/`.
+---@return { file: string, state: string }[] sorted by `file`
+function M.case_states(map, base)
+  local out = {}
+  for path, entry in pairs(map) do
+    local name = path:sub(1, #base) == base and path:sub(#base + 1) or ""
+    local code = entry.code or ""
+    local x, y = code:sub(1, 1), code:sub(2, 2)
+    local state
+    if code == "??" then
+      state = "new"
+    elseif code == "!!" or (x == "A" and y == "D") then
+      state = nil
+    elseif x == "A" then
+      state = "new"
+    elseif x == "D" or y == "D" then
+      state = "deleted"
+    else
+      state = "modified"
+    end
+    if state and name ~= "" and name:sub(-1) ~= "/" then
+      out[#out + 1] = { file = name, state = state }
+    end
+  end
+  table.sort(out, function(a, b)
+    return a.file < b.file
+  end)
+  return out
+end
+
+---The document of `testing call cases`: the files of `TESTS/cases` of one repository that differ from its last
+---commit, so that an editor can mark them without running git itself. Only names below the folder, so it is the
+---export form for every caller. Never in an export folder.
+---@param key string The key of the repository.
+---@param files { file: string, state: string }[] `M.deps.case_changes`, sorted by `file`.
+---@return table
+function M.cases(key, files)
+  local doc = head("cases", "export")
+  doc.repo = key
+  doc.files = files
+  local lines = { key }
+  for _, f in ipairs(files) do
+    lines[#lines + 1] = f.state .. " " .. f.file
   end
   return seal(doc, lines)
 end
