@@ -21,12 +21,16 @@
 ---   (`schemas/testing-sheet-run/1/`) with the state of each sheet and what became of each task. The exit code
 ---   is 1 for a red sheet and for a task that could not be written alike; a program that started the run (a
 ---   hub) tells the two apart by `red` and `written` instead of by the wording of the lines above.
+--- * `--list <file>` runs the cases of an execution list (`*.list.json`, `testing-case/1`) in the order of the list,
+---   each its own result `sheet:<id>`; a list that does not read ends with exit 2 before any case starts. Without
+---   `--root` the root is the project whose `TESTS/cases` holds the list.
 
 local M = {}
 
 M.USAGE = "usage: testing sheets run --task <area/slug> [--root <dir>]... [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run]] [--live] [--result]\n"
   .. "       testing sheets run --all [--root <dir>]... [--engine <name>] [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]\n"
-  .. "       testing sheets run --sheet <id> [--sheet <id>]... [--root <dir>]... [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]"
+  .. "       testing sheets run --sheet <id> [--sheet <id>]... [--root <dir>]... [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]\n"
+  .. "       testing sheets run --list <file.list.json> [--root <dir>]... [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]"
 
 ---The most runs of `--repeat`.
 M.MAX_REPEAT = 50
@@ -135,6 +139,22 @@ function M.area_root(area, vault, getenv)
     end
   end
   return nil, table.concat(tried, ", ")
+end
+
+---A path made absolute and normalized: the files of a list and the entries of the roots compare by it.
+---@param path string
+---@return string
+function M.abs(path)
+  return (vim.fs.normalize(vim.fn.fnamemodify(path, ":p")):gsub("/+$", ""))
+end
+
+---The root of an execution list without `--root`: the project whose `TESTS/cases` holds it, else the current folder.
+---@param path string
+---@return string
+function M.list_root(path)
+  local abs = M.abs(path)
+  local at = abs:find("/TESTS/cases/", 1, true)
+  return at and abs:sub(1, at - 1) or "."
 end
 
 ---Which name of `wanted` picks the entry: its id, else its file name without `.sheet.lua` or `.case.json` (a sheet that does not load
@@ -295,6 +315,7 @@ function M.main(argv, sv, deps)
         ["--engine"] = "engine",
         ["--sheet"] = "sheet",
         ["--repeat"] = "repeat",
+        ["--list"] = "list",
       })[a]
       if not key or not argv[i + 1] then
         local why = key and ("testing sheets: " .. a .. " needs a value")
@@ -318,6 +339,27 @@ function M.main(argv, sv, deps)
       end
       i = i + 2
     end
+  end
+  -- `--list <file>`: the cases an execution list names (`*.list.json`, `testing-case/1`), in its order
+  local list_paths
+  if o.list then
+    if #wanted_list > 0 or o.all or o.id or o.vault or o.engine then
+      sv.err(
+        "testing sheets: --list runs the cases the list names, without --sheet, --all, --engine or a task\n"
+          .. M.USAGE
+      )
+      return 2
+    end
+    local lerr
+    list_paths, lerr = require("testing.case").list_cases(o.list)
+    if not list_paths then
+      sv.err("testing sheets: " .. tostring(lerr))
+      return 2
+    end
+    if #roots == 0 then
+      roots = { M.list_root(o.list) }
+    end
+    o.all = true
   end
   if #wanted_list > 0 then
     if o.id or o.vault then
@@ -453,6 +495,11 @@ function M.main(argv, sv, deps)
 
   local report = require("testing.sheet.report")
   local mine, found, unloadable = {}, {}, {}
+  -- `--list`: the position of each case file in the list, and the entry found for it
+  local list_pos, list_mine = {}, {}
+  for k, p in ipairs(list_paths or {}) do
+    list_pos[M.abs(p)] = list_pos[M.abs(p)] or k
+  end
   for _, e in ipairs(report.collect(roots, { cases = {} })) do
     if not e.sheet and e.error then
       unloadable[#unloadable + 1] = ("  %s: %s"):format(tostring(e.rel), tostring(e.error))
@@ -464,8 +511,32 @@ function M.main(argv, sv, deps)
     if picked then
       found[picked] = true
     end
-    if (o.all and engine_fits and (#wanted_list == 0 or picked)) or id == o.id then
+    if list_paths then
+      local k = list_pos[M.abs(e.root .. "/" .. e.rel)]
+      if k then
+        list_mine[k] = e
+      end
+    elseif (o.all and engine_fits and (#wanted_list == 0 or picked)) or id == o.id then
       mine[#mine + 1] = e
+    end
+  end
+  if list_paths then
+    for k, p in ipairs(list_paths) do
+      local e = list_mine[list_pos[M.abs(p)]]
+      if not e then
+        sv.err(
+          ("testing sheets: %s names %s, which is not a case of %s (TESTS/cases); pass --root <dir>"):format(
+            o.list,
+            p,
+            table.concat(roots, ", ")
+          )
+        )
+        return 2
+      end
+      -- a case the list names twice runs once, where it first stands
+      if list_pos[M.abs(p)] == k then
+        mine[#mine + 1] = e
+      end
     end
   end
   for _, name in ipairs(wanted_list) do

@@ -204,6 +204,14 @@ numbers of the file, so an error names the step you see in the file (`steps[2].c
 `TESTS/cases/` with the sheets of `TESTS/sheets/` (after them), and refuse what a sheet would refuse. The spec case is
 `sheet:<id>` as for a sheet.
 
+**Running a list.** `testing sheets run --list <file.list.json> [--root <dir>]... [--json <ir>] [--strict] [--live]
+[--repeat <n>] [--result]` runs the cases a list names, in the order of the list (not in the order of their files),
+each its own result `sheet:<id>` in the Result-IR of `--json` and in the document of `--result`; a case the list names
+twice runs once, where it first stands. Without `--root` the root is the project whose `TESTS/cases` holds the list.
+A list that does not read (not a list, no `cases`, an id that is none, no `<id>.case.json` next to it) or a case
+that is not in the roots ends with exit 2 and the reason before any case starts. `--list` picks the cases itself:
+with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes as for `--all`.
+
 **The canonical form** (`require("testing.case").encode`):
 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
@@ -817,6 +825,7 @@ A repository without a Lua spec needs no suite for its sheets:
 ```
 testing sheets run --all [--root <dir>]... [--engine <name>] [--json <ir>] [--strict] [--repeat <n>]
 testing sheets run --sheet <id> [--sheet <id>]... [--root <dir>]... [--json <ir>] [--strict] [--repeat <n>]
+testing sheets run --list <file.list.json> [--root <dir>]... [--json <ir>] [--strict] [--repeat <n>]
 ```
 
 runs every sheet of the roots, with `--engine` only those of that engine (default the current directory; trust gate and workstation rule as above) and writes
