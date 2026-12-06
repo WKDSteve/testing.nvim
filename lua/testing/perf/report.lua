@@ -9,7 +9,8 @@
 --- * `memory`     a process whose working set peaked above `memory_mb`;
 --- * `cpu`        a process that used more than `cpu_s` CPU seconds;
 --- * `left`       a process the plugin started that still runs after the last step (an LSP server is named as such);
---- * `repeat`     the same command line in the same directory again within `repeat_ms` in one sheet (a missing cache).
+--- * `repeat`     the same command line in the same directory again within `repeat_ms` in one sheet (a missing cache),
+---                unless a new command of the user (a `keys`, `input`, `click` ... step) came between the two.
 ---
 --- Starts of the sheet's own preparation (`plugin = "sheet"`, or a start in a `lua` step without any plugin frame) are
 --- counted apart and never a finding. Coverage: the spawn sites of `testing.perf.scan` the run reached; the catalog's
@@ -172,6 +173,29 @@ function M.is_preparation(sp, steps)
   return false
 end
 
+---The actions of a sheet step that are a command of the user (a key, a click, a text typed): what they start is
+---their own work, not a second run of what came before.
+M.USER_ACTIONS = { keys = true, input = true, click = true, fill = true, press = true, drag = true }
+
+---Whether a command of the user lies between two starts: a step after the step of the first, up to the step of the
+---second, whose action is one of `M.USER_ACTIONS`. Two commands the sheet types right after each other may start the
+---same process each (a list, then a plan); in use minutes lie between them, so the second is no repeat.
+---@param from integer|string|nil the step of the earlier start
+---@param to integer|string|nil the step of the later one
+---@param steps Testing.Perf.Step[]
+---@return boolean
+function M.new_command(from, to, steps)
+  if type(from) ~= "number" or type(to) ~= "number" or to <= from then
+    return false
+  end
+  for _, st in ipairs(steps) do
+    if type(st.n) == "number" and st.n > from and st.n <= to and M.USER_ACTIONS[st.action] then
+      return true
+    end
+  end
+  return false
+end
+
 ---How findings are ordered: what a user feels first.
 M.ORDER = { freeze = 1, memory = 2, cpu = 3, left = 4, burst = 5, ["repeat"] = 6 }
 
@@ -306,7 +330,13 @@ function M.findings(repo, sh, t)
         .. "\0"
         .. stdin
       local prev = last_seen[same]
-      if prev and sp.us and prev.us and (sp.us - prev.us) / 1000 < t.repeat_ms then
+      if
+        prev
+        and sp.us
+        and prev.us
+        and (sp.us - prev.us) / 1000 < t.repeat_ms
+        and not M.new_command(prev.step, sp.step, sh.steps or {})
+      then
         add(
           "repeat",
           sp,
