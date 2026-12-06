@@ -501,7 +501,7 @@ function M.summary(rr, t)
 end
 
 ---The JSON document of a run (no samples, no trace lines: what the next run compares and a reader needs).
----@param run { started: string, machine: table, real?: string[], interval_ms: integer, roots: Testing.Perf.RootRun[] }
+---@param run { started: string, machine: table, real?: string[], interval_ms: integer, roots: Testing.Perf.RootRun[], lib?: table }
 ---@param t? table
 ---@return table
 function M.document(run, t)
@@ -558,6 +558,8 @@ function M.document(run, t)
     interval_ms = run.interval_ms,
     thresholds = vim.tbl_extend("force", M.THRESHOLDS, t or {}),
     repos = repos,
+    -- `--all`: the sites of lib.nvim, reached by the runs of its consumers (`testing.perf.scan.lib_coverage`)
+    lib = run.lib,
   }
 end
 
@@ -835,6 +837,59 @@ function M.markdown(doc, base)
         for _, m in ipairs(r.catalog.marked) do
           add(("- %s: %s"):format(m.id, m.perf))
         end
+      end
+    end
+  end
+  local lib = doc.lib
+  if lib then
+    add()
+    add("## lib.nvim")
+    add()
+    add(
+      ("Keine eigenen Sheets: eine Startstelle gilt als erreicht, wenn ein Lauf eines Konsumenten sie erreicht hat. Erreicht %d/%d, Konsumenten mit lib-Frames: %s."):format(
+        #lib.covered,
+        lib.sites,
+        #lib.consumers > 0 and cell(table.concat(lib.consumers, ", ")) or "keine"
+      )
+    )
+    if #lib.covered > 0 then
+      add()
+      add("| Startstelle | Aufruf | Konsumenten |")
+      add("|---|---|---|")
+      for _, site in ipairs(lib.covered) do
+        add(
+          ("| `%s:%d` | %s | %s |"):format(
+            cell(site.file),
+            site.line,
+            cell(site.what),
+            cell(table.concat(site.consumers or {}, ", "))
+          )
+        )
+      end
+    end
+    if #lib.missing > 0 then
+      add()
+      add(("Nicht erreichte Startstellen (%d, Lücke):"):format(#lib.missing))
+      add()
+      for i, site in ipairs(lib.missing) do
+        if i > 40 then
+          add(("- … und %d weitere (JSON)"):format(#lib.missing - 40))
+          break
+        end
+        add(("- `%s:%d` %s"):format(site.file, site.line, site.what))
+      end
+    end
+    local conditional = lib.conditional or {}
+    if #conditional > 0 then
+      add()
+      add(("Bedingte Startstellen, nicht erreicht (%d, nicht gezählt):"):format(#conditional))
+      add()
+      for i, site in ipairs(conditional) do
+        if i > 40 then
+          add(("- … und %d weitere (JSON)"):format(#conditional - 40))
+          break
+        end
+        add(("- `%s:%d` %s: %s"):format(site.file, site.line, site.what, site.conditional))
       end
     end
   end

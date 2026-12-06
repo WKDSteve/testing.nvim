@@ -1264,4 +1264,60 @@ function M.coverage(sites, spawns, root, ci, reaches)
   }
 end
 
+---The coverage of a library that has no sheets of its own (lib.nvim), summed up over the runs of its consumers
+---(`testing perf --all`): a site of the library counts as reached when a start of any consumer had a frame on it.
+---The consumers may run another checkout of the library (`.deps/lib.nvim`, a sibling): a frame there counts for the
+---library's file when the content is the same (`copy_relative`).
+---@param lib_root string
+---@param roots { repo: string, sheets: { spawns: Testing.Perf.Spawn[], reaches?: { stack: string[] }[] }[] }[]
+---@param ci? boolean case-insensitive paths (Windows)
+---@param sites? Testing.Perf.Site[] the library's sites (default: scanned from `lib_root`)
+---@return { root: string, sites: integer, covered: table[], missing: Testing.Perf.Site[], conditional?: Testing.Perf.Site[], ratio: number|nil, consumers: string[] }
+function M.lib_coverage(lib_root, roots, ci, sites)
+  lib_root = vim.fs.normalize(lib_root):gsub("/+$", "")
+  sites = sites or M.sites(lib_root, M.spawning_modules(lib_root))
+  local by_site, consumers = {}, {}
+  for _, rr in ipairs(roots) do
+    local spawns, reaches = {}, {}
+    for _, sh in ipairs(rr.sheets or {}) do
+      vim.list_extend(spawns, sh.spawns or {})
+      vim.list_extend(reaches, sh.reaches or {})
+    end
+    if #spawns > 0 or #reaches > 0 then
+      local cov = M.coverage(sites, spawns, lib_root, ci, reaches)
+      for _, site in ipairs(cov.covered) do
+        local key = ("%s:%d"):format(site.file, site.line)
+        by_site[key] = by_site[key] or {}
+        by_site[key][rr.repo] = true
+        consumers[rr.repo] = true
+      end
+    end
+  end
+  local covered, missing, conditional = {}, {}, {}
+  for _, site in ipairs(sites) do
+    local who = by_site[("%s:%d"):format(site.file, site.line)]
+    if who then
+      local names = vim.tbl_keys(who)
+      table.sort(names)
+      covered[#covered + 1] = vim.tbl_extend("force", site, { consumers = names })
+    elseif site.conditional then
+      conditional[#conditional + 1] = site
+    else
+      missing[#missing + 1] = site
+    end
+  end
+  local names = vim.tbl_keys(consumers)
+  table.sort(names)
+  local counted = #covered + #missing
+  return {
+    root = lib_root,
+    sites = counted,
+    covered = covered,
+    missing = missing,
+    conditional = #conditional > 0 and conditional or nil,
+    ratio = counted > 0 and (#covered / counted) or nil,
+    consumers = names,
+  }
+end
+
 return M

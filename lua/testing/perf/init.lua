@@ -224,6 +224,29 @@ function M.main(argv, sv)
     sv.err("testing perf: no root could run")
     return 2
   end
+  -- `--all`: lib.nvim has no sheets of its own; its sites count as reached by the runs of its consumers
+  local lib
+  if o.all then
+    local lib_root = sv.lib_root
+    if not lib_root then
+      local sibling = vim.fs.normalize(o.all):gsub("/+$", "") .. "/lib.nvim"
+      if (vim.uv or vim.loop).fs_stat(sibling .. "/lua/lib") then
+        lib_root = sibling
+      else
+        local found = require("testing.deps").resolve("lib.nvim", roots[1])
+        lib_root = found and found.dir or nil
+      end
+    end
+    if lib_root then
+      lib = require("testing.perf.scan").lib_coverage(
+        lib_root,
+        vim.tbl_filter(function(rr)
+          return not rr.refused
+        end, results),
+        require("testing.platform").is_windows()
+      )
+    end
+  end
   local report = require("testing.perf.report")
   local doc = report.document({
     started = os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]],
@@ -231,6 +254,7 @@ function M.main(argv, sv)
     real = o.real,
     interval_ms = o.interval_ms or require("testing.perf.tree").DEFAULT_INTERVAL_MS,
     roots = results,
+    lib = lib,
   })
   local sheets = 0
   for _, rr in ipairs(results) do

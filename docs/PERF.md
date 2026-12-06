@@ -190,6 +190,18 @@ Its starts are counted apart: no `freeze` and no `burst` (a `repeat`, a large or
 are still findings), not in "Starts" and "blockiert ms" of the repository, but in the summary (`cli_starts`,
 `cli_ms`: how many and how long they ran) and as a line under the overview; their programs are named `<program> (cli)`.
 
+## lib.nvim: reached by its consumers (`--all`)
+
+lib.nvim has no feature sheets of its own: its process helpers run when a consumer's feature calls them. A start's
+stack keeps the frames inside lib.nvim (its `site` is the first frame outside it), so `testing perf --all <dir>` sums
+them up: a start site of lib.nvim (the same scan as `testing perf scan <lib.nvim>`) counts as reached when a start of
+any consumer had a frame on it. A consumer that runs another checkout of lib.nvim (`.deps/lib.nvim`) counts for it
+when the file has the same content. The library is `<dir>/lib.nvim`, else the one `testing.deps` resolves.
+
+The report has a section "lib.nvim": reached of static sites, per reached site the consumers that reached it, the
+unreached sites as gaps and the conditional ones apart (not counted); the JSON document has it as `lib`. A run of
+single repositories has no such section, and a site in lib.nvim is never a gap of a consumer.
+
 ## Comparing runs
 
 ```
