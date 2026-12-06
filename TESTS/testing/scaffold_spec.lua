@@ -1,5 +1,8 @@
 -- TESTS/testing/scaffold_spec.lua -- `testing init`: the generated files, their invariants (NEW-39/40/45/49),
 -- no overwrite, force, hostile names (SEC-42/46) and a real run of what was generated.
+-- @timeout file=600000
+-- (about 35 s alone; a check in WSL2 beside one on Windows took it over the project's 300 s on 2026-11-22: the
+-- limit is a net against a hang, so this file gets the room a loaded machine needs)
 ---@diagnostic disable: param-type-mismatch, need-check-nil
 
 return function(H)
