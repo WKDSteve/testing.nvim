@@ -529,11 +529,14 @@ end
 ---@param depth integer
 ---@return table
 local function describe_node(file, parent, index, titles, depth)
-  local chain = {}
+  local chain, keyed = {}, {}
   for i = 1, depth do
     chain[i] = titles[i]
+    -- a title may hold `::` itself: escaped, `{ "a::b" }` and `{ "a", "b" }` are two groups, not one (an ordinary
+    -- title keeps its plain form, so the ids of the tree stay what they were)
+    keyed[i] = (tostring(titles[i]):gsub("[\\:]", "\\%0"))
   end
-  local key = file .. "::" .. table.concat(chain, "::")
+  local key = file .. "::" .. table.concat(keyed, "::")
   local node = index[key]
   if not node then
     node = {

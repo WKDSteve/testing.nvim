@@ -89,6 +89,21 @@ return function(H)
     end,
   })
 
+  -- a title with `::` in it -------------------------------------------------------
+  local colons = nodes.build({
+    root = ROOT,
+    cases = {
+      case("TESTS/c_spec.lua", { "a::b" }, "one", "pass", { line = 2 }),
+      case("TESTS/c_spec.lua", { "a", "b" }, "two", "fail", { line = 6 }),
+    },
+  })
+  local cfile = child(child(colons, "TESTS"), "c_spec.lua")
+  eq(labels(cfile), { "a::b", "a" }, "a describe titled a::b is not the chain a > b")
+  eq(labels(child(cfile, "a::b")), { "one" }, "it holds its own case")
+  eq(labels(child(child(cfile, "a"), "b")), { "two" }, "and the chain holds the other")
+  eq(child(cfile, "a::b").status, nil, "a describe has no status of its own")
+  ok(child(cfile, "a::b").id ~= child(child(cfile, "a"), "b").id, "the two groups have two ids")
+
   -- the shape ---------------------------------------------------------------------
   eq({ root.id, root.kind, root.label }, { "tests:root", "root", "Tests" }, "the root")
   eq(labels(root), { "TESTS" }, "one spec folder below the root")
