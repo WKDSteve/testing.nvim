@@ -64,7 +64,7 @@ listed id then gets a
 child that runs only that id. The describe blocks and hooks run again in each child, so a case sees
 exactly what the top of its file gives it, never what an earlier case left behind. The results are
 merged in listing order (= source order) whatever `--jobs` says, so the IR is the same for every
-`jobs`. Honesty rules:
+`jobs`. Rules:
 
 * an id that was listed but that its child did not report is an `error` case (the describe blocks
   differ between runs?);

@@ -191,7 +191,7 @@ From the editor the refusal is a question: `:Testing <cmd>` and `:Testing ci` as
 store it on yes (the store of the editor's `stdpath("state")`, which the child reads too) and run again
 ([BINDINGS.md](BINDINGS.md#user-commands)). A headless nvim is never asked.
 
-Limits, honestly: the hash covers `.testing.lua`, not the specs or the minimal init (a changed spec of a
+Limits: the hash covers `.testing.lua`, not the specs or the minimal init (a changed spec of a
 trusted project runs); `--config <file>` is gated by the root, its own content is not hashed. The gate stops
 **accidents** (testing a cloned foreign repository by mistake), not an attacker who can write to your state
 directory or your environment; foreign code belongs in a container or a VM.

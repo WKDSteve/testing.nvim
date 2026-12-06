@@ -57,7 +57,7 @@ extra `--rtp` directories; **not** `--jobs`, `--shard`, `--watch`). A `require` 
 the key as an **absence** (the right reading for `pcall(require, "optional")`), and then the whole spec root joins the
 key, because the missing module may be a helper the spec puts on `package.path` itself.
 
-Honesty rules of a cached run: it is off unless asked for (`--cached`, `--cache-refresh`, or `cache.enabled`, which
+Rules of a cached run: it is off unless asked for (`--cached`, `--cache-refresh`, or `cache.enabled`, which
 is ignored in CI); `--no-cache` always wins; a case selection (`--filter`, `--tags`, `--exclude-tags`, `--lf`) or
 `--strict` with discovery findings turns it off for that run, with a note; `--list` ignores it; a file with a
 discovery finding is never taken from the cache; nothing is stored after a stopped run. The terminal marks a
@@ -591,7 +591,7 @@ sentinel only when **all** files are proven.
 - *Trust*: a **local** stamp counts only on a developer machine, a **CI** stamp only in CI, and in CI only a stamp
   that CI itself wrote on a trusted ref: the event must not be a pull request (`push`, `schedule`, `workflow_dispatch`)
   and the ref must be one of `refs/heads/main`, `refs/heads/master` (or the comma list in
-  `TESTING_STAMP_TRUSTED_REFS`). The origin is what the writer said of itself, so on its own it is an honest-writer
+  `TESTING_STAMP_TRUSTED_REFS`). The origin is what the writer said of itself, so on its own it is a trust-the-writer
   rule, not authentication. Therefore, **in CI a stamp is never green without a checked HMAC**: without
   `TESTING_STAMP_SECRET` the answer is `untrusted`, unless `--allow-unsigned` is passed explicitly (then authenticity
   rests on where the file came from, and the answer says so).

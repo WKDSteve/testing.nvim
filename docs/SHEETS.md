@@ -254,7 +254,7 @@ about features. What uses it: the section "Features" of the report (below), `tes
 
 A feature that fetches something (a page behind a link) does not open a connection in a sheet. The child's guard stays
 strict; the network is a stub in a `lua` step: `package.loaded["lib.nvim.net.curl"] = { fetch_raw = function(url, request,
-cb) ... end }`, answering through `vim.schedule` (asynchronous like the original, so the `wait` of the sheet is honest) and
+cb) ... end }`, answering through `vim.schedule` (asynchronous like the original, so the `wait` of the sheet is real) and
 writing each request to `_G.requests` for an `expect`. The answers are data in `TESTS/sheets/fixtures/http/<name>.lua`
 (`{ status, status_text, headers, body }`), the hosts are `example.test` (a reserved name that never reaches the real
 network), and nothing recorded with credentials goes into the repository. Why no local server: it would need a process

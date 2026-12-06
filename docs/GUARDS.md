@@ -4,7 +4,7 @@
 case did to the outside world. It can be installed in ANY Neovim: the child editor of an isolated
 run installs it at boot, the in-process driver installs it in the runner's own editor.
 
-> **Honest limit: guards are nets, not a sandbox.** They are monkeypatches of Lua functions. Lua
+> **Limit: guards are nets, not a sandbox.** They are monkeypatches of Lua functions. Lua
 > code can bypass every one of them (a reference saved before the install, `rawset`, a C module,
 > another process). Vimscript (`:call input()`, `:!cmd`, `system()` called from a `:call`) does not
 > go through the Lua wrappers. The guards stop accidents and name them precisely; they do not stop

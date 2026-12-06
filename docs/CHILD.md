@@ -279,7 +279,7 @@ value snapshots (`a.snapshot`) yet.
   the baseline working directory; the captures are cleared. It **returns what is still different** as
   readable sentences: `autocmd BufEnter in group MyGroup (pattern *)`, `global keymap n <F9>`,
   `vim.g.leaked_global`, `1 active timer handle(s)`. An empty list = clean. Autocmds, mappings,
-  globals and `package.loaded` are *not* undone (an honest reset cannot); a non-empty list means
+  globals and `package.loaded` are *not* undone (a reset cannot); a non-empty list means
   `restart()`. The editor's own lazily created `nvim.*` groups are ignored.
 * `restart()`: kills the tree and starts a new process with the same options; the handle is the same
   (`pid`, `sandbox`, `dirs` change). `restart({ quit = true, keep_sandbox = true, args = { ... } })` ends the
@@ -416,7 +416,7 @@ A member that crashes or exceeds its hard limit dies alone: the other members an
 are untouched, the file is one `crash` / `timeout` case with a trace artifact (the RPC calls of the
 member included).
 
-What it does not do, and why that is the honest limit:
+What it does not do, and why that is the limit:
 
 * **`script` files and `isolated = "case"` never use a member**: a script ends its own process, and a
   child per case is the point of `case`.
@@ -474,7 +474,7 @@ fake:close()
   line break in an argument breaks the record on every system.
 * The guard (`process_net`) must allow the program names: list them in `allow_exec` or tag the case `@spawn`.
 
-## Limits (honest)
+## Limits
 
 * `settle` is a heuristic (above). `screen()` attributes are not highlight groups.
 * The capture of `vim.notify` and the prompts is a monkeypatch: not a sandbox. The guard is a safety

@@ -75,7 +75,7 @@ runs those files; the cache still makes the rest cheap.
 testing run . --changed --cached --order priority --reporter agent
 ```
 
-Only the fast path, and an honest one: the specs the working tree can reach, from the cache where keys allow. That is a
+Only the fast path, and it says so: the specs the working tree can reach, from the cache where keys allow. That is a
 **partial run**: exit 0 means "nothing failed among those", there is no sentinel, and when nothing is affected testing
 says so ("nothing ran. This is not a green run").
 

@@ -198,7 +198,7 @@ own state stays one coherent object. The rule is **never greener than the projec
 * Any other error propagates and ends the file as `error` (a helper's own bug is loud, not a failed
   check).
 
-Limits, honestly: a helper that calls other assertions and fails in the middle stops there; a harness
+Limits: a helper that calls other assertions and fails in the middle stops there; a harness
 that reports its failures only in a way no convention knows (not by raise, not in a field named like
 a failure, not in a printed line) is not seen; and a harness that counts passes under another name
 makes a green file "a case without assertions" (loud, never green). New conventions are data: see

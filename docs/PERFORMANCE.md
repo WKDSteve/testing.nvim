@@ -231,7 +231,7 @@ costs nothing where no module declares it. On a copy of lib.nvim with the declar
 (one comment line): `--changed --list` after a change of `lua/lib/lua/numeral/roman.lua` still selects **62 of 87**, before
 and after. Switching every computed-`require` module of lib.nvim off in an experiment (`lib`, `lib.health`,
 `lib.nvim.require`, `lib.strategies.*`, ...) also leaves 62: the dynamic modules are not what holds the selection.
-What holds it are the four reasons above, none of which a wrapper declaration touches. The honest result: the lever is
+What holds it are the four reasons above, none of which a wrapper declaration touches. The result: the lever is
 in, the budget for a module change is not closer. `scripts/bench-incremental.sh` on that copy (`lua/lib/lua/numeral/roman.lua`, `--changed --cached`, 3 runs, whole suite
 of the 62 files, the machine busy with other work during the run): 92.9 - 94.1 s, median 93.9 s (exit 1: the lib.nvim
 specs that fail on this machine), against 67.5 - 83.0 s measured before on a quiet machine: the same 62 files, so the

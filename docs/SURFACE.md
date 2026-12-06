@@ -299,7 +299,7 @@ asks less and holds more: what the specs exercise today must stay exercised.
 
 Pilot: fileops.nvim (`surface.baseline.json`, the "Surface baseline gate" step of its `ci.yml`).
 
-## Honest limits
+## Limits
 
 * **Aliases.** A handler is counted when the *wrapper* runs. A keymap that holds its own reference to a
   function (`rhs = M.open`) does not count as a call of `api:myplugin.open`; a command that calls
