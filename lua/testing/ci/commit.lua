@@ -1913,7 +1913,7 @@ function M.main_wsl(argv, args, sv)
   -- queue is for the slow runs that make each other flaky). The Windows side writes the metrics line.
   out(("ci commit: in WSL2 (mirror ~/%s)"):format(require("testing.ci.wsl").MIRROR))
   local started = vim.uv.hrtime()
-  local doc, problem = require("testing.ci.wsl").run(root, inner, dirs)
+  local doc, problem, lock_ms = require("testing.ci.wsl").run(root, inner, dirs)
   if not doc then
     err("testing ci commit --wsl: " .. tostring(problem))
     return M.EXIT_INFRA
@@ -1934,6 +1934,8 @@ function M.main_wsl(argv, args, sv)
         sha = r.sha,
         os = "wsl",
         duration_s = (vim.uv.hrtime() - started) / 1e9 / math.max(1, #commits),
+        -- the wait for the mirror lock in WSL (part of the duration): no turn in the queue, so `wait_ms` stays empty
+        lock_wait_s = lock_ms and lock_ms / 1000 / math.max(1, #commits) or nil,
         verdict = r.verdict,
         profile = type(r.profile) == "string" and r.profile or nil,
       })

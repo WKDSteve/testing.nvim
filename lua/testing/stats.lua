@@ -8,7 +8,8 @@
 --- ```
 ---
 --- Per kind of run (`suite`, `suite-partial`, `ci`, `ci-commit`, `ci-commit-quick`, `land`): how many, the machine
---- minutes in all, the median duration, the wait in the queue, the verdicts; per day the runs and machine minutes; per
+--- minutes in all, the median duration, the wait in the queue (and, for the checks in WSL, the wait for the lock of
+--- their mirror), the verdicts; per day the runs and machine minutes; per
 --- repository the same; for the suites the share of spec files that came from the cache; for `land` the median time
 --- until landed. With `--repos-root` also the pushes: each repository's reflog of `refs/remotes/origin/main` has an
 --- "update by push" entry per push (a `testing ci land` too), so runs per push need no record of their own. `--json` prints the document `testing-stats/1` (what the history page of testing-desktop reads). It
@@ -68,10 +69,24 @@ function M.aggregate(entries, opts)
       local metrics = require("testing.metrics")
       local d = metrics.seconds_of(e, "duration")
       local w = metrics.seconds_of(e, "wait")
+      local lw = metrics.seconds_of(e, "lock_wait")
       local k = kinds[e.kind]
       if not k then
-        k = { runs = 0, seconds = 0, durations = {}, wait = 0, waited = 0, verdicts = {} }
+        k = {
+          runs = 0,
+          seconds = 0,
+          durations = {},
+          wait = 0,
+          waited = 0,
+          lock_wait = 0,
+          lock_waited = 0,
+          verdicts = {},
+        }
         kinds[e.kind] = k
+      end
+      if lw > 0 then
+        k.lock_wait = k.lock_wait + lw
+        k.lock_waited = k.lock_waited + 1
       end
       k.runs = k.runs + 1
       k.seconds = k.seconds + d
@@ -122,6 +137,9 @@ function M.aggregate(entries, opts)
       median_s = round1(median(k.durations) or 0),
       wait_minutes = round1(k.wait / 60),
       waited = k.waited,
+      -- the wait of the checks in WSL for the lock of their mirror (`lock_wait_ms`; no queue there)
+      lock_wait_minutes = round1(k.lock_wait / 60),
+      lock_waited = k.lock_waited,
       verdicts = k.verdicts,
     }
   end
@@ -444,6 +462,18 @@ function M.lines(doc)
         table.concat(v, ", ")
       )
     )
+  end
+  for _, name in ipairs(sorted_keys(doc.kinds)) do
+    local k = doc.kinds[name]
+    if (k.lock_waited or 0) > 0 then
+      add(
+        ("%s: %.1f min waited for the WSL mirror lock in %d run(s) (no queue in WSL; part of the minutes)"):format(
+          name,
+          k.lock_wait_minutes,
+          k.lock_waited
+        )
+      )
+    end
   end
   if doc.cache.selected > 0 then
     add("")

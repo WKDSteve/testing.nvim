@@ -70,6 +70,15 @@ function M.forward_waiting(text, out)
   return rest
 end
 
+---How long the run waited for the mirror lock, from its stderr (`M.lock_lines` says it once the lock is taken), in
+---milliseconds; nil when it did not say (no flock in WSL, or the run ended before).
+---@param stderr string
+---@return integer|nil
+function M.lock_wait_ms(stderr)
+  local ms = tostring(stderr or ""):match("testing: wsl: lock waited (%d+) ms")
+  return ms and tonumber(ms) or nil
+end
+
 ---Replaced by a spec: git in a Windows checkout; its trimmed stdout, nil when it failed.
 ---@param dir string
 ---@param args string[]
@@ -198,11 +207,14 @@ function M.lock_lines()
       .. ' s), held by: ${h:-?} ($w other check(s) waiting)" >&2',
     "}",
     "if command -v flock >/dev/null 2>&1; then",
+    -- how long the check waits for the lock: the Windows side writes it into the metrics line (`lock_wait_ms`)
+    "  testing_wsl_t0=$(date +%s%3N)",
     '  exec 9>"$M/.lock"',
     "  trap 'rm -f \"$M/.wait.$$\"' EXIT",
     '  : > "$M/.wait.$$"',
     "  until flock -w " .. M.LOCK_WAIT_S .. " 9; do testing_wsl_holder; done",
     '  rm -f "$M/.wait.$$"',
+    '  echo "testing: wsl: lock waited $(( $(date +%s%3N) - testing_wsl_t0 )) ms" >&2',
     -- the note of a check killed while it waited: its pid may be the holder's one day, which would then be counted
     -- instead of named
     '  for f in "$M"/.wait.*; do [ -e "$f" ] && [ ! -d "/proc/${f##*.}" ] && rm -f "$f"; done',
@@ -495,7 +507,7 @@ function M.run(root, argv, deps)
         err ~= "" and (": " .. vim.trim(err):sub(-600)) or ""
       )
   end
-  return doc
+  return doc, nil, M.lock_wait_ms(err)
 end
 
 return M

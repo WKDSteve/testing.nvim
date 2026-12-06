@@ -150,6 +150,45 @@ return function(H)
   eq(doc.kinds["ci-commit"].runs, 2, "stats: per kind")
   eq(doc.kinds["ci-commit"].median_s, 660, "stats: the median of a kind")
   eq(doc.kinds["ci-commit"].wait_minutes, 2, "stats: the wait")
+  -- a check in WSL takes no turn in the queue: its wait for the mirror lock is a field of its own
+  local ldoc = stats.aggregate({
+    {
+      ts = "2026-11-22T10:00:00Z",
+      kind = "ci-commit-quick",
+      repo = "a",
+      os = "wsl",
+      duration_ms = 400000,
+      lock_wait_ms = 360000,
+      verdict = "clean",
+    },
+    {
+      ts = "2026-11-22T11:00:00Z",
+      kind = "ci-commit-quick",
+      repo = "a",
+      os = "wsl",
+      duration_ms = 40000,
+    },
+  })
+  local lk = ldoc.kinds["ci-commit-quick"]
+  eq(
+    { lk.wait_minutes, lk.lock_wait_minutes, lk.lock_waited },
+    { 0, 6, 1 },
+    "stats: the lock wait apart"
+  )
+  H.has(
+    table.concat(stats.lines(ldoc), "\n"),
+    "ci-commit-quick: 6.0 min waited for the WSL mirror lock in 1 run(s)",
+    "stats: the text names it"
+  )
+  ok(
+    not table.concat(stats.lines(doc), "\n"):find("mirror lock", 1, true),
+    "stats: and says nothing without it"
+  )
+  local lm = { path = vim.fn.tempname() .. "-lock.jsonl", host = "h" }
+  metrics.record(lm, { kind = "ci-commit-quick", repo = "a", duration_s = 4, lock_wait_s = 1.5 })
+  local lrec = metrics.read(lm.path)[1] or {}
+  eq({ lrec.lock_wait_ms, lrec.lock_wait_s }, { 1500, nil }, "record: the lock wait in whole ms")
+  os.remove(lm.path)
   eq(doc.kinds["ci-commit"].verdicts, { clean = 1, regression = 1 }, "stats: the verdicts")
   eq(doc.cache.hit_rate, 40, "stats: the cache share of the suites")
   eq(doc.days["2026-11-09"], { runs = 3, minutes = 18 }, "stats: per day")

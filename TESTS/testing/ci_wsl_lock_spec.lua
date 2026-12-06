@@ -288,6 +288,12 @@ return function(H)
     ok(res.code == 0, "holder: the run goes on once the lock is free")
     local res2 = ok_second and second:wait(10000) or {}
     ok(res2.code == 0, "holder: and so does the second one")
+    -- and says how long it waited (the metrics line takes it: `lock_wait_ms`)
+    local waited = wsl.lock_wait_ms(table.concat(err))
+    ok(
+      waited ~= nil and waited >= 1000,
+      "holder: the run says how long it waited for the lock: " .. tostring(waited)
+    )
   end
 
   for _, pid in ipairs(leftovers) do

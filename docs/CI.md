@@ -757,6 +757,10 @@ no environment value, no path. `testing stats` sums them up (docs/CLI.md); `--js
 - Which repository: the directory name of the checkout; a run in a linked worktree (`git worktree add ../repo-topic`)
   counts for its main checkout (`metrics.repo_name` reads the worktree's `.git` file), not under the folder's name.
   Lines written before 2026-11-11 carry the worktree's folder name.
+- The wait: `wait_ms` is the wait for a turn in the machine's queue. A check in WSL (`ci commit --wsl`, `--quick`)
+  takes no turn; it waits for the lock of its mirror (`flock` on `~/.cache/testing-wsl/.lock`) instead, and that wait
+  is `lock_wait_ms` (part of `duration_ms`; lines before 2026-12-07 do not carry it, so a wait of 0 there is not
+  measured). `testing stats` names it per kind ("min waited for the WSL mirror lock").
 - Who writes: only the command-line entry (`scripts/testing.lua`); a spec or an editor that calls `cli.main` writes
   nothing. A run counts once: `ci commit` records each commit that ran (not a kept result), and its runs at the commit
   and the base (children carrying the queue's token) write no line of their own; `testing ci` records one `ci` line,

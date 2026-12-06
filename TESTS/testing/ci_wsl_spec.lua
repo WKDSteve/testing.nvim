@@ -530,7 +530,8 @@ return function(H)
       },
     }))
     f:close()
-    return 0, "", ""
+    -- the lock lines say how long the run waited for the mirror's lock
+    return 0, "", "testing: wsl: lock waited 4200 ms\n"
   end
   local doc = wsl.run("E:/repos/x.nvim", { "HEAD" }, { ["lib.nvim"] = "E:/repos/lib.nvim" })
   eq(doc and doc.exit, 0, "run: the document came back")
@@ -620,6 +621,13 @@ return function(H)
   local entries = require("testing.metrics").read(mfile.path)
   eq(entries[1] and entries[1].os, "wsl", "ci commit --wsl: the metrics line says wsl")
   eq(entries[1] and entries[1].kind, "ci-commit", "ci commit --wsl: ... of kind ci-commit")
+  eq(
+    { entries[1] and entries[1].lock_wait_ms, entries[1] and entries[1].wait_ms },
+    { 4200, nil },
+    "ci commit --wsl: the wait for the mirror lock is in the line (no wait in a queue)"
+  )
+  eq(wsl.lock_wait_ms("x\ntesting: wsl: lock waited 0 ms\n"), 0, "lock_wait_ms: no wait")
+  eq(wsl.lock_wait_ms("exit 1"), nil, "lock_wait_ms: a run that did not say")
   eq(
     commit.main({ "--since=1.day.ago", "--repos-root=" .. tmp, "--wsl" }, {
       out = function() end,

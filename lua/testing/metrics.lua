@@ -6,8 +6,12 @@
 --- The numbers behind the CI cadence (docs/CI.md, "Metrics"): does a cheaper cadence really mean fewer and shorter runs?
 --- Every heavy run of the command line appends one JSON line to `metrics.jsonl`:
 ---
----   { v = 1, ts, kind, repo, sha?, host, os, duration_ms, wait_ms?, verdict, profile?,
+---   { v = 1, ts, kind, repo, sha?, host, os, duration_ms, wait_ms?, lock_wait_ms?, verdict, profile?,
 ---     files? = { selected, cached, ran }, steps? = { [name] = ms }, note? }
+---
+--- `wait_ms` is the wait for a turn in the machine's queue (`testing.queue`). A check in WSL (`--wsl`) takes no turn;
+--- it waits for the lock of its mirror (`flock` on `~/.cache/testing-wsl/.lock`) instead: `lock_wait_ms`, part of
+--- its `duration_ms`.
 ---
 --- Whole milliseconds (the callers hand seconds to `record`); lines written before 2026-11-09 evening carry `duration_s`
 --- and `wait_s` instead, `seconds_of` reads both.
@@ -175,6 +179,7 @@ function M.record(m, entry)
     -- the callers give seconds; the line keeps whole milliseconds
     line.duration_ms, line.duration_s = M.ms(line.duration_s), nil
     line.wait_ms, line.wait_s = M.ms(line.wait_s), nil
+    line.lock_wait_ms, line.lock_wait_s = M.ms(line.lock_wait_s), nil
     if type(line.steps) == "table" then
       local steps = {}
       for name, s in pairs(line.steps) do
