@@ -2,7 +2,7 @@
 -- assertion (files the run touched set anew, the others kept, `diagnostics = false` sets nothing), and
 -- `testing.health.last_run(plugin)`: the stored result reported into a health section (none, red, green, stale,
 -- unknown plugin), found by directory or by name on the runtimepath.
----@diagnostic disable: duplicate-set-field, missing-fields
+---@diagnostic disable: duplicate-set-field, missing-fields, need-check-nil, assign-type-mismatch
 
 -- The clock only stamps the recorded run and words its age; no assertion depends on the time of day.
 -- @cache-allow time

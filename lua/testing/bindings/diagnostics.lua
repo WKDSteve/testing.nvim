@@ -29,9 +29,9 @@ end
 
 ---The diagnostics per file of a verdict.
 ---@param verdict Testing.Child.Verdict
----@return table<string, vim.Diagnostic[]> by_file Absolute file -> diagnostics (an empty list clears it).
+---@return table<string, table[]> by_file Absolute file -> diagnostics (an empty list clears it).
 function M.collect(verdict)
-  ---@type table<string, vim.Diagnostic[]>
+  ---@type table<string, table[]>
   local by_file = {}
   for _, file in ipairs(verdict.files or {}) do
     by_file[norm(file)] = by_file[norm(file)] or {}
