@@ -175,6 +175,14 @@ appended when the tree is no longer the one the result was for. It reads the cac
 except one asynchronous refresh (`editor.refresh(root)`) the first time a project is asked about; a run refreshes it
 when it ends. Example (lualine): `{ function() return require("testing.ci.editor").statusline() end }`.
 
+`require("testing.statusline").statusline()` is the same for the last test run of the project: `test: ✓ 42` (42
+cases, none red), `test: ✗ 3` (3 red cases), `stale` appended when a spec file changed since its result, `watch` when
+`:Testing watch` is on, and `…` in front while a watch run goes. "" without a result and without a watch. It reads
+the result every run writes (`testing.state`, from the editor or a terminal) and blocks on nothing large: every 5
+seconds (`statusline.REFRESH_AFTER`) one `stat` of `last.json`, the file read only when it changed, and one `stat`
+per spec file for `stale`. It never loads the watch module. Example (ui.nvim module):
+`testing_run = function() return package.loaded["testing"] and require("testing.statusline").statusline() or "" end`.
+
 ## Autocommands
 
 None.

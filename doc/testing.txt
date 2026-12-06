@@ -237,9 +237,22 @@ docs/BINDINGS.md.
 ==============================================================================
 6. Keymaps and autocommands                                      *testing-bindings*
 
-The plugin binds no key and registers no autocommand by default. Its one keymap
-action, `hover` (`:Testing hover`), has no default key; `keymaps = { hover = "<lhs>" }`
-binds it. Every action can be moved or dropped through the `keymaps` option.
+The plugin binds no key and registers no autocommand by default. Its keymap
+actions `run`, `nearest`, `file`, `last`, `failed`, `watch`, `debug` and `hover`
+are the |:Testing| subcommands of the same name and have no default key;
+`keymaps = { nearest = "<lhs>" }` binds one. Every action can be moved or
+dropped through the `keymaps` option.
+
+                                                        *testing-statusline*
+require("testing.statusline").statusline([{root}])
+        The last test run of the project of the current buffer (or {root})
+        as statusline text: `test: ✓ 42` (cases, none red), `test: ✗ 3`
+        (red cases), `stale` when a spec file changed since its result,
+        `watch` when `:Testing watch` is on, `…` in front while a watch run
+        goes; "" without a result and without a watch. Reads a cache,
+        refreshed every 5 s (one stat of the stored result, the file read
+        only when it changed). The pipeline has its own component,
+        `require("testing.ci.editor").statusline()` (docs/CI.md).
 
 ==============================================================================
 7. Health check                                                    *testing-health*
