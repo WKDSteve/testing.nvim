@@ -34,7 +34,7 @@
 --- The adapter also hands the printed lines to the assertion policy (`testing.policy`): a file that
 --- asserts nothing and printed `skip ...` is a skip.
 ---
---- Limits, honestly: a helper that calls other assertions and fails in the middle stops there; a
+--- Limits: a helper that calls other assertions and fails in the middle stops there; a
 --- harness whose failures are neither `FAIL ...` errors nor collected anywhere the conventions know is
 --- not recognised and its errors end the file as `error` (loud, never green). New conventions are data:
 --- see `testing.dialect.harness_conventions`.

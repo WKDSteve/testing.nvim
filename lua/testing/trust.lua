@@ -25,7 +25,7 @@
 --- checked field by field and an invalid one is dropped. It holds the resolved root, the hash and the time it was
 --- added, nothing of the file's content; on POSIX it is written with mode 0600.
 ---
---- Honest limit (D.8): this stops accidents (testing a cloned foreign repository by mistake), not an attacker who
+--- Limit (D.8): this stops accidents (testing a cloned foreign repository by mistake), not an attacker who
 --- can write to the state directory or to the environment. Foreign code belongs in a container or a VM.
 
 local M = {}

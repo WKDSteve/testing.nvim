@@ -342,7 +342,7 @@ return function(H)
   eq(own.notes, { "a note of the guard layer" }, "the layer's notes come back in the report")
   eq(own.exit_code, 0, "green")
 
-  -- without a guard layer in the run: the honest note, no guards
+  -- without a guard layer in the run: the correct note, no guards
   local plain = inproc.run({ root = root, files = { a_file } })
   has(
     table.concat(plain.result.cases[1].notes, "\n"),

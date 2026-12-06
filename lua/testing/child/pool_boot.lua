@@ -24,7 +24,7 @@
 ---
 --- The answer of `finish` carries what could not be put back. A member is reused only when ALL of it is
 --- empty: anything else is a leak the reset could not undo, and the parent throws the member away and
---- starts a new one, naming the reason in a finding. This is the honest rule: a reset that cannot prove
+--- starts a new one, naming the reason in a finding. This is the correct rule: a reset that cannot prove
 --- it left nothing behind is not a reset (D.3.5).
 ---
 --- Limits (documented in docs/CHILD.md): state that lives in a C library or in a closure the snapshot

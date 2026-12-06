@@ -3,7 +3,7 @@
 ---@description
 --- A test that fails and then passes is not a test that passes: it is a test that cannot be trusted, and a
 --- run that turns it green hides exactly that (Bazel calls such a case FLAKY and does not let it pass either).
---- So this module repeats, and it keeps the verdict honest:
+--- So this module repeats, and it keeps the verdict accurate:
 ---
 ---   * only the files that have a red case run again, and only the cases that were red are looked at (the
 ---     rest of such a file ran again too, but what it did the first time stands);

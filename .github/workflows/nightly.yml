@@ -1,6 +1,6 @@
 name: Nightly
 
-# The two checks that keep the result cache honest (docs/CI-CACHE.md): a full run WITHOUT the cache, and a run that
+# The two checks that keep the result cache accurate (docs/CI-CACHE.md): a full run WITHOUT the cache, and a run that
 # re-executes every cache hit and compares it with the stored result (`--cache-audit all`: a difference is
 # `cache.stale_pass`, exit 1). Neither writes a cache: only the main-branch run of ci.yml does.
 

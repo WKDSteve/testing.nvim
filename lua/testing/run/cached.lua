@@ -13,7 +13,7 @@
 --- was not executed in this run and therefore never went through the guards or the effects ledger; the report
 --- says so (`M.summary_line`, `run.cache` of the IR).
 ---
---- Honesty rules (the verdict is never greener than a full run would be):
+--- Accuracy rules (the verdict is never greener than a full run would be):
 ---   * the cache is OFF unless asked for (`--cached`, `--cache-refresh`, or `cache.enabled` in `.testing.lua`,
 ---     which is ignored in CI); `--no-cache` always wins;
 ---   * a case selection (`--filter`, `--tags`, `--exclude-tags`, `--lf`) or `--list` turns it off with a note:

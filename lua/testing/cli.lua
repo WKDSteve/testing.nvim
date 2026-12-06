@@ -18,7 +18,7 @@
 --- `main` never raises: everything that can raise runs under `xpcall`, and a raise is exit code 3
 --- with a message on stderr (set `TESTING_DEBUG=1` for the traceback).
 ---
---- Honesty rule: an option that is parsed but not implemented is REFUSED with exit code 2 (see
+--- Accuracy rule: an option that is parsed but not implemented is REFUSED with exit code 2 (see
 --- `M.UNWIRED`, empty since M1 wired every option), never silently ignored; a run that dropped
 --- `--filter` would be a green verdict about something else. Whoever adds an option that has no
 --- behavior yet lists its canonical name there.

@@ -20,7 +20,7 @@
 --- cases; those never reach the ledger. `handle:suspended(fn)` runs a function (e.g. a harness
 --- helper that must call `git` inside a case) outside the guards.
 ---
---- HONEST LIMIT: these are safety nets for accidents, not a sandbox. Lua can bypass any monkeypatch
+--- LIMIT: these are safety nets for accidents, not a sandbox. Lua can bypass any monkeypatch
 --- (`rawget(_G, ...)`, `package.loaded` tricks, a saved reference to the original function, a C
 --- module); `:call input()` and Vimscript do not see the Lua wrappers. The real boundary is the
 --- process plus the operating system (container, VM). See docs/GUARDS.md.

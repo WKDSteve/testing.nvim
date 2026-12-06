@@ -14,7 +14,7 @@
 --- and the random generators are seeded (`math.randomseed(seed)`, `vim.fn.srand(seed)`) when a
 --- `seed` is configured or passed to `start`.
 ---
---- HONEST LIMITS: real timers stay real (`vim.defer_fn`, `uv.new_timer`, `vim.wait` use the
+--- LIMITS: real timers stay real (`vim.defer_fn`, `uv.new_timer`, `vim.wait` use the
 --- editor's loop, not these functions), so `advance` does not fire them; a loop that waits for the
 --- clock to move (`while uv.now() < deadline do end`) hangs under a frozen clock; the seeding of the
 --- generators is not undone by `stop()` (there is no way to read it back).

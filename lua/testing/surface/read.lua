@@ -23,7 +23,7 @@
 --- `{ verb?, route?, buffer?, nargs? }`, autocmd `{ events, group?, pattern?, buffer?, once? }`,
 --- config `{ type }`.
 ---
---- HONEST LIMITS: what a plugin creates through the raw API without a Lua callback (a command given as
+--- LIMITS: what a plugin creates through the raw API without a Lua callback (a command given as
 --- a string, a keymap with a string rhs) is invisible to the native scan (the lib registries still
 --- see it when it went through lib.nvim); keymaps and autocmds a plugin creates LATER (on `FileType`,
 --- on first use) exist only once something triggered them; a handler that is a wrapper function from

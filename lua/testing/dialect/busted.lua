@@ -26,7 +26,7 @@
 --- `pending(reason)` inside an `it` ends the body at once and the case as `skip` (never green); the
 --- plenary form `pending(name, fn)` outside a body registers a skipped case; `it(name)` without a
 --- function is the same. (plenary only printed "Pending" and carried on; busted aborts: the skip
---- here is the honest verdict.)
+--- here is the correct verdict.)
 ---
 --- Unsupported constructs raise a clear error when used: `spy`, `stub`, `mock`, `insulate`,
 --- `expose`, `finally`, `xdescribe`, `async`/`await`-style helpers, luassert extensions. Each is

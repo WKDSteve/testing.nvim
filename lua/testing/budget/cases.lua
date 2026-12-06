@@ -16,7 +16,7 @@
 ---   | child_kill         | `child.kill()`: ending an editor with its whole process tree              |
 ---   | child_spawn_warm   | one call into an editor that is already running (what a pooled file saves) |
 ---
---- HONEST LABELS. `cache_hash_500` hashes a fixture with the plain primitive (`vim.fn.sha256`); it does
+--- LABELS. `cache_hash_500` hashes a fixture with the plain primitive (`vim.fn.sha256`); it does
 --- NOT go through the cache module's stat pre-check, which exists to avoid exactly this work, so it is
 --- the cost of a cold, complete hash. `child_spawn_cold` cannot be OS-cold (the executable and the
 --- libraries are in the file cache after the first start); it is the cost of a start with a warm file

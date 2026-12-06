@@ -16,7 +16,7 @@
 ---            `return function(H)`, no harness `run`, but a top-level `os.exit(` / `cquit`: it is
 ---            run in its own child process and its exit code and `[FAIL]` lines are the verdict
 ---
---- Rules that keep the sniffer honest:
+--- Rules that keep the sniffer accurate:
 ---   * an explicit override always wins and is reported as such;
 ---   * nothing matches -> `unknown`, with the reason. The caller reports it; nobody guesses silently;
 ---   * conflicting evidence (busted and `return function(H)`, helpers of b and c at once) -> `unknown`; except a

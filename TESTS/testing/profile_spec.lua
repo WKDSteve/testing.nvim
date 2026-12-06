@@ -194,7 +194,7 @@ return function(H)
     eq(q.pool.utilisation, 0.775, "utilisation = busy / (jobs * run wall): (160+150) / (2*200)")
     eq(q.pool.approx, false, "exact when every file has the driver's wall time")
 
-    -- without per-file timings: honest about it
+    -- without per-file timings: accurate about it
     local r = profile.build(iso, {
       phases = { run = 400 },
       jobs = 2,

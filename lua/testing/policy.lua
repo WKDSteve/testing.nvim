@@ -3,7 +3,7 @@
 ---@description
 --- Problem P4 of the old runners: a case that asserts nothing proves nothing. `testing.core.result`
 --- finishes such a case as `fail` with one synthetic assertion of kind `no_assertions`. The fleet
---- shows two honest ways out of that verdict, and this module is where they live (pure functions, the
+--- shows two accurate ways out of that verdict, and this module is where they live (pure functions, the
 --- driver and the dialects call them; nothing here knows a dialect):
 ---
 ---   1. The SKIP convention. A spec that cannot run its checks here (git missing, an optional sibling
@@ -19,7 +19,7 @@
 ---      assertion it is a `skip`, with assertions before the line it stays `pass`; either way it is
 ---      counted as "not applicable here", does NOT keep the run from being green and is red under
 ---      `--strict` (a job that must run those checks says so). A failing or raising case keeps its
----      verdict. This is the honest form of `if not windows then return end` (rule NEW-43).
+---      verdict. This is the correct form of `if not windows then return end` (rule NEW-43).
 ---
 ---   3. The `assertions` policy of `.testing.lua`:
 ---        "error"  (default) a case without assertions is a failure (P4);

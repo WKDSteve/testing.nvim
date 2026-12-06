@@ -1489,7 +1489,7 @@ local function build_child(S, opts)
 
   ---Warm reset: buffers, windows, tabs, mode, command line, cwd back to the baseline; the
   ---captures are cleared. Returns what is still different (autocmds, global mappings, `vim.g` keys,
-  ---handles): empty = clean; otherwise `restart()` is the honest answer.
+  ---handles): empty = clean; otherwise `restart()` is the correct answer.
   ---@return string[] leaks
   function child.reset()
     sync()

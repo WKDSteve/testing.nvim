@@ -8,7 +8,7 @@
 --- tags and the assertions it collected. Output is NOT printed here: reporters render the IR
 --- (`testing.report`), the caller prints.
 ---
---- Honesty rules the driver enforces (guard rail L2):
+--- Accuracy rules the driver enforces (guard rail L2):
 ---   * a file that raises, does not load or does not return `function(H)` is an `error` case with the
 ---     spec path in the message, never a skipped file;
 ---   * a file the project's runner lists but that is missing on disk is an `error` case;

@@ -1,7 +1,7 @@
 -- TESTS/testing/na_case_spec.lua -- the n/a convention (testing.policy): a case that prints a line starting with `n/a`
 -- does not apply here (a platform, an optional tool). Without assertions it is a `skip` that does NOT keep the run from
 -- green; with assertions before the line it stays `pass`. Both are counted and shown with their reason, carried in the
--- IR as `case.na`, and red under `--strict`. The honest form of `if not windows then return end` (rule NEW-43).
+-- IR as `case.na`, and red under `--strict`. The correct form of `if not windows then return end` (rule NEW-43).
 
 ---@diagnostic disable: need-check-nil, inject-field, undefined-field, param-type-mismatch, missing-fields
 

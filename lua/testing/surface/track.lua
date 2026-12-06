@@ -32,7 +32,7 @@
 --- (so `binding:<leader>sa@nx` is the same entry the reader lists) with a raw fallback
 --- (`binding:<lhs>`, `command:<name>`, `autocmd:<group>:<event>`).
 ---
---- HONEST LIMITS. A handler reached through a saved reference to the original (an alias captured
+--- LIMITS. A handler reached through a saved reference to the original (an alias captured
 --- before the install) is counted when it is the wrapper, not when it is the original; keymaps with a
 --- string rhs and commands given as a string are not tracked; a buffer-local keymap that a plugin
 --- sets on `FileType` exists only when a spec opens such a buffer; nothing is attributed to the plugin

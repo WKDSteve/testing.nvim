@@ -388,7 +388,7 @@ end
 
 ---Bring the editor back to a plain state: no buffers, one window, one tab, normal mode, empty
 ---command line, the working directory of the baseline. Then name what is still different.
----Autocmds, mappings, globals and `package.loaded` are NOT undone (an honest reset cannot); they are
+---Autocmds, mappings, globals and `package.loaded` are NOT undone (a reset cannot); they are
 ---reported, and the caller restarts the child when the list is not empty.
 ---@return string[] leaks
 function M.reset()

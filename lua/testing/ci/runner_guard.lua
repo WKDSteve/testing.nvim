@@ -31,7 +31,7 @@
 --- from it), never an error that lets a job through. Anything that cannot be decided (no `GITHUB_*` variables, no
 --- `gh`) refuses.
 ---
---- Honest limit: this stops foreign code the maintainer did not release. It does not stop code the maintainer
+--- Limit: this stops foreign code the maintainer did not release. It does not stop code the maintainer
 --- released after a careless review, and not an attacker who can already write to the runner folder.
 
 local M = {}

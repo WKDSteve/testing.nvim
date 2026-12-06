@@ -23,7 +23,7 @@
 --- each listed id then gets a child that is told to run only that id (the `lf_ids` of the job: the describe blocks and hooks run again in
 --- the child, so every case sees exactly what the file's own top level gives it). The results of the
 --- cases of a file are merged in listing order, which is source order, whatever order the children
---- finish in, so the IR is the same for every `jobs`. Honesty rules: an id that was listed but that
+--- finish in, so the IR is the same for every `jobs`. Accuracy rules: an id that was listed but that
 --- its child did not report is an `error` case (the describe blocks differ between runs); a child
 --- that dies or times out yields its `crash`/`timeout` case under THE CASE'S id; a file whose
 --- listing fails is one `error` case; a file that lists no case at all runs as one child per file
