@@ -64,16 +64,20 @@ function M.apply(verdict)
   local ns = M.ns()
   local n = 0
   for file, list in pairs(M.collect(verdict)) do
-    local bufnr = vim.fn.bufadd(file)
-    -- a line past the end of a loaded buffer (the file changed since) is moved to its last line
-    if vim.api.nvim_buf_is_loaded(bufnr) then
-      local last = math.max(vim.api.nvim_buf_line_count(bufnr) - 1, 0)
-      for _, d in ipairs(list) do
-        d.lnum = math.min(d.lnum, last)
+    -- a file without red cases only clears a buffer that exists: a run over hundreds of green specs must not
+    -- create a buffer for each of them
+    local bufnr = #list > 0 and vim.fn.bufadd(file) or vim.fn.bufnr(file)
+    if bufnr ~= -1 then
+      -- a line past the end of a loaded buffer (the file changed since) is moved to its last line
+      if vim.api.nvim_buf_is_loaded(bufnr) then
+        local last = math.max(vim.api.nvim_buf_line_count(bufnr) - 1, 0)
+        for _, d in ipairs(list) do
+          d.lnum = math.min(d.lnum, last)
+        end
       end
+      vim.diagnostic.set(ns, bufnr, list)
+      n = n + 1
     end
-    vim.diagnostic.set(ns, bufnr, list)
-    n = n + 1
   end
   return n
 end

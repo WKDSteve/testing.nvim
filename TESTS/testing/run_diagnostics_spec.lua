@@ -95,7 +95,9 @@ return function(H)
   eq(by_file[helper][1].lnum, 3, "the failure sits in the helper the assertion was written in")
 
   local ns = diagnostics.ns()
-  eq(diagnostics.apply(verdict), 3, "three files are set")
+  eq(vim.fn.bufnr(spec_b), -1, "spec b has no buffer before")
+  eq(diagnostics.apply(verdict), 2, "the two files with red cases are set")
+  eq(vim.fn.bufnr(spec_b), -1, "a file without red cases gets no buffer just to clear it")
   local function diags(file)
     return vim.diagnostic.get(vim.fn.bufadd(file), { namespace = ns })
   end
