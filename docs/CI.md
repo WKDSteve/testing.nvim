@@ -339,7 +339,9 @@ follows that HEAD, and an old dependency makes findings fixed there look like re
 (`git worktree add`, one per parallel session) is mirrored from the shared repository at the worktree's HEAD: its
 `.git` file names a Windows path git in WSL cannot follow; when WSL cannot reach that repository, one line says so. The revisions
 (`HEAD`, a branch, `@{upstream}`, both ends of `--range`, `--base`) are turned into commit ids here first: in the mirror
-those names would be its own refs. Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
+those names would be its own refs. The mirror fetches each of those commits by its id, so a `--base=origin/main` that is
+on no local branch (fetched, not pulled) is found; a commit the Windows checkout lacks ends the check with
+`testing: wsl: commit <id> is not in the checkout of <repo> ...: git fetch there, or check with --no-wsl`. Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
 `--cache-dir` of the suite: Windows paths). It takes no turn in the queue (a minute must not wait behind a Windows run
 of ten) and writes its metrics line with `os = "wsl"`; two `--wsl` checks at once wait for each other on a lock of
 the mirror (`flock`), since the second would check the dependencies out under the first one's suite. The lock is held

@@ -117,6 +117,110 @@ return function(H)
       vim.fn.delete(base, "rf")
     end
   end
+  -- a commit the inner check names is fetched by its id: `--base=origin/main` resolved on Windows to a commit that is on
+  -- no branch there (origin/main fetched, main not pulled) was an "unknown revision" in the mirror (hover.nvim)
+  do
+    local a, b = ("a"):rep(40), ("b"):rep(40)
+    eq(
+      wsl.commit_ids({
+        a,
+        "--base=" .. b,
+        "--range=" .. a .. ".." .. b,
+        "--quick",
+        "--",
+        ("c"):rep(40),
+      }),
+      { a, b },
+      "commit_ids: revisions, --base and --range, each once, not after --"
+    )
+    eq(wsl.commit_ids({ ("a"):rep(41), "abc1234" }), {}, "commit_ids: only whole ids")
+    local s = wsl.script({
+      repo = "x.nvim",
+      root = "E:/repos/x.nvim",
+      deps = {},
+      argv = { a, "--base=" .. b },
+      json = "C:/o",
+    })
+    local have_at =
+      s:find(("have 'x.nvim' '/mnt/e/repos/x.nvim' '%s' 9>&- || exit 3"):format(b), 1, true)
+    local repo_at = s:find("head_of 'x.nvim'", 1, true)
+    ok(
+      have_at and repo_at and repo_at < have_at,
+      "script: the base is fetched by its id, after the repository"
+    )
+    local wt_s = wsl.script({
+      repo = "x.nvim",
+      root = "E:/repos/x.nvim-wt",
+      deps = {},
+      argv = { "--base=" .. b },
+      json = "C:/o",
+      worktrees = { ["x.nvim"] = { src = "E:/repos/x.nvim/.git", head = a } },
+    })
+    has(
+      wt_s,
+      ("have 'x.nvim' '/mnt/e/repos/x.nvim/.git' '%s'"):format(b),
+      "script: a worktree's base comes from the shared repository"
+    )
+    local bash = vim.fn.has("win32") == 1 and "C:/Program Files/Git/bin/bash.exe"
+      or vim.fn.exepath("bash")
+    if bash == "" or vim.fn.executable(bash) ~= 1 then
+      print("n/a  no bash to run the mirror functions")
+    else
+      local fns = s:match("(fetch_win%(%) {\n.-\n}\nsync%(%) {\n.-\n})")
+      local have_fn = s:match("(have%(%) {\n.-\n})")
+      ok(fns ~= nil and have_fn ~= nil, "script: fetch_win, sync and have")
+      local dir = vim.fs.normalize(vim.fn.tempname()) .. "-have"
+      local src, mirror = dir .. "/src", dir .. "/M"
+      vim.fn.mkdir(src, "p")
+      vim.fn.mkdir(mirror, "p")
+      local function g(...)
+        local res = vim
+          .system({
+            "git",
+            "-C",
+            src,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            ...,
+          }, {
+            text = true,
+          })
+          :wait()
+        return vim.trim(res.stdout or "")
+      end
+      g("init", "-q")
+      g("commit", "-q", "--allow-empty", "-m", "one")
+      -- a commit on a remote-tracking ref only, as `git fetch` leaves origin/main ahead of main
+      local ahead = g("commit-tree", "-p", "HEAD", "-m", "ahead", g("rev-parse", "HEAD^{tree}"))
+      g("update-ref", "refs/remotes/origin/main", ahead)
+      local sh = dir .. "/run.sh"
+      local f = assert(io.open(sh, "wb"))
+      f:write(
+        'M="$1"\n'
+          .. (fns or "")
+          .. "\n"
+          .. (have_fn or "")
+          .. '\nsync dep "$2" || { echo FAILED; exit 3; }\nhave dep "$2" "$3" || { echo MISSING; exit 3; }\necho OK\n'
+      )
+      f:close()
+      local res = vim.system({ bash, sh, mirror, src, ahead }, { text = true }):wait(60000)
+      has(
+        res.stdout,
+        "OK",
+        "have: a commit only on origin/main is fetched (" .. tostring(res.stderr) .. ")"
+      )
+      local gone = ("0"):rep(39) .. "1"
+      local miss = vim.system({ bash, sh, mirror, src, gone }, { text = true }):wait(60000)
+      has(miss.stdout, "MISSING", "have: a commit the checkout lacks ends the run")
+      has(miss.stderr, "git fetch there, or check with --no-wsl", "have: ... and says what to do")
+      vim.fn.delete(dir, "rf")
+    end
+  end
+
   local lock_at, first_sync = script:find("flock -w ", 1, true), script:find("head_of '", 1, true)
   ok(
     lock_at and first_sync and lock_at < first_sync,

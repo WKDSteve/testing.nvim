@@ -223,6 +223,27 @@ function M.run_line(cmd)
   return ('env TESTING_WSL_RUN="$M" %s 9>&-'):format(cmd)
 end
 
+---The commit ids among the options of the inner `ci commit` (before a `--`): the revisions, `--base`, both ends of
+---`--range`, as the Windows side resolved them. Each once, in order.
+---@param argv string[]
+---@return string[]
+function M.commit_ids(argv)
+  local hex40 = ("%x"):rep(40)
+  local ids, seen = {}, {}
+  for _, a in ipairs(argv) do
+    if a == "--" then
+      break
+    end
+    for id in a:gmatch("%f[%x]" .. hex40 .. "%f[^%x]") do
+      if not seen[id] then
+        seen[id] = true
+        ids[#ids + 1] = id
+      end
+    end
+  end
+  return ids
+end
+
 ---The bash script that syncs the mirror and runs `ci commit` there.
 ---@param o { repo: string, root: string, deps: table<string, string>, argv: string[], json: string, worktrees?: table<string, { src: string, head: string }> }
 ---`repo` the directory name, `root` its Windows path, `deps` name -> Windows path, `argv` the arguments of the inner
@@ -268,6 +289,17 @@ function M.script(o)
       .. '|| git -C "$M/$1" -c core.autocrlf=false fetch -q "$2" "$3" || return 1',
     '  git -C "$M/$1" -c core.autocrlf=false checkout -q --force --detach "$3" || return 1',
     "}",
+    -- a commit the inner check names (`--base`, `--range`, a revision): the Windows side resolved it there, but the
+    -- mirror fetches only the branches and HEAD, so a commit only on a remote-tracking ref (`origin/main` fetched,
+    -- the local main not pulled: hover.nvim, 2026-11-30) is fetched by its id
+    "have() {",
+    '  git -C "$M/$1" cat-file -e "$3^{commit}" 2>/dev/null && return 0',
+    '  git -C "$M/$1" -c core.autocrlf=false fetch -q "$2" "$3" 2>/dev/null '
+      .. '&& git -C "$M/$1" cat-file -e "$3^{commit}" 2>/dev/null && return 0',
+    '  echo "testing: wsl: commit $3 is not in the checkout of $1 ($2), the mirror cannot fetch it;'
+      .. ' git fetch there, or check with --no-wsl" >&2',
+    "  return 1",
+    "}",
   })
   ---@param name string
   ---@param path string Windows path of the checkout.
@@ -293,6 +325,10 @@ function M.script(o)
   end
   -- the repository at the Windows HEAD as well: `--since` and the worktrees start from the mirror's HEAD
   mirror(o.repo, o.root)
+  local repo_src = worktrees[o.repo] and M.wsl_path(worktrees[o.repo].src) or M.wsl_path(o.root)
+  for _, sha in ipairs(M.commit_ids(o.argv)) do
+    lines[#lines + 1] = ("have %s %s %s 9>&- || exit 3"):format(q(o.repo), q(repo_src), q(sha))
+  end
   local args = {}
   for _, a in ipairs(o.argv) do
     args[#args + 1] = q(a)
