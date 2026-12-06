@@ -14,7 +14,7 @@ return function(H)
   local presets = require("testing.ci.presets")
   local schema = require("testing.ci.schema")
 
-  local p = presets.get("sheets")
+  local p = assert(presets.get("sheets"))
   eq({ p.inprocess, p.args }, { "sheets", { "--all" } }, "the preset runs every sheet by default")
   local step =
     presets.step("sheets", p, { args = { "--sheet", "p.green", "--strict" }, timeout_ms = 1 })

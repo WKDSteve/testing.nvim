@@ -115,7 +115,7 @@ end
 
 ---The seconds of a line: `duration_ms` (written since 2026-11-09 evening), else the older `duration_s`.
 ---@param e table
----@param field "duration"|"wait"
+---@param field "duration"|"wait"|"lock_wait"
 ---@return number
 function M.seconds_of(e, field)
   local ms = e[field .. "_ms"]

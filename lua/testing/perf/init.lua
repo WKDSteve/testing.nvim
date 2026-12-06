@@ -127,7 +127,7 @@ function M.sheet_line(sh, repo, root)
 end
 
 ---@param argv string[]
----@param sv { out: (fun(s: string)), err: (fun(s: string)), getenv?: (fun(n: string): string|nil), trust_check?: (fun(root: string): string|nil), run_root?: function }
+---@param sv { out: (fun(s: string)), err: (fun(s: string)), getenv?: (fun(n: string): string|nil), trust_check?: (fun(root: string): string|nil), run_root?: function, lib_root?: string }
 ---@return integer exit_code
 function M.main(argv, sv)
   argv = vim.deepcopy(argv or {})

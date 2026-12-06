@@ -22,6 +22,7 @@ local M = {}
 ---@field text string the line, trimmed and cut
 ---@field span? integer lines the site covers (2 for a call wrapped onto the next line)
 ---@field tail_local? boolean the tail call's function is local: only an unqualified call in its own file reaches it
+---@field conditional? string the library function starts only on some paths (why): an unreached site is not counted
 ---@field tail_fn? string a tail call (`return f(...)`): the name of the function around it; its frame is gone at run
 ---time, so the site counts as reached when a caller of that function is on a start's stack
 
@@ -842,7 +843,7 @@ end
 
 ---The sites of a repository. `spawning` (`spawning_modules` of lib.nvim) adds the calls into the library.
 ---@param root string
----@param spawning? table<string, table<string, boolean>>
+---@param spawning? table<string, table<string, true|string>>
 ---@return Testing.Perf.Site[]
 function M.sites(root, spawning)
   root = vim.fs.normalize(root):gsub("/+$", "")

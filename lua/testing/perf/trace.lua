@@ -258,6 +258,7 @@ end
 ---@param extra? table
 ---@return integer id
 local function start(kind, cmd, extra)
+  ---@cast S -?
   S.next_id = S.next_id + 1
   local id = S.next_id
   local site, origin, plugin, stack = callers()
