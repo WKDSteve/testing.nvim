@@ -42,6 +42,7 @@ export interface TestingCase {
   files?: Record<string, string | string[] | true>;
   setup?: { module: string; opts?: Record<string, unknown> };
   live?: Record<string, unknown>;
+  perf?: "cli";
   steps: TestingCaseStep[];
   judge?: string[];
   manual?: string[];

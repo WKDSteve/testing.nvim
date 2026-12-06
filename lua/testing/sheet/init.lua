@@ -143,6 +143,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field prompts? "cancel"|"real" rpc: `confirm()`, `input()`, `inputlist()` from Lua answer "cancelled" at once (default) or show their prompt (`"real"`, for a `prompt` step).
 ---@field fakes? string[] Programs the child finds first on its `PATH` as recording stand-ins (`testing.fake_programs`): rpc only.
 ---@field args? string[] The child's command line after its own (`+cmd`, `-c cmd`, `--cmd cmd`, a file): rpc only.
+---@field perf? "cli" the sheet measures a headless way (a CLI in the editor) whose waiting is meant (`testing perf`)
 ---@field ui? "after-start"|"before-enter" rpc: when the child gets its UI: after its start (default, `nvim_list_uis()` is
 ---empty at `VimEnter`) or before it sources its startup files, as a start in a terminal has it (`testing.rpc` `ui`).
 ---@field sizes { rows: integer, cols: integer }[]
@@ -260,6 +261,7 @@ local SHEET_KEYS = {
   ui = "string",
   files = "table",
   setup = "table",
+  perf = "string",
 }
 
 ---The `files` of a sheet: a path below a fresh folder of the child (`/` only, no `..`) to its content, a string or a
@@ -809,6 +811,10 @@ function M.validate(s)
   end
   if s.ui ~= nil and ((s.ui ~= "after-start" and s.ui ~= "before-enter") or s.engine ~= "rpc") then
     return nil, 'ui is "after-start" or "before-enter", for an rpc sheet'
+  end
+  -- `perf = "cli"`: the sheet drives a headless way (a CLI) in the editor, whose waiting is meant (`testing perf`)
+  if s.perf ~= nil and s.perf ~= "cli" then
+    return nil, 'perf is "cli" (the sheet measures a headless way, docs/PERF.md)'
   end
   s.steps = s.steps or {}
   if not is_list(s.steps) then

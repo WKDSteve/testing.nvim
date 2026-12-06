@@ -176,6 +176,20 @@ A functionality of the catalog may say why ([SHEETS.md](SHEETS.md#feature-sheets
 
 A marked functionality is not counted as "without a sheet".
 
+## Sheets of a headless way (`perf = "cli"` on the sheet)
+
+A way that exists only on the command line (`nvim -l scripts/tool.lua ...`) is measured by a sheet that calls the CLI
+in the driven editor: the trace does not follow into `nvim -l` children. The CLI waits for its result there on purpose
+(a command line may stay synchronous), so its starts are no freeze of the editor. The sheet says so:
+
+```lua
+return { id = "tasks.cli-ci", title = "tasks ci", feature = "tasks.cli-ci", perf = "cli", steps = { ... } }
+```
+
+Its starts are counted apart: no `freeze` and no `burst` (a `repeat`, a large or long process and one left running
+are still findings), not in "Starts" and "blockiert ms" of the repository, but in the summary (`cli_starts`,
+`cli_ms`: how many and how long they ran) and as a line under the overview; their programs are named `<program> (cli)`.
+
 ## Comparing runs
 
 ```

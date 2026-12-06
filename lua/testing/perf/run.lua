@@ -40,6 +40,7 @@ end
 ---@field rel string
 ---@field title? string
 ---@field feature? string
+---@field perf? string `cli`: the sheet measures a headless way, its starts are counted apart (`testing.perf.report`)
 ---@field engine string
 ---@field config? string
 ---@field status string pass, fail, skip, error, not-measured
@@ -171,6 +172,7 @@ local function run_sheet(o, root, s, rel, tree)
     rel = rel,
     title = s.title,
     feature = s.feature,
+    perf = s.perf,
     engine = s.engine or "rpc",
     config = s.config,
     steps = {},

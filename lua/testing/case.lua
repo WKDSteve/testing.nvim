@@ -45,6 +45,7 @@ M.ORDER = {
     "files",
     "setup",
     "live",
+    "perf",
     "steps",
     "judge",
     "manual",

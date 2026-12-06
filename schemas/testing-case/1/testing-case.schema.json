@@ -67,6 +67,7 @@
           "properties": { "module": { "type": "string", "minLength": 1 }, "opts": { "type": "object" } }
         },
         "live": { "type": "object" },
+        "perf": { "description": "The case measures a headless way (a CLI) whose waiting is meant: `testing perf` counts its starts apart.", "const": "cli" },
         "steps": {
           "description": "The steps in the order they run.",
           "type": "array",

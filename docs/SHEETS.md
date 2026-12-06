@@ -22,6 +22,7 @@ return {
   fakes = { "xdg-open" },                -- optional (rpc): recording stand-ins first on the child's PATH (below)
   prompts = "real",                      -- optional (rpc): confirm()/input() from Lua show their prompt (default "cancel")
   ui = "before-enter",                   -- optional (rpc): the UI is there at VimEnter (default "after-start", below)
+  perf = "cli",                          -- optional: it measures a headless way, its waiting is meant (docs/PERF.md)
   steps = {
     { lua = 'require("ui").setup({ usrcmds = true })' },
     { keys = ":UI<CR>", note = "open the float" },
@@ -217,7 +218,7 @@ with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
 - The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
   example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
-  `ui`, `fakes`, `extension`, `native_host`, `requires`, `files`, `setup`, `live`), `steps`, `judge`, `manual`,
+  `ui`, `fakes`, `extension`, `native_host`, `requires`, `files`, `setup`, `live`, `perf`), `steps`, `judge`, `manual`,
   `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
   `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
 - `steps`, `cases` and `targets` have one item per line, indented by four (`[]` or `{}` when empty). Every other value

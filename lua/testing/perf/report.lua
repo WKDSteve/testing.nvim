@@ -12,6 +12,8 @@
 --- * `repeat`     the same command line in the same directory again within `repeat_ms` in one sheet (a missing cache),
 ---                unless a new command of the user (a `keys`, `input`, `click` ... step) came between the two.
 ---
+--- A sheet of a headless way (`perf = "cli"`: it calls a CLI in the editor, whose waiting is meant) has no `freeze`
+--- and no `burst`; its starts count apart (`cli_starts`, `cli_ms`), not in `starts` and `blocked_ms` of the repository.
 --- Starts of the sheet's own preparation (`plugin = "sheet"`, or a start in a `lua` step without any plugin frame) are
 --- counted apart and never a finding. Coverage: the spawn sites of `testing.perf.scan` the run reached; the catalog's
 --- functionalities without a sheet and those marked `perf = "user" | "manual:..." | "skip:..."`.
@@ -270,9 +272,11 @@ function M.findings(repo, sh, t)
   local last_seen = {}
   ---@type table<string, integer> repository -> how often a git changed it so far in this sheet
   local written = {}
+  -- a sheet of a headless way (`perf = "cli"`) waits on purpose: no freeze, no burst
+  local cli = sh.perf == "cli"
   for _, sp in ipairs(sh.spawns or {}) do
     if not M.is_preparation(sp, sh.steps or {}) then
-      if sp.blocked_ms and sp.blocked_ms > t.freeze_ms then
+      if not cli and sp.blocked_ms and sp.blocked_ms > t.freeze_ms then
         add(
           "freeze",
           sp,
@@ -299,7 +303,7 @@ function M.findings(repo, sh, t)
           add("left", sp, 1, "", "still runs after the last step")
         end
       end
-      if type(sp.step) == "number" then
+      if not cli and type(sp.step) == "number" then
         local key = sp.step .. "\0" .. (sp.size or "") .. "\0" .. (sp.plugin or "?")
         per_step[key] = per_step[key] or { n = 0, sp = sp }
         per_step[key].n = per_step[key].n + 1
@@ -380,7 +384,8 @@ function M.programs(sheets)
   for _, sh in ipairs(sheets) do
     for _, sp in ipairs(sh.spawns or {}) do
       local prep = M.is_preparation(sp, sh.steps or {})
-      local name = M.program(sp.argv or "") .. (prep and " (sheet)" or "")
+      local name = M.program(sp.argv or "")
+        .. (prep and " (sheet)" or (sh.perf == "cli" and " (cli)" or ""))
       local e = by[name]
       if not e then
         e = {
@@ -460,6 +465,9 @@ function M.summary(rr, t)
     starts = 0,
     preparation = 0,
     blocked_ms = 0,
+    -- the starts of the sheets of a headless way (`perf = "cli"`): how many and how long they ran, apart
+    cli_starts = 0,
+    cli_ms = 0,
     peak = 0,
     findings = 0,
     -- an unreached call of a library function that starts only on some paths is not counted (`conditional`)
@@ -476,6 +484,9 @@ function M.summary(rr, t)
     for _, sp in ipairs(sh.spawns or {}) do
       if M.is_preparation(sp, sh.steps or {}) then
         s.preparation = s.preparation + 1
+      elseif sh.perf == "cli" then
+        s.cli_starts = s.cli_starts + 1
+        s.cli_ms = s.cli_ms + (sp.ms or 0)
       else
         s.starts = s.starts + 1
         s.blocked_ms = s.blocked_ms + (sp.blocked_ms or 0)
@@ -485,6 +496,7 @@ function M.summary(rr, t)
     s.findings = s.findings + #M.findings(rr.repo, sh, t)
   end
   s.blocked_ms = math.floor(s.blocked_ms)
+  s.cli_ms = math.floor(s.cli_ms)
   return s
 end
 
@@ -500,6 +512,7 @@ function M.document(run, t)
       sheets[#sheets + 1] = {
         id = sh.id,
         feature = sh.feature,
+        perf = sh.perf,
         status = sh.status,
         ms = sh.ms,
         failures = sh.failures,
@@ -659,6 +672,26 @@ function M.markdown(doc, base)
     )
     for _, sh in ipairs(r.sheets) do
       vim.list_extend(all_findings, sh.findings)
+    end
+  end
+  local cli_lines = {}
+  for _, r in ipairs(doc.repos) do
+    if (r.summary.cli_starts or 0) > 0 then
+      cli_lines[#cli_lines + 1] = ("- %s: %d Starts, %d ms"):format(
+        cell(r.repo),
+        r.summary.cli_starts,
+        r.summary.cli_ms
+      )
+    end
+  end
+  if #cli_lines > 0 then
+    add()
+    add(
+      'Headless-Wege (Sheets mit `perf = "cli"`, ihr Warten ist gewollt): nicht in Starts, blockiert ms und Auffällig.'
+    )
+    add()
+    for _, l in ipairs(cli_lines) do
+      add(l)
     end
   end
   add()
