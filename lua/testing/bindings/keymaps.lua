@@ -31,6 +31,7 @@ end
 
 M.ACTIONS.run = { rhs = command("Testing run"), desc = "run the specs of the project" }
 M.ACTIONS.nearest = { rhs = command("Testing nearest"), desc = "run the case under the cursor" }
+M.ACTIONS.debug = { rhs = command("Testing debug"), desc = "debug the case under the cursor" }
 M.ACTIONS.file = { rhs = command("Testing file"), desc = "run the spec of the current buffer" }
 M.ACTIONS.last = { rhs = command("Testing last"), desc = "repeat the last run" }
 M.ACTIONS.failed = { rhs = command("Testing failed"), desc = "run what failed last time" }

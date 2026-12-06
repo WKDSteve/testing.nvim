@@ -1,0 +1,109 @@
+---@module 'testing.run.debug'
+---@brief `--debug[=<port>]`: the run waits for a debugger (osv) and then runs in this process, without timeouts.
+---@description
+--- osv (one-small-step-for-vimkind) is a DAP server for the Lua of a Neovim: `osv.launch` starts it in an
+--- embedded helper nvim and puts a hook (`debug.sethook`) into this one. With `blocking = true` the call returns only
+--- when a client (dap.nvim, adapter `nlua`) has attached and sent its breakpoints. So a debugged run is:
+---
+---   1. `prepare(args)`: the run goes into this process (`--isolated none`, one job, no warm pool), never reads or
+---      writes the result cache (a cached file would not run, its breakpoints would never be hit), and the timeout
+---      guards are suspended (`testing.run.timeout.suspended`): their count hook would replace the debugger's, and a
+---      case that stands at a breakpoint must not time out;
+---   2. `launch(port)`: osv must load (`require("osv")`: on the runtimepath of this process, e.g. through `--rtp`);
+---      it listens on 127.0.0.1 only, on `<port>` or a free port the system picks. The line
+---      `testing debug: listening on 127.0.0.1:<port>` goes to stderr (flushed) once the server is up: that is
+---      what an editor waits for before it attaches (`testing.bindings.debug`). osv prints the same fact through
+---      `print`, which `nvim -l` buffers on stdout; that print is caught for the launch and only the stderr line is
+---      written. Then the call blocks until the client is configured;
+---   3. the run goes on as usual.
+---
+--- Security (D.8): only with `--debug`, only on 127.0.0.1, a fresh port by default. osv has no authentication: any
+--- process of this machine that connects first is the debugger, as with every local debug port. The window is
+--- short (from the line above to the attach) and the process runs code of a project you trust anyway.
+
+local M = {}
+
+---The line on stderr that names the port; `%d` is the port.
+M.LINE = "testing debug: listening on 127.0.0.1:%d"
+
+---Where the line goes (flushed: an editor reads it while this process blocks); a spec replaces it.
+---@type fun(s: string)
+M.write = function(s)
+  io.stderr:write(s)
+  io.stderr:flush()
+end
+
+---How osv is loaded; a spec replaces it.
+---@type fun(): boolean, any
+M.load = function()
+  return pcall(require, "osv")
+end
+
+---The port of `--debug[=<port>]`: nil for `--debug` alone (a free one).
+---@param value boolean|string
+---@return integer|nil
+function M.port_of(value)
+  if type(value) == "string" then
+    return tonumber(value) --[[@as integer]]
+  end
+  return nil
+end
+
+---Bend the arguments of a debugged run: this process, one job, no pool, no cache; suspend the timeouts.
+---@param args Testing.Args
+---@return string[] notes What changed, one line each (for stderr).
+function M.prepare(args)
+  local notes = {}
+  args.isolated = "none"
+  args.jobs = 1
+  args.pool_size = 0
+  if not args.no_cache then
+    args.no_cache = true
+    notes[#notes + 1] = "testing debug: the result cache is off (a cached file would not run)"
+  end
+  require("testing.run.timeout").suspended = true
+  notes[#notes + 1] =
+    "testing debug: the specs run in this process, without timeouts (a case at a breakpoint waits)"
+  return notes
+end
+
+---Start osv on 127.0.0.1 and wait for the debugger.
+---@param port integer|nil nil: a free port.
+---@return boolean ok
+---@return string|nil err
+function M.launch(port)
+  local loaded, osv = M.load()
+  if not loaded or type(osv) ~= "table" or type(osv.launch) ~= "function" then
+    return false,
+      "--debug needs osv (one-small-step-for-vimkind) on the runtimepath: pass its directory with --rtp=<dir>"
+  end
+  local real_print = print
+  local announced = false
+  -- osv says "Server started on port N" through print, which stays in the stdout buffer of `nvim -l`
+  _G.print = function(...)
+    local parts = {}
+    for i = 1, select("#", ...) do
+      parts[#parts + 1] = tostring((select(i, ...)))
+    end
+    local got = table.concat(parts, " "):match("Server started on port (%d+)")
+    if got then
+      announced = true
+      M.write(M.LINE:format(tonumber(got)) .. "\n")
+    end
+  end
+  local ok, server = pcall(osv.launch, { host = "127.0.0.1", port = port, blocking = true })
+  _G.print = real_print
+  if not ok then
+    return false, "the debug server did not start: " .. tostring(server)
+  end
+  if not announced and type(server) == "table" and type(server.port) == "number" then
+    M.write(M.LINE:format(server.port) .. "\n")
+    announced = true
+  end
+  if not announced then
+    return false, "the debug server did not start (osv named no port)"
+  end
+  return true
+end
+
+return M

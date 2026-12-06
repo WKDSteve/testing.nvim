@@ -60,6 +60,7 @@ return function(H)
     "ci",
     "config",
     "conformance",
+    "debug",
     "doctor",
     "export",
     "failed",

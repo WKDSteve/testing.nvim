@@ -136,6 +136,9 @@ tree ~
 :Testing nearest          Run the case (or describe) under the cursor of a
                          spec buffer: its file with a `--filter` of the case
                          id; the whole file where no literal name is there.
+:Testing debug            Run the case under the cursor in a child that waits
+                         for dap.nvim (osv, adapter `nlua`, 127.0.0.1); it
+                         attaches when the child names its port.
 :Testing failed [{root}]  Run only what failed last time (`--lf`).
 :Testing watch [stop]     Toggle (stop) the watch: a change below `lua/`,
                          `TESTS/`, ... or a `:write` below the project runs

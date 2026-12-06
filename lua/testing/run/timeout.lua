@@ -41,6 +41,12 @@ local huge = math.huge
 ---@type string
 M.MARKER = "testing: timeout:"
 
+---While true, `start` hands out guards that install nothing (no hook, no `vim.wait` wrapper, no deadline): a run
+---under a debugger (`--debug`, `testing.run.debug`) needs `debug.sethook` for the debugger's own hook, and a case
+---that stands at a breakpoint must not time out.
+---@type boolean
+M.suspended = false
+
 ---Instructions between two clock checks. Small enough to react within milliseconds, large enough
 ---that the check is cheap.
 ---@type integer
@@ -202,6 +208,11 @@ function M.start(opts)
     stopped = false,
     clock = clock,
   }, Guard)
+  if M.suspended then
+    g.file_deadline, g.case_deadline, g.file_ms, g.case_ms = nil, nil, nil, nil
+    g.stopped = true
+    return g
+  end
   if #active == 0 then
     install()
   end

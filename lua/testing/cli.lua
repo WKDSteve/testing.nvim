@@ -817,6 +817,17 @@ local function execute(argv, sv)
     rtp_dirs[#rtp_dirs + 1] = dir_abs
   end
 
+  if args.debug then
+    if args.command ~= "run" then
+      err(("testing: --debug runs specs; `%s` runs none"):format(tostring(args.command)))
+      return M.EXIT_USAGE
+    end
+    -- before the options are built from the arguments: this process, one job, no cache, no timeouts
+    for _, note in ipairs(require("testing.run.debug").prepare(args)) do
+      err(note)
+    end
+  end
+
   local loaded = require("testing.config.project").load(root, { file = args.config })
   if loaded.error then
     err("testing: " .. loaded.error)
@@ -939,6 +950,14 @@ local function execute(argv, sv)
   for _, dir in ipairs(rtp_dirs) do
     deps.add_to_rtp(dir, false)
   end
+  if args.debug then
+    local debug_mod = require("testing.run.debug")
+    local launched, why = debug_mod.launch(debug_mod.port_of(args.debug))
+    if not launched then
+      err("testing: " .. tostring(why))
+      return M.EXIT_USAGE
+    end
+  end
 
   if args.command == "explain" then
     return require("testing.explain").main(plan, sv, explain_own)
@@ -968,7 +987,8 @@ local function execute(argv, sv)
   -- the suite starts never queue (a spec that starts `scripts/testing.lua` must not wait for another session's run).
   local queue = require("testing.queue")
   local handle, waited_too_long
-  if not require("testing.stamp.write").refuse(args) and not args.shard then
+  -- a debugged run is the user's own, interactive and long: it does not hold the queue of heavy runs
+  if not require("testing.stamp.write").refuse(args) and not args.shard and not args.debug then
     handle, waited_too_long = queue.acquire(
       (sv --[[@as table]]).queue,
       ("the suite of %s"):format(vim.fs.basename(root)),

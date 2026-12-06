@@ -7,6 +7,7 @@
 ---   :Testing file [<spec>]       run the spec of the current buffer (mapping a source file to its spec is M3)
 ---   :Testing last                repeat the last run
 ---   :Testing nearest             run the case (or describe) under the cursor of a spec buffer
+---   :Testing debug             the case under the cursor in a child that waits for dap.nvim (osv, adapter nlua)
 ---   :Testing failed [<root>]     run only what failed last time (--lf)
 ---   :Testing watch [stop]        toggle (stop) the watch: a change runs the specs it can reach (--changed --ff)
 ---   :Testing list [<root>] ...   list what would run (the flags of `run` without --cached and --reporter)
@@ -333,23 +334,51 @@ end
 ---@param ctx { args: table<string, any>, flags: table<string, any> }
 function M.run_nearest(ctx)
   local notify = require("testing.notify").get()
+  local opts, label = M.nearest_opts(ctx)
+  if not opts then
+    notify.warn(tostring(label))
+    return
+  end
+  start("run", opts)
+  notify.info(("testing nearest: %s"):format(label))
+end
+
+---The run of the case under the cursor: the options of the child and what runs, or nil and the reason.
+---@param ctx { flags: table<string, any> }
+---@return Testing.Child.Opts|nil opts
+---@return string label What runs, or why nothing does.
+function M.nearest_opts(ctx)
   local root, rel, err = M.current_spec()
   if not root then
-    notify.warn(tostring(err))
-    return
+    return nil, tostring(err)
   end
   local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
   local row = vim.api.nvim_win_get_cursor(0)[1]
   local target = require("testing.bindings.nearest").target(table.concat(lines, "\n"), row)
-  start("run", {
+  return {
     root = root,
     flags = {
       file = { rel },
       filter = target.filter and { target.filter } or nil,
       rtp = ctx.flags.rtp,
     },
-  })
-  notify.info(("testing nearest: %s"):format(target.label))
+  },
+    target.label
+end
+
+---`:Testing debug`: the case under the cursor in a child that waits for dap.nvim (`testing.bindings.debug`).
+---@param ctx { flags: table<string, any> }
+function M.debug_nearest(ctx)
+  local notify = require("testing.notify").get()
+  local opts, label = M.nearest_opts(ctx)
+  if not opts then
+    notify.warn(tostring(label))
+    return
+  end
+  local started, err = require("testing.bindings.debug").start(opts, label)
+  if not started then
+    notify.error(tostring(err))
+  end
 end
 
 ---`:Testing watch [stop]`: toggle (or stop) the watch of the project of the current buffer.
@@ -1000,6 +1029,12 @@ function M.routes()
       desc = "Run the case (or describe) under the cursor of a spec buffer",
       flags = { rtp_flag() },
       run = M.run_nearest,
+    },
+    {
+      path = { "debug" },
+      desc = "Run the case under the cursor under dap.nvim: the child waits on 127.0.0.1 for the attach (osv)",
+      flags = { rtp_flag() },
+      run = M.debug_nearest,
     },
     {
       path = { "failed" },
@@ -1755,7 +1790,7 @@ function M.register()
     local composer = require("lib.nvim.bindings.usercmd.composer")
     register_types(composer)
     composer.verb("Testing", {
-      desc = "testing.nvim: run, file, last, nearest, failed, watch, list, init, migrate, conformance, surface, budget, ci, lint, cache, health, config, doctor",
+      desc = "testing.nvim: run, file, last, nearest, debug, failed, watch, list, init, migrate, conformance, surface, budget, ci, lint, cache, health, config, doctor",
       default = function()
         M.run_all({ args = {}, flags = {} })
       end,

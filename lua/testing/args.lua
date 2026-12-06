@@ -97,6 +97,7 @@ M.AGENT_BUDGET_MIN = 200
 ---@field watch_debounce_ms? integer `--watch-debounce <ms>`
 ---@field watch_max_wait_ms? integer `--watch-max-wait <ms>`
 ---@field watch_poll boolean `--watch-poll`: poll the file system instead of using fs events
+---@field debug? boolean|string `--debug[=<port>]`: wait for a debugger (osv) on 127.0.0.1, then run in this process
 ---@field profile boolean `--profile`: per-phase timing, slowest files and cases, histogram (`run.profile` in the IR)
 ---@field baseline? string `--baseline <file>` (`budget`)
 ---@field factor_text? string `--factor <x>` as typed (`budget`)
@@ -621,6 +622,21 @@ local OPTIONS = {
     help = "--watch polls the file system instead of using fs events (network drives, exhausted watchers)",
   },
   {
+    name = "debug",
+    long = "debug",
+    kind = "optvalue",
+    field = "debug",
+    arg = "[=<port>]",
+    help = "wait for a debugger (osv, one-small-step-for-vimkind, on the runtimepath or via --rtp) on 127.0.0.1:<port> (default: a free one, named on stderr), then run in this process without timeouts or cache",
+    check = function(v)
+      local n = tonumber(v)
+      if not n or n ~= math.floor(n) or n < 1024 or n > 65535 then
+        return ("--debug=<port>: a port from 1024 to 65535, got '%s'"):format(v)
+      end
+      return nil
+    end,
+  },
+  {
     name = "profile",
     long = "profile",
     kind = "flag",
@@ -882,6 +898,18 @@ function M.check_combination(args)
     end
     if args.watch_poll then
       return "--watch-poll needs --watch"
+    end
+  end
+  if args.debug then
+    if args.watch or args.shard or args.list or args.profile then
+      return "--debug runs once under a debugger; it cannot be combined with --watch, --shard, --list or --profile"
+    end
+    if args.jobs and args.jobs > 1 then
+      return "--debug runs in this process; it cannot be combined with --jobs above 1"
+    end
+    if args.isolated and args.isolated ~= "none" then
+      return "--debug runs in this process (--isolated none); it cannot be combined with --isolated "
+        .. args.isolated
     end
   end
   if args.profile and args.list then

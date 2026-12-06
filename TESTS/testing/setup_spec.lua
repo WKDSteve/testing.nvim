@@ -40,7 +40,7 @@ return function(H)
   table.sort(names)
   eq(
     names,
-    { "failed", "file", "hover", "last", "nearest", "run", "watch" },
+    { "debug", "failed", "file", "hover", "last", "nearest", "run", "watch" },
     "the keymap actions are the :Testing subcommands of the same name"
   )
   for name, action in pairs(actions) do

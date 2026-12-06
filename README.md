@@ -404,6 +404,7 @@ with `lib.nvim.mcp.server`.
 :Testing file         " the spec of the current buffer
 :Testing last         " repeat the last run
 :Testing nearest      " the case (or describe) under the cursor
+:Testing debug        " the case under the cursor, stopped at your dap.nvim breakpoints (osv)
 :Testing failed       " only what failed last time
 :Testing watch        " toggle: a change runs the specs it can reach (failed first)
 :Testing hover        " the last result of the test, describe block or spec path under the cursor (also via hover.nvim `:Hover show`)

@@ -208,6 +208,7 @@ An option that is accepted by the parser but not implemented is **refused** with
 | `--update-snapshots` | Screen snapshots that differ are rewritten instead of failing (sets `TESTING_UPDATE_SNAPSHOTS=1`, which reaches every child); implies `--no-cache`, and a repeat command drops it. See [CHILD.md](CHILD.md#screen-snapshots-testingscreen). |
 | `--jobs <n\|auto>` | Child editors running at once (default 1, `.testing.lua` `jobs`); `auto` is cores minus one (at least 1). The permits are a `lib.nvim.async.Semaphore`; the report, the printed child output and the exit code are the same for any `n`: results are merged in file order. See [Worker pool](#worker-pool). |
 | `--watch`, `--watch-debounce <ms>`, `--watch-max-wait <ms>`, `--watch-poll` | Run, then re-run on every change, see [Watch](#watch). |
+| `--debug[=<port>]` | Wait for a debugger (osv) on 127.0.0.1, then run in this process without timeouts or cache, see [Debug](#debug). |
 | `--host <c\|l>` | How a child starts. `c` (default): like plenary's host, the spec runs from a `-c` command (`v:vim_did_enter` is 0, `expand('<cword>')` works). `l`: `nvim -l`. A `script` prefers `l` unless this is given. |
 | `--env-allow <name>` | An environment variable (or `PREFIX*`) a child may inherit, on top of the allowlist; repeatable. See [child editors](../lua/testing/child/README.md). |
 | `--first-run` | Keep lib.nvim's one-time "missing tools" float enabled. By default the runner switches it off in every editor it starts (`disable_first_run`); lib.nvim's own suite tests that float and needs this flag. |
@@ -594,6 +595,26 @@ watcher does not re-trigger itself for ever (restart `--watch` to watch it again
 that were not loaded before the first run (except `testing*`, `lib.nvim*`, `lib.lua*`), so an edit to a plugin
 module is seen by the next run; child editors start fresh anyway. `--watch` cannot be combined with `--list`,
 `--shard` or `--profile`.
+
+### Debug
+
+`--debug[=<port>]` runs the selection under a debugger. It needs osv
+([one-small-step-for-vimkind](https://github.com/jbyuki/one-small-step-for-vimkind)) on the runtimepath of the run,
+usually through `--rtp=<osv dir>`; without it the run ends with exit 2 and says so. Then:
+
+* the run goes into this process: `--isolated none`, one job, no warm pool, the result cache neither read nor written
+  (a cached file would not run, its breakpoints would never be hit), and no timeout (the count hook of the timeout
+  guard would replace the debugger's, and a case at a breakpoint must not time out);
+* osv listens on `127.0.0.1` only, on `<port>` (1024 to 65535) or on a free port the system picks, and the run names it
+  on stderr once it listens: `testing debug: listening on 127.0.0.1:<port>`;
+* the run waits until a client has attached and finished its configuration (dap.nvim: adapter `nlua`, `request =
+  "attach"`, that host and port), then runs; a breakpoint in a spec stops it there.
+
+From the editor `:Testing debug` does all of it for the case under the cursor ([BINDINGS.md](BINDINGS.md)). osv has no
+authentication: whichever local process connects first is the debugger, as with every local debug port. The port is
+open only with `--debug`, only on the loopback address and only until the attach. The run takes no place in the queue
+of heavy runs. `--debug` cannot be combined with `--watch`, `--shard`, `--list`, `--profile`, `--jobs` above 1 or an
+`--isolated` other than `none`, and only `run` takes it.
 
 ### Profile
 
