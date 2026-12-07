@@ -946,6 +946,17 @@ deletes it. The hook computes no verdict of its own:
    once more with a new mark and says so (`land: the pre-push hook refused the mark of this push (<why>); once more
    with a new mark`); refused twice, it ends as a failed push. `TESTING_DIRECT_PUSH=1 git push ...` lets a direct push through on purpose. Other branches, the check branches of
    `land`, tags and deletions pass.
+
+   When the guard lets the push through, it asks GitHub for the last completed push run of the CI workflow
+   (`ci_remote.workflow`) on `origin/<ci_remote.branch>` (default `main`). Is that run red, the hook says so in one line
+   before anything else runs: run id, commit, the red jobs (at most three) and the link, so that nobody pushes over a
+   red `main` for hours believing their own commit is at fault. The push goes on. Only `ci_remote.main_red = "refuse"`
+   in `.testing.lua` refuses it (exit `1`) while that run is red; `"off"` asks nothing. Without a token
+   (`$TESTING_GITHUB_TOKEN`, else `gh auth token`; on the workstation only the variable) or without network the hook
+   says in one line that it could not ask and goes on; neither ever refuses. Each request has a limit of a few seconds
+   (`testing.ci.main_red`: `gh auth token` 1.5 s, the runs 2.5 s, the jobs of a red run 1.5 s). Not asked: tags,
+   deletions, the pushes of `testing ci land` and an origin that is not on GitHub. Hooks of earlier installs get this
+   too: the guard is the driver, loaded anew on each push.
 1. `testing ci verify [--profile=<verify>]`. A state that is already proven ends the hook with exit `0`, in a tenth of
    a second, without a step. A push of `testing ci land` (its check branch, `main` after green, the deletion of the
    check branch) ends here too: when the variable names an unexpired mark of land, `verify` answers `landed`, because
