@@ -988,11 +988,12 @@ return {
 
 | Step | Does | Fails when |
 |---|---|---|
-| `wait = name` or `{ name, state, value }` (`timeout` ms, default 2000) | waits until the element is there and holds what is asked; `state` is `on` or `off`; `contains` in place of `name` names a text by a part of it | it does not in time |
+| `wait = name` or `{ name, state, value, text }` (`timeout` ms, default 2000) | waits until the element is there and holds what is asked; `state` is `on` or `off`; `text` is the whole text of a field; `contains` in place of `name` names a text by a part of it | it does not in time |
 | `expect = ...` | the same, for 1 s: a window draws a change in a later frame | it does not |
 | `toggle = name` | switches a toggle | the element has no toggle |
-| `click = name` | invokes a button or selects a tab | it can do neither |
+| `click = name` | invokes a button or selects a tab; a menu button opens its menu, whose items are then buttons of their own (`click = "Scene"`, `click = "Abend"`) | it can do neither |
 | `set = name`, `value = n` | sets a slider | it has no settable range |
+| `fill = name`, `value = "text"` | puts the whole text into a field (UI Automation `ValuePattern.SetValue`, as a screen reader's edit does: no keys, no focus) | no element of that name takes text, or two do, or it is read only |
 | `shot = name` | a picture of the window, `TESTS/sheets/out/<id>.<name>.<w>x<h>.png` | never |
 | `procs = "clean"` | asks app-proc-watch about the app's process tree up to here: no shell (cmd, powershell, ...) as a descendant, no console window; a later `procs` judges from this step on | it found one: the line names the program, its PID and command line, or the window |
 | `close = part of a title` (`timeout` ms, default 2000) | asks the one window of another program with that part in its title to close, as its close button does, and waits until it is gone | no such window in time, two of them, or it is still open 5 s later (it asks something) |
@@ -1026,6 +1027,16 @@ return {
   machine without load; behind the starter of `start = "link"` the watch grows with the load (the starter's own time to
   the pid, against about 0.1 s without load), up to 15 s, since on a loaded machine a program that hands over takes
   seconds to end too.
+* `fill`: a Win32 field takes the name of its label, so two elements share it; `fill` takes the one that takes text.
+  A `wait` or `expect` with `text` on such a name still finds two elements and fails: read the text back where the
+  field has a name of its own (egui's `TextEdit` with a label or hint). egui takes `SetValue` on a `TextEdit` from
+  0.37 on (its source says so); measured against a Win32 field, not yet against an egui app (pult has no text field).
+  It needs a driver that knows it (appkit's `sheet-driver` from `6b06c8d` on).
+* What a desktop sheet cannot do: drag as a real gesture (that needs the mouse, the foreground and the hit test; a
+  fader or a knob is set with `set`, which egui's widgets take through AccessKit), type keys, or open a context menu
+  of the right mouse button. Measured against `pult-app --demo` (2026-12-07): `click = "Scene"` opens the scene menu,
+  its items `Abend` and `Laut` come into the tree as buttons and `click = "Abend"` closes it again; `set` on a fader
+  holds (`expect` reads -12).
 * The window does not need the focus and may be covered, but starting the program takes the focus. A minimized window or
   one in the tray does not answer: such a step belongs on the app's control interface or to a person. An action goes around
   the hit test of the mouse, so a covered button "works": whether it looks right is `shot` and `judge`.
