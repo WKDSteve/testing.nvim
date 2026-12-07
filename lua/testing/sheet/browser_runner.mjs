@@ -470,8 +470,109 @@ function driver() {
   });
 }
 
+// `--scan <plan.json>` (testing sheets scan, testing-scan/1): the accessibility tree of one page as data, each element
+// with the target a step takes. Playwright's aria snapshot names roles and accessible names as getByRole finds them;
+// its `ai` mode gives each element a reference (`aria-ref=e5`), through which the test id is read and a target is
+// checked against the element itself. Elements without a role of their own (generic, none) are kept only when they
+// carry a test id; the others hang on their nearest kept ancestor.
+const NO_ROLE = new Set(['generic', 'none', 'presentation']);
+
+async function countOf(page, t) {
+  const loc = typeof t === 'string' ? page.locator(t) : t.role !== undefined
+    ? page.getByRole(t.role, t.name !== undefined ? { name: t.name, exact: true } : {})
+    : page.getByText(t.text, { exact: true });
+  const n = await loc.count().catch(() => 0);
+  return { loc, n };
+}
+
+async function scanElement(page, e) {
+  const own = page.locator(`aria-ref=${e.ref}`);
+  const tries = [];
+  if (!NO_ROLE.has(e.role)) tries.push(e.name ? { role: e.role, name: e.name } : { role: e.role });
+  if (e.testid) tries.push(`[data-testid=${JSON.stringify(e.testid)}]`);
+  if (e.text) tries.push({ text: e.text });
+  let best;
+  for (const t of tries) {
+    const { loc, n } = await countOf(page, t);
+    if (n === 1) {
+      // exactly one match: is it this element? (a text can match its parent's text too)
+      const handle = await loc.elementHandle({ timeout: 2000 }).catch(() => null);
+      const same = handle ? await own.evaluate((el, other) => el === other, handle).catch(() => false) : false;
+      if (same) return { target: t, unique: true, matches: 1 };
+    }
+    if (!best) best = { target: t, unique: false, matches: n };
+  }
+  return best || { target: null, unique: false, matches: 0 };
+}
+
+async function scan(planPath) {
+  const plan = JSON.parse(readFileSync(planPath, 'utf8'));
+  let browser;
+  try {
+    browser = await launch(plan.playwright_dir, true, plan.channel, plan.extension, plan.native_host);
+  } catch (e) {
+    if (e.sheetFailure) {
+      console.log(JSON.stringify({ error: String(e.message).split('\n')[0] }));
+      return;
+    }
+    console.log(`SKIP: ${e.message}`);
+    process.exit(SKIP);
+  }
+  try {
+    const page = await browser.newPage({ viewport: { width: plan.size.cols, height: plan.size.rows } });
+    await page.goto(target(plan.open, plan.root), { timeout: plan.open_ms || 30000 });
+    if (plan.wait_ms) await page.waitForTimeout(plan.wait_ms);
+    const tree = await page.ariaSnapshotJSON({ mode: 'ai' });
+    const flat = [];
+    const walk = (node, parent) => {
+      if (node === null || typeof node !== 'object') return;
+      const e = { ref: node.ref, role: node.role, name: node.name, text: typeof node.text === 'string' ? node.text : undefined, parent };
+      flat.push(e);
+      for (const child of node.children || []) walk(child, e);
+    };
+    for (const node of Array.isArray(tree) ? tree : [tree]) walk(node, null);
+    const problems = [];
+    const max = plan.max_elements || 500;
+    const elements = [];
+    const idOf = new Map();
+    for (const e of flat) {
+      if (!e.ref) continue;
+      e.testid = await page.locator(`aria-ref=${e.ref}`).getAttribute('data-testid', { timeout: 2000 }).catch(() => null);
+      if (NO_ROLE.has(e.role) && !e.testid) continue;
+      if (elements.length >= max) {
+        problems.push(`more than ${max} elements: the rest is left out`);
+        break;
+      }
+      let up = e.parent;
+      while (up && !idOf.has(up)) up = up.parent;
+      const id = elements.length + 1;
+      idOf.set(e, id);
+      const parent = up ? idOf.get(up) : null;
+      const depth = parent ? elements[parent - 1].depth + 1 : 0;
+      const found = await scanElement(page, e);
+      elements.push({
+        id,
+        parent,
+        depth,
+        role: e.role,
+        name: e.name || null,
+        text: e.text || null,
+        testid: e.testid || null,
+        ...found,
+      });
+    }
+    console.log(JSON.stringify({ url: page.url(), title: await page.title(), elements, problems }));
+  } catch (e) {
+    console.log(JSON.stringify({ error: String(e.message).split('\n')[0] }));
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
 if (process.argv[2] === '--driver') {
   driver();
+} else if (process.argv[2] === '--scan') {
+  await scan(process.argv[3]);
 } else {
   await wholePlan(process.argv[2]);
 }

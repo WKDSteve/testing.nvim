@@ -752,6 +752,35 @@ line per command on stdin, `open`, `step`, `close`, one answer on stdout; the en
 browser sheet still runs the plan in one go, through the same step function: the suite has no use for a channel
 that could hang.
 
+## The tree of a page (`testing sheets scan`, `testing-scan/1`)
+
+```
+testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser] [--size <cols>x<rows>]
+                    [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]
+```
+
+Reads the accessibility tree of a page and writes it as data, each element with the target a step of the engine
+takes: what an editor (the module editor of testing-desktop) offers to pick from, instead of a selector typed by hand.
+`--app` starts the app of `sheets.apps` as a sheet does (built, `ready`, its folder of the run) and scans its
+`${link}`, or the page `--open` names (`--open '${link}settings'`); without `--app`, `--open` is a URL or a file below
+the root. The browser engine reads the tree with Playwright's aria snapshot (`playwright-core` and a browser as for a
+browser sheet, `sheets.browser` of `.testing.lua`); `--wait-ms` waits after the load, `--max` (default 500) caps the
+elements.
+
+Per element the document `testing-scan/1` (`schemas/testing-scan/1/`, with a `.d.ts`) has its role, accessible name,
+own text, test id (`data-testid`), parent and depth, and `target`: the first of `{ role, name }` (or `{ role }`), the
+CSS selector of the test id (`[data-testid="save"]`) and `{ text }` that finds exactly this element (checked against
+the element itself: a text that finds the span inside a list item is no target of the item). When none does,
+`target` is the first there is, `unique` is false and `matches` says how many it finds (two buttons "Save" without a
+test id). `suggested` is a name for the target in a module, unique within the document. Elements without a role of
+their own (`generic`, `none`) are kept only with a test id; the others hang on their nearest kept ancestor.
+
+Without `--out` the document is one line on stdout; with it, the file, and one line on stderr. Exit `0` written, `1`
+the scan failed (the app did not start, the page did not load), `2` bad usage or an untrusted project, `3` a skip
+(node, playwright-core or a browser missing; the reason on stderr). It runs the project's `.testing.lua` under the
+trust gate and is refused on the workstation, as `sheets run` is. The engines `desktop` (UI Automation through
+`sheet-driver`, the test id is the AutomationId) and `webview` are not there yet (exit `2`).
+
 ## Questions (`ask`)
 
 `ask = "text"` is a step in every engine: what only a person can judge, at the place where it can be judged.

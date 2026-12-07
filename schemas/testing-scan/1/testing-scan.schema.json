@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-scan/1/testing-scan.schema.json",
+  "title": "testing-scan/1",
+  "description": "What `testing sheets scan` writes (docs/SHEETS.md): the accessibility tree of one page or window, each element with the target a step of the engine takes, for an editor that makes a module of targets from it. Exit 0 with this document; 1 the scan failed, 2 bad usage, 3 a skip (no document). A reader ignores unknown fields and refuses a higher schema.",
+  "type": "object",
+  "required": ["schema", "engine", "app", "url", "title", "size", "scanned_at", "elements", "problems"],
+  "properties": {
+    "schema": { "const": "testing-scan/1" },
+    "engine": { "description": "The engine that read the tree; the targets are what a step of this engine takes.", "enum": ["browser", "webview", "desktop"] },
+    "app": { "description": "The app of `sheets.apps` that was started (`--app`); null for a page opened directly.", "type": ["string", "null"] },
+    "url": { "description": "The page as it was when the tree was read (after redirects); for a window, its title.", "type": "string" },
+    "title": { "description": "The title of the page or window.", "type": ["string", "null"] },
+    "size": { "description": "The viewport in CSS pixels.", "type": "object", "required": ["cols", "rows"], "properties": { "cols": { "type": "integer", "minimum": 1 }, "rows": { "type": "integer", "minimum": 1 } } },
+    "scanned_at": { "description": "When the tree was read, UTC.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
+    "elements": { "description": "The elements in document order. An element without a role of its own (generic, none) is kept only with a test id; the others hang on their nearest kept ancestor.", "type": "array", "items": { "$ref": "#/$defs/element" } },
+    "problems": { "description": "What the scan could not do in full (too many elements, the rest left out).", "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "element": {
+      "type": "object",
+      "required": ["id", "parent", "depth", "role", "name", "text", "testid", "target", "unique", "matches", "suggested"],
+      "properties": {
+        "id": { "description": "1, 2, ... in document order.", "type": "integer", "minimum": 1 },
+        "parent": { "description": "The id of the nearest kept ancestor; null at the top.", "type": ["integer", "null"], "minimum": 1 },
+        "depth": { "description": "0 at the top, one more per kept ancestor.", "type": "integer", "minimum": 0 },
+        "role": { "description": "The ARIA role (button, link, textbox, heading, ...).", "type": "string", "minLength": 1 },
+        "name": { "description": "The accessible name; null without one.", "type": ["string", "null"] },
+        "text": { "description": "The element's own text when it has no name (a list item, a paragraph); null otherwise.", "type": ["string", "null"] },
+        "testid": { "description": "Its `data-testid` (browser, webview) or AutomationId (desktop); null without one.", "type": ["string", "null"] },
+        "target": { "description": "The target a step takes: `{ role, name }` (or `{ role }`), a CSS selector of the test id, `{ text }`. The first that finds exactly this element, in that order; when none does, the first there is, with `unique` false. null: the element has none.", "oneOf": [ { "type": "null" }, { "type": "string", "minLength": 1 }, { "$ref": "#/$defs/byRole" }, { "$ref": "#/$defs/byText" } ] },
+        "unique": { "description": "true: `target` finds exactly this element.", "type": "boolean" },
+        "matches": { "description": "How many elements `target` finds (1 when unique).", "type": "integer", "minimum": 0 },
+        "suggested": { "description": "A name for the target in a module: lower case letters, digits and `_`, unique within the document.", "type": "string", "pattern": "^[a-z0-9_]+$" }
+      }
+    },
+    "byRole": { "type": "object", "required": ["role"], "properties": { "role": { "type": "string", "minLength": 1 }, "name": { "type": "string" } }, "additionalProperties": false },
+    "byText": { "type": "object", "required": ["text"], "properties": { "text": { "type": "string", "minLength": 1 } }, "additionalProperties": false }
+  }
+}

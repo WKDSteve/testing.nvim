@@ -350,6 +350,60 @@ function M.run(s, opts)
   return result
 end
 
+---How long a scan may take: the page, its wait, and a check per element (hundreds of them).
+M.SCAN_MS = 300000
+
+---`testing sheets scan` with this engine (`testing.sheet.scan`): `o.open` (a URL, or a file below `root`) in a headless
+---browser, its accessibility tree as the runner reads it (`--scan`).
+---@param root string
+---@param o { open: string, size: { cols: integer, rows: integer }, wait_ms?: integer, max_elements?: integer, channel?: string, node?: string, playwright_dir?: string, run?: fun(argv: string[], limit?: integer): { code: integer, stdout: string, stderr: string } }
+---@return table|nil data `{ url, title, elements, problems }`
+---@return string|nil err Why the scan failed (the page did not load, the runner broke).
+---@return string|nil skip Why it could not run here (no node, no playwright-core, no browser).
+function M.scan(root, o)
+  local opts = with_config(root, o --[[@as Testing.Sheet.BrowserOpts]])
+  local node, pw = prerequisites(root, opts)
+  if not node then
+    return nil, nil, pw
+  end
+  local plan_path = vim.fn.tempname() .. ".scan.json"
+  local f = assert(io.open(plan_path, "wb"))
+  f:write(vim.json.encode({
+    root = root,
+    open = o.open,
+    size = o.size,
+    wait_ms = o.wait_ms,
+    max_elements = o.max_elements,
+    playwright_dir = pw,
+    channel = opts.channel,
+  }))
+  f:close()
+  local argv = { node, runner_path(), "--scan", plan_path }
+  local ran, res = pcall(function()
+    if o.run then
+      return o.run(argv, M.SCAN_MS)
+    end
+    local done = vim.system(argv, { text = true }):wait(M.SCAN_MS)
+    return { code = done.code, stdout = done.stdout or "", stderr = done.stderr or "" }
+  end)
+  os.remove(plan_path)
+  if not ran then
+    return nil, ("the browser runner did not start: %s"):format(tostring(res))
+  end
+  if res.code == 77 then
+    return nil, nil, res.stdout:match("SKIP: ([^\n]*)") or "a browser prerequisite is missing"
+  end
+  local ok, decoded = pcall(vim.json.decode, res.stdout:match("({[^\n]*})%s*$") or "")
+  if not ok or type(decoded) ~= "table" then
+    local why = vim.trim(res.stderr ~= "" and res.stderr or res.stdout):sub(1, 300)
+    return nil, ("the browser runner failed (exit %s): %s"):format(tostring(res.code), why)
+  end
+  if decoded.error then
+    return nil, tostring(decoded.error)
+  end
+  return decoded
+end
+
 ---@param s Testing.Sheet
 ---@param opts Testing.Sheet.BrowserOpts
 ---@param ctx Testing.Sheet.DriverContext

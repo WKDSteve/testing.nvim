@@ -1,0 +1,37 @@
+// testing-scan/1: what `testing sheets scan` writes (schemas/testing-scan/1/testing-scan.schema.json, docs/SHEETS.md).
+
+/** A target a step takes: a CSS selector, `{ role, name }` (exact accessible name) or `{ text }` (exact). */
+export type ScanTarget = string | { role: string; name?: string } | { text: string };
+
+export interface ScanElement {
+  /** 1, 2, ... in document order. */
+  id: number;
+  /** The id of the nearest kept ancestor; null at the top. */
+  parent: number | null;
+  depth: number;
+  role: string;
+  name: string | null;
+  /** The element's own text when it has no name. */
+  text: string | null;
+  /** `data-testid` (browser, webview) or AutomationId (desktop). */
+  testid: string | null;
+  /** The first target that finds exactly this element; else the first there is (`unique` false); null: none. */
+  target: ScanTarget | null;
+  unique: boolean;
+  matches: number;
+  /** A name for the target in a module, unique within the document. */
+  suggested: string;
+}
+
+export interface TestingScan {
+  schema: 'testing-scan/1';
+  engine: 'browser' | 'webview' | 'desktop';
+  app: string | null;
+  url: string;
+  title: string | null;
+  size: { cols: number; rows: number };
+  /** UTC, `YYYY-MM-DDTHH:MM:SSZ`. */
+  scanned_at: string;
+  elements: ScanElement[];
+  problems: string[];
+}

@@ -560,6 +560,9 @@ function M.main(argv, sv, deps)
   if argv[1] == "step" then
     return require("testing.sheet.step").main(vim.list_slice(argv, 2), sv, deps)
   end
+  if argv[1] == "scan" then
+    return require("testing.sheet.scan").main(vim.list_slice(argv, 2), sv, deps)
+  end
   if argv[1] == "accept" then
     return require("testing.sheet.prompt").accept(vim.list_slice(argv, 2), sv, deps)
   end
@@ -575,6 +578,8 @@ function M.main(argv, sv, deps)
         .. require("testing.sheet.run").USAGE
         .. "\n"
         .. require("testing.sheet.step").USAGE
+        .. "\n"
+        .. require("testing.sheet.scan").USAGE
         .. "\n"
         .. require("testing.sheet.prompt").USAGE
     )
