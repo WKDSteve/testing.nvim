@@ -180,9 +180,11 @@ return function(H)
     "$REPOS_DIR/testing.nvim (" .. root3 .. "/nowhere/testing.nvim)",
     "minimal_init names the $REPOS_DIR place"
   )
+  -- git names the common dir with symlinks resolved (macOS: /tmp is /private/tmp)
+  local real3 = vim.fs.normalize(vim.uv.fs_realpath(root3) or root3)
   has(
     m3.stderr,
-    "beside the main checkout of this worktree (" .. root3 .. "/testing.nvim)",
+    "beside the main checkout of this worktree (" .. real3 .. "/testing.nvim)",
     "minimal_init names the place beside the main checkout"
   )
   local m4 = minit(wt1, { TESTING_NVIM_DIR = root3 .. "/nope" })
