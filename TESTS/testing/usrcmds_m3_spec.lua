@@ -100,6 +100,10 @@ return function(H)
   vim.fn.mkdir(root .. "/TESTS", "p")
   vim.fn.mkdir(root .. "/lua", "p")
   local spec = root .. "/TESTS/a_spec.lua"
+  -- the temp dir can be a symlink (macOS: /tmp is /private/tmp), and the buffer name may be resolved
+  local function real(path)
+    return vim.fs.normalize(vim.uv.fs_realpath(path) or path)
+  end
   vim.fn.writefile(vim.split(TEXT, "\n"), spec)
 
   local real_start = usrcmds.start_child
@@ -115,7 +119,7 @@ return function(H)
     vim.api.nvim_win_set_cursor(0, { 8, 0 })
     vim.cmd("Testing nearest")
     eq(#started, 1, ":Testing nearest starts one run")
-    eq(started[1].opts.root, root, "in the project of the buffer")
+    eq(real(started[1].opts.root), real(root), "in the project of the buffer")
     eq(started[1].opts.flags.file, { "TESTS/a_spec.lua" }, "of the spec file")
     eq(started[1].opts.flags.filter, { "::outer::inner::deep one" }, "filtered to the case")
     vim.api.nvim_win_set_cursor(0, { 1, 0 })
@@ -124,7 +128,7 @@ return function(H)
 
     vim.cmd("Testing failed")
     eq(started[3].opts.flags.lf, true, ":Testing failed runs with --lf")
-    eq(started[3].opts.root, root, "in the project of the buffer")
+    eq(real(started[3].opts.root), real(root), "in the project of the buffer")
     vim.cmd("bwipeout!")
   end)
   usrcmds.start_child = real_start
