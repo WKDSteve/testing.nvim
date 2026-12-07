@@ -66,7 +66,12 @@ local M = {}
 M.VERSION = 1
 ---The engines whose size is a window or a viewport in pixels, not cells.
 M.PIXEL_ENGINES = { browser = true, desktop = true, webview = true }
-M.ENGINES = { rpc = true, manual = true, browser = true, desktop = true, webview = true }
+M.ENGINES =
+  { rpc = true, manual = true, browser = true, desktop = true, webview = true, multi = true }
+---The engines a target of a multi sheet may have (`targets = { name = { engine = ... } }`).
+M.TARGET_ENGINES = { rpc = true, browser = true, webview = true, desktop = true }
+---At most this many targets in a multi sheet.
+M.MAX_TARGETS = 8
 -- the actions and the steps of each engine come from the catalog (`testing.sheet.catalog`, `testing call steps`): what
 -- loading a sheet accepts and what an editor is offered cannot drift apart
 local catalog = require("testing.sheet.catalog")
@@ -85,6 +90,8 @@ M.MAX_LOAD_INSTRUCTIONS = 1000000
 M.ID_PATTERN = "^[%w][%w_.%-]*$"
 
 ---@class Testing.Sheet.Step
+---@field on? string multi: the target the step runs on (`testing.sheet.multi`).
+---@field as? string multi: keep what this `lua` step of an rpc target returns as `${as}` for later steps.
 ---@field keys? string
 ---@field input? string
 ---@field lua? string
@@ -140,7 +147,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field task? string
 ---@field feature? string The functionality of the plugin this sheet checks, an `id` of the repository's feature
 ---catalog (`TESTS/sheets/features.lua`, `testing.sheet.features`); a sheet with it is a feature sheet.
----@field engine "rpc"|"manual"|"browser"
+---@field engine "rpc"|"manual"|"browser"|"desktop"|"webview"|"multi"
 ---@field minit? string Relative to the root (default `TESTS/minimal_init.lua`).
 ---@field config? "user" The child runs the user's installed config, read only, instead of the minit (rpc only).
 ---@field live? Testing.Sheet.Live Real keys and network, only with `testing sheets run --live` (`testing.sheet.live`).
@@ -154,6 +161,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field ui? "after-start"|"before-enter" rpc: when the child gets its UI: after its start (default, `nvim_list_uis()` is
 ---empty at `VimEnter`) or before it sources its startup files, as a start in a terminal has it (`testing.rpc` `ui`).
 ---@field sizes { rows: integer, cols: integer }[]
+---@field targets? table<string, Testing.Sheet.Target> multi: the targets of the sheet by name (`testing.sheet.multi`).
 ---@field steps Testing.Sheet.Step[]
 ---@field judge string[]
 ---@field manual string[]
@@ -163,6 +171,11 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field files? table<string, string|string[]|true> rpc: files in a fresh folder of the child before step 1 (`vim.g.testing_files`).
 ---@field setup? { module: string, opts?: table } rpc: `require(module).setup(opts)` in the child before step 1.
 ---@field path? string Where it was loaded from.
+
+---@class Testing.Sheet.Target
+---@field engine "rpc"|"browser"|"webview"|"desktop"
+---@field size? { rows: integer, cols: integer } Its one size (default as for a sheet of its engine).
+---@field app? string Its program of `sheets.apps`.
 
 ---@class Testing.Sheet.Requirement
 ---@field lua string A Lua expression evaluated in the child before the first step; falsy = the sheet is skipped.
@@ -271,6 +284,7 @@ local SHEET_KEYS = {
   files = "table",
   setup = "table",
   perf = "string",
+  targets = "table",
 }
 
 ---The `files` of a sheet: a path below a fresh folder of the child (`/` only, no `..`) to its content, a string or a
@@ -807,6 +821,120 @@ function M.check_hl(hl, at)
   return nil
 end
 
+---The names of a multi sheet's targets, sorted: the order in which they start.
+---@param targets? table<string, Testing.Sheet.Target>
+---@return string[]
+function M.target_names(targets)
+  local names = {}
+  for name in pairs(targets or {}) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  return names
+end
+
+---A name of a target or of a value kept by `as`: letters, digits, `_`, from a letter.
+local NAME = "^[%a][%w_]*$"
+
+---Why the `targets` of a multi sheet are wrong, nil when they are right; fills each target's default size.
+---@param targets any
+---@return string|nil err
+function M.check_targets(targets)
+  if type(targets) ~= "table" or next(targets) == nil or is_list(targets) then
+    return 'a multi sheet names its targets: targets = { editor = { engine = "rpc" }, page = { engine = "browser" } }'
+  end
+  local n = 0
+  for name, t in pairs(targets) do
+    n = n + 1
+    if type(name) ~= "string" or not name:match(NAME) or #name > 30 then
+      return ("targets: %s is no name (letters, digits, '_', from a letter)"):format(
+        vim.inspect(name)
+      )
+    end
+    local at = "targets." .. name
+    if type(t) ~= "table" then
+      return at .. " must be a table"
+    end
+    for k in pairs(t) do
+      if k ~= "engine" and k ~= "size" and k ~= "app" then
+        return ("%s: unknown field %s (engine, size, app)"):format(at, tostring(k))
+      end
+    end
+    if not M.TARGET_ENGINES[t.engine] then
+      return at .. ".engine must be rpc, browser, webview or desktop"
+    end
+    local pixels = M.PIXEL_ENGINES[t.engine]
+    t.size = t.size or (pixels and { rows = 700, cols = 1000 } or { rows = 24, cols = 80 })
+    local max = pixels and M.MAX_PIXELS or M.MAX_CELLS
+    if
+      type(t.size) ~= "table"
+      or not pos_int(t.size.rows, max)
+      or not pos_int(t.size.cols, max)
+    then
+      return ("%s.size must be { rows = n, cols = n } with 1 <= n <= %d"):format(at, max)
+    end
+    if t.app ~= nil and (type(t.app) ~= "string" or not t.app:match("^[%w][%w_.%-]*$")) then
+      return at .. ".app: letters, digits, '_', '-', '.'"
+    end
+    if (t.engine == "desktop" or t.engine == "webview") and not t.app then
+      return ("%s: a %s target names its app"):format(at, t.engine)
+    end
+  end
+  if n > M.MAX_TARGETS then
+    return ("targets: at most %d"):format(M.MAX_TARGETS)
+  end
+  return nil
+end
+
+---Why a step of a multi sheet is wrong: `on` names its target, whose engine checks the rest; `as` keeps what a `lua`
+---step of an rpc target returns. A question (`ask`) needs no target.
+---@param step any
+---@param i integer
+---@param targets table<string, Testing.Sheet.Target>
+---@return string|nil err
+local function check_multi_step(step, i, targets)
+  local at = ("steps[%d]"):format(i)
+  if type(step) ~= "table" then
+    return at .. " must be a table"
+  end
+  local bare = {}
+  for k, v in pairs(step) do
+    if k ~= "on" and k ~= "as" then
+      bare[k] = v
+    end
+  end
+  local names = table.concat(M.target_names(targets), ", ")
+  local engine
+  if step.on == nil then
+    if step.ask == nil then
+      return ("%s names its target: on = one of %s"):format(at, names)
+    end
+    engine = "rpc"
+  elseif type(step.on) ~= "string" or not targets[step.on] then
+    return ("%s.on: %s is no target (one of %s)"):format(at, vim.inspect(step.on), names)
+  else
+    engine = targets[step.on].engine
+  end
+  local err = check_step(bare, i, engine)
+  if err then
+    return err
+  end
+  for _, a in ipairs(M.ACTIONS) do
+    if bare[a] ~= nil and not M.ENGINE_ACTIONS[engine][a] then
+      return ("%s: %s is not a step of the %s target %s"):format(at, a, engine, step.on)
+    end
+  end
+  if step.as ~= nil then
+    if type(step.as) ~= "string" or not step.as:match(NAME) or #step.as > 30 then
+      return at .. ".as: a name (letters, digits, '_', from a letter)"
+    end
+    if step.lua == nil or engine ~= "rpc" then
+      return at .. ".as keeps what a lua step of an rpc target returns"
+    end
+  end
+  return nil
+end
+
 ---Check the shape of a sheet; fills the defaults.
 ---@param s any
 ---@return Testing.Sheet|nil sheet, string|nil err
@@ -835,14 +963,29 @@ function M.validate(s)
   end
   s.engine = s.engine or "rpc"
   if not M.ENGINES[s.engine] then
-    return nil, "engine must be rpc, browser, desktop, webview or manual"
+    return nil,
+      "engine must be rpc, browser, desktop, webview or manual, or multi (several targets)"
   end
-  if
-    s.prompts ~= nil and ((s.prompts ~= "cancel" and s.prompts ~= "real") or s.engine ~= "rpc")
-  then
+  local multi = s.engine == "multi"
+  if multi then
+    local terr = M.check_targets(s.targets)
+    if terr then
+      return nil, terr
+    end
+  elseif s.targets ~= nil then
+    return nil, 'targets belongs to a multi sheet (engine = "multi")'
+  end
+  -- what belongs to an rpc sheet belongs to a multi sheet with an rpc target too: each rpc target gets it
+  local rpc = s.engine == "rpc"
+  if multi then
+    for _, t in pairs(s.targets) do
+      rpc = rpc or t.engine == "rpc"
+    end
+  end
+  if s.prompts ~= nil and ((s.prompts ~= "cancel" and s.prompts ~= "real") or not rpc) then
     return nil, 'prompts is "cancel" or "real", for an rpc sheet'
   end
-  if s.ui ~= nil and ((s.ui ~= "after-start" and s.ui ~= "before-enter") or s.engine ~= "rpc") then
+  if s.ui ~= nil and ((s.ui ~= "after-start" and s.ui ~= "before-enter") or not rpc) then
     return nil, 'ui is "after-start" or "before-enter", for an rpc sheet'
   end
   -- `perf = "cli"`: the sheet drives a headless way (a CLI) in the editor, whose waiting is meant (`testing perf`)
@@ -854,7 +997,12 @@ function M.validate(s)
     return nil, "steps must be a list"
   end
   for i, step in ipairs(s.steps) do
-    local err = check_step(step, i, s.engine)
+    local err
+    if multi then
+      err = check_multi_step(step, i, s.targets)
+    else
+      err = check_step(step, i, s.engine)
+    end
     if err then
       return nil, err
     end
@@ -862,6 +1010,13 @@ function M.validate(s)
   if s.engine ~= "manual" and #s.steps == 0 then
     return nil,
       ("%s sheet needs steps"):format(s.engine == "rpc" and "an rpc" or ("a " .. s.engine))
+  end
+  -- a multi sheet: each target has its one size, the run has one (the first target's, which names it in a report)
+  if multi then
+    if s.sizes ~= nil then
+      return nil, "a multi sheet has no sizes: each target has its size"
+    end
+    s.sizes = { vim.deepcopy(s.targets[M.target_names(s.targets)[1]].size) }
   end
   local allowed = M.ENGINE_ACTIONS[s.engine]
   for i, step in ipairs(s.steps) do
@@ -886,7 +1041,7 @@ function M.validate(s)
   if not is_list(s.sizes) or #s.sizes == 0 then
     return nil, "sizes must be a non-empty list"
   end
-  local max_size = M.PIXEL_ENGINES[s.engine] and M.MAX_PIXELS or M.MAX_CELLS
+  local max_size = (multi or M.PIXEL_ENGINES[s.engine]) and M.MAX_PIXELS or M.MAX_CELLS
   for i, size in ipairs(s.sizes) do
     if
       type(size) ~= "table"
@@ -916,10 +1071,10 @@ function M.validate(s)
   if rerr then
     return nil, rerr
   end
-  if s.requires and s.engine ~= "rpc" then
+  if s.requires and not rpc then
     return nil, "requires belongs to an rpc sheet"
   end
-  if (s.files ~= nil or s.setup ~= nil) and s.engine ~= "rpc" then
+  if (s.files ~= nil or s.setup ~= nil) and not rpc then
     return nil, "files and setup belong to an rpc sheet"
   end
   local fserr = M.check_files(s.files) or M.check_setup(s.setup)
@@ -927,7 +1082,7 @@ function M.validate(s)
     return nil, fserr
   end
   if s.args ~= nil then
-    if s.engine ~= "rpc" then
+    if not rpc then
       return nil, "args belongs to an rpc sheet"
     end
     local aerr = M.check_args(s.args, "args")
@@ -958,7 +1113,7 @@ function M.validate(s)
     end
   end
   if s.fakes ~= nil then
-    local ferr = M.check_fakes(s.fakes, s.engine)
+    local ferr = M.check_fakes(s.fakes, rpc and "rpc" or s.engine)
     if ferr then
       return nil, ferr
     end
@@ -967,12 +1122,15 @@ function M.validate(s)
     if s.config ~= "user" then
       return nil, 'config: "user" (the installed config of the user, read only)'
     end
-    if s.engine ~= "rpc" then
+    if not rpc then
       return nil, "config belongs to an rpc sheet"
     end
     if s.minit then
       return nil, 'config = "user" runs the user\'s init: no minit'
     end
+  end
+  if multi and (s.app or s.live or s.extension) then
+    return nil, "a multi sheet names an app per target, and has no live and no extension"
   end
   if s.app then
     if not M.PIXEL_ENGINES[s.engine] and s.engine ~= "rpc" then

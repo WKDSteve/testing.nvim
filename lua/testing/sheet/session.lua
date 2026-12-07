@@ -49,7 +49,8 @@ end
 ---@field sheet Testing.Sheet
 ---@field opts table
 ---@field root string
----@field driver? table `testing.sheet.driver_rpc` or `testing.sheet.browser`; none for a manual sheet.
+---@field driver? table `testing.sheet.driver_rpc`, `testing.sheet.browser`, ... or `testing.sheet.multi`; none for a
+---manual sheet.
 ---@field provided? string[] the `$<NAME>_DIR` this session set for a worktree (`testing.perf.run.provide_deps`)
 ---@field failures string[]
 ---@field snapshots string[]
@@ -118,6 +119,9 @@ function M.open(s, opts)
     self.driver = require("testing.sheet.desktop").driver(s, opts, ctx)
   elseif s.engine == "webview" then
     self.driver = require("testing.sheet.webview").driver(s, opts, ctx)
+  elseif s.engine == "multi" then
+    -- one driver per target, each step on the one it names
+    self.driver = require("testing.sheet.multi").driver(s, opts, ctx)
   elseif #s.steps > 0 then
     -- a manual sheet with questions: nothing to start, a person answers
     self.driver =
