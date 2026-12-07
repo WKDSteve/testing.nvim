@@ -618,6 +618,12 @@ the run of the CI workflow for exactly that commit (`testing ci remote`), and on
 it, as a plain fast-forward push. `<branch>` is never red; a red run leaves it where it was and names the red systems.
 The first red system ends the wait, even while other systems still run (they show as `running`); the last line
 is then `land: red (<system> <state>, ...); <remote>/<branch> does not move, nothing landed`.
+A job that got no runner (`no_runner`: GitHub cancelled it before a step ran) is **no verdict**, not red (decided
+2026-12-07), as long as nothing else failed: `land: no verdict for <sha>: no runner for <system>, nothing failed;
+<remote>/<branch> does not move, the check branch ci/... stays`, then the rerun to start (`gh run rerun <id> --failed`)
+and exit `3`, the code `land` already has for "no verdict" (git, GitHub, a timeout); no new exit code. The check branch
+stays, so a second `land` of the same commit waits for the rerun (`an earlier run of this commit ... still runs`) and
+lands on its verdict. A `no_runner` next to a real failure stays red.
 Green means the run is completed: while it is still in progress, jobs that are all green so far are no verdict (a job
 created later or the run's own conclusion could still be red).
 A push (of the check branch or of `<branch>`) runs the pre-push hook and may take minutes on a loaded machine; one that

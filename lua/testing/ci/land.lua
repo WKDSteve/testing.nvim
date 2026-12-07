@@ -55,7 +55,7 @@ M.USAGE = table.concat({
   "  --ignore-local    land although the newest local `ci commit` verdict of a commit is regression",
   "                    or unclassified (by default that holds the land before anything is pushed)",
   "needs ci.workflow.land = true in .testing.lua and the regenerated workflow (docs/WORKFLOW-CI.md)",
-  "exit: 0 landed, 1 red or the branch moved, 2 usage, 3 git/GitHub/timeout",
+  "exit: 0 landed, 1 red or the branch moved, 2 usage, 3 no verdict (git/GitHub/timeout, a job without a runner)",
 }, "\n")
 
 ---What the hosted run's overall state means here.
@@ -774,6 +774,39 @@ function M.run(args, say, state_dir)
 
   local rec = recs[1]
   local url = type(rec.run) == "table" and rec.run.url or nil
+  if red_wf and recs[red_wf].overall == "no_runner" then
+    -- Nothing failed: a job got no runner and GitHub cancelled it (decided 2026-12-07: no verdict, not red). The check
+    -- branch stays, so a rerun of that run and a second land, which waits for the rerun of the same commit, can
+    -- still give the verdict; a red end once deleted it and the suggested rerun ran with no land waiting for it.
+    local wf = workflows[red_wf]
+    rec = recs[red_wf]
+    local run = type(rec.run) == "table" and rec.run or {}
+    local idle = {}
+    for _, sys in ipairs(vim.tbl_keys(type(rec.os) == "table" and rec.os or {})) do
+      if rec.os[sys].state == "no_runner" then
+        idle[#idle + 1] = sys
+      end
+    end
+    table.sort(idle)
+    say(
+      ("land: no verdict for %s%s: no runner for %s, nothing failed; %s does not move, the check branch %s stays"):format(
+        short,
+        wf and (" in the workflow " .. wf) or "",
+        #idle > 0 and table.concat(idle, ", ") or "a job",
+        upstream,
+        check
+      )
+    )
+    if run.url then
+      say("  run: " .. run.url)
+    end
+    say(
+      ("land: rerun it (gh run rerun %s --failed), then land again: it waits for that run"):format(
+        tostring(run.id or "<run id>")
+      )
+    )
+    return M.EXIT_INFRA
+  end
   if red_wf then
     local wf = workflows[red_wf]
     rec = recs[red_wf]

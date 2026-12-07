@@ -421,6 +421,41 @@ return function(H)
   has(w.text, "is red on the hosted CI", "red: says so")
   has(w.text, "macos    failure  https://x/job/9", "red: names the red system")
 
+  -- a job without a runner is no verdict (decided 2026-12-07): exit 3, the check branch stays for the rerun and a
+  -- second land, and the rerun command is named; with a real failure besides, it is red as before
+  w = scenario({
+    states = {
+      { overall = "running" },
+      {
+        overall = "no_runner",
+        os = {
+          ubuntu = { state = "success" },
+          macos = { state = "no_runner" },
+        },
+        run = { id = 47, url = "https://x/run/47" },
+      },
+    },
+  })
+  eq(w.code, land.EXIT_INFRA, "no runner: no verdict, exit 3 (not red)")
+  eq(#w.pushes, 1, "no runner: the check branch stays (no deletion), main does not move")
+  has(w.text, "no verdict for " .. SHA:sub(1, 7), "no runner: says no verdict")
+  has(w.text, "no runner for macos, nothing failed", "no runner: ... names the system")
+  has(w.text, "gh run rerun 47 --failed", "no runner: ... and the rerun")
+  eq(w.text:find("is red", 1, true), nil, "no runner: never called red")
+  w = scenario({
+    states = {
+      {
+        overall = "failure",
+        os = {
+          ubuntu = { state = "failure", url = "https://x/job/1" },
+          macos = { state = "no_runner" },
+        },
+        run = { url = "https://x/run/5" },
+      },
+    },
+  })
+  eq(w.code, 1, "no runner and a failure: red as before")
+
   -- red while another system still runs: the wait ends at the first red system, and the last line says so (the tail
   -- `windows running` / `run: ...` read like land giving up, m1-review 2026-11-13)
   w = scenario({
