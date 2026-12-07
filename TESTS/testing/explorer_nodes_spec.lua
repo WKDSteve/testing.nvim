@@ -308,6 +308,21 @@ return function(H)
   )
 
   -- adding up -----------------------------------------------------------------------------
+  eq(nodes.SEVERITY, {
+    "crash",
+    "error",
+    "timeout",
+    "fail",
+    "xpass",
+    "running",
+    "queued",
+    "stale",
+    "never",
+    "skip",
+    "xfail",
+    "pass",
+  }, "the order of the explorer concept, worst first")
+  eq(nodes.worse("fail", "timeout"), "timeout", "worse: a timeout over a failure")
   eq(nodes.SEVERITY[1], "crash", "the worst status first")
   eq(nodes.SEVERITY[#nodes.SEVERITY], "pass", "green last")
   local rank = {}
