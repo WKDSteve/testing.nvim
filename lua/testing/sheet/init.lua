@@ -9,7 +9,7 @@
 ---     id = "ui.option-float",                -- stable; the spec case is called `sheet:<id>`
 ---     title = ":UI option float",
 ---     task = "ui.nvim/try-the-ui-option-float-in-a-real-session",
----     engine = "rpc",                         -- "rpc" (testing.rpc) or "manual" (nothing to run)
+---     engine = "rpc",                         -- "rpc" (testing.rpc), "pty" (the same child in a real terminal) or "manual"
 ---     sizes = { { rows = 24, cols = 80 } },   -- one run per size; default 24x80
 ---     args = { "+Session load x" },           -- the child's command line after its own (rpc; no shell)
 ---     steps = {
@@ -66,8 +66,17 @@ local M = {}
 M.VERSION = 1
 ---The engines whose size is a window or a viewport in pixels, not cells.
 M.PIXEL_ENGINES = { browser = true, desktop = true, webview = true }
-M.ENGINES =
-  { rpc = true, manual = true, browser = true, desktop = true, webview = true, multi = true }
+M.ENGINES = {
+  rpc = true,
+  pty = true,
+  manual = true,
+  browser = true,
+  desktop = true,
+  webview = true,
+  multi = true,
+}
+---The engines whose target is the child editor of `testing.rpc` (`pty`: seen through a real terminal).
+M.CHILD_ENGINES = { rpc = true, pty = true }
 ---The engines a target of a multi sheet may have (`targets = { name = { engine = ... } }`).
 M.TARGET_ENGINES = { rpc = true, browser = true, webview = true, desktop = true }
 ---At most this many targets in a multi sheet.
@@ -127,6 +136,10 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field mode? boolean
 ---@field note? string
 ---@field ignore_errmsg? boolean
+---@field see? string A text the terminal shows (pty).
+---@field cell? string The text from a cell of the terminal on (pty), at `row` and `col`.
+---@field row? integer
+---@field col? integer
 ---@field restart? boolean Quit the child and start it again in the same sandbox.
 ---@field rebaseline? boolean Take the handles that are active now as the quiet of `settle` (a plugin's endless timer).
 ---@field prompt? "hit-enter"|"more"|"confirm" Wait until the child shows this prompt.
@@ -147,7 +160,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field task? string
 ---@field feature? string The functionality of the plugin this sheet checks, an `id` of the repository's feature
 ---catalog (`TESTS/sheets/features.lua`, `testing.sheet.features`); a sheet with it is a feature sheet.
----@field engine "rpc"|"manual"|"browser"|"desktop"|"webview"|"multi"
+---@field engine "rpc"|"pty"|"manual"|"browser"|"desktop"|"webview"|"multi"
 ---@field minit? string Relative to the root (default `TESTS/minimal_init.lua`).
 ---@field config? "user" The child runs the user's installed config, read only, instead of the minit (rpc only).
 ---@field live? Testing.Sheet.Live Real keys and network, only with `testing sheets run --live` (`testing.sheet.live`).
@@ -256,6 +269,10 @@ local STEP_KEYS = {
   args = "table",
   hl = "table",
   groups = "boolean",
+  see = "string",
+  cell = "string",
+  row = "number",
+  col = "number",
 }
 ---The fields a step may have and their Lua type (the catalog's fields are checked against it: `sheet_catalog_spec`).
 M.STEP_KEYS = STEP_KEYS
@@ -646,9 +663,23 @@ local function check_step(step, i, engine)
     and action ~= "steady"
     and action ~= "measure"
     and action ~= "control"
+    and action ~= "see"
+    and action ~= "cell"
   then
     return at
       .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure or control step"
+      .. " (in a pty sheet also see or cell)"
+  end
+  if (step.row ~= nil or step.col ~= nil) and action ~= "cell" then
+    return at .. ": row and col belong to a cell step"
+  end
+  if
+    action == "cell" and not (pos_int(step.row, M.MAX_CELLS) and pos_int(step.col, M.MAX_CELLS))
+  then
+    return ("%s: a cell step names its row and col (whole numbers from 1 to %d)"):format(
+      at,
+      M.MAX_CELLS
+    )
   end
   if action == "prompt" and not M.PROMPT_NAMES[step.prompt] then
     return at .. '.prompt: "hit-enter", "more" or "confirm"'
@@ -688,6 +719,8 @@ local function check_step(step, i, engine)
       or action == "set"
       or action == "close"
       or action == "ask"
+      or action == "see"
+      or action == "cell"
     ) and step[action] == ""
   then
     return ("%s.%s must not be empty"):format(at, action)
@@ -964,7 +997,7 @@ function M.validate(s)
   s.engine = s.engine or "rpc"
   if not M.ENGINES[s.engine] then
     return nil,
-      "engine must be rpc, browser, desktop, webview or manual, or multi (several targets)"
+      "engine must be pty, rpc, browser, desktop, webview or manual, or multi (several targets)"
   end
   local multi = s.engine == "multi"
   if multi then
@@ -982,6 +1015,8 @@ function M.validate(s)
       rpc = rpc or t.engine == "rpc"
     end
   end
+  -- the child editor of an rpc sheet is a pty sheet's too: what sets it up belongs to both
+  local child = rpc or s.engine == "pty"
   if s.prompts ~= nil and ((s.prompts ~= "cancel" and s.prompts ~= "real") or not rpc) then
     return nil, 'prompts is "cancel" or "real", for an rpc sheet'
   end
@@ -1071,19 +1106,19 @@ function M.validate(s)
   if rerr then
     return nil, rerr
   end
-  if s.requires and not rpc then
-    return nil, "requires belongs to an rpc sheet"
+  if s.requires and not child then
+    return nil, "requires belongs to an rpc sheet (or a pty one)"
   end
-  if (s.files ~= nil or s.setup ~= nil) and not rpc then
-    return nil, "files and setup belong to an rpc sheet"
+  if (s.files ~= nil or s.setup ~= nil) and not child then
+    return nil, "files and setup belong to an rpc sheet (or a pty one)"
   end
   local fserr = M.check_files(s.files) or M.check_setup(s.setup)
   if fserr then
     return nil, fserr
   end
   if s.args ~= nil then
-    if not rpc then
-      return nil, "args belongs to an rpc sheet"
+    if not child then
+      return nil, "args belongs to an rpc sheet (or a pty one)"
     end
     local aerr = M.check_args(s.args, "args")
     if aerr then
@@ -1122,8 +1157,8 @@ function M.validate(s)
     if s.config ~= "user" then
       return nil, 'config: "user" (the installed config of the user, read only)'
     end
-    if not rpc then
-      return nil, "config belongs to an rpc sheet"
+    if not child then
+      return nil, "config belongs to an rpc sheet (or a pty one)"
     end
     if s.minit then
       return nil, 'config = "user" runs the user\'s init: no minit'
@@ -1133,8 +1168,8 @@ function M.validate(s)
     return nil, "a multi sheet names an app per target, and has no live and no extension"
   end
   if s.app then
-    if not M.PIXEL_ENGINES[s.engine] and s.engine ~= "rpc" then
-      return nil, "app belongs to an rpc, browser, desktop or webview sheet"
+    if not M.PIXEL_ENGINES[s.engine] and not M.CHILD_ENGINES[s.engine] then
+      return nil, "app belongs to an rpc, pty, browser, desktop or webview sheet"
     end
     if not s.app:match("^[%w][%w_.%-]*$") then
       return nil, "app: letters, digits, '_', '-', '.'"
@@ -1160,8 +1195,8 @@ M.MAX_FAKES = 8
 ---@param engine string
 ---@return string|nil
 function M.check_fakes(fakes, engine)
-  if engine ~= "rpc" then
-    return "fakes belongs to an rpc sheet"
+  if not M.CHILD_ENGINES[engine] then
+    return "fakes belongs to an rpc sheet (or a pty one)"
   end
   if not is_list(fakes) or #fakes == 0 or #fakes > M.MAX_FAKES then
     return ("fakes: a list of 1 to %d program names"):format(M.MAX_FAKES)

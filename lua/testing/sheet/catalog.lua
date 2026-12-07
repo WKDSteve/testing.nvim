@@ -20,7 +20,7 @@ M.MAX_MS = 10 * 60 * 1000
 ---The most runs of a `measure` step.
 M.MAX_RUNS = 20
 
-M.ENGINES = { "rpc", "browser", "webview", "desktop" }
+M.ENGINES = { "rpc", "pty", "browser", "webview", "desktop" }
 
 ---@type table<string, { lua: string, summary: string }>
 M.TYPES = {
@@ -28,7 +28,7 @@ M.TYPES = {
   name = { lua = "string", summary = "letters, digits, '_' and '-' (a part of a file name)" },
   keys = {
     lua = "string",
-    summary = "keys: nvim_input notation (rpc), a chord such as Control+k (page)",
+    summary = "keys: nvim_input notation (rpc), Vim notation as terminal bytes (pty), a chord such as Control+k (page)",
   },
   selector = { lua = "string", summary = "a CSS selector" },
   target = {
@@ -93,7 +93,7 @@ local TIMEOUT = ms("timeout", "how long it may take")
 M.STEPS = {
   {
     action = "keys",
-    engines = { "rpc" },
+    engines = { "rpc", "pty" },
     summary = "type keys (mappings apply); waits until the typeahead is empty",
     fields = {
       { name = "keys", type = "keys", required = true, summary = "the keys, nvim_input notation" },
@@ -115,7 +115,7 @@ M.STEPS = {
   },
   {
     action = "lua",
-    engines = { "rpc" },
+    engines = { "rpc", "pty" },
     summary = "run Lua in the child editor",
     fields = {
       { name = "lua", type = "lua", required = true, summary = "a Lua chunk" },
@@ -124,19 +124,19 @@ M.STEPS = {
   },
   {
     action = "settle",
-    engines = { "rpc" },
+    engines = { "rpc", "pty" },
     summary = "wait until the child is quiet (no handle, no scheduled callback), at most this long",
     fields = { ms("settle", "the most to wait", true) },
   },
   {
     action = "steady",
-    engines = { "rpc" },
+    engines = { "rpc", "pty" },
     summary = "wait until the screen stayed unchanged this long",
     fields = { ms("steady", "how long the screen must not change", true), TIMEOUT },
   },
   {
     action = "wait",
-    engines = { "rpc", "browser", "webview", "desktop" },
+    engines = { "rpc", "pty", "browser", "webview", "desktop" },
     summary = "wait until a condition holds",
     fields = {
       {
@@ -151,7 +151,7 @@ M.STEPS = {
   },
   {
     action = "expect",
-    engines = { "rpc", "browser", "webview", "desktop" },
+    engines = { "rpc", "pty", "browser", "webview", "desktop" },
     summary = "check a condition now",
     fields = {
       {
@@ -165,7 +165,7 @@ M.STEPS = {
   },
   {
     action = "screen",
-    engines = { "rpc" },
+    engines = { "rpc", "pty" },
     summary = "compare the screen with its stored snapshot",
     fields = {
       { name = "screen", type = "name", required = true, summary = "the snapshot's name" },
@@ -359,9 +359,29 @@ M.STEPS = {
   },
   {
     action = "ask",
-    engines = { "rpc", "browser", "webview", "desktop" },
+    engines = { "rpc", "pty", "browser", "webview", "desktop" },
     summary = "a question to a person (a judge criterion when nobody steps)",
     fields = { { name = "ask", type = "string", required = true, summary = "the question" } },
+  },
+  {
+    action = "see",
+    engines = { "pty" },
+    summary = "wait until the terminal shows a text (plain, anywhere on the screen)",
+    fields = {
+      { name = "see", type = "string", required = true, summary = "the text" },
+      ms("timeout", "how long to wait"),
+    },
+  },
+  {
+    action = "cell",
+    engines = { "pty" },
+    summary = "wait until the text at a cell of the terminal starts with this (a wide character takes two cells)",
+    fields = {
+      { name = "cell", type = "string", required = true, summary = "the text from that cell on" },
+      { name = "row", type = "integer", required = true, min = 1, summary = "the row, from 1" },
+      { name = "col", type = "integer", required = true, min = 1, summary = "the cell, from 1" },
+      ms("timeout", "how long to wait"),
+    },
   },
   {
     action = "restart",
@@ -374,7 +394,7 @@ M.STEPS = {
   },
   {
     action = "rebaseline",
-    engines = { "rpc" },
+    engines = { "rpc", "pty" },
     summary = "take the handles active now as the quiet of settle",
     fields = { { name = "rebaseline", type = "true", required = true, summary = "true" } },
   },
@@ -393,7 +413,7 @@ M.STEPS = {
   },
   {
     action = "prompt",
-    engines = { "rpc" },
+    engines = { "rpc", "pty" },
     summary = "wait until the child shows this prompt",
     fields = {
       {
@@ -408,7 +428,7 @@ M.STEPS = {
   },
   {
     action = "measure",
-    engines = { "rpc", "browser" },
+    engines = { "rpc", "pty", "browser" },
     summary = "measure a number",
     fields = {
       {
