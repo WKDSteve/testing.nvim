@@ -111,10 +111,10 @@ export function targetText(t) {
 // tag (button, link, textbox, checkbox, radio, combobox, listbox, heading, img, ...); the name is aria-label,
 // aria-labelledby, a <label>, alt, the value of an input button, title, placeholder or the text, as browsers compute it
 // for the common cases (not the whole of the accessible name computation). A text matches the element whose own
-// normalized text is exactly it, the innermost one. `PAGE` is what the search and `SCAN_PAGE` share: a scan names the
-// targets this search finds.
-const PAGE = `
-const norm =(s) => String(s ?? '').replace(/\\s+/g, ' ').trim();
+// normalized text is exactly it, the innermost one. Everything before the search itself is what `SCAN_PAGE` shares
+// (`PAGE`): a scan names the targets this search finds. One literal, read as text by a spec of the browser engine.
+export const FIND_TARGET = `
+const norm = (s) => String(s ?? '').replace(/\\s+/g, ' ').trim();
 const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
 const roleOf = (el) => {
   const own = el.getAttribute('role');
@@ -159,12 +159,12 @@ const all = [...document.querySelectorAll('*')].filter(visible);
 const matchAll = (t) => t.role !== undefined
   ? all.filter((el) => roleOf(el) === t.role && (t.name === undefined || nameOf(el) === t.name))
   : all.filter((el) => norm(el.textContent) === t.text && ![...el.children].some((c) => norm(c.textContent) === t.text));
-`;
-
-export const FIND_TARGET = `${PAGE}
+// the search of one target
 const found = matchAll(arguments[0]);
 return found.length === 1 ? found[0] : { count: found.length };
 `;
+
+const PAGE = FIND_TARGET.slice(0, FIND_TARGET.indexOf('// the search of one target'));
 
 // `scan` (testing sheets scan, testing-scan/1): the visible elements with a role or a test id, in document order, each
 // hung on its nearest kept ancestor, with the first target that finds exactly it: `{ role, name }`, the CSS selector of
