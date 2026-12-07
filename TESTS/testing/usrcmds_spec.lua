@@ -55,6 +55,7 @@ return function(H)
 
   local subcommands = {
     "act",
+    "assistant",
     "budget",
     "cache",
     "ci",
@@ -73,6 +74,7 @@ return function(H)
     "list",
     "migrate",
     "nearest",
+    "release",
     "run",
     "sheet",
     "surface",
@@ -80,7 +82,7 @@ return function(H)
     "watch",
   }
   eq(sorted(complete("Testing ")), subcommands, "every subcommand is offered")
-  eq(complete("Testing r"), { "run" }, "a prefix narrows the subcommands")
+  eq(complete("Testing ru"), { "run" }, "a prefix narrows the subcommands")
   eq(complete("Testing l"), { "last", "lint", "list" }, "a prefix narrows to the matching ones")
   eq(complete("Testing zzz"), {}, "nothing matches an unknown prefix")
 

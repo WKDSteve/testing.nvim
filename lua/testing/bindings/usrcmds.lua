@@ -1628,6 +1628,30 @@ function M.routes()
       end,
     },
     {
+      path = { "release" },
+      desc = "Release a commit for the self-hosted runner: choose, review what changed, confirm, re-run",
+      args = {
+        { name = "repo", type = "STRING", optional = true, desc = "owner/name (default: choose)" },
+        { name = "sha", type = "STRING", optional = true, desc = "The commit (default: choose)" },
+      },
+      run = function(ctx)
+        require("testing.bindings.release").run({
+          root = M.resolve_root(nil, vim.api.nvim_buf_get_name(0)),
+          repo = ctx.args.repo,
+          sha = ctx.args.sha,
+        })
+      end,
+    },
+    {
+      path = { "assistant" },
+      desc = "Choose an assistant and start it (the release of a commit for the runner)",
+      run = function()
+        require("testing.bindings.release").assistant(
+          M.resolve_root(nil, vim.api.nvim_buf_get_name(0))
+        )
+      end,
+    },
+    {
       path = { "act" },
       desc = "A finding (quickfix entry, cursor or a choice) to a task, a rule or the AI; the target's engine writes",
       flags = { { name = "root", type = "DIR", desc = "The project root directory" } },

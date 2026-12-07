@@ -77,6 +77,8 @@ the winbar legend and the `?` cheatsheet are built from the same table.
 | `:Testing ci verify` | `--profile=<name>`, `--allow-dirty`, `--root=<dir>` | `testing ci verify` in a child: is this state already proven by a complete green run? Nothing runs. |
 | `:Testing ci hook install` | `--run=<profile>`, `--verify=<profile>`, `--no-snapshot`, `--root=<dir>` | Install the pre-push hook (`testing ci hook install`, [CI.md](CI.md#the-pre-push-hook)). |
 | `:Testing ci hook remove` | `--root=<dir>` | Remove it again (a hook that is not ours stays). |
+| `:Testing release` | `[<owner/repo>] [<sha>]` | Release a commit for the self-hosted runner, guided ([RUNNER-GUARD.md](RUNNER-GUARD.md#releasing-a-commit)): choose the repository (this folder first) and the commit (the last 10), read what changed since the last reviewed commit in a scratch buffer (files to look at closely highlighted), answer one question; then the release and the re-run of the failed runs. Each step is a child `testing ci release ... --json`: the editor never waits. Esc or "no" releases nothing; without a UI nothing is released. |
+| `:Testing assistant` | | A menu of the assistants, started from the choice (for now the release of a commit, `:Testing release`). |
 | `:Testing cache stats [<root>]` | none | Show entries, size and directory of the result cache of the project. |
 | `:Testing cache clear [<root>]` | none | Delete the result cache of the project. It is regenerable: deleting it costs time, never correctness. |
 | `:Testing health` | none | Run `:checkhealth testing`. Its section "last run" reports the stored result of the project of the current directory (`testing.health.last_run`, below). |

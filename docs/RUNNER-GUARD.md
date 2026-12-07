@@ -88,6 +88,14 @@ Without a terminal nothing is asked: then the repository, the commit and `--yes`
 releases a commit it did not name. A bare `testing ci trust` without any argument stays refused (it would release the
 head of whatever the current folder names, unasked); `testing ci release` is the short way.
 
+**In the editor: `:Testing release [<owner/repo>] [<sha>]`.** The same way without a terminal: a choice of the
+repository and of the commit (`vim.ui.select`, or the picker that replaces it), a scratch buffer
+`testing://release/<repo>/<sha>` with what changed since the last reviewed commit (the files to look at closely on top
+and highlighted), then one question, *release it* or *do not release*. Esc at any point, or the second answer, releases
+nothing. Every step runs as a child `testing ci release ... --json` (below), so the editor never waits for GitHub; the
+release itself is the step `--yes --json`, started only by that answer. Without a UI (a headless editor) nothing is
+asked and nothing released. `:Testing assistant` lists the assistants (for now only this one) and starts the chosen.
+
 **The steps one by one, as data (`--json`).** For the editor and testing-desktop each step of the wizard can be called
 on its own; `--json` prints one line, a document of `testing-ci-release/1` (`schemas/testing-ci-release/1/`, with a
 `.d.ts`), and never asks:
