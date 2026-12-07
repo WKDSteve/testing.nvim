@@ -160,7 +160,8 @@ return function(H)
       problems == nil or #problems == 0,
       "a case with jit is a valid IR: " .. vim.inspect(problems)
     )
-    done.jit = { samples = "many" }
+    local raw = done --[[@as table]]
+    raw.jit = { samples = "many" } -- what a hostile child could send
     local ok2, problems2 = result.validate(res)
     ok(ok2 == false or (problems2 ~= nil and #problems2 > 0), "a bad jit is refused")
     has(table.concat(problems2 or {}, "\n"), ".jit.samples", "and named")
