@@ -1125,6 +1125,46 @@ return {
   everything it writes, and `WEBVIEW2_USER_DATA_FOLDER` for the page's storage.
 * The window appears on the screen and takes the focus: like a desktop sheet, not for a CI job without a desktop.
 
+## Sheets with several targets (`engine = "multi"`)
+
+A sheet with `engine = "multi"` drives editor children and pages in one run: a change in the editor and what a page
+shows of it, or two editors that share one page. It names its `targets`, each with an engine of its own (`rpc`,
+`browser`, `webview`, `desktop`), a `size` (default as for a sheet of that engine) and an `app` of `sheets.apps`; every
+step says with `on` which target it runs on, and the step must be one of that target's engine:
+
+```lua
+return {
+  id = "mdview.mirror",
+  title = "mdview: what the editor marks, the page shows",
+  engine = "multi",
+  targets = {
+    editor = { engine = "rpc", size = { rows = 30, cols = 120 } },
+    editor2 = { engine = "rpc" },
+    page = { engine = "browser", size = { rows = 700, cols = 1000 } },
+  },
+  steps = {
+    { on = "editor", keys = ":MDView start<CR>" },
+    { on = "editor", lua = "return vim.g.preview_url", as = "link", note = "the editor names its page" },
+    { on = "page", open = "${link}" },
+    { on = "page", wait = "document.querySelector('.mdview-cursor-bar') !== null" },
+    { on = "editor2", expect = "vim.g.preview_url == '${link}'", note = "the second editor shares the page" },
+    { ask = "does the band read well over a code block?" },
+  },
+}
+```
+
+* `as = name` on a `lua` step of an rpc target keeps what the chunk returns (a text or a number; anything else fails the
+  step): later steps of every target find it as `${name}` in their texts. Any other `${...}` stays for the target (the
+  `${link}` of its app).
+* The targets start in the order of their names, each with its own size; the first one that is skipped or does not
+  start ends the run, and its failure line names it (`editor2: 80x24: the child did not start`). At the end they close
+  in reverse. A sheet has no `sizes`: the run has one, the first target's, which names it in the report.
+* The rpc fields of the sheet (`minit`, `requires`, `fakes`, `args`, `files`, `setup`, `config`, `prompts`, `ui`) hold
+  for each rpc target; a sheet without an rpc target has none of them. `app` is per target; `live` and `extension` do
+  not belong to a multi sheet.
+* A question (`ask`) needs no `on`. The picture of a stepped run is the one of the step's target.
+* `testing sheets run --all --engine <name>` leaves a multi sheet out unless the name is `multi`.
+
 ## Pitfalls when writing a sheet
 
 * On macOS `tempname()` lies under `/var` and `getcwd()` under `/private/var` (a link): a sheet that compares a root
@@ -1197,7 +1237,8 @@ return {
 
 ## Limits
 
-* The engines are RPC, browser, desktop and webview; terminal byte streams are a later engine.
+* The engines are RPC, browser, desktop and webview, and a sheet of several targets (`multi`); terminal byte streams are a
+  later engine.
 * `judge` is for a person; an AI reviewer that pre-sorts the inbox does not exist yet.
 * A step's Lua is code: review a sheet like a spec.
 

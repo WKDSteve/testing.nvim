@@ -678,7 +678,8 @@ function M.main(argv, sv, deps)
     root = root,
     sizes = s.sizes,
     steps = steps,
-    headed = o.headed == true and (s.engine == "browser" or s.engine == "webview"),
+    headed = o.headed == true
+      and (s.engine == "browser" or s.engine == "webview" or s.engine == "multi"),
     delay_ms = o.delay or 0,
     breaks = o.break_list,
     judge = s.judge,
