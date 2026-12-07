@@ -781,9 +781,23 @@ the scan failed (the app did not start, the page did not load), `2` bad usage or
 stderr). It runs the project's `.testing.lua` under the trust gate and is refused on the workstation, as `sheets run`
 is.
 
+**Which engine.** `--engine` names it. Without it, `--open` alone is a page and scanned in a browser, and `--app` (as
+the hub of testing-desktop asks: `sheets scan --app <id> --max 500 --root <root>`) takes the engine of the app: the
+one its sheets take (the sheets below `TESTS/sheets` that name it; when they take two, the scan asks for `--engine`,
+exit 2), else `desktop` for an app with a `window` in `sheets.apps`, else `browser`.
+
 **The window of an app (`--engine desktop|webview`).** These two take `--app` only (no `--open`): the app starts as a
 sheet of the engine starts it, its driver opens it at `--size` and answers the command `scan` of
-`testing-sheet-driver/1`.
+`testing-sheet-driver/1` (`{ "cmd": "scan", "max": n }`, added to the protocol; a driver without it answers an
+unknown command, and the scan says to build a newer one). The document is the same `testing-scan/1` in every engine;
+what differs is what its fields hold:
+
+| | `browser`, `webview` | `desktop` |
+|---|---|---|
+| `role` | the ARIA role (`button`, `textbox`, `link`) | the UI Automation control type (`button`, `edit`, `slider`) |
+| `testid` | `data-testid` | the AutomationId (not a target) |
+| `target` | `{ role, name }`, `[data-testid="..."]` or `{ text }` | the whole UIA name, as a step takes it (`"Mute"`) |
+| `url` | the page's address | the window's title |
 
 * `desktop`: `sheet-driver` of appkit (`$TESTING_DESKTOP_DRIVER`, else on the PATH; UI Automation on Windows) walks
   the control view of the window. `role` is the control type in English and lower case (`button`, `checkbox`, `edit`,
