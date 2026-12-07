@@ -207,14 +207,18 @@ function M.lock_lines()
       .. ' s), held by: ${h:-?} ($w other check(s) waiting)" >&2',
     "}",
     "if command -v flock >/dev/null 2>&1; then",
-    -- how long the check waits for the lock: the Windows side writes it into the metrics line (`lock_wait_ms`)
-    "  testing_wsl_t0=$(date +%s%3N)",
+    -- how long the check waits for the lock: the Windows side writes it into the metrics line (`lock_wait_ms`).
+    -- Measured on the monotonic clock of /proc/uptime (centiseconds, read by the shell itself), never the wall clock:
+    -- `date` once said 664 ms for a wait that `flock -w 1` had already timed out once (hosted ubuntu, 2026-12-07,
+    -- three runs), a wall clock set back while the check waited. `10#`: an uptime part with a leading 0 is no octal
+    '  testing_wsl_cs() { read -r testing_wsl_up _ < /proc/uptime; echo "${testing_wsl_up%.*}${testing_wsl_up#*.}"; }',
+    "  testing_wsl_t0=$(testing_wsl_cs)",
     '  exec 9>"$M/.lock"',
     "  trap 'rm -f \"$M/.wait.$$\"' EXIT",
     '  : > "$M/.wait.$$"',
     "  until flock -w " .. M.LOCK_WAIT_S .. " 9; do testing_wsl_holder; done",
     '  rm -f "$M/.wait.$$"',
-    '  echo "testing: wsl: lock waited $(( $(date +%s%3N) - testing_wsl_t0 )) ms" >&2',
+    '  echo "testing: wsl: lock waited $(( (10#$(testing_wsl_cs) - 10#$testing_wsl_t0) * 10 )) ms" >&2',
     -- the note of a check killed while it waited: its pid may be the holder's one day, which would then be counted
     -- instead of named
     '  for f in "$M"/.wait.*; do [ -e "$f" ] && [ ! -d "/proc/${f##*.}" ] && rm -f "$f"; done',

@@ -292,7 +292,45 @@ return function(H)
     local waited = wsl.lock_wait_ms(table.concat(err))
     ok(
       waited ~= nil and waited >= 1000,
-      "holder: the run says how long it waited for the lock: " .. tostring(waited)
+      "holder: the run says how long it waited for the lock: "
+        .. tostring(waited)
+        .. " | "
+        .. table.concat(err):gsub("\n", " | ")
+    )
+  end
+
+  -- the wait is measured on a monotonic clock: a wall clock set back while the check waits (the hosted ubuntu leg,
+  -- 2026-12-07: 664, 690 and 980 ms for a wait that `flock -w 1` had already timed out once) does not shorten it.
+  -- A `date` on the PATH that goes back stands in for that wall clock.
+  do
+    local dir = home()
+    local fake = dir .. "/bin"
+    vim.fn.mkdir(fake, "p")
+    write(
+      fake .. "/date",
+      '#!/bin/sh\nif [ -e "$0.n" ]; then echo 1999999999000; else : > "$0.n"; echo 2000000000000; fi\n'
+    )
+    vim.uv.fs_chmod(fake .. "/date", tonumber("755", 8))
+    local holder = vim.system({ "flock", dir .. "/m/.lock", "sleep", "0.6" })
+    vim.wait(2000, function()
+      return not lock_free(dir)
+    end, 20)
+    local res = vim
+      .system({ "bash", "-s" }, {
+        text = true,
+        stdin = fragment("true"),
+        env = { HOME = dir, PATH = fake .. ":" .. vim.env.PATH },
+      })
+      :wait(20000)
+    holder:wait(5000)
+    local waited = wsl.lock_wait_ms(res.stderr)
+    ok(res.code == 0, "monotonic: the run ends well (" .. tostring(res.stderr) .. ")")
+    ok(
+      waited ~= nil and waited >= 300 and waited < 10000,
+      "monotonic: a wall clock set back does not shorten the wait: "
+        .. tostring(waited)
+        .. " | "
+        .. tostring(res.stderr)
     )
   end
 
