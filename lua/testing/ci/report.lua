@@ -277,7 +277,7 @@ end
 
 ---A duration as `<s>.<tenth> s`, the one way every `testing ci` output writes seconds (the report, the live line,
 ---the editor, the repositories table).
----@param ms integer
+---@param ms integer|nil Nil reads as 0.
 ---@return string
 function M.seconds(ms)
   -- rounded here, half up, not by `%.1f`: the Lua build and its C library decide an exact half (1250 ms), and they do

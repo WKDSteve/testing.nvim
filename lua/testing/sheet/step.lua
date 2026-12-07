@@ -372,7 +372,11 @@ local function parse(argv)
       if not argv[i + 1] then
         return nil, a .. " needs a value"
       end
-      o[a == "--tasks" and "vault" or "cli"] = argv[i + 1]
+      if a == "--tasks" then
+        o.vault = argv[i + 1]
+      else
+        o.cli = argv[i + 1]
+      end
       i = i + 2
     elseif a == "--root" or a == "--delay" or a == "--break" then
       local v = argv[i + 1]
@@ -387,6 +391,7 @@ local function parse(argv)
         if not whole(n, max) or (a == "--break" and n < 1) then
           return nil, ("%s needs a whole number, got %s"):format(a, v)
         end
+        ---@cast n integer
         if a == "--delay" then
           o.delay = n
         elseif not o.breaks[n] then
@@ -461,9 +466,13 @@ local function find_sheet(o)
   return s, root
 end
 
+---@class Testing.SheetStep.Answer The answer to a question of a stepped run.
+---@field yes boolean
+---@field note? string
+
 ---`answer yes|no [text]`.
 ---@param cmd string
----@return { yes: boolean, note?: string }|nil
+---@return Testing.SheetStep.Answer|nil
 local function parse_answer(cmd)
   local word, note = cmd:match("^answer%s+(%a+)%s*(.-)%s*$")
   if word ~= "yes" and word ~= "no" then
@@ -746,7 +755,7 @@ function M.main(argv, sv, deps)
 
   ---A question: waits for its answer. Nil when the run is to end.
   ---@param at Testing.Sheet.NextStep
-  ---@return { yes: boolean, note?: string }|nil
+  ---@return Testing.SheetStep.Answer|nil
   local function ask(at)
     ---@cast reader -nil
     emit("ask", { size = at.size, n = at.n, text = at.value })
@@ -962,6 +971,8 @@ function M.main(argv, sv, deps)
         duration_ms = math.floor((vim.uv.hrtime() - started) / 1e6),
       }
     end
+    -- set above whenever a vault is named
+    ---@cast call -nil
     local results, serr = tasks.sync(entries, { call = call })
     if not results then
       sv.err("testing sheets: " .. tostring(serr))

@@ -90,13 +90,13 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field lua? string
 ---@field settle? integer
 ---@field steady? integer Milliseconds the screen the UI was told must stay unchanged.
----@field wait? string
+---@field wait? string|table A text, or a target of the engine (desktop: `{ name, state, contains, window }`).
 ---@field timeout? integer Milliseconds of a `wait` (one poll may take as long), the RPC limit of a `lua` or `keys` step, how long a `close` waits for its window, or the limit of one reading of a `measure`.
----@field expect? string
+---@field expect? string|table A text, or a target of the engine (desktop: `{ name, window }`).
 ---@field screen? string
 ---@field open? string
 ---@field press? string
----@field click? string
+---@field click? string|table A selector, or a target of the engine.
 ---@field hover? string A CSS selector the pointer moves over (browser): a later `shot` shows the `:hover` state.
 ---@field drag? { from: string, to: string } Drags the element `from` onto the element `to` (browser, CSS selectors).
 ---@field focus? string A CSS selector that gets the keyboard focus (browser).
@@ -108,7 +108,8 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field set? string
 ---@field close? string A part of the title of the one window of another program to close (desktop).
 ---@field procs? "clean" No shell and no console window of the app up to this step, by app-proc-watch (desktop; webview: of the driver process, which starts tauri-driver and the app).
----@field value? number What a `set` step sets.
+---@field value? number|string What a `set` step sets.
+---@field fill? string|table The target of a `fill` step (a selector, or a target of the engine).
 ---@field ask? string A question to a person: asked in a stepped run, a `judge` criterion in any other.
 ---@field masks? (string|table)[]
 ---@field cursor? boolean
@@ -126,6 +127,8 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field unit? string
 ---@field runs? integer
 ---@field args? string[] The command line of a `restart` (else the sheet's `args`).
+---@field hl? table How a place on the screen is drawn (`testing.screen.hl_check`).
+---@field groups? boolean A `screen` step also compares the highlight groups of the cells.
 
 ---@class Testing.Sheet
 ---@field id string

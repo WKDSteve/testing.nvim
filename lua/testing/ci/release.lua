@@ -44,7 +44,7 @@ local RERUN = { failure = true, cancelled = true, startup_failure = true, timed_
 local STEPS = { ["--repos"] = "repos", ["--commits"] = "commits", ["--show"] = "show" }
 
 ---@class Testing.Release.Ctx: Testing.RunnerGuard.Ctx
----@field ask? fun(prompt: string): string|nil A seam for specs: the answer to one question (nil: no terminal).
+---@field ask? false|fun(prompt: string): string|nil A seam for specs: the answer to one question (nil: no terminal; false: never ask).
 
 ---@param argv string[]
 ---@return table|nil args
@@ -451,7 +451,7 @@ local function commit_label(c)
 end
 
 ---@param argv string[]
----@param sv { out: fun(s: string), err: fun(s: string), cwd?: string }
+---@param sv Testing.RunnerGuard.Sv
 ---@param ctx? Testing.Release.Ctx
 ---@return integer
 function M.main(argv, sv, ctx)

@@ -372,7 +372,7 @@ end
 ---What a line starts, or nil: a primitive, a call on an alias of a spawning module (`git.run_async(`), a call on
 ---such a module required in place (`require("lib.nvim.git").run_async(`).
 ---@param line string
----@param ctx? { aliases?: table<string, string>, spawning?: table<string, table<string, boolean>>, funcs?: table<string, string>, fields?: table<string, string> }
+---@param ctx? { aliases?: table<string, string>, spawning?: table<string, table<string, boolean>>, funcs?: table<string, string>, fields?: table<string, string>, tables?: table<string, boolean> }
 ---@return string|nil what
 function M.match(line, ctx)
   local code = M.code_of(line)
@@ -1058,7 +1058,7 @@ end
 ---@param reaches? { stack: string[] }[]
 ---@param outside? boolean the calls on frames outside the root count too (absolute paths), never as a hit: a library's
 ---tail-call site is reached through the caller in a consumer (`lib_coverage`)
----@return { covered: Testing.Perf.Site[], missing: Testing.Perf.Site[], ratio: number|nil }
+---@return { covered: Testing.Perf.Site[], missing: Testing.Perf.Site[], conditional?: Testing.Perf.Site[], ratio: number|nil, copies?: string[] }
 function M.coverage(sites, spawns, root, ci, reaches, outside)
   local hit, frames = {}, {}
   local seen = {}

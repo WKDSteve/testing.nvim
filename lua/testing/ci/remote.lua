@@ -203,6 +203,7 @@ function M.parse(argv)
     elseif key == "json" and value == nil then
       args.json = true
     elseif key == "wait" then
+      ---@type number|nil, string|nil
       local seconds, why = M.WAIT_DEFAULT_S, nil
       if value ~= nil then
         seconds, why = require("testing.run.fast").parse_duration(value)

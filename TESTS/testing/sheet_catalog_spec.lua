@@ -85,6 +85,7 @@ return function(H)
   end
   for _, s in ipairs(catalog.STEPS) do
     for _, engine in ipairs(catalog.ENGINES) do
+      ---@type table<string, any>
       local step = { note = "why" }
       for _, f in ipairs(s.fields) do
         if f.required then

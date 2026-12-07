@@ -471,7 +471,7 @@ function M.spec_files(root, st)
   if options.files then
     return options.files(root)
   end
-  return require("testing.discover.known").merge(root, st)
+  return require("testing.discover.known").merge(root, st --[[@as Testing.Discover.Known.State]])
 end
 
 ---The describe/it calls of a spec file, read from its text.
@@ -514,6 +514,7 @@ function M.root_node()
   -- the pipeline of the project, when there is one: it stands first. A run that is going, else the last one
   local ci = require("testing.explorer.ci")
   local going = pipelines[norm(root)]
+  ---@type boolean, Testing.Explorer.Ci.Doc|nil
   local ok_ci, doc = true, going and going.doc or nil
   if not doc then
     ok_ci, doc = pcall(ci.read, root, options.state_opts)

@@ -244,10 +244,11 @@ return function(H)
     eq(wsl.pins(dir .. "/none"), {}, "pins: none without a .testing.lua")
     local saved = wsl.run_bash
     local got
-    wsl.run_bash = function(s)
+    local function capture_bash(s)
       got = s
       return 3, "", "fake"
     end
+    wsl.run_bash = capture_bash
     wsl.run(dir, {}, { ["lib.nvim"] = "E:/repos/lib.nvim" })
     wsl.run_bash = saved
     has(
@@ -457,10 +458,11 @@ return function(H)
     -- wsl.run hands the worktree to the script
     local saved = wsl.run_bash
     local got
-    wsl.run_bash = function(s)
+    local function capture_bash_a(s)
       got = s
       return 3, "", "fake"
     end
+    wsl.run_bash = capture_bash_a
     wsl.run(linked, {}, { ["lib.nvim"] = main_dir })
     wsl.run_bash = saved
     has(got, "head_at 'linked' ", "run: the worktree goes to the mirror through head_at")
@@ -471,10 +473,11 @@ return function(H)
     -- WSL on its `.git` file ended the check INFRA with "gitfile does not point to a valid repository"
     local saved_git = wsl.git
     local tries = 0
-    wsl.git = function()
+    local function flaky_git()
       tries = tries + 1
       return nil
     end
+    wsl.git = flaky_git
     local wt, problem = wsl.worktree_of(linked)
     eq(wt, nil, "worktree_of, git fails: no worktree")
     ok(
@@ -488,10 +491,11 @@ return function(H)
       "worktree_of, git fails: an ordinary checkout is no problem"
     )
     got = nil
-    wsl.run_bash = function(s)
+    local function capture_bash_b(s)
       got = s
       return 3, "", "fake"
     end
+    wsl.run_bash = capture_bash_b
     local doc, why = wsl.run(linked, {}, { ["lib.nvim"] = main_dir })
     wsl.run_bash = saved
     wsl.git = saved_git
@@ -507,7 +511,7 @@ return function(H)
   -- the run: a fake WSL writes the document
   local saved_run = wsl.run_bash
   local seen
-  wsl.run_bash = function(s)
+  local function record_bash(s)
     seen = s
     local out = s:match("wslpath %-u '([^']+)'")
     local f = assert(io.open(out, "wb"))
@@ -533,6 +537,7 @@ return function(H)
     -- the lock lines say how long the run waited for the mirror's lock
     return 0, "", "testing: wsl: lock waited 4200 ms\n"
   end
+  wsl.run_bash = record_bash
   local doc = wsl.run("E:/repos/x.nvim", { "HEAD" }, { ["lib.nvim"] = "E:/repos/lib.nvim" })
   eq(doc and doc.exit, 0, "run: the document came back")
   ok(seen ~= nil, "run: the script ran")

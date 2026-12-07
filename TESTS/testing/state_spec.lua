@@ -300,11 +300,14 @@ return function(H)
       { 1799999000, 1800000000 },
       "the time of the list is when the files were discovered"
     )
-    for name, odd in pairs({
+    -- times a list must not take, wrong types on purpose
+    ---@type table<string, any>
+    local odd_times = {
       ["later than the record"] = 1800000001,
       ["no number"] = "soon",
       ["negative"] = -1,
-    }) do
+    }
+    for name, odd in pairs(odd_times) do
       state.apply(timed, ir({ { spec_a, "alpha", "pass" } }, "run-6d"), {
         known_files = files_of(spec_a),
         known_time = odd,

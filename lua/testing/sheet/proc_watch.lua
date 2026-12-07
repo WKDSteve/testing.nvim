@@ -145,6 +145,7 @@ function M.start(argv, pid, opts)
     vim.fn.delete(dir, "rf")
     return nil, "app-proc-watch did not start: " .. tostring(proc)
   end
+  ---@cast proc vim.SystemObj
   local function why()
     return vim.trim(table.concat(errs)):gsub("%s+", " "):sub(1, 300)
   end
@@ -152,6 +153,7 @@ function M.start(argv, pid, opts)
     return exit_code ~= nil
       or vim.fn.filereadable(ready_file) == 1
       or (opts.cancelled and opts.cancelled())
+      or false
   end, 50)
   if vim.fn.filereadable(ready_file) ~= 1 then
     pcall(proc.kill, proc, 9)

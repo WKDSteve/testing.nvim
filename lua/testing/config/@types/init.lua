@@ -41,7 +41,6 @@
 ---@class Testing.CiConfig
 ---@field repos Testing.CiRepos
 ---@field export_remote "always"|"never"|"ask" Whether `--export=<dir>` of `testing ci --repos` asks the CI adapter (GitHub) for `ci_remote`; "ask" = a question each time.
-
 ---@field export_dir? string The folder of `:Testing export` without an argument.
 
 ---@class Testing.CiConfigOptions
@@ -98,6 +97,7 @@
 ---@class Testing.ProjectConfig.Cache
 ---@field enabled boolean `true`: reuse results of unchanged spec files without `--cached` (ignored in CI).
 ---@field project_key? string Name of the cache folder instead of one derived from the checkout path (a cache restored on a runner with another path is found).
+---@field outputs? string[] Folders relative to the root a run writes into (a test sheet's `out_dir`): never an input of a cache key.
 
 ---@class Testing.ProjectConfig.Coverage
 ---@field bindings number 0..1 gate threshold, 0 = report only.
@@ -176,6 +176,7 @@
 ---@field env_allow string[] Extra environment names (or `PREFIX*`) a child editor may inherit.
 ---@field minit string|false
 ---@field deps string[] Directory names, resolved by `testing.deps`.
+---@field deps_optional? string[] Directory names put on the runner's runtimepath when found, nothing when not.
 ---@field setup table<string, any> Options for the plugin's `setup()`.
 ---@field sheets table `apps` and `browser` of test sheets (`testing.sheet.app`, checked when an app starts).
 ---@field ci_remote Testing.ProjectConfig.CiRemote `testing ci remote`.

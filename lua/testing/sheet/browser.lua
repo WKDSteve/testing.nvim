@@ -129,12 +129,13 @@ end
 ---@field out_dir? string Where `shot` steps write (default `<root>/TESTS/sheets/out`).
 ---@field node? string
 ---@field playwright_dir? string
----@field run? fun(argv: string[]): { code: integer, stdout: string, stderr: string } Injectable runner for specs.
+---@field run? fun(argv: string[], limit?: integer): { code: integer, stdout: string, stderr: string } Injectable runner for specs.
 ---@field channel? string An installed browser instead of Playwright's Chromium (`chrome`, `msedge`).
 ---@field headed? boolean A visible window (a stepped run only; the suite stays headless).
 ---@field driver_argv? string[] Another driver process that speaks `testing-sheet-driver/1` (specs).
 ---@field driver_margin_ms? integer How long a driver may take beyond a step's own timeout (default 60 s).
 ---@field driver_stop_ms? integer How long a driver may take to end after its stdin closed (default 6 s).
+---@field native_host_opts? { run?: Testing.Sheet.RegRun, windows?: boolean } How the native messaging host is registered (`testing.sheet.native_host`, specs).
 
 ---`sheets.browser` of the project's `.testing.lua` under what the caller gave: which playwright-core, which browser.
 ---@param root string

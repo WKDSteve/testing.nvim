@@ -135,7 +135,7 @@ function M.begin(root, opts)
       return
     end
     while true do
-      local chunk = uv.fs_read(fd, M.CHUNK, offset)
+      local chunk = uv.fs_read(fd, M.CHUNK, offset) --[[@as string|nil]]
       if not chunk or chunk == "" then
         break
       end

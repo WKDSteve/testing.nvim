@@ -67,10 +67,11 @@ return function(H)
   local loads = 0
   local real_load = state.load
   local current = st
-  state.load = function()
+  local function counting_load()
     loads = loads + 1
     return current
   end
+  state.load = counting_load
   local runs = {}
   local function opts(extra)
     return vim.tbl_extend("force", {

@@ -59,10 +59,12 @@ return function(tree)
       vim.fn.mkdir(path, "p")
     else
       vim.fn.mkdir(vim.fs.dirname(path), "p")
-      local content = tree[rel]
+      local content = (tree or {})[rel]
       if type(content) == "table" then
         content = #content > 0 and (table.concat(content, "\n") .. "\n") or ""
       end
+      -- checked above: a path without a trailing / holds a string or a list of lines
+      ---@cast content string
       write(path, content)
     end
   end

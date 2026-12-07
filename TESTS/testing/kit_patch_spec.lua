@@ -82,8 +82,11 @@ return function(H)
 
   ok(not pcall(kit.env, "x"), "vars is a table")
   ok(not pcall(kit.env, { ["A=B"] = "x" }), "a name has no =")
+  -- a wrong value on purpose
+  ---@type any
+  local a_table = {}
   ok(
-    not pcall(kit.env, { TESTING_KIT_PATCH_A = {} }),
+    not pcall(kit.env, { TESTING_KIT_PATCH_A = a_table }),
     "a value is a string, a number, false or vim.NIL"
   )
   eq(vim.env.TESTING_KIT_PATCH_A, nil, "nothing set for refused vars")

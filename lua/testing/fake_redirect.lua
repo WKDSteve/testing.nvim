@@ -222,23 +222,23 @@ function M.install(opts)
     end
     return o.spawn(path, sopts, ...)
   end
-  vim.fn.system = function(cmd, ...)
+  set(vim.fn, "system", function(cmd, ...)
     return o.fn_system(either(cmd), ...)
-  end
-  vim.fn.systemlist = function(cmd, ...)
+  end)
+  set(vim.fn, "systemlist", function(cmd, ...)
     return o.fn_systemlist(either(cmd), ...)
-  end
-  vim.fn.jobstart = function(cmd, ...)
+  end)
+  set(vim.fn, "jobstart", function(cmd, ...)
     return o.jobstart(either(cmd), ...)
-  end
-  vim.fn.termopen = function(cmd, ...)
+  end)
+  set(vim.fn, "termopen", function(cmd, ...)
     return o.termopen(either(cmd), ...)
-  end
+  end)
   set(io, "popen", function(cmd, ...)
     return o.popen(M.line(cmd), ...)
   end)
-  set(os, "execute", function(cmd, ...)
-    return o.execute(M.line(cmd), ...)
+  set(os, "execute", function(cmd)
+    return o.execute(M.line(cmd))
   end)
   return true
 end

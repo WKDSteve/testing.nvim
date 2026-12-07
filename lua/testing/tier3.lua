@@ -206,7 +206,7 @@ function M.container_cached(opts)
   local copts = { run_async = opts.run_async, timeout_ms = opts.timeout_ms or 5000 }
   local ok, reason = container.cached(copts)
   if ok ~= nil then
-    return ok, reason
+    return ok, reason or ""
   end
   container.probe_async(copts)
   return nil, "the engine is being asked in the background; run :checkhealth again"

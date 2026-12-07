@@ -89,7 +89,7 @@ return function(H)
   vim.wait(5000, function()
     return vim.fn.exists("#TestingChildReaper") == 0 and vim.fn.exists("#TestingRpcReaper") == 0
   end, 10)
-  local a_clean, shared_in_next = _G.__reap_a_clean, _G.__reap_shared_in_next
+  local a_clean, shared_in_next = _G["__reap_a_clean"], _G["__reap_shared_in_next"]
   for _, k in ipairs({
     "__reap_a",
     "__reap_b",

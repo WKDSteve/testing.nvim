@@ -175,11 +175,12 @@ return function(H)
     local real_ask = gate.ask
     local tenv = { TESTING_AGENT = "0", TESTING_TRUST = "0", CI = "" }
     local asked
-    gate.ask = function(_, answer)
+    local function fake_ask(_, answer)
       asked = true
       tenv.TESTING_TRUST = "1"
       answer(true)
     end
+    gate.ask = fake_ask
     local t = panel.open(root, "walk", { env = tenv })
     paused_at(t, 1)
     gate.ask = real_ask

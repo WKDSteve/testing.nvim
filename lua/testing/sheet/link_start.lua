@@ -85,10 +85,19 @@ for i, a in ipairs(argv) do
   parts[i] = quote(a)
 end
 
-local si = ffi.new("testing_link_si")
-si.cb = ffi.sizeof(si)
+---@class Testing.LinkStart.StartupInfo The STARTUPINFOW the process gets (only these fields are set).
+---@field cb integer
+---@field dwFlags integer
+
+---@class Testing.LinkStart.ProcessInfo The PROCESS_INFORMATION CreateProcessW fills.
+---@field hProcess ffi.cdata*
+---@field hThread ffi.cdata*
+---@field dwProcessId integer
+
+local si = ffi.new("testing_link_si") --[[@as Testing.LinkStart.StartupInfo]]
+si.cb = assert(ffi.sizeof("testing_link_si"))
 si.dwFlags = STARTF_USESTDHANDLES -- and the three handles stay null
-local pi = ffi.new("testing_link_pi")
+local pi = ffi.new("testing_link_pi") --[[@as Testing.LinkStart.ProcessInfo]]
 local cmdline = wide(table.concat(parts, " "))
 local program = wide((argv[1]:gsub("/", "\\")))
 if ffi.C.CreateProcessW(program, cmdline, nil, nil, 0, CREATE_NO_WINDOW, nil, nil, si, pi) == 0 then

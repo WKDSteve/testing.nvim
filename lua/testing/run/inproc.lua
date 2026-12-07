@@ -175,7 +175,7 @@ end
 ---@field maxfail? integer Stop after this many bad cases (`-x` = 1).
 ---@field out_of_budget? fun(): boolean `--time-budget`: asked before a file starts, never while one runs; true = the files not started yet stay unrun.
 ---@field seed? integer Seed of a shuffled run, stored in the IR header.
----@field timeouts? { case_ms?: integer, file_ms?: integer } Milliseconds; nil = no limit.
+---@field timeouts? Testing.Child.Timeouts Milliseconds; nil = no limit.
 ---@field findings? Testing.Discover.Finding[] Discovery findings: attached to the case of their file; under `strict` a synthetic failing case.
 ---@field strict? boolean Warn/error findings and skipped cases make the run red.
 ---@field assertions? "error"|"warn" What a case without assertions is (`testing.policy`); default `error`.

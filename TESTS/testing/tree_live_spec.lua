@@ -44,7 +44,8 @@ return function(H)
       case.status = c[3]
       case.duration_ms = c[4] or 1
       if c[3] == "fail" then
-        case.assertions = { { ok = false, msg = "was wrong", line = 3 } }
+        local wrong = { ok = false, msg = "was wrong", line = 3 } -- no kind: the tree does not read it
+        case.assertions = { wrong }
       end
       result.add_case(res, case)
     end
@@ -158,7 +159,9 @@ return function(H)
     )
     eq(told, 3, "every one is told to the subscribers as `case`")
     eq(st.files[NEW], nil, "a case of a run in progress is no record of its file")
-    for name, bad in pairs({
+    -- events a run must not hand over, wrong shapes on purpose
+    ---@type table<string, any>
+    local bad_events = {
       ["a status nobody knows"] = { id = "x::y", file = A, status = "running", duration_ms = 1 },
       ["a file outside the project"] = {
         id = "x::y",
@@ -174,7 +177,8 @@ return function(H)
         duration_ms = 1,
       },
       ["not a table"] = "junk",
-    }) do
+    }
+    for name, bad in pairs(bad_events) do
       eq(state.apply_case(st, bad), nil, "refused: " .. name)
     end
     eq({ #st.cases, two.status, told }, { 5, "pass", 3 }, "... and nothing changed for it")
@@ -276,7 +280,10 @@ return function(H)
       "run_done: no mark is left, whether the run ended or was killed"
     )
     eq(last.cases[id_of(A, "two")], true, "... and what was marked is to be drawn again")
-    eq(live.feed(killed, "junk").done, false, "what is no event changes nothing")
+    -- not an event, on purpose
+    ---@type any
+    local junk = "junk"
+    eq(live.feed(killed, junk).done, false, "what is no event changes nothing")
 
     -- a file name that points out of the project is nobody's file
     local hostile = live.new(first_state())

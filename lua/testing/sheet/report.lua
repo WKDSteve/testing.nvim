@@ -26,6 +26,7 @@ local sheet_mod = require("testing.sheet")
 ---@field stale? string Why that result is not current (the spec file changed, gone, ...).
 ---@field snapshots string[] Snapshot files of the sheet, relative to the root.
 ---@field last_notes? Testing.SheetStep.NotesDoc The notes of its last stepped run (`testing sheets step`).
+---@field timing? { runs: integer, rows: table[], measures: table[] } What `--repeat` measured over its runs (`testing.sheet.timing.aggregate`).
 ---@field new_notes? { date: string, notes: Testing.SheetStep.Note[] } A stepped run that just ended: its notes go into the task.
 ---@field answered? string[] Questions a stepped run that just ended answered yes.
 ---@field task_missing? boolean

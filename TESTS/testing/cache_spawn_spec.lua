@@ -209,6 +209,7 @@ return function(H)
 
   local key, why, parts, detail = key_of(A)
   ok(key ~= nil, "a vouching spec has a key: " .. tostring(why))
+  ---@cast key string
   local joined = table.concat(parts or {}, "\n")
   ok(
     joined:find("spawn tool git=git 2.0|config a", 1, true) ~= nil,
@@ -296,6 +297,7 @@ return function(H)
   eq(back and back[1].cached, true, "get: ... marked as cached")
 
   local k2 = key_of(A, { tools = { git = "git 3|config a", bash = "bash 5", nvim = "NVIM 0.12" } })
+  ---@cast k2 string
   local refused, refused_why = cache.put(k2, fragment({ "stylua --check ." }), meta, opts)
   eq(refused, false, "put: another program is not stored")
   ok(

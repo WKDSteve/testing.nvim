@@ -111,9 +111,10 @@ return function(H)
     -- io.popen ends when its handle closes, jobwait makes a job synchronous
     -- vim.lsp.start: an in-process client (cmd is a function) starts no process; its line is a reach
     local real_lsp_start = vim.lsp.start
-    vim.lsp.start = function()
+    local function fake_lsp_start()
       return 1
     end
+    vim.lsp.start = fake_lsp_start
     local out2 = tmp .. "/trace2.jsonl"
     local real_io_type = io.type
     assert(trace.install({ out = out2 }))
@@ -123,7 +124,8 @@ return function(H)
     has(fh:read("*a"), "NVIM", "the proxy reads like the file")
     eq(io.type(fh), "file", "... also after its end")
     fh:close()
-    vim.lsp.start({ name = "inproc", cmd = function() end })
+    local function no_server() end
+    vim.lsp.start({ name = "inproc", cmd = no_server })
     local job2 = vim.fn.jobstart({ exe, "--version" })
     vim.fn.jobwait({ job2 }, 20000)
     vim.system({ exe, "--version" }, {}, function() end)
@@ -1509,6 +1511,8 @@ return function(H)
     local pok, perr = pcall(function()
       assert(trace.install({ out = out3 }))
       ok(rawget(vim, "lsp") == nil and package.loaded["vim.lsp"] == nil, "install loads no vim.lsp")
+      -- the module its loader gives: `fake_lsp`, not the real one
+      ---@type table
       local lsp = require("vim.lsp")
       ok(lsp == fake_lsp, "the module as its loader gives it")
       eq(lsp.start({ name = "x", cmd = function() end }), 7, "its start still works")

@@ -647,7 +647,7 @@ function M.main(argv, sv)
   if args.stats then
     local s = M.stats(entries, days, now)
     if args.format == "json" then
-      sv.out((json.encode(s)))
+      sv.out((json.encode(s)) --[[@as string]])
       return 0
     end
     local rate = function(t)
@@ -689,7 +689,7 @@ function M.main(argv, sv)
   end
   local list = selected(entries, args)
   if args.format == "json" then
-    sv.out((json.encode(list)))
+    sv.out((json.encode(list)) --[[@as string]])
     return 0
   end
   if args.format == "csv" then

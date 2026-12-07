@@ -82,7 +82,7 @@ return function(H)
   -- reading the document ---------------------------------------------------------------
   eq(ci.read(root, sopts), nil, "no document: nothing")
   write_doc(DOC)
-  local doc = ci.read(root, sopts)
+  local doc = assert(ci.read(root, sopts))
   eq(
     { doc.profile, doc.verdict, #doc.steps, doc.steps[2].findings_total },
     { "fast", "red", 4, 5 },
@@ -169,7 +169,7 @@ return function(H)
   local R = nodes.norm(root)
   local node = ci.node(R, doc)
   eq({ node.id, node.kind, node.label }, { "tests:ci", "ci", "Pipeline fast" }, "the pipeline node")
-  local lint = child(node, "luacheck")
+  local lint = assert(child(node, "luacheck"))
   eq(
     { lint.id, lint.kind, lint.status, lint.data.testing.step },
     { "tests:ci:step:luacheck", "ci_step", "fail", "luacheck" },
@@ -185,11 +185,11 @@ return function(H)
   eq(
     ci.node(
       R,
-      ci.validate({
+      assert(ci.validate({
         schema = "testing-ci/1",
         profile = "p",
         steps = { { name = "s", state = "dancing" } },
-      })
+      }))
     ).children[1].status,
     "never",
     "a state nobody knows is not green"

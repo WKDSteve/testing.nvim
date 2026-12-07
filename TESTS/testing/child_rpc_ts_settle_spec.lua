@@ -18,9 +18,15 @@ return function(H)
   end
   -- who parses synchronously: a minimal init yes, the user's real config and a measuring run (`testing perf`) not
   local rpc = require("testing.rpc")
+  ---@type Testing.UserConfig
+  local user_config = { config = "/cfg", data = "/data", init = "/cfg/init.lua" }
   eq(rpc.ts_sync_of({}), true, "ts_sync_of: on by default")
-  eq(rpc.ts_sync_of({ user_config = {} }), false, "ts_sync_of: off for the user's real config")
-  eq(rpc.ts_sync_of({ user_config = {}, ts_sync = true }), true, "ts_sync_of: as given")
+  eq(
+    rpc.ts_sync_of({ user_config = user_config }),
+    false,
+    "ts_sync_of: off for the user's real config"
+  )
+  eq(rpc.ts_sync_of({ user_config = user_config, ts_sync = true }), true, "ts_sync_of: as given")
   eq(rpc.ts_sync_of({ ts_sync = false }), false, "ts_sync_of: off as given")
   eq(
     require("testing.perf.run").spawn_opts("/t.jsonl").ts_sync,

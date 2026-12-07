@@ -150,7 +150,7 @@ return function(H)
       "a target of the module: role and name"
     )
     eq(s.steps[5].wait, { text = "Welcome" }, "a target of the module in a wait")
-    eq(s.schema, nil, "no field of the file format in the sheet")
+    eq((s --[[@as table]]).schema, nil, "no field of the file format in the sheet")
     eq(s.path, dir .. "/examples/sign-in.case.json", "the path is the case")
   end
   local fs, ferr = sheet.load(dir .. "/examples/float.case.json")

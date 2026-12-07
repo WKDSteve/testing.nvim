@@ -135,7 +135,10 @@ return function(H)
   ok(vim.system == system, "the case ended: vim.system is back")
 
   ok(not pcall(kit.system, "x"), "the script is a list")
-  ok(not pcall(kit.system, { { match = "git" } }), "match is a list")
+  -- a wrong value on purpose
+  ---@type any
+  local not_a_list = "git"
+  ok(not pcall(kit.system, { { match = not_a_list } }), "match is a list")
   ok(vim.system == system, "nothing replaced for a refused script")
 
   -- ── through the runner: a case that raises does not leave the stand-in behind ──

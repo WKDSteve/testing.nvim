@@ -447,6 +447,7 @@ return function(H)
     eq(rm.code, 0, "repo with metrics: exit 0: " .. rm.err)
     local part = rm.doc and rm.doc.metrics
     eq(type(part), "table", "repo with metrics: the part is there")
+    ---@cast part table
     eq(type(part) == "table" and part.runs, 5, "repo with metrics: the lines of beta")
     local rn = hub(
       "repo",

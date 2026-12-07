@@ -136,10 +136,10 @@ function M.finish()
   -- osv hands the two events to its helper asynchronously and stops the helper right after: the stop waits
   -- FINISH_MS first, so the helper can pass them on to the debugger
   local jobstop = vim.fn.jobstop
-  vim.fn.jobstop = function(...)
+  rawset(vim.fn, "jobstop", function(...)
     vim.wait(M.FINISH_MS)
     return jobstop(...)
-  end
+  end)
   local ok = pcall(osv.stop)
   vim.fn.jobstop = jobstop
   return ok

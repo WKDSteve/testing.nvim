@@ -380,6 +380,7 @@ function M.export_part(entries, name, pushes)
     day_list[#day_list + 1] =
       { day = day, runs = days[day].runs, minutes = round1(days[day].seconds / 60) }
   end
+  ---@type integer|vim.NIL
   local n_push = vim.NIL
   local push_list = pushes and pushes() or nil
   if push_list then
@@ -523,9 +524,16 @@ function M.lines(doc)
   return out
 end
 
+---@class Testing.Stats.Sv
+---@field out fun(s: string)
+---@field err fun(s: string)
+---@field metrics? Testing.Metrics
+---@field now? fun(): integer
+---@field git? fun(argv: string[], dir: string): integer, string How `--repos-root` asks git for the pushes (specs).
+
 ---`testing stats ...`
 ---@param argv string[]
----@param sv { out: fun(s: string), err: fun(s: string), metrics?: Testing.Metrics, now?: fun(): integer }
+---@param sv Testing.Stats.Sv
 ---@return integer
 function M.main(argv, sv)
   local opts, json, file = {}, false, nil

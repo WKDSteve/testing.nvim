@@ -45,7 +45,7 @@ end
 ---@return true
 function M.forget()
   notes = {}
-  pcall(vim.cmd, "messages clear")
+  pcall(vim.api.nvim_command, "messages clear")
   return true
 end
 

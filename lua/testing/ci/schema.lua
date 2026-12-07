@@ -495,7 +495,6 @@ function M.resolve(raw)
       skip_exit = step.skip_exit,
     }
   end
-  ---@type Testing.Ci.Pipeline
   local container = container_of(raw.container, problems)
   if #problems > 0 then
     return nil, problems
@@ -503,6 +502,7 @@ function M.resolve(raw)
   -- what a container run proves depends on it (the network, the image): part of the hash, only where it is set, so
   -- the proofs of pipelines without it keep their hash
   digest_input.container = container
+  ---@type Testing.Ci.Pipeline
   local pipeline = {
     profiles = expanded,
     default = default --[[@as string]],

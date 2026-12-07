@@ -211,6 +211,7 @@ local KEYS = {
 ---green there only publishes (docs/CI.md, "Land through the hosted CI"). `land = { also = { "native" } }` is true too.
 ---@field land_also string[] Other workflows (by name) `testing ci land` waits for besides CI; the file is the same.
 ---@field timeout integer
+---@field min_nvim? { version: string, why: string } An extra hosted ubuntu leg on that Neovim release (layout hosted).
 ---@field layout "public"|"private"|"hosted"
 ---@field name string The repository's name, for the header (never the directory's: a worktree or a clone is named
 ---otherwise).
@@ -1494,7 +1495,9 @@ end
 ---@param want string
 ---@return string
 function M.diff(have, want)
-  return vim.diff(have, want, { ctxlen = 2 }) --[[@as string]]
+  -- vim.diff is deprecated from 0.12 on (vim.text.diff); the older releases the fleet supports have only it
+  local diff = vim.text and vim.text.diff or rawget(vim, "diff")
+  return diff(have, want, { ctxlen = 2 }) --[[@as string]]
 end
 
 ---`testing init --workflow=public [--force | --check]`: 0 written, kept or in sync; 1 `--check` found a difference (or no

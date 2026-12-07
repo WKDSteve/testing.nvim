@@ -334,9 +334,10 @@ f:close()
     do
       local winproc = require("testing.child.winproc")
       local saved_load, saved_stop = winproc.load, app.STOP_MS
-      winproc.load = function()
+      local function no_winproc()
         return nil
       end
+      winproc.load = no_winproc
       app.STOP_MS = 100
       local fb, fb_err = app.start("good", root)
       ok(fb ~= nil, "fallback: it starts: " .. tostring(fb_err))
@@ -523,9 +524,10 @@ f:close()
         ("dofile(%q)"):format(real_starter),
       }, slow_dir .. "/link_start.lua")
       local orig_starter = app.starter
-      app.starter = function()
+      local function slow_starter()
         return slow_dir .. "/link_start.lua"
       end
+      app.starter = slow_starter
       local late, lerr2, lskip = app.start("linklate", root)
       app.starter = orig_starter
       vim.fn.delete(slow_dir, "rf")

@@ -252,14 +252,16 @@ return function(H)
     local created = 0
     local snap_mod = require("testing.ci.snapshot")
     local saved_create, saved_warm = snap_mod.create, snap_mod.warm
-    snap_mod.create = function(...)
+    local function counting_create(...)
       created = created + 1
       return saved_create(...)
     end
-    snap_mod.warm = function(...)
+    snap_mod.create = counting_create
+    local function counting_warm(...)
       created = created + 1
       return saved_warm(...)
     end
+    snap_mod.warm = counting_warm
     r = ci(unpack(with("--snapshot", "--profile=full")))
     eq(r.code, 1, "red kept: the same tree again is red")
     has(r.out, "kept: tree", "red kept: ... from the record")
@@ -331,12 +333,13 @@ return function(H)
   do
     local commit = require("testing.ci.commit")
     local saved = commit.run_ci
-    commit.run_ci = function()
+    local function fake_run_ci()
       return 3,
         { verdict = "infra", profile = "full", partial = true, steps = {} },
         "dep is missing",
         ""
     end
+    commit.run_ci = fake_run_ci
     -- --force: the red record of HEAD's tree (above) would answer before the run
     r = ci(unpack(with("--snapshot", "--profile=full", "--force")))
     commit.run_ci = saved
@@ -426,9 +429,10 @@ return function(H)
     os.remove(wstate .. "/ci.json")
     wdoc.os, wdoc.nvim = "linux", "v0.0.0-wsl"
     local whead = S.git_out(wroot, "rev-parse", "HEAD")
-    internal.this_os = function()
+    local function on_windows()
       return "windows"
     end
+    internal.this_os = on_windows
     eq(
       commit.keep_wsl_proofs(wroot, S.state_dir, {
         { sha = whead, verdict = "clean", quick = true, head = wdoc },
@@ -459,9 +463,10 @@ return function(H)
       "wsl proof: the snapshot of the pre-push hook is green (" .. r.out .. r.err .. ")"
     )
     has(r.out, "kept: tree", "wsl proof: ... from the kept proof, not from a run")
-    internal.this_os = function()
+    local function on_linux()
       return "linux"
     end
+    internal.this_os = on_linux
     r = wci("verify", "--profile=full")
     eq(r.code, 1, "wsl proof: on Linux it is no proof (another Neovim)")
     internal.this_os = saved_os
@@ -469,9 +474,10 @@ return function(H)
     -- --recall: what is kept about commits, never a run
     do
       local saved_run = commit.run_ci
-      commit.run_ci = function()
+      local function refuse_run()
         error("--recall must not run anything")
       end
+      commit.run_ci = refuse_run
       eq(
         commit.keep_wsl_results(wroot, S.state_dir, {
           {

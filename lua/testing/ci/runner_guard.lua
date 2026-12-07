@@ -609,6 +609,8 @@ function M.shared_release(repo, sha, entry, signers, ctx, root)
   while true do
     local good, why, failed = read_answer()
     if good ~= nil then
+      -- read_answer gives a reason with every answer
+      ---@cast why string
       return good, why, failed
     end
     local fd = uv.fs_open(lock_path, "wx", 420)
@@ -873,6 +875,7 @@ local function check(sv, ctx)
     sv.out("runner-guard: allowed: " .. reason)
     return 0
   end
+  ---@type boolean|nil
   local query_failed = false
   if why == "unreviewed" and key and is_sha(facts.sha:lower()) then
     local root = M.root(ctx)
@@ -1328,9 +1331,14 @@ function M.trust_pushed(stdin, sv, ctx)
   return 0
 end
 
+---@class Testing.RunnerGuard.Sv Where `testing ci trust` writes, and the folder it runs in.
+---@field out fun(s: string)
+---@field err fun(s: string)
+---@field cwd? string
+
 ---`testing ci trust ...`.
 ---@param argv string[]
----@param sv { out: fun(s: string), err: fun(s: string), cwd?: string }
+---@param sv Testing.RunnerGuard.Sv
 ---@param ctx? Testing.RunnerGuard.Ctx
 ---@return integer
 function M.trust_main(argv, sv, ctx)

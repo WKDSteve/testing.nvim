@@ -80,7 +80,7 @@ return function(H)
 
   -- what a summary becomes ------------------------------------------------------
   local function badge(rel)
-    return tree.badge(state.file_summary(st, rel))
+    return tree.badge(assert(state.file_summary(st, rel)))
   end
   eq(
     badge(red),
@@ -126,10 +126,11 @@ return function(H)
   local loads = 0
   local real_load = state.load
   local current = st
-  state.load = function()
+  local function counting_load()
     loads = loads + 1
     return current
   end
+  state.load = counting_load
   local finish = function()
     state.load = real_load
     tree.unregister()

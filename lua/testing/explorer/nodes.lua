@@ -356,6 +356,7 @@ end
 ---@return { worst: string|nil, total: integer, red: integer, ms: number }
 restyle = function(node, sums)
   local data = M.data(node)
+  ---@type { worst: string|nil, total: integer, red: integer, ms: number }
   local sum
   local is_case = is_unit(data) or is_detail(data)
   if is_case or type(node.children) ~= "table" then
@@ -376,7 +377,8 @@ restyle = function(node, sums)
   if sums then
     sums[node] = sum
   end
-  if style(node, sum, is_case) then
+  -- a node without data shows nothing (style answers false for it)
+  if data and style(node, sum, is_case) then
     if data.kind ~= "case" and data.kind ~= "file" or type(node.children) == "table" then
       -- what is red is in sight without a key press, and so is what a node asks to show (`unfold`); closed by
       -- hand it stays closed

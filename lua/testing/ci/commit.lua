@@ -187,7 +187,7 @@ function M.parse(argv)
         args.repos_roots[#args.repos_roots + 1] = value
       elseif key == "repos-include" or key == "repos-exclude" then
         vim.list_extend(
-          args[key == "repos-include" and "repos_include" or "repos_exclude"],
+          key == "repos-include" and args.repos_include or args.repos_exclude,
           vim.split(value, ",", { plain = true, trimempty = true })
         )
       else
@@ -346,6 +346,7 @@ end
 ---@return integer code
 ---@return table|nil doc
 ---@return string tail The last lines of stderr (for a run that did not end in a document).
+---@return string|nil stdout
 function M.run_ci(snap, root, extra, suite_args)
   local json = snap.state .. "/ci-run.json"
   os.remove(json)
@@ -813,7 +814,7 @@ end
 ---Does another run, waiting or running, make the check of `sha` unnecessary? It does when it checks a strict
 ---descendant of `sha` against a base that is `base` or older (so its diff contains this one's) with the same profile.
 ---@param root string
----@param mine { sha: string, base?: string, profile?: string }
+---@param mine { sha: string, base?: string, profile?: string, repo?: string }
 ---@param others table[] `queue.others`
 ---@return string|nil reason The descendant's sha and why.
 function M.overtaken_by(root, mine, others)

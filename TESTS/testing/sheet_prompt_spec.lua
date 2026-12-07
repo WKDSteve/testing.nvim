@@ -27,6 +27,9 @@ return function(H)
   f:write("vim.o.swapfile = false\n")
   f:close()
 
+  ---@class Testing.SheetPromptSpec.Answer : Testing.Sheet.StepResult
+  ---@field wall_ms number How long the step took on the wall clock (ms), measured here.
+
   ---Run a sheet step by step; every step's answer (with the screen after it) in order, and the result.
   local function stepped(t)
     local s = assert(sheet.validate(t))
@@ -34,7 +37,7 @@ return function(H)
     local answers = {}
     while session:peek() do
       local started = vim.uv.hrtime()
-      local res = session:step()
+      local res = session:step() --[[@as Testing.SheetPromptSpec.Answer?]]
       if not res then
         break
       end

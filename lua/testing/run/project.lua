@@ -61,6 +61,7 @@ M.NOTHING_AFFECTED_LINE = "no spec file is affected by the changes"
 ---@field queue? Testing.Queue One heavy run at a time per machine (`testing.queue`); set by the command-line entry only.
 ---@field cache_dir? string Overrides `stdpath('cache')` (the result cache, specs).
 ---@field cache? table Replaces `testing.cache` (specs).
+---@field heartbeat? fun(): Testing.Heartbeat Replaces `testing.run.heartbeat.new` (specs).
 ---@field audit_salt? string Fixes which hits a fractional `--cache-audit` picks (specs).
 ---@field affected? Testing.Run.AffectedSeams Replaces single seams of the affected selection (specs).
 ---@field color? boolean Overrides the colour decision of the terminal reporter.
@@ -232,7 +233,7 @@ end
 ---The reporters to run on the real IR and on the sanitized one.
 ---@param args Testing.Args
 ---@param effective? string The reporter `resolve_reporter` chose (option, `TESTING_REPORTER`, agent environment).
----@param env? table<string, string> The environment of the entry point (`sv.env`): in GitHub Actions a run without the
+---@param env? table<string, string|nil> The environment of the entry point (`sv.env`): in GitHub Actions a run without the
 ---github reporter still gets its n/a warning (`only_na`), so a live check that stopped running shows on the run page.
 ---@return string stdout_reporter `term` (default), `github`, `junit`, `json` or `agent`
 ---@return Testing.Report.Spec[] sanitized_specs

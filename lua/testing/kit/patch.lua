@@ -44,7 +44,7 @@ end
 
 ---Set environment variables until the case ends: `{ NAME = "value" }`; `vim.NIL` or `false` removes a variable. A
 ---variable that was not set is removed again. Returns the previous values (absent: not set).
----@param vars table<string, string|number|false|userdata>
+---@param vars table<string, string|number|false|vim.NIL>
 ---@return table<string, string> previous
 function M.env(vars)
   if type(vars) ~= "table" then

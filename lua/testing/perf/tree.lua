@@ -80,9 +80,9 @@ end
 local function start_windows(T, root, interval)
   local here = vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))
   local script = (here:gsub("tree%.lua$", "tree.ps1"))
-  local stdout = uv.new_pipe(false)
+  local stdout = assert(uv.new_pipe(false))
   local buf = ""
-  local handle, pid = uv.spawn("powershell", {
+  local spawn_opts = {
     args = {
       "-NoProfile",
       "-NonInteractive",
@@ -97,7 +97,8 @@ local function start_windows(T, root, interval)
     },
     stdio = { nil, stdout, nil },
     hide = true,
-  }, function()
+  }
+  local handle, pid = uv.spawn("powershell", spawn_opts --[[@as uv.spawn.options]], function()
     T.done = true
   end)
   if not handle then

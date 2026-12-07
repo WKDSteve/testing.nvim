@@ -331,7 +331,7 @@ return function(H)
       sf:write("SECRET-TOKEN\n")
       sf:close()
       local lspec = root .. "/TESTS/sub/linked_spec.lua"
-      local ldir = vim.fs.dirname(screen.path("x", { root = root, file = lspec }))
+      local ldir = vim.fs.dirname(assert(screen.path("x", { root = root, file = lspec })))
       vim.fn.mkdir(vim.fs.dirname(ldir), "p")
       local linked = uv.fs_symlink(outside, ldir, { junction = true, dir = true })
       ok(linked, "setup: a linked folder (junction on Windows)")

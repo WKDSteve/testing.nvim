@@ -445,6 +445,7 @@ function M.behind(deps)
     local dir = deps[name]
     local head = git(dir, "rev-parse", "HEAD")
     for _, ref in ipairs(head and M.UPSTREAM_REFS or {}) do
+      ---@cast head string
       local tip = git(dir, "rev-parse", "--verify", "--quiet", ref .. "^{commit}")
       if tip and tip ~= "" then
         -- behind: HEAD is an ancestor of the tip; a checkout with commits of its own ahead is not ours to judge

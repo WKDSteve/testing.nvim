@@ -163,7 +163,7 @@ require("lazy").setup({
       { real(config), real(data) },
       "a relative path is made absolute"
     )
-    ok(rel and rel.config:match("^%a:/") or rel.config:sub(1, 1) == "/", "... absolute")
+    ok(rel and (rel.config:match("^%a:/") or rel.config:sub(1, 1) == "/"), "... absolute")
   end
 
   -- 2. the shape --------------------------------------------------------------------------------------------------------

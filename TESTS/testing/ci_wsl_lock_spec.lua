@@ -256,7 +256,7 @@ return function(H)
       "-c",
       'exec 9>"$0"; flock 9; exec sleep 31.7',
       dir .. "/m/.lock",
-    }, { stdin = false, stdout = false, stderr = false })
+    }, { stdout = false, stderr = false })
     vim.wait(2000, function()
       return not lock_free(dir)
     end, 20)

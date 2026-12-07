@@ -293,7 +293,8 @@ return function(H)
 
   rf:reset()
   local done = false
-  local handle = vim.uv.spawn("tfopener", { args = { "s&t" } }, function()
+  local spawn_opts = { args = { "s&t" } }
+  local handle = vim.uv.spawn("tfopener", spawn_opts, function()
     done = true
   end)
   eq(handle ~= nil, true, "redirect: a bare uv.spawn finds the stand-in")
@@ -315,7 +316,7 @@ return function(H)
   -- a command string: io.popen goes to cmd.exe on Windows whatever 'shell' says
   rf:reset()
   local ph = assert(io.popen("tfopener plain words"))
-  ph:read("*a")
+  local _ = ph:read("*a") -- drained, the record is what counts
   ph:close()
   eq(
     rf:calls("tfopener")[1] and rf:calls("tfopener")[1].argv,

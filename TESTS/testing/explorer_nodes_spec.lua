@@ -29,14 +29,16 @@ return function(H)
       duration_ms = 10,
     }, extra or {})
   end
-  ---The child of `node` with this label.
+  ---The child of `node` with this label (every caller reads it: a missing one stops the spec here).
   local function child(node, label)
+    local found
     for _, c in ipairs(node.children or {}) do
       if c.label == label then
-        return c
+        found = c
+        break
       end
     end
-    return nil
+    return assert(found, "no child " .. label)
   end
   local function labels(node)
     return vim.tbl_map(function(c)

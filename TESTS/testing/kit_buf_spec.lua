@@ -50,7 +50,10 @@ return function(H)
 
   local count = #vim.api.nvim_list_bufs()
   ok(not pcall(kit.buf, "x"), "lines is a list")
-  ok(not pcall(kit.buf, {}, { cursor = 3 }), "cursor is { row, col }")
+  -- a wrong value on purpose
+  ---@type any
+  local not_a_pair = 3
+  ok(not pcall(kit.buf, {}, { cursor = not_a_pair }), "cursor is { row, col }")
   ok(
     not pcall(kit.buf, {}, { cursor = { 1, 0 }, current = false }),
     "a cursor needs the current window"

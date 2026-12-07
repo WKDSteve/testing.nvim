@@ -178,9 +178,10 @@ return function(H)
       f:close()
     end
     local saved_clock = queue.clock_ms
-    queue.clock_ms = function()
+    local function late_clock()
       return 2000
     end
+    queue.clock_ms = late_clock
     said = {}
     write_lock({ pid = parent, token = "holder", started = os.time(), what = "the holder" })
     -- an earlier waiter (alive), and one whose process is gone

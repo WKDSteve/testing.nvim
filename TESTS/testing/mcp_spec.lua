@@ -11,7 +11,7 @@ return function(H)
   local server = require("testing.mcp").server({ repos_root = repos_root })
 
   local function send(msg)
-    return vim.json.decode(server:dispatch(vim.json.encode(msg)))
+    return vim.json.decode(assert(server:dispatch(vim.json.encode(msg))))
   end
 
   local res = send({ jsonrpc = "2.0", id = 1, method = "tools/list" })

@@ -72,6 +72,7 @@ M.deps = {
     if not ok then
       return { code = -1, stdout = "", stderr = tostring(obj) }
     end
+    ---@cast obj vim.SystemObj
     local done = obj:wait(ms)
     return { code = done.code, stdout = done.stdout or "", stderr = done.stderr or "" }
   end,

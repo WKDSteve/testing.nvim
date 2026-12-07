@@ -70,8 +70,8 @@ end
 ---@param p Testing.Sheet.Panel
 ---@return string
 local function status_line(p)
-  if p.finished then
-    local f = p.finished
+  local f = p.finished
+  if f then
     local text = ("finished: %s in %d ms"):format(tostring(f.status), tonumber(f.ms) or 0)
     if f.skipped then
       text = text .. " (" .. one_line(f.skipped, 100) .. ")"
@@ -116,6 +116,7 @@ function M.render(p, selected)
   }
   local hls = {}
   local marks = p.size and p.marks[p.size] or {}
+  ---@type table<integer, string[]>
   local notes = p.size and p.notes and p.notes[p.size] or {}
   for _, step in ipairs(doc and doc.steps or {}) do
     local mark = marks[step.n]

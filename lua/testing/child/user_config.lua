@@ -212,6 +212,7 @@ local function copy_dir(from, to)
     return true
   end
   local mkdirp = require("lib.nvim.fs.mkdirp")
+  ---@type boolean|nil, string|nil
   local ok, err = mkdirp(to)
   if not ok then
     return false, ("cannot create %s: %s"):format(to, tostring(err))

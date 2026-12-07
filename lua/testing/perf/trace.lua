@@ -50,6 +50,10 @@ end
 ---@field in_wait? integer how deep the trace is in a `wait()` of `vim.system` (its own `vim.wait` is not counted)
 ---@field tick integer the event-loop tick of this editor (`M.tick`)
 ---@field tick_armed? boolean a round of the loop is planned to end the current tick
+---@field base string the file the children's traces are named after (`<base>.child-<pid>.jsonl`)
+---@field terms table<integer, { id: integer, t0: integer }> open terminals by buffer: their trace id and start
+---@field augroup? integer the autocommands of the trace
+---@field quickfix? { id: integer, t0: integer } the running `:make`/`:grep`
 ---@type Testing.Perf.TraceState|nil
 local S
 
@@ -620,7 +624,7 @@ function M.install(opts)
   M.install_ex()
 
   O.jobwait = vim.fn.jobwait
-  vim.fn.jobwait = function(jobs, ...)
+  set(vim.fn, "jobwait", function(jobs, ...)
     if not S then
       return O.jobwait(jobs, ...)
     end
@@ -637,13 +641,13 @@ function M.install(opts)
       end
     end
     return unpack(r, 1, table.maxn(r))
-  end
+  end)
 
   -- `vim.wait` while a process the editor started runs: the user's keys wait as long as for `:wait()` (insights.nvim
   -- pumps `vim.wait` for the callback of `vim.system`, mdview.nvim for a socket); the time goes to the newest process
   -- that ran in it, as a `wait` record. A `vim.wait` with no process running (a timer) is no process's freeze.
   O.wait = vim.wait
-  vim.wait = function(...)
+  set(vim, "wait", function(...)
     if not S or (S.in_wait or 0) > 0 then
       return O.wait(...)
     end
@@ -663,7 +667,7 @@ function M.install(opts)
       })
     end
     return unpack(r, 1, table.maxn(r))
-  end
+  end)
 
   -- `io.type` of a popen proxy is the file's ("file"), as without the trace
   O.io_type = io_lib.type
@@ -987,6 +991,8 @@ function M.fold(records)
   ---@field stack? string[] every caller up the stack (`file:line`, innermost first)
   ---@field child? boolean started in an editor the measured one started with a script (its own trace file)
   ---@field tick? integer the event-loop tick of its editor it started in (nil: a trace of an older testing.nvim)
+  ---@field size? string the size it happened at (`testing.perf.run`)
+
   local by_id, list, by_id_sync = {}, {}, {}
   for _, r in ipairs(records) do
     if r.ev == "install" then

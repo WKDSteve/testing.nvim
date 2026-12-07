@@ -19,6 +19,9 @@ return function(H)
   local ci = require("testing.ci")
   local guard = require("testing.ci.runner_guard")
   local SHA = string.rep("a", 40)
+  -- the facts before the run: only `commit` is read after it
+  ---@type Testing.Ci.Facts
+  local before = { repo = "/root", commit = SHA, legacy_ignored = false }
 
   ---Replace `vim.system`: `answer(argv, n)` gives the result of the n-th start of that command (nil: it ran out of
   ---its wait, as `SystemObj:wait` reports a timeout).
@@ -54,7 +57,7 @@ return function(H)
       end
       return nil
     end)
-    local moved, _, unknown = ci._after_facts("/root", { commit = SHA })
+    local moved, _, unknown = ci._after_facts("/root", before)
     restore()
     ok(moved == false, "a git that answered only on the second, longer wait: HEAD did not move")
     ok(unknown == false, "and HEAD is known")
@@ -66,7 +69,7 @@ return function(H)
     local _, restore = stub(function()
       return nil
     end)
-    local moved, _, unknown = ci._after_facts("/root", { commit = SHA })
+    local moved, _, unknown = ci._after_facts("/root", before)
     restore()
     ok(moved == false, "a git that never answers is not a HEAD that moved")
     ok(unknown == true, "HEAD is unknown")
@@ -80,7 +83,7 @@ return function(H)
       end
       return nil
     end)
-    local moved, _, unknown = ci._after_facts("/root", { commit = SHA })
+    local moved, _, unknown = ci._after_facts("/root", before)
     restore()
     ok(moved == true, "a HEAD that moved is reported")
     ok(unknown == false, "and is known")

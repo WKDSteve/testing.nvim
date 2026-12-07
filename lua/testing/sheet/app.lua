@@ -262,10 +262,6 @@ function M.config(root)
   return type(sheets) == "table" and sheets or {}, nil
 end
 
----A program named by a path runs from the project root; a bare name comes from the PATH.
----@param program string
----@param root string
----@return string
 ---A bare name on Windows: the system's search takes `.exe` only, so `pnpm` (a `pnpm.cmd` shim) was never found. The
 ---extensions a process can start (`.com`, `.exe`, `.bat`, `.cmd`) are tried in the order of PATHEXT, because a bare
 ---`exepath("pnpm")` answers the extensionless shell script that sits beside the shim, which Windows cannot run. The name
@@ -296,6 +292,10 @@ local function find_launchable(program)
   return program
 end
 
+---A program named by a path runs from the project root; a bare name comes from the PATH.
+---@param program string
+---@param root string
+---@return string
 local function resolve(program, root)
   if not program:find("[/\\]") or program:match("^%a:[/\\]") or program:match("^[/\\]") then
     if not program:find("[/\\]") and require("testing.platform").is_windows() then
@@ -367,6 +367,7 @@ local function run_prepare(steps, root, vars, label, ms)
     if not ok then
       return ("its %s did not start: %s"):format(which, tostring(obj))
     end
+    ---@cast obj vim.SystemObj
     local limit = ms or M.BUILD_MS
     local began = vim.uv.hrtime()
     local done = obj:wait(limit)
@@ -433,7 +434,9 @@ local function kill_app_tree(proc)
       return
     end
   end
-  require("testing.child").kill_tree({ pid = proc.pid })
+  -- kill_tree reads only the pid of a handle
+  local h = { pid = proc.pid }
+  require("testing.child").kill_tree(h --[[@as Testing.Child.Handle]])
   kill_root()
 end
 
@@ -482,6 +485,7 @@ function M.start(name, root, opts)
       if not ok then
         return nil, ("its build%s did not start: %s"):format(which, tostring(obj))
       end
+      ---@cast obj vim.SystemObj
       local limit = spec.build_timeout_ms or M.BUILD_MS
       local began = vim.uv.hrtime()
       local done = obj:wait(limit)
@@ -607,6 +611,7 @@ function M.start(name, root, opts)
     stop()
     return nil, "it did not start: " .. tostring(obj)
   end
+  ---@cast obj vim.SystemObj
   proc = obj
   local pid = proc.pid
 

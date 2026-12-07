@@ -412,9 +412,10 @@ return function(H)
     -- an unknown key may be one a newer testing.nvim knows: the running checkout and its commit are named
     do
       local saved = workflow.running
-      workflow.running = function()
+      local function fake_running()
         return "E:/repos/testing.nvim", "a7a788600000"
       end
+      workflow.running = fake_running
       local _, problems = workflow.validate({ name = "x", luals2 = { version = "1" } })
       local nested = select(
         2,

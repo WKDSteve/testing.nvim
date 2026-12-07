@@ -37,6 +37,7 @@ local uv = vim.uv or vim.loop
 ---@class Testing.FakePrograms
 ---@field dir string Folder that holds the stand-ins and the log.
 ---@field names string[] Programs that were stood in for.
+---@field _log string The file the stand-ins append their calls to.
 local Fake = {}
 Fake.__index = Fake
 
@@ -223,7 +224,7 @@ end
 
 ---Run `fn` with the stand-ins first on this process's `PATH`; the old `PATH` comes back afterwards.
 ---@generic T
----@param fn fun(): T
+---@param fn fun(): T?
 ---@return T
 function Fake:with_path(fn)
   local saved = vim.env.PATH
@@ -239,7 +240,7 @@ end
 ---Run `fn` while `testing.platform` (and so `lib.nvim.cross.platform`'s `is_*` answers) says `system`.
 ---@generic T
 ---@param system "windows"|"macos"|"linux"
----@param fn fun(): T
+---@param fn fun(): T?
 ---@return T
 function Fake:as(system, fn)
   assert(

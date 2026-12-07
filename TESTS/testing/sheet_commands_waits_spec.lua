@@ -103,11 +103,9 @@ return function(H)
       for _, code in ipairs(codes) do
         fake_g.mark()
         fake_vim.notify(("testing %s: %s"):format(pending, "/tmp/x"))
-        local verdict = child.interpret(
-          pending,
-          { code = code, stdout = "", stderr = "boom" },
-          { json = ir_path }
-        )
+        local only_ir = { json = ir_path } -- no root: the verdict reads the IR alone
+        local verdict =
+          child.interpret(pending, { code = code, stdout = "", stderr = "boom" }, only_ir)
         fake_vim.notify(verdict.message)
         local oke, ended = pcall(wait)
         ok(

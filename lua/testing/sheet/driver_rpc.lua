@@ -168,11 +168,21 @@ local function shown(v)
   return #s > 200 and (s:sub(1, 200) .. "...") or s
 end
 
+---@class Testing.Sheet.RpcStepCtx
+---@field sheet Testing.Sheet
+---@field size table
+---@field root string
+---@field opts table
+---@field snapshots string[]
+---@field cancelled fun(): boolean
+---@field screen fun(): table
+---@field on_restart? fun()
+
 ---Run one step; returns nil or the reason it failed, and what a `shot` made (`{ shot = path }`) or why it was skipped
 ---(`{ skip = why }`).
 ---@param child table testing.rpc handle
 ---@param step Testing.Sheet.Step
----@param ctx { sheet: Testing.Sheet, size: table, root: string, opts: table, snapshots: string[], cancelled: fun(): boolean, screen: fun(): table, on_restart?: fun() }
+---@param ctx Testing.Sheet.RpcStepCtx
 ---@return string|nil
 ---@return { shot?: string, skip?: string, measure?: Testing.Sheet.Measure }|nil
 local function run_step(child, step, ctx)

@@ -104,7 +104,10 @@ function M.default_path()
     or os.getenv("USER")
     or "user"
   user = tostring(user):gsub("[^%w_.%-]", "_")
-  return vim.fs.normalize(uv.os_tmpdir()) .. "/testing/heavy-run-" .. user .. ".lock"
+  return vim.fs.normalize(uv.os_tmpdir() --[[@as string]])
+    .. "/testing/heavy-run-"
+    .. user
+    .. ".lock"
 end
 
 ---The queue of the command-line entry.
@@ -119,11 +122,13 @@ function M.from_env(getenv)
     slots = M.DEFAULT_SLOTS
   end
   local hold_raw = getenv(M.MAX_HOLD_ENV)
+  local hold_n = tonumber(hold_raw or "")
+  ---@type integer|false
   local max_hold = M.MAX_HOLD_S
   if hold_raw == "0" or hold_raw == "off" then
     max_hold = false
-  elseif tonumber(hold_raw or "") and tonumber(hold_raw) > 0 then
-    max_hold = math.floor(tonumber(hold_raw))
+  elseif hold_n and hold_n > 0 then
+    max_hold = math.floor(hold_n)
   end
   local q = {
     path = (file and file ~= "") and file or M.default_path(),
@@ -360,6 +365,7 @@ function M.acquire(q, what, say, opts)
         return "busy", cur or {}
       end
       if too_long then
+        ---@cast cur -nil
         say(
           (
             "testing: queue: %s (pid %s) has held the slot for %d min, longer than the %d min a run may: taken over, "

@@ -370,7 +370,7 @@ return function(H)
     -- the run; the step itself is replaced (reading the surface needs a child editor with the plugin)
     local seen = {}
     local real = cli.main
-    cli.main = function(argv, sv)
+    local function fake_main(argv, sv)
       if argv[1] == "surface" then
         local from
         for i, a in ipairs(argv) do
@@ -387,6 +387,7 @@ return function(H)
       end
       return real(argv, sv)
     end
+    cli.main = fake_main
     local ran_ok, res = pcall(run, own, "--step=suite,surface")
     local only_ok, only = pcall(run, own, "--step=surface")
     local caller_ir = tmp .. "/surface-caller-ir.json"

@@ -18,8 +18,13 @@ end
 
 ---Wait until `pred()` is truthy and return its value; if it is not within `opts.timeout` ms (default 2000), a failed
 ---check `<what>: not true after <ms> ms` in the open case (without a runner: an error `FAIL ...`), and `nil`.
+---@class Testing.Kit.WaitOpts
+---@field timeout? integer Milliseconds, default 2000.
+---@field what? string What is waited for, in the failure.
+---@field interval? integer Milliseconds between the checks.
+
 ---@param pred fun(): any
----@param opts? { timeout?: integer, what?: string, interval?: integer }
+---@param opts? Testing.Kit.WaitOpts
 ---@return any value
 function M.wait_until(pred, opts)
   if type(pred) ~= "function" then

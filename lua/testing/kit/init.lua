@@ -138,7 +138,7 @@ function M.patch(target, key, value)
 end
 
 ---B2: environment variables until the case ends (`vim.NIL` or `false` removes one); returns the previous values.
----@param vars table<string, string|number|false|userdata>
+---@param vars table<string, string|number|false|vim.NIL>
 ---@return table<string, string> previous
 function M.env(vars)
   return require("testing.kit.patch").env(vars)
@@ -170,7 +170,7 @@ end
 
 ---B5: wait until `pred()` is truthy and return its value; else a failed check `<what>: not true after <ms> ms`.
 ---@param pred fun(): any
----@param opts? { timeout?: integer, what?: string, interval?: integer }
+---@param opts? Testing.Kit.WaitOpts
 ---@return any value
 function M.wait_until(pred, opts)
   return require("testing.kit.wait").wait_until(pred, opts)

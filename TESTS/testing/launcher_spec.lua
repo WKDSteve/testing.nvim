@@ -51,14 +51,12 @@ return function(H)
     local git_bash = "C:/Program Files/Git/bin/bash.exe"
     if vim.fn.executable(git_bash) == 1 then
       for _, conv in ipairs({ "1", "" }) do
+        local env = { PATH = nvim_dir .. ";" .. (os.getenv("PATH") or "") }
+        if conv ~= "" then
+          env.MSYS_NO_PATHCONV = conv
+        end
         local rb = vim
-          .system({ git_bash, bin .. "/testing", "ci", "trust" }, {
-            text = true,
-            env = {
-              PATH = nvim_dir .. ";" .. (os.getenv("PATH") or ""),
-              MSYS_NO_PATHCONV = conv ~= "" and conv or nil,
-            },
-          })
+          .system({ git_bash, bin .. "/testing", "ci", "trust" }, { text = true, env = env })
           :wait(60000)
         eq(rb.code, 2, "Git Bash, MSYS_NO_PATHCONV=" .. conv .. ": the engine runs")
         says(rb, "testing ci trust: no arguments", "Git Bash, MSYS_NO_PATHCONV=" .. conv)

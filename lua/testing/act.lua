@@ -467,7 +467,7 @@ end
 
 ---`testing act ...`.
 ---@param argv string[] The arguments after `act`.
----@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, getenv?: fun(name: string): string|nil, act?: Testing.Act.Engines }
+---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, act?: Testing.Act.Engines, getenv?: fun(name: string): string|nil }
 ---@return integer exit_code
 function M.main(argv, sv)
   -- before the parse: `--help` is no option of an action, and `testing --help` points here

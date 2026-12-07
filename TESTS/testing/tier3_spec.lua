@@ -146,6 +146,7 @@ return function(H)
   eq({ probes, sync_calls }, { 1, 0 }, "one background probe, no synchronous engine call")
   tier3.container_cached({ run_async = async_engine })
   eq(probes, 1, "a probe under way is not started twice")
+  ---@cast pending -nil
   pending({ code = 1, stdout = "", stderr = "" })
   local late, late_why = tier3.container_cached({ run_async = async_engine })
   ok(

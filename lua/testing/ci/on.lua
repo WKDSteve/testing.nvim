@@ -522,7 +522,7 @@ function M.run_target(target, argv, root, pipeline, sv)
   end
   local after = ci.internal.git_facts(root)
   queue.release(queued)
-  local say = sv.out or function() end
+  local say = sv.out or function(_) end
   for line in ((res.stdout or "") .. (res.stderr or "")):gmatch("[^\r\n]+") do
     -- the sentinels of the inner run are not this run's
     if line ~= ci.SENTINEL and line ~= "TESTING_OK" then

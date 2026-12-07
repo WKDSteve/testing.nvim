@@ -33,9 +33,10 @@ return function(H)
 
   local notes = {}
   local saved_note = snapshot.note
-  snapshot.note = function(s)
+  local function record_note(s)
     notes[#notes + 1] = s
   end
+  snapshot.note = record_note
 
   eq(snapshot.resolve(root, "@{upstream}"), a, "resolve: @{upstream} as before")
   eq(#notes, 0, "resolve: ... without a note")
@@ -69,10 +70,11 @@ return function(H)
   -- --wsl: the commit ids that go into WSL2
   local saved_run = wsl.run_bash
   local seen
-  wsl.run_bash = function(s)
+  local function record_bash(s)
     seen = s
     return 3, "", "fake"
   end
+  wsl.run_bash = record_bash
   commit.main(
     { "HEAD", "--base=@upstream", "--wsl", "--root=" .. root },
     { out = function() end, err = function() end }

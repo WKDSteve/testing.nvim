@@ -196,6 +196,9 @@ end
 ---@field keep? { base: string, name: string } A restart that keeps the sandbox: where it is (the process's end leaves it).
 ---@field args? string[] The arguments of the last restart that named its own (replace `opts.args`).
 ---@field death_output? string What the child left behind, read when its process ended (the sandbox is removed then).
+---@field grid? table The grid of the attached UI being drawn (`grid_resize`, `grid_line`).
+---@field drawn? { rows: integer, cols: integer, row: table, cursor: integer[] } The rows and cursor as of the last `flush`.
+---@field changed_at? integer When a `flush` last changed what is drawn (`uv.hrtime()`).
 
 ---Children that are alive (or not yet cleaned up); the editor quitting kills them.
 ---@type table<Testing.Rpc.State, boolean>

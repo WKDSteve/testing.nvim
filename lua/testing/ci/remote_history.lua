@@ -257,9 +257,10 @@ local function fetch(rec, ctx, done)
         if not res then
           return finish(err)
         end
+        ---@type table[]
         local list
         if res.not_modified and cache.runs then
-          list = cache.runs
+          list = cache.runs --[[@as table[] ]]
           fresh.etag, fresh.runs = res.etag or cache.etag, list
         else
           local raw = type(res.data) == "table" and res.data.workflow_runs

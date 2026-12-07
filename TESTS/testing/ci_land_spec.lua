@@ -99,7 +99,7 @@ return function(H)
     end
     -- `o.before` (`o.before_also[name]`): the answer before the check branch is pushed, default no run
     w.before_looks = 0
-    land.deps.remote = function(_, sha, _, wf)
+    local function land_remote(_, sha, _, wf)
       if #w.pushes == 0 then
         w.before_looks = w.before_looks + 1
         if wf then
@@ -117,13 +117,15 @@ return function(H)
       w.asked = sha
       return o.states[math.min(w.looks, #o.states)]
     end
+    land.deps.remote = land_remote
     -- the token each look is handed (`-` none), and the one a look used: the first look finds `tok-1`
     w.tokens = {}
     local look = land.deps.remote
-    land.deps.remote = function(dir, sha, state_dir, wf, tok)
+    local function token_remote(dir, sha, state_dir, wf, tok)
       w.tokens[#w.tokens + 1] = tok or "-"
       return look(dir, sha, state_dir, wf), tok or "tok-1"
     end
+    land.deps.remote = token_remote
     land.deps.sleep = function() end
     land.deps.now = function()
       clock = clock + 31

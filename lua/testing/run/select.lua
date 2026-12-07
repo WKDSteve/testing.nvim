@@ -127,9 +127,9 @@ end
 
 ---The limits for one spec file: the project's (`timeouts.case_ms`, `timeouts.file_ms`, or the command line's), each
 ---replaced by what the file's header names (`M.header_timeouts`). The same table when the header names nothing.
----@param timeouts { case_ms?: integer, file_ms?: integer }
+---@param timeouts Testing.Child.Timeouts
 ---@param path string The spec file.
----@return { case_ms?: integer, file_ms?: integer }
+---@return Testing.Child.Timeouts
 function M.timeouts_for(timeouts, path)
   local f = io.open(path, "rb")
   if not f then

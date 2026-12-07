@@ -191,6 +191,7 @@ return function(H)
     )
     local path = events_flag()
     ok(path ~= nil, "while somebody listens the run gets --events")
+    ---@cast path string
     ok(path:find("/live/events-", 1, true) ~= nil, "... a file of the live folder of the project")
     vim.wait(2000, function()
       return verdicts == 1
