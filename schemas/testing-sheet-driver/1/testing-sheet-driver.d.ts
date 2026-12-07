@@ -8,7 +8,9 @@ export type TestingSheetDriverCommand =
       options: { headed?: boolean; [key: string]: unknown };
     }
   | { cmd: "step"; n: number; step: Record<string, unknown> }
-  | { cmd: "close" };
+  | { cmd: "close" }
+  /** After `open`: the tree of the target for `testing sheets scan` (desktop, webview); at most `max` elements. */
+  | { cmd: "scan"; max?: number };
 
 /** One JSON line on stdout per command. A reader ignores unknown fields. */
 export interface TestingSheetDriverAnswer {
@@ -29,4 +31,9 @@ export interface TestingSheetDriverAnswer {
   after_n?: number;
   /** `step` of a `measure`: its readings; testing.nvim takes the median and judges `min` / `max`. */
   values?: number[];
+  /** `scan`: as in testing-scan/1 (`elements` without `suggested`); `url` only for a page. */
+  title?: string;
+  url?: string;
+  elements?: Record<string, unknown>[];
+  problems?: string[];
 }

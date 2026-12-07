@@ -28,7 +28,7 @@
         "name": { "description": "The accessible name; null without one.", "type": ["string", "null"] },
         "text": { "description": "The element's own text when it has no name (a list item, a paragraph); null otherwise.", "type": ["string", "null"] },
         "testid": { "description": "Its `data-testid` (browser, webview) or AutomationId (desktop); null without one.", "type": ["string", "null"] },
-        "target": { "description": "The target a step takes: `{ role, name }` (or `{ role }`), a CSS selector of the test id, `{ text }`. The first that finds exactly this element, in that order; when none does, the first there is, with `unique` false. null: the element has none.", "oneOf": [ { "type": "null" }, { "type": "string", "minLength": 1 }, { "$ref": "#/$defs/byRole" }, { "$ref": "#/$defs/byText" } ] },
+        "target": { "description": "The target a step takes: `{ role, name }` (or `{ role }`), a CSS selector of the test id, `{ text }`; with the engine `desktop` a string is the whole accessible name a desktop step takes, not a selector. The first that finds exactly this element, in that order; when none does, the first there is, with `unique` false. null: the element has none.", "oneOf": [ { "type": "null" }, { "type": "string", "minLength": 1 }, { "$ref": "#/$defs/byRole" }, { "$ref": "#/$defs/byText" } ] },
         "unique": { "description": "true: `target` finds exactly this element.", "type": "boolean" },
         "matches": { "description": "How many elements `target` finds (1 when unique).", "type": "integer", "minimum": 0 },
         "suggested": { "description": "A name for the target in a module: lower case letters, digits and `_`, unique within the document.", "type": "string", "pattern": "^[a-z0-9_]+$" }

@@ -1,6 +1,9 @@
 // testing-scan/1: what `testing sheets scan` writes (schemas/testing-scan/1/testing-scan.schema.json, docs/SHEETS.md).
 
-/** A target a step takes: a CSS selector, `{ role, name }` (exact accessible name) or `{ text }` (exact). */
+/**
+ * A target a step takes: a CSS selector, `{ role, name }` (exact accessible name) or `{ text }` (exact); with the engine
+ * `desktop` a string is the whole accessible name a desktop step takes (`click = "Save"`), not a selector.
+ */
 export type ScanTarget = string | { role: string; name?: string } | { text: string };
 
 export interface ScanElement {

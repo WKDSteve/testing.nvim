@@ -3,7 +3,7 @@
   "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-sheet-driver/1/testing-sheet-driver.schema.json",
   "title": "testing-sheet-driver/1",
   "description": "What testing.nvim says to an engine's driver process and what it answers: one JSON line per command on stdin, one per answer on stdout, a command is finished before the next one is sent. The end of stdin means close. A driver may be written in any language; a reader ignores unknown fields.",
-  "oneOf": [{ "$ref": "#/$defs/open" }, { "$ref": "#/$defs/step" }, { "$ref": "#/$defs/close" }, { "$ref": "#/$defs/answer" }],
+  "oneOf": [{ "$ref": "#/$defs/open" }, { "$ref": "#/$defs/step" }, { "$ref": "#/$defs/close" }, { "$ref": "#/$defs/scan" }, { "$ref": "#/$defs/answer" }],
   "$defs": {
     "open": {
       "description": "Start the target for one size. Another `open` replaces the target of the size before.",
@@ -48,6 +48,15 @@
       "required": ["cmd"],
       "properties": { "cmd": { "const": "close" } }
     },
+    "scan": {
+      "description": "After `open`: the tree of the target for `testing sheets scan` (engines desktop and webview). The answer carries `title`, `url`, `elements` and `problems` as in testing-scan/1.",
+      "type": "object",
+      "required": ["cmd"],
+      "properties": {
+        "cmd": { "const": "scan" },
+        "max": { "description": "At most this many elements (default 500).", "type": "integer", "minimum": 1 }
+      }
+    },
     "answer": {
       "type": "object",
       "required": ["schema", "ok"],
@@ -61,7 +70,11 @@
         "ms": { "description": "`step`: how long the step took, measured by the driver next to its target (testing.nvim believes it over its own clock).", "type": "number", "minimum": 0 },
         "after_ms": { "description": "`step` of a `wait`: from the start of the last acting step (`after_n`) to the moment the condition held.", "type": "number", "minimum": 0 },
         "after_n": { "description": "The number of that acting step.", "type": "integer", "minimum": 1 },
-        "values": { "description": "`step` of a `measure`: its readings, `runs` of them; testing.nvim takes the median and judges `min` / `max`.", "type": "array", "items": { "type": "number" } }
+        "values": { "description": "`step` of a `measure`: its readings, `runs` of them; testing.nvim takes the median and judges `min` / `max`.", "type": "array", "items": { "type": "number" } },
+        "title": { "description": "`scan`: the title of the page or window.", "type": "string" },
+        "url": { "description": "`scan`: the address of the page (none for a window).", "type": "string" },
+        "elements": { "description": "`scan`: the elements of testing-scan/1 without `suggested` (testing.nvim names them).", "type": "array", "items": { "type": "object" } },
+        "problems": { "description": "`scan`: what was left out or could not be read.", "type": "array", "items": { "type": "string" } }
       }
     }
   }
