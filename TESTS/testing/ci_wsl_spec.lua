@@ -3,7 +3,7 @@
 -- (after a `--` they would be the suite's), the queue and the metrics stay on the Windows side, the document comes
 -- back and is reported as without --wsl. WSL itself is a fake here.
 
----@diagnostic disable: need-check-nil, missing-fields
+---@diagnostic disable: need-check-nil, missing-fields, duplicate-set-field
 
 return function(H)
   local ok = H.ok

@@ -306,7 +306,7 @@ end
 ---@return boolean ok
 ---@return string|nil err
 function M.append(root, entry, opts)
-  local path = M.path(root, opts)
+  local path = M.path(root, opts and { state_dir = opts.state_dir })
   local line = vim.tbl_extend("force", { v = M.VERSION }, entry)
   if not M.validate(line) then
     return false, "not an entry of the run log"
