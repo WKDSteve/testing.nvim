@@ -373,7 +373,16 @@ M.deps = {
     if not sha or not sha:match("^%x+$") then
       return nil
     end
-    return { sha = sha:lower(), branch = git.current_branch(o), dirty = git.is_dirty(o) }
+    -- not `git.is_dirty`: it answers false for a status that failed, and "clean" is a claim then
+    local res = git.run(
+      { "status", "--porcelain" },
+      { dir = dir, timeout_ms = 10000, read_only = true }
+    )
+    local dirty
+    if res and res.code == 0 then
+      dirty = vim.trim(res.stdout or "") ~= ""
+    end
+    return { sha = sha:lower(), branch = git.current_branch(o), dirty = dirty }
   end,
   ---The records of the CI adapter.
   ---@param repos { dir: string, from_root: boolean }[]

@@ -90,5 +90,11 @@ return function(H)
   eq(fast.detached.head.branch, vim.NIL, "detached: no branch")
   eq(fast.fresh.head, vim.NIL, "no commit: no head")
 
+  -- a status that fails (a broken index) leaves `dirty` unknown: never "clean"
+  local index = assert(io.open(clean .. "/.git/index", "wb"))
+  index:write("no index")
+  index:close()
+  eq(export.deps.head(clean).dirty, nil, "a failed status is not a clean tree")
+
   vim.fn.delete(tmp, "rf")
 end
