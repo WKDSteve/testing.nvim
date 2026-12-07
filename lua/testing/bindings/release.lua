@@ -257,7 +257,8 @@ local function confirm(o)
     notify().warn("testing release: nobody can answer here (no UI): nothing released")
     return done("no-ui")
   end
-  vim.ui.select({ M.YES, M.NO }, {
+  -- "no" first: a picker whose Enter takes the first entry, or an answer given in a hurry, releases nothing
+  vim.ui.select({ M.NO, M.YES }, {
     prompt = ("testing: release %s of %s?"):format(o.sha:sub(1, 12), o.repo),
   }, function(choice)
     if choice ~= M.YES then

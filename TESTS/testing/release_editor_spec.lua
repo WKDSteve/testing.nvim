@@ -61,9 +61,10 @@ return function(H)
   end
 
   -- the answers of the person, one per choice in order; nil = Esc
-  local picks, prompts = {}, {}
+  local picks, prompts, asked = {}, {}, {}
   vim.ui.select = function(items, opts, on_choice)
     prompts[#prompts + 1] = opts.prompt
+    asked[#asked + 1] = items
     local i = table.remove(picks, 1)
     vim.schedule(function()
       on_choice(i and items[i] or nil, i)
@@ -179,7 +180,7 @@ return function(H)
 
   -- yes: every step, the review buffer with the workflow file highlighted, the release, the re-run
   reset()
-  picks = { 1, 1, 1 }
+  picks = { 1, 1, 2 }
   local state = run({})
   eq(state, "released", "yes: released")
   eq(steps(), { "repos", "commits", "show", "release" }, "yes: every step, in order")
@@ -215,16 +216,17 @@ return function(H)
 
   -- given repository and commit: no choice, straight to the review
   reset()
-  picks = { 1 }
+  picks = { 2 }
   eq(run({ repo = REPO, sha = SHA:sub(1, 10) }), "released", "given: released")
   eq(steps(), { "show", "release" }, "given: no choice of repository or commit")
   close_buffers()
 
-  -- no: nothing released
+  -- no: nothing released; "no" is the first answer offered, so an Enter on the first entry releases nothing
   reset()
-  picks = { 1, 1, 2 }
+  picks = { 1, 1, 1 }
   eq(run({}), "declined", "no: declined")
   eq(steps(), { "repos", "commits", "show" }, "no: no release step")
+  eq(asked[#asked][1], release.NO, "no: the first answer offered is not to release")
   close_buffers()
 
   -- Esc at each choice: nothing released
@@ -269,7 +271,7 @@ return function(H)
     problem = "the commit is not signed by a registered device",
     release = { recorded = false, reruns = {} },
   })
-  picks = { 1 }
+  picks = { 2 }
   eq(run({ repo = REPO, sha = SHA }), "failed", "refused release: failed")
   has(said[#said], "not signed", "refused release: the reason")
   close_buffers()
