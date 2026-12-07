@@ -580,6 +580,13 @@ change is that old, the run starts however fresh the last event is, and the next
 A value below the debounce is raised to it: the cooldown is the longest wait, never the shortest.
 With `--events` the watcher also writes a `watch_change` event (the changed files) before every re-run.
 
+**What a re-run keeps.** The editor, the loaded runner, the configuration and the discovery stay between runs. The
+configuration is read once, when the watcher starts: a changed `.testing.lua` is reported
+(`watch: .testing.lua changed: ... restart it to use the change`). The discovery (every spec file and its dialect) is
+done again only when a file was added or removed, `.testing.lua`, a `harness.lua` or `TESTS/run.lua` changed, or a
+changed file is named like a spec the discovery does not know; an edited spec is looked at again alone, and if its
+dialect or harness changed, everything is discovered again ([PERFORMANCE.md](PERFORMANCE.md)).
+
 The watched trees are the spec roots and `lua/`. Events come from `lib.nvim.fs.watch`; a change is decided by a
 snapshot diff (path, mtime, size), so a burst of saves is one run with every changed file, and an event without a
 content change runs nothing. If a watcher cannot be started (`ENOENT`, `ENOSPC` = inotify watches exhausted,
