@@ -1036,6 +1036,12 @@ the kitty keyboard protocol): the sheet writes bytes, it presses no key. Colours
 screen. The terminal is libvterm, not the terminal a person uses: what another terminal draws differently (a font's
 widths, ligatures) stays a check by hand.
 
+**fzf under Windows drops a typed character outside the BMP** (an emoji such as 😀, U+1F600): the child passes it on
+whole, a program that reads the console as UTF-16 (Python) gets it, but fzf reads its keys through tcell v2, which turns
+each half of the UTF-16 surrogate pair into a rune of its own and loses both (tcell `console_win.go`; fixed only on its
+v3 line, gdamore/tcell#1103). A BMP character (ö) arrives, and so does a non-BMP one on Linux and macOS. A sheet that
+needs such a glyph in fzf's query on Windows gives it as `--query` (fzf-lua's `query` option) instead of typing it.
+
 ## Desktop sheets (`engine = "desktop"`)
 
 A sheet with `engine = "desktop"` works in the real window of a program, the way a screen reader does: by accessible
