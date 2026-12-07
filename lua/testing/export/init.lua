@@ -220,7 +220,11 @@ local function prefetch(dirs)
       local ropts = vim.deepcopy(job[4])
       ropts.dir = job[1]
       local okr = pcall(git.run_async, job[3], ropts, function(res)
-        cache[job[1]][job[2]] = res
+        -- a question that failed or ran out of time (a loaded machine) is not an answer: it is asked again on its
+        -- own. Taken as "no root commit", it gave the repository another key and its file another name.
+        if res.code == 0 then
+          cache[job[1]][job[2]] = res
+        end
         running = running - 1
         pump()
       end)

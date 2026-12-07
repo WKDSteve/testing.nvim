@@ -24,7 +24,7 @@ return function(H)
   local quick = { lock = { timeout_ms = 150 } }
 
   local out = fx.root .. "/../export-lock"
-  local lock = folder.lock_path(out, fx.state)
+  local lock = folder.lock_path(out)
 
   -- held by another writer: refused, nothing written
   local held_res, held_err
@@ -48,11 +48,7 @@ return function(H)
   local r2, e2 = write(bad, quick)
   eq(r2, nil, "a folder that is not the export's is refused")
   ok(e2 ~= nil, "with an error")
-  eq(
-    vim.uv.fs_stat(folder.lock_path(bad, fx.state) .. ".lock"),
-    nil,
-    "the lock is released after a failure"
-  )
+  eq(vim.uv.fs_stat(folder.lock_path(bad) .. ".lock"), nil, "the lock is released after a failure")
 
   -- another folder is not blocked by the first
   local other = fx.root .. "/../export-other"
@@ -62,14 +58,23 @@ return function(H)
   end)
   ok(blocked ~= nil, "a lock on one folder does not block another")
 
-  -- a state directory that cannot be written is no second writer: its own message, exit 3
+  -- a writer with another state directory meets the same lock: otherwise the two overwrite each other's manifest
+  local other_state, other_err
+  statelock.with(lock, function()
+    other_state, other_err =
+      write(out, { state_dir = base .. "/state-2", lock = { timeout_ms = 150 } })
+  end)
+  eq(other_state, nil, "another --state-dir does not get past the lock")
+  eq(other_err and other_err.code, 2, "exit 2")
+
+  -- a lock that cannot be created is no second writer: its own message, exit 3
   local blocker = fx.root .. "/../not-a-dir"
   fixture.write(blocker, "x\n")
-  local r3, e3 = write(fx.root .. "/../export-nolock", { state_dir = blocker .. "/state" })
+  local r3, e3 = write(blocker .. "/export-nolock")
   eq(r3, nil, "no lock, no write")
   eq(e3 and e3.code, 3, "exit 3, not 2")
   has(e3 and e3.message, "cannot lock", "and the message names the lock, not another writer")
-  eq(vim.uv.fs_stat(fx.root .. "/../export-nolock"), nil, "nothing was written")
+  eq(vim.uv.fs_stat(blocker .. "/export-nolock"), nil, "nothing was written")
 
   vim.fn.delete(base, "rf")
 end

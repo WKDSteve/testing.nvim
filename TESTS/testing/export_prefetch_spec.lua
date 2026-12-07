@@ -70,7 +70,18 @@ return function(H)
   })
   local slow = heads()
   export.deps = real
+
+  -- every question of the prefetch fails (a loaded machine): each is asked again, no repository gets another key
+  local lib_git = require("lib.nvim.git")
+  local run_async = lib_git.run_async
+  lib_git.run_async = function(_, _, done)
+    done({ code = 124, stdout = "", timed_out = true })
+  end
+  local ran, failed = pcall(heads)
+  lib_git.run_async = run_async
   export.clock = real_clock
+  ok(ran, "fleet with a failing prefetch: " .. tostring(failed))
+  eq(failed, slow, "a failed prefetch answer is asked again, not taken as empty")
 
   eq(fast, slow, "the prefetch gives the same heads and keys as the questions one by one")
   eq(fast.clean.head.dirty, false, "clean tree")

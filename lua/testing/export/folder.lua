@@ -537,39 +537,36 @@ end
 M.LOCK_TIMEOUT_MS = 60000
 M.LOCK_STALE_MS = 600000
 
----The lock file (without `.lock`) that serialises the writers of one export folder: in the state directory, never in
----the folder (which is committed as it is and refuses what its manifest does not own).
+---The lock file (without `.lock`) that serialises the writers of one export folder: beside the folder, never in it
+---(which is committed as it is and refuses what its manifest does not own). It depends on the folder alone: writers
+---with different state directories (`--state-dir`) must meet at the same lock, or one overwrites the manifest of the
+---other and leaves a file no manifest lists, which every later export refuses.
 ---@param out string
----@param state_dir? string
 ---@return string
-function M.lock_path(out, state_dir)
-  local dir = state_dir or vim.fn.stdpath("state")
-  local id = vim.fn.sha256(norm(out)):sub(1, 16)
-  return vim.fs.normalize(dir) .. "/testing-export-" .. id
+function M.lock_path(out)
+  return norm(out) .. ".export"
 end
 
 local write_unlocked
 
 ---Write the export folder: the documents of `testing.export.export`, the manifest last. One writer per folder at a
----time (a lock in the state directory); a second one waits, and gives up with exit 2 after `M.LOCK_TIMEOUT_MS`.
+---time (a lock beside the folder); a second one waits, and gives up with exit 2 after `M.LOCK_TIMEOUT_MS`.
 ---@param out string
 ---@param opts Testing.Export.Opts
 ---@return Testing.Export.Folder.Result|nil result
 ---@return { code: integer, message: string }|nil err
 function M.write(out, opts)
   local lock = opts.lock or {}
-  local locked, res, err = require("testing.statelock").with(
-    M.lock_path(out, opts.state_dir),
-    function()
-      return write_unlocked(out, opts)
-    end,
-    {
-      timeout_ms = lock.timeout_ms or M.LOCK_TIMEOUT_MS,
-      stale_ms = lock.stale_ms or M.LOCK_STALE_MS,
-    }
-  )
+  local path = M.lock_path(out)
+  pcall(vim.fn.mkdir, vim.fs.dirname(path), "p") -- a first export: a failure shows as "cannot lock"
+  local locked, res, err = require("testing.statelock").with(path, function()
+    return write_unlocked(out, opts)
+  end, {
+    timeout_ms = lock.timeout_ms or M.LOCK_TIMEOUT_MS,
+    stale_ms = lock.stale_ms or M.LOCK_STALE_MS,
+  })
   if not locked then
-    -- "cannot lock <file>: <error>" is a state directory that cannot be written, not a second writer
+    -- "cannot lock <file>: <error>" is a place that cannot be written, not a second writer
     local why = tostring(res)
     if why:find("^cannot lock ") then
       return nil, { code = M.EXIT_INFRA, message = ("%s: nothing was written"):format(why) }
