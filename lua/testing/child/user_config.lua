@@ -55,7 +55,7 @@ M.COPIES = { "mason/registries" }
 ---@field config string The user's config folder.
 ---@field data string The user's data folder (where the plugins are).
 ---@field init string Its `init.lua` or `init.vim`.
----@field appname string The child's `NVIM_APPNAME`: the caller's, else `M.APPNAME` (never the folder name).
+---@field appname? string The child's `NVIM_APPNAME`: the caller's, else `M.APPNAME` (never the folder name).
 
 ---@param p string
 ---@return string
