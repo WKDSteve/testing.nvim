@@ -935,7 +935,10 @@ deletes it. The hook computes no verdict of its own:
    minutes) and pushes with `TESTING_LAND_PUSH=<nonce>`; after the push the mark goes. The guard lets a push with the
    variable through only when the push is exactly the one the mark names, and a push of `main` only with the mark
    after green. Any other push with the variable is refused: `TESTING_LAND_PUSH=1 git push` is no way around the hook.
-   `TESTING_DIRECT_PUSH=1 git push ...` lets a direct push through on purpose. Other branches, the check branches of
+   The refusal says which check failed (`why: no mark <file>`, `the mark ... expired <n> s ago`, `git handed the hook
+   no refs on stdin`, `the push names <refs>, the mark <ref> <commit>`). `land` tries a push the hook refused this way
+   once more with a new mark and says so (`land: the pre-push hook refused the mark of this push (<why>); once more
+   with a new mark`); refused twice, it ends as a failed push. `TESTING_DIRECT_PUSH=1 git push ...` lets a direct push through on purpose. Other branches, the check branches of
    `land`, tags and deletions pass.
 1. `testing ci verify [--profile=<verify>]`. A state that is already proven ends the hook with exit `0`, in a tenth of
    a second, without a step. A push of `testing ci land` (its check branch, `main` after green, the deletion of the

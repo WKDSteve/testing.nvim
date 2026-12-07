@@ -79,6 +79,11 @@ return function(H)
         -- `o.push_fail[branch]`: that push fails with { code, stderr }
         local target = args[#args]:match(":refs/heads/(.+)$")
         local f = o.push_fail and target and o.push_fail[target]
+        -- `{ code, stderr, times = n }`: only the first n pushes of that branch fail
+        if f and f.times then
+          f.n = (f.n or 0) + 1
+          f = f.n <= f.times and f or nil
+        end
         if f then
           return f[1], "", f[2]
         end
@@ -251,6 +256,40 @@ return function(H)
       "failed: exit 128 without a message",
       "silent failed push: names the exit code"
     )
+  end
+
+  -- the pre-push hook refused the mark of a push (a second land after a red one, 2026-12-07): once more with a new
+  -- mark, saying why; refused twice, it gives up as before
+  do
+    local green = {
+      { overall = "no_run" },
+      { overall = "success", run = { url = "https://x/run/7" } },
+    }
+    local REFUSED = table.concat({
+      "pre-push: TESTING_LAND_PUSH is set, but this push is not the one testing ci land announced: refused.",
+      "  why: no mark /g/testing-land-push-x.json (land writes it before its push and removes it after)",
+    }, "\n")
+    local again = scenario({
+      states = green,
+      push_fail = { [CHECK] = { 1, REFUSED, times = 1 } },
+    })
+    eq(again.code, 0, "hook refused the mark once: the second push with a new mark lands")
+    eq(
+      again.push_env,
+      { "N1", "N2", "N3", "N4" },
+      "hook refused the mark once: the second push carries a new nonce"
+    )
+    has(
+      again.text,
+      "refused the mark of this push (no mark /g/testing-land-push-x.json",
+      "hook refused the mark once: says why"
+    )
+    local twice = scenario({
+      states = green,
+      push_fail = { [CHECK] = { 1, REFUSED, times = 2 } },
+    })
+    eq(twice.code, land.EXIT_INFRA, "hook refused the mark twice: no third try")
+    eq(#twice.pushes, 2, "hook refused the mark twice: two pushes of the check branch")
   end
 
   -- the real git call: a wait that gives no result (a hook process kept the pipes after the kill) is a time limit

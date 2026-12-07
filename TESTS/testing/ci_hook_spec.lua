@@ -632,6 +632,25 @@ return function(H)
         "mark: the other one stays"
       )
       eq(lm.path(repo, "../../x" .. ("0"):rep(24)), nil, "mark: no path from the variable")
+      -- a refusal names which check failed (it once said "no mark, an expired one, or other refs" for all three)
+      local push_x = refs("refs/heads/ci/x")
+      has(lm.why_not(repo, "1", push_x, 1000), "no nonce of land", "why: not a nonce")
+      has(lm.why_not(repo, nonce, push_x, 1000), "no mark ", "why: the mark is gone")
+      has(lm.why_not(repo, other, push_x, 1000 + lm.TTL_S + 5), "expired 5 s ago", "why: expired")
+      has(lm.why_not(repo, other, "", 1000), "no refs on stdin", "why: git handed no refs")
+      has(
+        lm.why_not(repo, other, refs("refs/heads/ci/y"), 1000),
+        "the mark refs/heads/ci/x " .. sha,
+        "why: another ref, with the mark's"
+      )
+      local _, said =
+        hook.guard("/nonexistent/proj", push_x, { [hook.LAND_PUSH_ENV] = nonce }, show_of(LAND_WF))
+      has(said, "  why: ", "guard: the refusal says why")
+      eq(
+        said:find("--root=", 1, true),
+        nil,
+        "guard: ... and does not send to --root, which changes nothing"
+      )
       lm.clear(repo, other)
       vim.fn.delete(repo, "rf")
     end

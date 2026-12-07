@@ -149,4 +149,62 @@ function M.covers(mark, refs)
   return n == 1
 end
 
+---Why the value of `TESTING_LAND_PUSH` does not let this push through: which of the checks failed, with what the hook
+---saw. A refusal once said only "no mark, an expired one, or other refs", and a second land after a red one could not
+---tell which (2026-12-07).
+---@param root string
+---@param value string|nil
+---@param refs string
+---@param now? integer
+---@return string
+function M.why_not(root, value, refs, now)
+  now = now or os.time()
+  local path = M.path(root, value --[[@as string]])
+  if not path then
+    if type(value) ~= "string" or not value:match("^%x+$") or #value ~= 32 then
+      return ("the value %q is no nonce of land (32 hex digits)"):format(tostring(value))
+    end
+    return ("%s has no git directory to look for the mark in"):format(root)
+  end
+  local f = io.open(path, "rb")
+  if not f then
+    return ("no mark %s (land writes it before its push and removes it after)"):format(path)
+  end
+  local text = f:read("*a")
+  f:close()
+  local ok, doc = pcall(vim.json.decode, text)
+  if not ok or type(doc) ~= "table" or doc.nonce ~= value then
+    return ("the mark %s is unreadable or names another nonce"):format(path)
+  end
+  if type(doc.expires) ~= "number" or doc.expires < now then
+    return ("the mark %s expired %s s ago"):format(
+      path,
+      type(doc.expires) == "number" and tostring(now - doc.expires) or "?"
+    )
+  end
+  return M.why_not_covered(doc, refs)
+end
+
+---Why a valid mark does not let this push through (`M.why_not` once the mark is read).
+---@param mark table
+---@param refs string
+---@return string
+function M.why_not_covered(mark, refs)
+  local lines = {}
+  for line in (refs or ""):gmatch("[^\r\n]+") do
+    lines[#lines + 1] = line
+  end
+  if #lines == 0 then
+    return "git handed the hook no refs on stdin"
+  end
+  if not M.covers(mark, refs) then
+    return ("the push names %s, the mark %s %s"):format(
+      table.concat(lines, " | "),
+      tostring(mark.ref),
+      mark.delete and "(deletion)" or tostring(mark.sha)
+    )
+  end
+  return "the mark is not the one after green, and this push is to the branch land lands on"
+end
+
 return M

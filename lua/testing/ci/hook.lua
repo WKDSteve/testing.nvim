@@ -91,14 +91,16 @@ function M.guard(root, refs, env, show, read_mark)
     if mark and lm.covers(mark, refs) and (mark.ref ~= main_ref or mark.main == true) then
       return M.EXIT_OK
     end
+    local why = mark and lm.why_not_covered(mark, refs)
+      or read_mark and ("no mark for the value %q"):format(land)
+      or lm.why_not(root, land, refs)
     return M.EXIT_REFUSED,
       table.concat({
-        ("pre-push: %s is set, but this push is not the one testing ci land announced (no mark, an expired one, or other refs): refused."):format(
+        ("pre-push: %s is set, but this push is not the one testing ci land announced: refused."):format(
           M.LAND_PUSH_ENV
         ),
-        ("  land it: testing ci land --root=%s; without the variable the hook checks the push as usual"):format(
-          root
-        ),
+        "  why: " .. why,
+        "  land it again (a new land writes a new mark for its push); without the variable the hook checks the push as usual",
       }, "\n")
   end
   for line in (refs or ""):gmatch("[^\r\n]+") do

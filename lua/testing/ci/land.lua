@@ -358,6 +358,21 @@ function M.run(args, say, state_dir)
     end
     local c, o, e = d.git(root, { "push", ... }, { [hook.LAND_PUSH_ENV] = nonce })
     d.mark.clear(root, nonce)
+    -- The hook refused the mark: once more with a new one, saying why. A second land after a red one was refused
+    -- this way while a third one, a minute later, went through (2026-12-07); the hook's reason is in the line.
+    if c ~= 0 and tostring(e):find("not the one testing ci land announced", 1, true) then
+      local why = tostring(e):match("why: ([^\r\n]+)") or vim.trim(tostring(e))
+      say(
+        ("land: the pre-push hook refused the mark of this push (%s); once more with a new mark"):format(
+          why
+        )
+      )
+      nonce = d.mark.write(root, mark)
+      if nonce then
+        c, o, e = d.git(root, { "push", ... }, { [hook.LAND_PUSH_ENV] = nonce })
+        d.mark.clear(root, nonce)
+      end
+    end
     return c, o, e
   end
   local code, out = git("rev-parse", "--verify", "--quiet", args.rev .. "^{commit}")
