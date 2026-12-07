@@ -64,7 +64,8 @@ A missing tool or dependency is exit `3` before any step runs, never a silent gr
    the last result and says `stale` when the tree changed since. The statusline component
    `require("testing.ci.editor").statusline()` shows `ci: ✓ full @abc1234` / `ci: ✗ luacheck` / `stale`.
 3. **Before the push.** `testing ci hook install` writes a pre-push hook: it runs `testing ci verify` first. A proven
-   state passes at once; otherwise the `fast` profile runs with `--reuse` (an unchanged suite is not run again). A red
+   state passes at once; otherwise the `fast` profile runs on a snapshot of each pushed commit (`--snapshot --rev`,
+   so uncommitted work in the checkout has no say; `--no-snapshot` runs it in the working tree with `--reuse`). A red
    pipeline blocks the push; `git push --no-verify` skips it.
 4. **After a change in a library.** `:Testing ci repos` (or `testing ci --repos-root=$REPOS_DIR`) runs the pipelines of
    all repositories that have a `ci` section. Each repository is verified first and **skipped when it is already

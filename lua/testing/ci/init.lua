@@ -50,7 +50,7 @@ M.USAGE = table.concat({
   "       testing ci remote [<root>...] [--repos-root=<dir>] [--json] [--workflow=<name>] [--state-dir=<dir>]",
   "                         [--wait[=<duration>]]",
   "       testing ci overview [<root>...] [--repos-root=<dir>] [--out=<file.html>] [--json] [--no-remote] ...",
-  "       testing ci hook install|remove|status [--run=<profile>] [--verify=<profile>] [--auto-trust] [--root=<dir>]",
+  "       testing ci hook install|remove|status [--run=<profile>] [--verify=<profile>] [--auto-trust] [--no-snapshot] [--root=<dir>]",
   "       testing ci runner-guard check|install|remove|status [--runners=<dir>]",
   "       testing ci trust [<owner/repo>] [<sha>] [--show|--list|--revoke|--mode=<m> [--all]] [--runners=<dir>]",
   "                  [--junit=<file>] [--state-dir=<dir>] [--root=<dir>] [-- <suite options>]",
@@ -1317,6 +1317,11 @@ function M.main(argv, sv)
   end
   if argv[1] == "trust" then
     return require("testing.ci.runner_guard").trust_main(vim.list_slice(argv, 2), sv)
+  end
+  -- the word of `testing ci land` to the pre-push hook (`ci verify` answers `landed`) is for the hook alone: a run the
+  -- hook starts (its profile, on a snapshot or in the tree) and every spec in it must never see it
+  if vim.uv.os_getenv("TESTING_LAND_PUSH") then
+    vim.uv.os_unsetenv("TESTING_LAND_PUSH")
   end
   local out, err = sv.out, sv.err
   local args, problem = M.parse(argv)

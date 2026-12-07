@@ -49,6 +49,32 @@ return function(H)
     has(why, "--frobnicate", "args: ... is named")
   end
 
+  -- a push of `testing ci land` (TESTING_LAND_PUSH=1): verify answers `landed` without looking at anything, so the
+  -- pre-push hook of a dirty or red checkout lets land's pushes through; `--json` still asks the proof
+  do
+    local lines = {}
+    local function sink(s)
+      lines[#lines + 1] = s
+    end
+    local root = vim.fn.tempname() .. "-no-repo"
+    local code = verify.main({ "--root=" .. root }, { out = sink, err = sink, land_push = true })
+    eq(code, verify.EXIT_OK, "land push: verify passes: " .. table.concat(lines, " | "))
+    has(table.concat(lines, "\n"), "ci verify: landed", "land push: said so")
+    has(table.concat(lines, "\n"), ci.SENTINEL, "land push: with the sentinel")
+    lines = {}
+    code = verify.main({ "--root=" .. root }, { out = sink, err = sink, land_push = false })
+    ok(
+      code ~= verify.EXIT_OK,
+      "no land push: the same call is no proof: " .. table.concat(lines, " | ")
+    )
+    lacks(table.concat(lines, "\n"), "landed", "no land push: not said")
+
+    -- the pipeline drops the word: no run the hook starts (and no spec in it) sees it
+    vim.uv.os_setenv("TESTING_LAND_PUSH", "1")
+    ci.main({ "--help" }, { out = function() end, err = function() end })
+    eq(vim.uv.os_getenv("TESTING_LAND_PUSH"), nil, "land push: testing ci (the pipeline) drops it")
+  end
+
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-verify"
   vim.fn.mkdir(tmp, "p")
   local state_dir = tmp .. "/state"

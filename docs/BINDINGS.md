@@ -75,7 +75,7 @@ the winbar legend and the `?` cheatsheet are built from the same table.
 | `:Testing ci commit [<rev>...]` | `--range=<a>..<b>`, `--since=<time>`, `--repos-root=<dir>`, `--repos`, `--base=<rev>`, `--profile=<name>`, `--force`, `--root=<dir>` | Check commits (default `HEAD`) in a git worktree of their own, each compared with its parent ([CI.md](CI.md#check-a-commit-testing-ci-commit)): the output streams into a live buffer, the quickfix list holds only the findings that are new at the commit. The revisions complete from the latest commits. `--since` with `--repos-root` (or `--repos`: the setting `ci.repos`) checks the new commits of several repositories. |
 | `:Testing ci status` | `--root=<dir>` | The last result of the project in a viewer: the verdict, one line per step, the findings. Says when the tree changed since (`stale`). |
 | `:Testing ci verify` | `--profile=<name>`, `--allow-dirty`, `--root=<dir>` | `testing ci verify` in a child: is this state already proven by a complete green run? Nothing runs. |
-| `:Testing ci hook install` | `--run=<profile>`, `--verify=<profile>`, `--root=<dir>` | Install the pre-push hook (`testing ci hook install`, [CI.md](CI.md#the-pre-push-hook)). |
+| `:Testing ci hook install` | `--run=<profile>`, `--verify=<profile>`, `--no-snapshot`, `--root=<dir>` | Install the pre-push hook (`testing ci hook install`, [CI.md](CI.md#the-pre-push-hook)). |
 | `:Testing ci hook remove` | `--root=<dir>` | Remove it again (a hook that is not ours stays). |
 | `:Testing cache stats [<root>]` | none | Show entries, size and directory of the result cache of the project. |
 | `:Testing cache clear [<root>]` | none | Delete the result cache of the project. It is regenerable: deleting it costs time, never correctness. |

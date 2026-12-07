@@ -2,7 +2,7 @@
 ---@brief `testing ci hook install|remove|status`: a `pre-push` hook that asks `testing ci verify` first and runs a profile only when needed.
 ---@description
 --- ```
---- testing ci hook install [--run=<profile>] [--verify=<profile>] [--auto-trust] [--root=<dir>]
+--- testing ci hook install [--run=<profile>] [--verify=<profile>] [--auto-trust] [--no-snapshot] [--root=<dir>]
 --- testing ci hook install --all --repos-root=<dir> [--run=<profile>] [--verify=<profile>] [--auto-trust]
 --- testing ci hook remove [--root=<dir>]
 --- testing ci hook status [--root=<dir>]
@@ -14,8 +14,17 @@
 ---
 ---   1. `testing ci verify [--profile=<verify>]`: a state that is already proven ends the hook with exit 0
 ---      (a tenth of a second, no step runs);
----   2. otherwise `testing ci --profile=<run> --reuse` (default `fast`): its exit code is the hook's, so a red
----      pipeline blocks the push. `git push --no-verify` skips the hook.
+---   2. otherwise `testing ci --profile=<run> --snapshot --rev=<sha>` (default `fast`) for every commit the push names
+---      on a branch: its exit code is the hook's, so a red pipeline blocks the push. `git push --no-verify` skips the
+---      hook. A tag or a deletion checks nothing.
+---
+--- The snapshot is the default since 2026-12-07: a hook in the working tree (`--no-snapshot`, then
+--- `testing ci --profile=<run> --reuse` in the checkout) lets uncommitted changes decide, those of another session in
+--- a shared checkout too, and checks HEAD when the push names another commit. `status` calls a hook that runs in the
+--- working tree without having been asked to (an install before that day) out of date.
+---
+--- A push of `testing ci land` (`TESTING_LAND_PUSH=1`: its check branch, main after green, a deletion) passes at step 1
+--- in either kind: `testing ci verify` answers `landed`, the hosted CI is the check (`testing.ci.verify`).
 ---
 --- It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`, `<repo>/.deps/testing.nvim`,
 --- `<repo>/../testing.nvim`, then the checkout the install ran from. A hook that is not ours is never overwritten
@@ -42,6 +51,10 @@ M.MARK = "# testing ci pre-push hook"
 M.LEGACY_MARK = "# MyPlugins ci pre-push hook"
 
 M.DEFAULT_RUN = "fast"
+
+---The line a hook installed with `--no-snapshot` carries: it runs in the working tree on purpose, so `status` does
+---not call it out of date for that (an install before the snapshot was the default has no such line).
+M.NO_SNAPSHOT_MARK = "# --no-snapshot: the profile runs in the working tree"
 
 ---The environment variable `testing ci land` sets for its own push of the default branch (after the hosted CI was green).
 M.LAND_PUSH_ENV = "TESTING_LAND_PUSH"
@@ -97,7 +110,7 @@ local function show_workflow(root, sha)
 end
 
 M.USAGE = table.concat({
-  "usage: testing ci hook install [--run=<profile>] [--verify=<profile>] [--auto-trust] [--snapshot] [--root=<dir>]",
+  "usage: testing ci hook install [--run=<profile>] [--verify=<profile>] [--auto-trust] [--no-snapshot] [--root=<dir>]",
   "       testing ci hook install --all --repos-root=<dir> [--run=<profile>] [--verify=<profile>] [--auto-trust]",
   "       testing ci hook remove [--root=<dir>]",
   "       testing ci hook status [--root=<dir>]   is the installed hook what this version writes? (changes nothing)",
@@ -108,7 +121,8 @@ M.USAGE = table.concat({
   "  --verify=<profile>  the profile whose proof is asked first (default: ci.default)",
   "  --auto-trust        after a green hook release the pushed commits for the runner guard when all of them",
   "                      were made here (no merge, none from a remote): testing ci trust --pushed",
-  "  --snapshot          run the profile on a snapshot of each pushed commit (testing ci --snapshot --rev) instead of the working tree",
+  "  --no-snapshot       run the profile in the working tree (testing ci --reuse) instead of on a snapshot of each",
+  "                      pushed commit (testing ci --snapshot --rev, the default; --snapshot says it explicitly)",
   "  --root=<dir>        the repository (default: the current directory)",
   "  --all               install, status: every repository below --repos-root=<dir> (repeatable) with a ci section",
   "  `git push --no-verify` skips the hook. A pre-push hook that is not ours is never touched.",
@@ -137,6 +151,9 @@ function M.text(o)
   -- the guard first: a direct push of main in a land repository is refused before any step runs
   local read_refs = {
     'refs="$(cat)"',
+    -- A function, not a `case` inside `$(...)`: the bash 3.2 of macOS (its /bin/sh too) takes the `)` of a pattern for
+    -- the end of the substitution and refuses the whole hook.
+    'pushed_commits() { echo "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do case "$remote_ref" in refs/heads/*) case "$local_sha" in *[!0]*) echo "$local_sha" ;; esac ;; esac; done; }',
     'echo "$refs" | testing_ci hook guard || exit 1',
     -- the workstation runs no check (`testing.machine`), only the guard above: the hosted CI checks what it pushes
     'case "$(printf %s "${NVIM_MACHINE_ROLE:-}" | tr -d "[:space:]" | tr "[:upper:]" "[:lower:]")" in',
@@ -165,10 +182,7 @@ function M.text(o)
   if o.snapshot then
     -- Every commit the push names on a branch, on a snapshot of its own: the working tree (another session's edits)
     -- has no say, and neither has HEAD when the push names something else. A tag or a deletion checks nothing.
-    -- A function, not a `case` inside `$(...)`: the bash 3.2 of macOS (its /bin/sh too) takes the `)` of a pattern for
-    -- the end of the substitution and refuses the whole hook.
     run_lines = {
-      'pushed_commits() { echo "$refs" | while read -r local_ref local_sha remote_ref remote_sha; do case "$remote_ref" in refs/heads/*) case "$local_sha" in *[!0]*) echo "$local_sha" ;; esac ;; esac; done; }',
       'head="$(git rev-parse HEAD)"',
       'seen=""',
       "for sha in $(pushed_commits); do",
@@ -183,6 +197,10 @@ function M.text(o)
     }
   else
     run_lines = {
+      M.NO_SNAPSHOT_MARK,
+      -- a push that names no commit on a branch (a deletion, a tag) checks nothing, as in the snapshot hook; no refs
+      -- at all (a hand run of the hook) still checks the tree
+      'if [ -n "$refs" ] && [ -z "$(pushed_commits)" ]; then exit 0; fi',
       ("testing_ci verify%s && %s"):format(
         verify,
         o.auto_trust and "{ trust_pushed; exit 0; }" or "exit 0"
@@ -333,7 +351,7 @@ function M.parse(argv)
     root = ".",
     help = false,
     auto_trust = false,
-    snapshot = false,
+    snapshot = true,
     all = false,
     repos_roots = {},
   }
@@ -347,6 +365,8 @@ function M.parse(argv)
       args.auto_trust = true
     elseif a == "--snapshot" then
       args.snapshot = true
+    elseif a == "--no-snapshot" then
+      args.snapshot = false
     elseif a == "--all" then
       args.all = true
     elseif key == "repos-root" then
@@ -442,7 +462,8 @@ end
 
 ---The options a hook of ours was installed with, read from its text: what `M.text` writes, in this and in earlier versions.
 ---@param text string
----@return { run: string, verify?: string, auto_trust: boolean, snapshot: boolean, driver_dir?: string }
+---`no_snapshot`: the working tree was asked for (`--no-snapshot`, `M.NO_SNAPSHOT_MARK`).
+---@return { run: string, verify?: string, auto_trust: boolean, snapshot: boolean, no_snapshot: boolean, driver_dir?: string }
 function M.options_of(text)
   return {
     -- the checkout the install ran from, the last place the hook looks: another one is no older hook
@@ -453,7 +474,18 @@ function M.options_of(text)
     verify = text:match("testing_ci verify %-%-profile=([%w%._%-/:]+)"),
     auto_trust = text:find("trust_pushed()", 1, true) ~= nil,
     snapshot = text:find("--snapshot --rev=", 1, true) ~= nil,
+    no_snapshot = text:find(M.NO_SNAPSHOT_MARK, 1, true) ~= nil,
   }
+end
+
+---The options the hook should have: its own, but on a snapshot unless the working tree was asked for.
+---@param o table What `M.options_of` read.
+---@return { run: string, verify?: string, auto_trust: boolean, snapshot: boolean, driver_dir?: string }
+local function wanted(o)
+  local w = vim.deepcopy(o)
+  w.snapshot = o.snapshot or not o.no_snapshot
+  w.no_snapshot = nil
+  return w
 end
 
 ---The line that writes this hook again with the options it has.
@@ -468,8 +500,8 @@ local function renew_line(o, root)
   if o.auto_trust then
     words[#words + 1] = "--auto-trust"
   end
-  if o.snapshot then
-    words[#words + 1] = "--snapshot"
+  if not o.snapshot then
+    words[#words + 1] = "--no-snapshot"
   end
   words[#words + 1] = "--root=" .. root
   return table.concat(words, " ")
@@ -485,12 +517,14 @@ function M.state_of(root, existing)
     return "none"
   end
   if M.marked(existing, M.LEGACY_MARK) then
-    return "legacy", renew_line(M.options_of(existing), root)
+    return "legacy", renew_line(wanted(M.options_of(existing)), root)
   end
   if not M.marked(existing, M.MARK) then
     return "foreign"
   end
-  local o = M.options_of(existing)
+  -- a hook in the working tree that was not asked for (an install before the snapshot was the default) is out of
+  -- date: renewing it puts it on a snapshot
+  local o = wanted(M.options_of(existing))
   local now = M.text({
     run = o.run,
     verify = o.verify,

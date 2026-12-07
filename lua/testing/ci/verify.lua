@@ -19,6 +19,9 @@
 ---   dirty        the working tree has uncommitted changes (`--allow-dirty` overrules, explicitly)
 ---   expired      the proof is older than `--max-age` (default 7 days)
 ---   untrusted, partial, invalid, no-stamp   as for `testing verify`; `no-stamp` also: no complete run of the profile
+---   landed       `TESTING_LAND_PUSH=1` is set: a push of `testing ci land` (its check branch, main after the hosted CI
+---                was green, a deletion), which the hosted CI checks; exit 0 without looking at the working tree, so
+---                the pre-push hook of the checkout land runs in lets it through (not with `--json`)
 ---
 --- `--on=<target>` asks about a run in a container (`testing ci --on=linux|devcontainer`, `testing.ci.on`): its proof
 --- is `ci-<profile>.<target>.json`, separate from the host's. The system, Neovim and the tools are those of the image:
@@ -550,6 +553,21 @@ function M.main(argv, sv)
   end
   if args.help then
     sv.out(M.USAGE)
+    return M.EXIT_OK
+  end
+  -- a push of `testing ci land` (the check branch, main after green, a deletion): the hosted CI decides, never the
+  -- working tree of the checkout land runs in (the pre-push hook asks verify first and stops there)
+  -- the name as a literal: a computed name hides from the cache key what a spec loading this module reads.
+  -- `testing ci` (the pipeline) drops the variable, so no spec of a run the hook starts sees it (`testing.ci`)
+  local land_push = sv.land_push
+  if land_push == nil then
+    land_push = vim.uv.os_getenv("TESTING_LAND_PUSH") == "1"
+  end
+  if land_push and not args.json then
+    sv.out(
+      "ci verify: landed (a push of testing ci land, TESTING_LAND_PUSH=1: the hosted CI checks it)"
+    )
+    sv.out(require("testing.ci").SENTINEL)
     return M.EXIT_OK
   end
   local ok, res = pcall(check, args, sv)

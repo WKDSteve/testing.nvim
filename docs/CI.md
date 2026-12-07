@@ -842,8 +842,8 @@ one file, see "Check a commit"). `--rev=<rev>` runs on that commit instead of `H
 tree, so `verify` only takes it when `HEAD` has the same tree. A run that is not green prints the last 200 lines of what
 the run printed: its state is gone with the snapshot, and the verdict line alone does not say what to fix.
 
-`testing ci hook install --snapshot` makes the pre-push hook run its profile that way instead of on the working tree,
-on each commit the push names: see below.
+The pre-push hook (`testing ci hook install`) runs its profile that way by default, on each commit the push names,
+instead of on the working tree: see below.
 
 ### Native apps (Rust, Svelte): the same way
 
@@ -894,7 +894,7 @@ such a repository is a profile of the cheap steps, named: `ci = { default = "ful
 ## The pre-push hook
 
 ```
-testing ci hook install [--run=<profile>] [--verify=<profile>] [--auto-trust] [--snapshot] [--root=<dir>]
+testing ci hook install [--run=<profile>] [--verify=<profile>] [--auto-trust] [--no-snapshot] [--root=<dir>]
 testing ci hook install --all --repos-root=<dir> [--run=<profile>] [--verify=<profile>] [--auto-trust]
 testing ci hook remove [--root=<dir>]
 testing ci hook status [--root=<dir>]
@@ -919,13 +919,18 @@ deletes it. The hook computes no verdict of its own:
 0. `testing ci hook guard` with the refs of the push on stdin. In a repository that lands through the hosted CI (the
    workflow at the pushed commit runs on `ci/**`, `ci.workflow.land = true`), a direct push of `main` is refused (exit
    `1`) with the `testing ci land` line to run instead: such a push would put unchecked commits on `main`, and every
-   later `land` of the repository stays red until they are fixed. `testing ci land` says that its own push of `main`
-   (after green) is one (`TESTING_LAND_PUSH=1`); `TESTING_DIRECT_PUSH=1 git push ...` lets a direct push through on
+   later `land` of the repository stays red until they are fixed. `testing ci land` says that its own pushes are
+   one (`TESTING_LAND_PUSH=1`); `TESTING_DIRECT_PUSH=1 git push ...` lets a direct push through on
    purpose. Other branches, the check branches of `land`, tags and deletions pass.
 1. `testing ci verify [--profile=<verify>]`. A state that is already proven ends the hook with exit `0`, in a tenth of
-   a second, without a step.
-2. Otherwise `testing ci --profile=<run> --reuse` (default `fast`). Its exit code is the hook's: a red pipeline blocks
-   the push, and an unchanged suite is not run again (`--reuse`).
+   a second, without a step. A push of `testing ci land` (its check branch, `main` after green, the deletion of the
+   check branch) ends here too: under `TESTING_LAND_PUSH=1` `verify` answers `landed`, because the hosted CI checks
+   what land pushes and the working tree of the checkout land runs in must have no say (a dirty or red tree once
+   blocked a land whose commit the hosted CI had seen green). This works for hooks of every earlier install: the
+   hook loads the driver anew on each push. `testing ci` itself drops the variable, so no run the hook starts sees it.
+2. Otherwise `testing ci --profile=<run> --snapshot --rev=<sha>` (default `fast`) for each commit the push names (see
+   below), or with `--no-snapshot` `testing ci --profile=<run> --reuse` in the working tree. Its exit code is the hook's:
+   a red pipeline blocks the push. A push that names no commit on a branch (tags, a deletion) runs nothing.
 
 `git push --no-verify` skips the hook. It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`,
 `<repo>/.deps/testing.nvim`, `<repo>/../testing.nvim`, then the checkout `install` ran from. Both profiles must exist
@@ -934,13 +939,17 @@ in the `ci` section, or `install` refuses (exit `2`) and writes nothing.
 A hook written by an earlier version has no guard: `testing ci hook status` names it out of date and the `install` line
 that renews it.
 
-The hook proves `HEAD`, not the refs a push names (git hands those on stdin; the guard reads them, and so does `--auto-trust`, which
-releases own commits for the runner guard after a green hook: [RUNNER-GUARD.md](RUNNER-GUARD.md#releasing-your-own-pushes-pre-push)).
+**The hook proves what is pushed** (the default since 2026-12-07): each commit the push names on a branch gets
+`testing ci --profile=<run> --snapshot --rev=<sha>`, so uncommitted work of another session in a shared checkout
+neither blocks the push nor makes it pass, and a push of another commit than `HEAD` checks that commit. A commit that
+is `HEAD` asks `verify` first (a clean tree whose proof holds ends there; a dirty tree always runs the snapshot). A push
+of tags or a deletion runs nothing. The first red commit blocks. `--snapshot` says the default explicitly.
 
-With `--snapshot` it proves what is pushed instead, for a checkout that other sessions share: each commit the push names
-on a branch gets `testing ci --profile=<run> --snapshot --rev=<sha>`, so uncommitted work of another session neither
-blocks the push nor makes it pass. A commit that is `HEAD` asks `verify` first (a clean tree whose proof holds ends
-there; a dirty tree always runs the snapshot). A push of tags or a deletion runs nothing. The first red commit blocks.
+`--no-snapshot` keeps the hook of before: it proves the working tree (`HEAD` plus whatever lies uncommitted in it), not
+the refs a push names. Choose it only for a checkout nobody else works in; the hook carries the line
+`# --no-snapshot: ...` so `status` knows it was asked for. git hands the refs on stdin either way: the guard reads them,
+and so does `--auto-trust`, which releases own commits for the runner guard after a green hook:
+[RUNNER-GUARD.md](RUNNER-GUARD.md#releasing-your-own-pushes-pre-push).
 
 It runs the `--run`
 profile, which writes `ci-<run>.json`, while `verify` asks for the `--verify` profile (default `ci.default`): to make
@@ -950,7 +959,9 @@ The hook is a text that does not follow testing.nvim once it is written, so a fi
 install. `status` compares the installed hook with what this version writes for the same options, read from the hook,
 changes nothing, and names the `install` line that renews it: exit `0` when nothing is out of date, `1` otherwise.
 A hook that is not ours is reported and is not out of date, and neither is one installed from another checkout of
-testing.nvim: that path is only the last place the hook looks.
+testing.nvim: that path is only the last place the hook looks. A hook that runs in the working tree without the
+`--no-snapshot` line (every install before the snapshot was the default) is out of date: the line `status` names
+renews it on a snapshot, with its other options kept.
 
 A pre-push hook that is not ours is never overwritten or removed (exit `1`). The hook of `:MyPlugins ci hook`
 (mark `# MyPlugins ci pre-push hook`) is recognised and replaced; `remove` takes it away as well.

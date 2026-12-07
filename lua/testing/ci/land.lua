@@ -331,6 +331,13 @@ function M.run(args, say, state_dir)
   local function git(...)
     return d.git(root, { ... })
   end
+  local hook = require("testing.ci.hook")
+  ---Every push of land (the check branch, main after green, a deletion) says so to the pre-push hook of this checkout:
+  ---the hosted CI decides, not the working tree the hook would check (`testing.ci.verify`, `landed`), and the guard
+  ---lets the push of main through.
+  local function push(...)
+    return d.git(root, { "push", ... }, { [hook.LAND_PUSH_ENV] = "1" })
+  end
   local code, out = git("rev-parse", "--verify", "--quiet", args.rev .. "^{commit}")
   local _, err
   local sha = code == 0 and vim.trim(out) or nil
@@ -414,7 +421,7 @@ function M.run(args, say, state_dir)
         and git("merge-base", "--is-ancestor", tip, upstream) == 0
       then
         local name = ref:sub(#"refs/heads/" + 1)
-        local dc, _, de = git("push", "--quiet", args.remote, "--delete", ref)
+        local dc, _, de = push("--quiet", args.remote, "--delete", ref)
         if dc == 0 then
           say(("land: %s is on %s already, its check branch goes"):format(name, upstream))
         else
@@ -533,7 +540,7 @@ function M.run(args, say, state_dir)
       say(("land: the check branch %s stays (--keep)"):format(check))
       return
     end
-    local c, _, e = git("push", "--quiet", args.remote, "--delete", "refs/heads/" .. check)
+    local c, _, e = push("--quiet", args.remote, "--delete", "refs/heads/" .. check)
     if c ~= 0 then
       say(("land: the check branch %s could not be deleted: %s"):format(check, vim.trim(e)))
     end
@@ -554,7 +561,7 @@ function M.run(args, say, state_dir)
   local red_wf
   if not all_green_before then
     say(("land: %s -> %s, the hosted CI checks it"):format(short, check))
-    code, _, err = git("push", "--quiet", args.remote, sha .. ":refs/heads/" .. check)
+    code, _, err = push("--quiet", args.remote, sha .. ":refs/heads/" .. check)
     if code ~= 0 and arrived(check) then
       say(
         ("land: the push of %s reported %s, but %s is there: the hosted CI checks it"):format(
@@ -816,12 +823,7 @@ function M.run(args, say, state_dir)
     end
     -- no force: a branch that moved between the fetch and this push refuses it. The pre-push hook refuses a direct
     -- push of main in a land repository; this is the push after green, said so (`testing.ci.hook.guard`)
-    local hook = require("testing.ci.hook")
-    code, _, err = d.git(
-      root,
-      { "push", "--quiet", args.remote, sha .. ":refs/heads/" .. args.branch },
-      { [hook.LAND_PUSH_ENV] = "1" }
-    )
+    code, _, err = push("--quiet", args.remote, sha .. ":refs/heads/" .. args.branch)
     if code ~= 0 and arrived(args.branch) then
       say(
         ("land: the push to %s reported %s, but %s is there"):format(

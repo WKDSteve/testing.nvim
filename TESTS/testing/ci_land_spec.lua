@@ -166,8 +166,8 @@ return function(H)
   }, "green: check branch, then main (no force), then the check branch is deleted")
   eq(
     w.push_env,
-    { "-", "1", "-" },
-    "green: only the push of main says it comes from land (the pre-push guard lets it through)"
+    { "1", "1", "1" },
+    "green: every push of land says so (the guard and `ci verify` of the pre-push hook let it through)"
   )
   has(w.text, "landed on main", "green: says so")
   has(w.text, "https://x/run/1", "green: ... with the run")
@@ -608,7 +608,13 @@ return function(H)
     "push --quiet origin " .. SHA .. ":refs/heads/main",
     "also green: main moves (the guard push)"
   )
-  eq(w.push_env, { "-", "1", "-" }, "also green: only the push of main says it comes from land")
+  -- every push of land says so (check branch, main, the deletion): the pre-push hook of the checkout lets it through
+  -- on that word (`ci verify` answers `landed`), the working tree of the checkout has no say
+  eq(
+    w.push_env,
+    { "1", "1", "1" },
+    "also green: every push of land (check branch, main, deletion) says it comes from land"
+  )
 
   w = scenario({
     also = { "native" },

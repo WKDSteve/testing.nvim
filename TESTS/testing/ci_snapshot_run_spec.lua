@@ -558,7 +558,7 @@ return function(H)
     )
   end
 
-  -- the pre-push hook runs the profile that way when asked
+  -- the pre-push hook runs the profile that way by default
   local hook = require("testing.ci.hook")
   local snap_text = hook.text({ run = "fast", driver_dir = "/opt/testing.nvim", snapshot = true })
   has(snap_text, '--profile=fast --snapshot --rev="$sha" ||', "hook --snapshot: the pushed commit")
@@ -567,10 +567,11 @@ return function(H)
   has(
     hook.text({ run = "fast", driver_dir = "/opt/testing.nvim" }),
     "--profile=fast --reuse ||",
-    "hook: the working tree by default"
+    "hook --no-snapshot: the working tree"
   )
   eq(hook.parse({ "install", "--snapshot" }).snapshot, true, "hook --snapshot: parsed")
-  eq(hook.parse({ "install" }).snapshot, false, "hook: off by default")
+  eq(hook.parse({ "install" }).snapshot, true, "hook: on by default")
+  eq(hook.parse({ "install", "--no-snapshot" }).snapshot, false, "hook --no-snapshot: off")
 
   S.cleanup()
 end

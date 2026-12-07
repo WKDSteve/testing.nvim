@@ -44,6 +44,17 @@ return function(H)
     local a = hook.parse({ "install", "--run=quick", "--verify=full" })
     eq({ a.action, a.run, a.verify }, { "install", "quick", "full" }, "args: install with profiles")
     eq(hook.parse({ "install" }).run, "fast", "args: the default profile to run is fast")
+    eq(
+      hook.parse({ "install" }).snapshot,
+      true,
+      "args: a snapshot of each pushed commit by default"
+    )
+    eq(
+      hook.parse({ "install", "--no-snapshot" }).snapshot,
+      false,
+      "args: --no-snapshot runs in the working tree"
+    )
+    eq(hook.parse({ "install", "--snapshot" }).snapshot, true, "args: --snapshot says the default")
     local none, why = hook.parse({ "install", "--run=a b" })
     eq(none, nil, "args: a profile with a blank")
     has(why, "not a profile name", "args: ... is named")
@@ -248,7 +259,8 @@ return function(H)
     local driver = hook._plugin_root() .. "/scripts/testing.lua"
 
     local root = project("real", CFG, { ["lua/proj/echo.lua"] = ECHO })
-    eq(run("install", "--root=" .. root).code, 0, "real: installed")
+    -- the working-tree hook: run by hand without refs, it checks the tree (a snapshot hook checks the pushed commits)
+    eq(run("install", "--no-snapshot", "--root=" .. root).code, 0, "real: installed")
     local hook_path = root .. "/.git/hooks/pre-push"
 
     local res = sh(root, { bash, hook_path })
@@ -265,8 +277,19 @@ return function(H)
     eq(res.code, 0, "real: a proven state passes (" .. res.out .. ")")
     lacks(res.out, "not proven", "real: ... without a run")
 
-    -- a red profile blocks the push
+    -- a push of `testing ci land` from a checkout whose working tree is red (uncommitted, another session's edit):
+    -- the hosted CI decides, the hook lets it through at `verify` (`landed`). Without the word the tree is checked
     write(root .. "/lua/proj/echo.lua", FAILS)
+    res = sh(root, { bash, hook_path })
+    eq(res.code, 1, "land: a red uncommitted change blocks a plain push (" .. res.out .. ")")
+    env.TESTING_LAND_PUSH = "1"
+    res = sh(root, { bash, hook_path })
+    env.TESTING_LAND_PUSH = nil
+    eq(res.code, 0, "land: the push of land passes over a red working tree (" .. res.out .. ")")
+    has(res.out, "ci verify: landed", "land: ... said by verify")
+    lacks(res.out, "not proven", "land: ... without a run of the tree")
+
+    -- a red profile blocks the push
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "break")
     res = sh(root, { bash, hook_path })
@@ -408,8 +431,9 @@ return function(H)
     ---@param verify_code integer exit code of the stubbed `verify`
     ---@param red? string the sha the stubbed snapshot run is red on
     ---@param guard_code? integer exit code of the stubbed `hook guard` (default 0)
-    local function write_hook(verify_code, red, guard_code)
-      local hook_text = hook.text({ run = "fast", driver_dir = driver_dir, snapshot = true })
+    ---@param tree? boolean the working-tree hook (`--no-snapshot`)
+    local function write_hook(verify_code, red, guard_code, tree)
+      local hook_text = hook.text({ run = "fast", driver_dir = driver_dir, snapshot = not tree })
       local stub = ('testing_ci() { echo "$*" >> "%s"; case "$*" in "hook guard") return %d ;; verify*) return %d ;; *--rev=%s*) return 1 ;; esac; return 0; }'):format(
         log,
         guard_code or 0,
@@ -478,6 +502,21 @@ return function(H)
       line("refs/tags/v1", other, "refs/tags/v1") .. line("(delete)", zero, "refs/heads/gone", head)
     )
     eq({ code, #calls }, { 0, 0 }, "snapshot hook: a tag and a deletion run nothing")
+
+    -- the working-tree hook: a push that names no commit (the deletion of land's check branch) checks nothing;
+    -- one that names a commit asks verify and runs the tree as before
+    write_hook(1, nil, nil, true)
+    code, calls = push(line("(delete)", zero, "refs/heads/ci/proj-aaaa", head))
+    eq({ code, #calls }, { 0, 0 }, "tree hook: a deletion runs nothing")
+    code, calls = push(line("refs/tags/v1", other, "refs/tags/v1"))
+    eq({ code, #calls }, { 0, 0 }, "tree hook: a tag runs nothing")
+    code, calls = push(line("refs/heads/main", head, "refs/heads/main"))
+    eq(
+      { code, calls[1], calls[2] },
+      { 0, "verify", "--profile=fast --reuse" },
+      "tree hook: a pushed commit asks verify, then runs the tree"
+    )
+    write_hook(1)
 
     code, calls = push(
       line("refs/heads/a", other, "refs/heads/a") .. line("refs/heads/b", other, "refs/heads/b")
@@ -667,7 +706,7 @@ return function(H)
     has(outdated, "out of date", "status: is said to be out of date")
     has(
       outdated,
-      "testing ci hook install --run=full --verify=strict --auto-trust --snapshot --root=",
+      "testing ci hook install --run=full --verify=strict --auto-trust --root=",
       "status: names the line that renews it, with its options"
     )
     eq(vim.fn.readfile(path, "b"), before, "status: changes nothing")
@@ -686,6 +725,23 @@ return function(H)
       eq(code, 0, "status: after the install it names: exit 0")
       has(after, "up to date", "status: and up to date")
     end
+
+    -- a working-tree hook from before the snapshot was the default (no --no-snapshot mark): out of date, renewed
+    -- on a snapshot; one installed with --no-snapshot keeps it and is current
+    local tree = hook.text({ run = "fast", driver_dir = driver, auto_trust = true })
+    ok(tree:find(hook.NO_SNAPSHOT_MARK, 1, true) ~= nil, "status: --no-snapshot marks the hook")
+    put((tree:gsub(vim.pesc(hook.NO_SNAPSHOT_MARK) .. "\n", "", 1)))
+    code, out = status()
+    eq(code, 1, "status: a working-tree hook of before: exit 1: " .. out)
+    has(
+      out,
+      "testing ci hook install --run=fast --auto-trust --root=",
+      "status: renewed on a snapshot (no --no-snapshot in the line)"
+    )
+    lacks(out, "--no-snapshot", "status: ... the working tree is not kept")
+    put(tree)
+    code, out = status()
+    eq(code, 0, "status: a hook installed with --no-snapshot is current: " .. out)
 
     -- the hook of :MyPlugins ci is ours to replace: out of date
     put("#!/bin/sh\n" .. hook.LEGACY_MARK .. "\nexit 0\n")
