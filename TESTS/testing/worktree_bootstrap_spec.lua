@@ -157,6 +157,40 @@ return function(H)
   eq(res5.code, 1, "a plain checkout without dependencies is exit 1")
   has(res5.stderr, "(not a worktree)", "and says it is not a worktree")
 
+  -- 6. TESTS/minimal_init.lua started directly (no test.sh, so no *_DIR exported) finds the same two places
+  local function minit(cwd, env)
+    return run(
+      { vim.v.progpath, "-n", "-i", "NONE", "--headless", "-u", "TESTS/minimal_init.lua", "+qa!" },
+      cwd,
+      env
+    )
+  end
+  local m1 = minit(wt1)
+  eq(
+    m1.code,
+    0,
+    "minimal_init in a worktree finds the main checkout's siblings: " .. tostring(m1.stderr)
+  )
+  local m2 = minit(wt2, { REPOS_DIR = repos2 })
+  eq(m2.code, 0, "minimal_init finds the dependencies under $REPOS_DIR: " .. tostring(m2.stderr))
+  local m3 = minit(wt3, { REPOS_DIR = root3 .. "/nowhere" })
+  eq(m3.code, 1, "minimal_init: no dependency anywhere is exit 1")
+  has(
+    m3.stderr,
+    "$REPOS_DIR/testing.nvim (" .. root3 .. "/nowhere/testing.nvim)",
+    "minimal_init names the $REPOS_DIR place"
+  )
+  has(
+    m3.stderr,
+    "beside the main checkout of this worktree (" .. root3 .. "/testing.nvim)",
+    "minimal_init names the place beside the main checkout"
+  )
+  local m4 = minit(wt1, { TESTING_NVIM_DIR = root3 .. "/nope" })
+  eq(m4.code, 1, "minimal_init: a wrong override is never skipped for the main checkout's sibling")
+  local m5 = minit(plain)
+  eq(m5.code, 1, "minimal_init: a plain checkout without dependencies is exit 1")
+  has(m5.stderr, "(not a worktree)", "minimal_init: and says it is not a worktree")
+
   for _, d in ipairs({ root1, root2, repos2, root3, tmp .. "-plain" }) do
     vim.fn.delete(d, "rf")
   end

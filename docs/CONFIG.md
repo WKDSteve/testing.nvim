@@ -134,6 +134,13 @@ its `deps` without any `$<NAME>_DIR`: when places 2 and 3 of the project have no
 places beside the **runner's** checkout are tried (the source reads `(beside the runner)`). An invalid
 override is never replaced by this.
 
+The generated bootstrap files of a project (`scripts/test.sh` and `TESTS/minimal_init.lua` of `testing init`) look in
+two more places after those four: `$REPOS_DIR/<name>` (when the machine sets it) and, in a git worktree,
+`<main checkout>/../<name>` (the siblings of the checkout the worktree was made from, found through
+`git rev-parse --git-common-dir`). A worktree under `.claude/worktrees` has no siblings of its own, so a direct
+`nvim -u TESTS/minimal_init.lua` there finds the dependencies without `$<NAME>_DIR`. A message about a missing
+dependency names all six places. Older generated files get this with `testing init <repo> --update`.
+
 `lib.nvim` is the runner's own hard dependency and is resolved the same way, relative to the
 testing.nvim checkout. A stale copy that comes first in that order (a `.deps/lib.nvim` left over from an
 earlier CI run) that lacks what the runner needs (`fs.write.atomic`, lib.nvim >= 6304829) is not used
