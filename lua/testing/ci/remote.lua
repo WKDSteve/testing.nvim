@@ -1039,7 +1039,7 @@ end
 ---The configuration of a repository's `ci_remote` (its `.testing.lua`; the defaults without one or when it cannot be
 ---loaded, which the record notes).
 ---@param dir string
----@return { workflow: string, branch: string, non_gating: string[] } cfg
+---@return Testing.ProjectConfig.CiRemote cfg
 ---@return string|nil problem
 local function repo_config(dir)
   local defaults = require("testing.config.DEFAULTS").project.ci_remote
