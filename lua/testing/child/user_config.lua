@@ -32,7 +32,8 @@ local M = {}
 
 M.CONFIG_ENV = "TESTING_USER_CONFIG"
 M.DATA_ENV = "TESTING_USER_DATA"
----The child's `NVIM_APPNAME`: the name of `stdpath('config')` in its sandbox, a link to the user's config.
+---The child's `NVIM_APPNAME` when the caller has none: the name of `stdpath('config')` in its sandbox, a link to the
+---user's config. As on a real start: the caller's `NVIM_APPNAME` when it is set, else `nvim`.
 M.APPNAME = "nvim"
 ---The folders of the user's data folder the child sees through links (relative to it).
 M.LINKS = {
@@ -54,6 +55,7 @@ M.COPIES = { "mason/registries" }
 ---@field config string The user's config folder.
 ---@field data string The user's data folder (where the plugins are).
 ---@field init string Its `init.lua` or `init.vim`.
+---@field appname string The child's `NVIM_APPNAME`: the caller's, else `M.APPNAME` (never the folder name).
 
 ---@param p string
 ---@return string
@@ -103,7 +105,12 @@ function M.locate(getenv, is_windows)
   config, data = norm(config), norm(data)
   for _, name in ipairs({ "init.lua", "init.vim" }) do
     if is_file(config .. "/" .. name) then
-      return { config = config, data = data, init = config .. "/" .. name }
+      return {
+        config = config,
+        data = data,
+        init = config .. "/" .. name,
+        appname = env("NVIM_APPNAME") or M.APPNAME,
+      }
     end
   end
   return nil,
@@ -242,11 +249,11 @@ end
 ---@param is_windows boolean
 ---@return { init: string, env: table<string, string> }|nil, string|nil err
 function M.prepare(user, sandbox, dirs, keep, is_windows)
-  -- `nvim`, as on a real start without NVIM_APPNAME, never the folder name of the config: a project that is a config
-  -- (`sheets.user_config = "root"`) is often a worktree with a long name, and the app name is in every path below the
-  -- sandbox (`<cache>/<app>/luac/<encoded path of <data>/<app>-data/...>`): vim.loader's cache file names grew past
-  -- the 255 characters of a path component, its write failed and a plugin's start became an error message
-  local appname = M.APPNAME
+  -- as on a real start (the caller's NVIM_APPNAME, else `nvim`), never the folder name of the config: a project that
+  -- is a config (`sheets.user_config = "root"`) is often a worktree with a long name, and the app name is in every
+  -- path below the sandbox (`<cache>/<app>/luac/<encoded path of <data>/<app>-data/...>`): vim.loader's cache file
+  -- names grew past the 255 characters of a path component, its write failed and a plugin's start became an error
+  local appname = user.appname or M.APPNAME
   -- stdpath('config') is `<sandbox config>/<appname>`: a link to the user's config
   local config = (vim.fs.normalize(dirs.config):gsub("/+$", "")) .. "/" .. appname
   local ok, err = link_dir(user.config, config)

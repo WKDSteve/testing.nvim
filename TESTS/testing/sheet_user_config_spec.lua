@@ -148,6 +148,18 @@ require("lazy").setup({
     end)
     has(ci, "on CI a sheet never reads a user's config", "never on CI")
     eq(uc.child_data("/s/data", "nvim", true), "/s/data/nvim-data", "the data folder of the child")
+    -- the app name of the child: the caller's NVIM_APPNAME (not empty), else nvim; never the config's folder name
+    local function appname(value)
+      local u = uc.locate(function(n)
+        return ({ TESTING_USER_CONFIG = config, TESTING_USER_DATA = data, NVIM_APPNAME = value })[n]
+      end)
+      return u and u.appname
+    end
+    eq(
+      { appname(nil), appname(""), appname("lazyvim") },
+      { "nvim", "nvim", "lazyvim" },
+      "the app name"
+    )
     local cwd = vim.fn.getcwd()
     vim.fn.chdir(base)
     local rel = uc.locate(function(n)
@@ -310,6 +322,33 @@ require("lazy").setup({
       { res3.status, res3.failures },
       { "pass", {} },
       "sheets.user_config = root: the root is the config"
+    )
+    -- a caller started with NVIM_APPNAME: the child has the same app name, as a real start of that config would
+    local s_app = assert(sheet.validate({
+      id = "uc.appname",
+      title = "The caller's app name",
+      config = "user",
+      sizes = { { rows = 10, cols = 60 } },
+      steps = {
+        { expect = "vim.g.from_the_root == 'worktree'", note = "the init of the root ran" },
+        {
+          expect = "vim.env.NVIM_APPNAME == 'lazyvim' and vim.fs.basename(vim.fn.stdpath('config')) == 'lazyvim'",
+          note = "the caller's NVIM_APPNAME",
+        },
+      },
+    }))
+    s_app.path = cfg_root .. "/TESTS/sheets/uc-appname.sheet.lua"
+    local res_app = sheet.run(s_app, {
+      root = cfg_root,
+      ci = false,
+      getenv = function(n)
+        return n == "NVIM_APPNAME" and "lazyvim" or getenv(n)
+      end,
+    })
+    eq(
+      { res_app.status, res_app.failures },
+      { "pass", {} },
+      "the caller's NVIM_APPNAME is the child's"
     )
     -- any other value is said, not ignored
     write(cfg_root .. "/.testing.lua", 'return { sheets = { user_config = "worktree" } }\n')
