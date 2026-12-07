@@ -530,6 +530,12 @@ local SCHEMA = {
       end, 0),
       expect = 'a list of texts; a job whose name contains one is listed but never decides, e.g. { "nightly" }',
     },
+    main_red = {
+      check = function(v)
+        return v == "note" or v == "refuse" or v == "off"
+      end,
+      expect = '"note", "refuse" or "off" (the pre-push hook and a red CI run of the branch)',
+    },
   },
   ci_overview = {
     include = {

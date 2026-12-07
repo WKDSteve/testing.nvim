@@ -198,6 +198,7 @@
 ---@field workflow string The GitHub Actions workflow whose latest run is reported (default "CI").
 ---@field branch string The branch whose fetched head (`origin/<branch>`) is asked about (default "main").
 ---@field non_gating string[] Job names containing one of these (case-insensitive) are listed but never decide.
+---@field main_red "note"|"refuse"|"off" The pre-push hook and a red last run of the branch (default "note").
 
 ---@class Testing.ProjectConfig.CiOverview
 ---@field include string[] Directory names taken in although the detection misses them (default { "lib.nvim" }).

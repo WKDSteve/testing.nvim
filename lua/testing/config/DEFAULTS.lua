@@ -113,7 +113,9 @@ local DEFAULTS = {
     sheets = {},
     -- `testing ci remote` (docs/CI.md): the GitHub Actions workflow whose latest run is reported, the branch whose
     -- fetched head is asked about, and the job names (lowercase texts) that are listed but never decide (a nightly leg).
-    ci_remote = { workflow = "CI", branch = "main", non_gating = { "nightly" } },
+    -- main_red: what the pre-push hook does when the last completed run of that branch is red ("note": one line, the
+    -- push goes on; "refuse": the push is refused; "off": not asked).
+    ci_remote = { workflow = "CI", branch = "main", non_gating = { "nightly" }, main_red = "note" },
     -- `testing ci overview` (docs/CI.md), read from the `.testing.lua` of the directory it is called in: directory
     -- names taken in although the detection below `--repos-root` misses them (lib.nvim: no `.testing.lua`), and names
     -- left out (a name containing "vault" is left out anyway unless it is included here).

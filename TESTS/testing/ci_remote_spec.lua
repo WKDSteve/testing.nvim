@@ -162,7 +162,7 @@ return function(H)
     eq(problems, {}, "config: ci_remote is a known key")
     eq(
       cfg.ci_remote,
-      { workflow = "Build", branch = "trunk", non_gating = { "nightly" } },
+      { workflow = "Build", branch = "trunk", non_gating = { "nightly" }, main_red = "note" },
       "config: merged"
     )
     local _, bad = project.validate({ ci_remote = { workflow = "", branch = "-x", nope = 1 } })

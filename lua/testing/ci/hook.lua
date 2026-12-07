@@ -679,14 +679,25 @@ function M.main(argv, sv)
   if args.action == "guard" then
     -- what git hands the hook, passed on by it: `echo "$refs" | testing ci hook guard`
     -- the names as literals: a computed name hides from the cache key what a spec loading this module reads
-    local code, msg = M.guard(root, io.read("*a") or "", {
+    local refs = M.read_refs()
+    local env = {
       TESTING_LAND_PUSH = vim.uv.os_getenv("TESTING_LAND_PUSH"),
       TESTING_DIRECT_PUSH = vim.uv.os_getenv("TESTING_DIRECT_PUSH"),
-    }, show_workflow)
+    }
+    local code, msg = M.guard(root, refs, env, show_workflow)
     if msg then
       sv.err(msg)
     end
-    return code
+    if code ~= M.EXIT_OK then
+      return code
+    end
+    -- is the hosted CI of origin/main red already? One line, the push goes on (`testing.ci.main_red`); a refusal only
+    -- where the repository's .testing.lua asks for it
+    local red = require("testing.ci.main_red").check(root, refs, env)
+    if red.line then
+      sv.err(red.line)
+    end
+    return red.refuse and M.EXIT_REFUSED or code
   end
   local hooks = vim.fn.isdirectory(root) == 1 and M.hooks_dir(root) or nil
   if not hooks then
@@ -736,5 +747,11 @@ function M.main(argv, sv)
 end
 
 M._plugin_root = plugin_root
+
+---What git hands the hook on stdin (the guard step reads it); replaced by a spec.
+---@return string
+function M.read_refs()
+  return io.read("*a") or ""
+end
 
 return M
