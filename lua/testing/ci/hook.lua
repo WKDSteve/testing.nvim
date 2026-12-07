@@ -30,7 +30,9 @@
 ---
 --- It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`, `<repo>/.deps/testing.nvim`,
 --- `<repo>/../testing.nvim`, then the checkout the install ran from. A hook that is not ours is never overwritten
---- or removed; the hook of `:MyPlugins ci hook` (mark `# MyPlugins ci pre-push hook`) is recognised and replaced.
+--- or removed; the hook of `:MyPlugins ci hook` (mark `# MyPlugins ci pre-push hook`) is recognised and replaced. A
+--- foreign hook that leads on to the repository's own `hooks/pre-push` (a global hook, or a Husky hook that runs that
+--- global hook) stays, and ours goes to the end of its chain (`M.resolve`).
 ---
 --- `install --all --repos-root=<dir>` (repeatable) does that for every repository below the root whose `.testing.lua`
 --- has a `ci` section (the repositories `testing ci --repos` finds) and prints one line per repository: `installed`,
@@ -310,37 +312,88 @@ local function read(path)
   return text
 end
 
----A global `core.hooksPath` (a guard against force pushes, say) puts its own `pre-push` where git looks for hooks and
----hands over to the one of the repository, `<git-common-dir>/hooks/pre-push`. Writing ours over that hook is out of
----the question; writing it to the repository's own folder is exactly what the global hook runs next.
----@param dir string The checkout.
----@param hooks string The folder git looks in (`M.hooks_dir`).
----@return string hooks The folder to write to.
----@return string|nil existing The text of the `pre-push` there.
----@return boolean chained The hook of the repository's own folder is used because the global one chains to it.
-function M.resolve(dir, hooks)
-  local existing = read(hooks .. "/pre-push")
-  if existing and not (M.marked(existing, M.MARK) or M.marked(existing, M.LEGACY_MARK)) then
-    if existing:find("--git-common-dir)/hooks/pre-push", 1, true) then
-      local ok, obj = pcall(
-        vim.system,
-        { "git", "-C", dir, "rev-parse", "--git-common-dir" },
-        { text = true }
-      )
-      local res = ok and obj and obj:wait(10000) or nil
-      local out = res and res.code == 0 and vim.trim(res.stdout or "") or ""
-      if out ~= "" then
-        if not (out:match("^%a:[/\\]") or out:sub(1, 1) == "/") then
-          out = dir .. "/" .. out
-        end
-        local own = vim.fs.normalize(out) .. "/hooks"
-        if own ~= vim.fs.normalize(hooks) then
-          return own, read(own .. "/pre-push"), true
+---One line of git's answer as a path, a relative one below the checkout; nil when git has none.
+---@param dir string
+---@param args string[]
+---@return string|nil
+local function git_path(dir, args)
+  local ok, obj = pcall(vim.system, vim.list_extend({ "git", "-C", dir }, args), { text = true })
+  local res = ok and obj and obj:wait(10000) or nil
+  local out = res and res.code == 0 and vim.trim(res.stdout or "") or ""
+  if out == "" then
+    return nil
+  end
+  if out:match("^%a:[/\\]") or out:sub(1, 1) == "/" then
+    return out
+  end
+  return dir .. "/" .. out
+end
+
+---Does a `pre-push` run the one of the global `core.hooksPath`? A repository with a `core.hooksPath` of its own
+---(Husky: `.husky`) shadows the global hooks, and its hook hands over by asking git for them:
+---`guard="$(git config --global core.hooksPath)"` and later `exec "$guard/pre-push" "$@"`. Only these two lines
+---count, as commands: a comment or a mere test for the file runs nothing.
+---@param text string
+---@return string[]|nil query The `git config` arguments the hook asks with (`--path` changes what `~` means).
+local function global_handover(text)
+  local var, query
+  for line in text:gmatch("[^\r\n]+") do
+    local name, flags =
+      line:match('^%s*([%a_][%w_]*)="?%$%(git config ([%w%- ]-)core%.hooksPath%)"?%s*$')
+    if name and flags:find("--global", 1, true) then
+      var = name
+      query = vim.list_extend({ "config" }, vim.split(flags, " ", { trimempty = true }))
+      query[#query + 1] = "core.hooksPath"
+    elseif var then
+      local command = line:gsub("^%s+", ""):gsub("^exec%s+", "")
+      for _, call in ipairs({ '"$' .. var .. '/pre-push"', '"${' .. var .. '}/pre-push"' }) do
+        if command:sub(1, #call) == call then
+          return query
         end
       end
     end
   end
-  return hooks, existing, false
+  return nil
+end
+
+---Does a `pre-push` run the one of the repository's own folder next?
+---@param text string|nil
+---@return boolean
+local function runs_repository_hook(text)
+  return text ~= nil and text:find("--git-common-dir)/hooks/pre-push", 1, true) ~= nil
+end
+
+---A global `core.hooksPath` (a guard against force pushes, say) puts its own `pre-push` where git looks for hooks and
+---hands over to the one of the repository, `<git-common-dir>/hooks/pre-push`. Writing ours over that hook is out of
+---the question; writing it to the repository's own folder is exactly what the global hook runs next. The same holds
+---one step further away: a hook of the repository's `core.hooksPath` that hands over to such a global hook.
+---@param dir string The checkout.
+---@param hooks string The folder git looks in (`M.hooks_dir`).
+---@return string hooks The folder to write to.
+---@return string|nil existing The text of the `pre-push` there.
+---@return string|nil chain How the hook written there is reached, when it is not where git looks.
+function M.resolve(dir, hooks)
+  local existing = read(hooks .. "/pre-push")
+  if existing and not (M.marked(existing, M.MARK) or M.marked(existing, M.LEGACY_MARK)) then
+    local chain
+    if runs_repository_hook(existing) then
+      chain = "a global hook chains to it"
+    else
+      local query = global_handover(existing)
+      local global = query and git_path(dir, query)
+      if global and runs_repository_hook(read(global .. "/pre-push")) then
+        chain = ("%s/pre-push hands over to the global hook, which chains to it"):format(hooks)
+      end
+    end
+    local common = chain and git_path(dir, { "rev-parse", "--git-common-dir" })
+    if common then
+      local own = vim.fs.normalize(common) .. "/hooks"
+      if own ~= vim.fs.normalize(hooks) then
+        return own, read(own .. "/pre-push"), chain
+      end
+    end
+  end
+  return hooks, existing, nil
 end
 
 ---Does a hook carry the mark as its second line (right after the shebang)? A foreign hook that merely mentions it does not.
@@ -638,7 +691,7 @@ local function install_all(args, sv)
           ("%-28s %s%s"):format(
             name,
             state,
-            chained and " (in the repository's own hooks: a global hook chains to it)" or ""
+            chained and (" (in the repository's own hooks: %s)"):format(chained) or ""
           )
         )
       else
@@ -742,7 +795,7 @@ function M.main(argv, sv)
     sv.err(msg)
     return code
   end
-  sv.out(msg .. (chained and " (in the repository's own hooks: a global hook chains to it)" or ""))
+  sv.out(msg .. (chained and (" (in the repository's own hooks: %s)"):format(chained) or ""))
   return M.EXIT_OK
 end
 

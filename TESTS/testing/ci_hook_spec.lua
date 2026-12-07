@@ -428,6 +428,98 @@ return function(H)
     eq(read(plain .. "/.git/hooks/pre-push"), nil, "global without a chain: nothing written")
   end
 
+  -- a repository with a core.hooksPath of its own (Husky) whose hook runs the global one, which chains on: ours goes
+  -- to the end of that chain, both other hooks stay, and a real push runs all three
+  do
+    local global = tmp .. "/husky-global-hooks"
+    local global_text = table.concat({
+      "#!/bin/sh",
+      'input="$(cat)"',
+      "echo global-guard-ran >&2",
+      'hook="$(git rev-parse --git-common-dir)/hooks/pre-push"',
+      'if [ -x "$hook" ]; then printf "%s" "$input" | "$hook" "$@"; exit $?; fi',
+      "exit 0",
+      "",
+    }, "\n")
+    write(global .. "/pre-push", global_text)
+    vim.uv.fs_chmod(global .. "/pre-push", tonumber("755", 8))
+    local husky_text = table.concat({
+      "#!/bin/sh",
+      "echo husky-ran >&2",
+      'guard="$(git config --global core.hooksPath)"',
+      'if [ -n "$guard" ] && [ -x "$guard/pre-push" ]; then',
+      '  exec "$guard/pre-push" "$@"',
+      "fi",
+      "exit 0",
+      "",
+    }, "\n")
+    local husky_config = vim.fn.tempname() .. "-gitconfig-husky"
+    write(husky_config, "[core]\n\thooksPath = " .. global .. "\n")
+
+    local function husky_project(name, hook_body)
+      local root = project(name, CFG, { ["lua/proj/echo.lua"] = ECHO })
+      write(root .. "/.husky/pre-push", hook_body)
+      vim.uv.fs_chmod(root .. "/.husky/pre-push", tonumber("755", 8))
+      git(root, "config", "core.hooksPath", ".husky")
+      return root
+    end
+
+    local root = husky_project("husky", husky_text)
+    vim.env.GIT_CONFIG_GLOBAL = husky_config
+    local res = run("install", "--root=" .. root)
+    eq(res.code, 0, "husky: install works through the chain (" .. res.err .. ")")
+    has(res.out, "hands over to the global hook", "husky: said so")
+    eq(read(root .. "/.husky/pre-push"), husky_text, "husky: the husky hook is untouched")
+    eq(read(global .. "/pre-push"), global_text, "husky: the global hook is untouched")
+    has(read(root .. "/.git/hooks/pre-push"), hook.MARK, "husky: ours is at the end of the chain")
+    res = run("status", "--root=" .. root)
+    has(res.out, "up to date", "husky: status sees our hook, not a foreign one")
+
+    -- a real push: husky, global guard, then ours, which refuses a direct push of main in a land repository
+    write(root .. "/.github/workflows/ci.yml", 'on:\n  push:\n    branches: [main, "ci/**"]\n')
+    git(root, "add", "-A")
+    git(root, "commit", "-q", "-m", "land workflow")
+    local remote = tmp .. "/husky-remote.git"
+    git(tmp, "init", "-q", "--bare", remote)
+    local pushed = vim
+      .system({ "git", "push", remote, "main" }, {
+        cwd = root,
+        text = true,
+        env = { TESTING_NVIM_DIR = hook._plugin_root() },
+      })
+      :wait(120000)
+    ok(pushed.code ~= 0, "husky: the direct push of main is refused")
+    has(pushed.stderr, "husky-ran", "husky: the husky hook ran")
+    has(pushed.stderr, "global-guard-ran", "husky: the global guard ran")
+    has(pushed.stderr, "a direct push of main is refused", "husky: then our guard ran")
+
+    res = run("remove", "--root=" .. root)
+    eq(res.code, 0, "husky: remove takes ours away")
+    eq(read(root .. "/.git/hooks/pre-push"), nil, "husky: ... from the repository's folder")
+    eq(read(root .. "/.husky/pre-push"), husky_text, "husky: ... and leaves the husky hook")
+
+    -- no hand-over that runs: only a comment, or a mere test for the file
+    for name, body in pairs({
+      ["husky-comment"] = '#!/bin/sh\n# guard="$(git config --global core.hooksPath)"\n# exec "$guard/pre-push"\nexit 0\n',
+      ["husky-test-only"] = '#!/bin/sh\nguard="$(git config --global core.hooksPath)"\n[ -x "$guard/pre-push" ] && echo there\nexit 0\n',
+    }) do
+      local other = husky_project(name, body)
+      res = run("install", "--root=" .. other)
+      eq(res.code, 1, name .. ": refused")
+      eq(read(other .. "/.git/hooks/pre-push"), nil, name .. ": nothing written")
+    end
+
+    -- the hand-over runs, but the global hook ends the chain: ours would never run
+    local dead = husky_project("husky-dead-end", husky_text)
+    write(global .. "/pre-push", "#!/bin/sh\nexit 0\n")
+    res = run("install", "--root=" .. dead)
+    eq(res.code, 1, "husky, global without a chain: refused")
+    eq(read(dead .. "/.git/hooks/pre-push"), nil, "husky, global without a chain: nothing written")
+
+    vim.env.GIT_CONFIG_GLOBAL = empty_config
+    vim.fn.delete(husky_config)
+  end
+
   -- bash 3.2 (macOS, also as /bin/sh) refuses a `case` inside `$(...)`; checked on the text, so that every system sees it.
   local snapshot_text =
     hook.text({ run = "fast", driver_dir = "/d", snapshot = true, auto_trust = true })

@@ -929,6 +929,13 @@ repository (`$(git rev-parse --git-common-dir)/hooks/pre-push`, like a guard aga
 repository's own `hooks` folder, which that global hook runs next; the global hook is never touched. A global `pre-push` that
 does not hand over is a hook that is not ours and is left alone.
 
+The same holds for a repository with a `core.hooksPath` of its own (Husky: `.husky`), which shadows the global hooks. When its
+`pre-push` runs the global one (`guard="$(git config --global core.hooksPath)"`, then `exec "$guard/pre-push" "$@"`) and that one
+hands over as above, `install` writes into the repository's own `hooks` folder and a push runs all three: the repository's hook,
+the global one, then this one. Neither of the first two is changed. A hook that does not run the global one, or a global one
+that does not hand over, is left alone; so is a hook of somebody else already in the repository's own folder. The repository's
+hook has to pass the refs on stdin through (read nothing from it before the hand-over).
+
 `install` writes `pre-push` into the hooks folder git uses for the repository (a worktree, `core.hooksPath`), `remove`
 deletes it. The hook computes no verdict of its own:
 
