@@ -22,6 +22,9 @@
 --- `webview_runner.mjs`, roles and names as a webview step finds them (`{ role, name }`, `[data-testid=...]`,
 --- `{ text }`).
 ---
+--- Without `--engine`, `--open` alone is a page (browser) and `--app` takes the engine of the app (`M.engine_of`: the
+--- one its sheets take, else `desktop` for an app with a `window`, else `browser`), as the hub of testing-desktop asks.
+---
 --- Without `--out` the document is one line on stdout. Exit `0` written, `1` the scan failed (the app did not start,
 --- the page did not load, the window did not show), `2` bad usage or an untrusted project, `3` a skip: what the engine
 --- needs is missing (node, playwright-core, a browser; sheet-driver; msedgedriver), the reason on stderr. It runs the
@@ -34,7 +37,7 @@ M.USAGE = table.concat({
   "usage: testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser|desktop|webview]",
   "                           [--size <cols>x<rows>] [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]",
   "  the accessibility tree of the page (or the app's window) as testing-scan/1, each element with the target a step",
-  "  takes; desktop and webview take --app only",
+  "  takes; desktop and webview take --app only; without --engine an app scans in the engine of its sheets",
   "  exit 0 written, 1 the scan failed, 2 bad usage, 3 skip (what the engine needs is missing)",
 }, "\n")
 
@@ -86,7 +89,7 @@ end
 ---@return table|nil o, string|nil problem
 function M.parse(argv)
   ---@type table<string, any>
-  local o = { engine = "browser", size = vim.deepcopy(M.DEFAULT_SIZE), root = "." }
+  local o = { size = vim.deepcopy(M.DEFAULT_SIZE), root = "." }
   local keys = {
     ["--app"] = "app",
     ["--open"] = "open",
@@ -133,7 +136,11 @@ function M.parse(argv)
     if not o.app and not o.open then
       return nil, "--app or --open: what to scan"
     end
-    if o.engine ~= "browser" and not M.DRIVER_ENGINES[o.engine] then
+    -- a page is scanned in a browser; the engine of an app follows from the app (`M.engine_of`, in `main`)
+    if not o.engine and not o.app then
+      o.engine = "browser"
+    end
+    if o.engine and o.engine ~= "browser" and not M.DRIVER_ENGINES[o.engine] then
       return nil, ("--engine %s: browser, desktop or webview"):format(o.engine)
     end
     if M.DRIVER_ENGINES[o.engine] and (o.open or not o.app) then
@@ -141,6 +148,44 @@ function M.parse(argv)
     end
   end
   return o, nil
+end
+
+---The engines a scan knows.
+M.ENGINES = { browser = true, desktop = true, webview = true }
+
+---The engine of an app for `--app` without `--engine`: the one its sheets take (the sheets below `TESTS/sheets` that
+---name it, as `testing sheets run` finds them), else `desktop` for an app with a `window` in `sheets.apps`, else
+---`browser`. The hub of testing-desktop asks for a scan by the app alone.
+---@param name string
+---@param root string
+---@return string|nil engine, string|nil problem
+function M.engine_of(name, root)
+  local sheet = require("testing.sheet")
+  local seen, engines = {}, {}
+  for _, path in ipairs(sheet.files(root .. "/TESTS/sheets")) do
+    local s = sheet.load(path)
+    if s and s.app == name and M.ENGINES[s.engine] and not seen[s.engine] then
+      seen[s.engine] = true
+      engines[#engines + 1] = s.engine
+    end
+  end
+  if #engines == 1 then
+    return engines[1], nil
+  end
+  if #engines > 1 then
+    table.sort(engines)
+    return nil,
+      ("the sheets of the app %s take the engines %s: name one with --engine"):format(
+        name,
+        table.concat(engines, " and ")
+      )
+  end
+  local apps = require("testing.sheet.app").config(root).apps
+  local spec = type(apps) == "table" and apps[name] or nil
+  if type(spec) == "table" and spec.window ~= nil then
+    return "desktop", nil
+  end
+  return "browser", nil
 end
 
 ---@class Testing.Sheet.ScanDeps Stand-ins for specs.
@@ -230,6 +275,15 @@ function M.main(argv, sv, deps)
       sv.err("testing sheets scan: " .. refusal)
       return 2
     end
+  end
+
+  if not o.engine then
+    local engine, eproblem = M.engine_of(o.app, root)
+    if not engine then
+      sv.err("testing sheets scan: " .. tostring(eproblem))
+      return 2
+    end
+    o.engine = engine
   end
 
   local app_mod = require("testing.sheet.app")

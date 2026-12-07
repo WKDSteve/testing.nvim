@@ -324,6 +324,96 @@ return function(H)
   eq({ code, seen.closed }, { 1, 1 }, "desktop: an error is exit 1, and the driver is closed")
   has(err, "boom", "desktop: ... with the error")
 
+  -- --app without --engine (the hub of testing-desktop asks so): the engine follows from the app, a page stays browser
+  eq(scan.parse({ "--app", "a" }).engine, nil, "engine: --app alone leaves it to the app")
+  eq(scan.parse({ "--open", "x" }).engine, "browser", "engine: a page is scanned in a browser")
+  eq(
+    scan.parse({ "--app", "a", "--engine", "browser" }).engine,
+    "browser",
+    "engine: a named engine stays"
+  )
+  local eroot = base .. "/engines"
+  vim.fn.mkdir(eroot .. "/TESTS/sheets", "p")
+  local function write(path, text)
+    local fh = assert(io.open(eroot .. "/" .. path, "wb"))
+    fh:write(text)
+    fh:close()
+  end
+  write(
+    ".testing.lua",
+    [[return { sheets = { apps = {
+  win = { run = { "x" }, window = "x" },
+  wv = { run = { "x" } },
+  page = { run = { "x" } },
+  both = { run = { "x" }, window = "x" },
+} } }]]
+  )
+  local function sheet_text(id, engine, app_name)
+    return ('return { id = %q, title = "t", engine = %q, app = %q, steps = { { click = "Save" } } }'):format(
+      id,
+      engine,
+      app_name
+    )
+  end
+  write("TESTS/sheets/wv.sheet.lua", sheet_text("t.wv", "webview", "wv"))
+  write("TESTS/sheets/both-a.sheet.lua", sheet_text("t.ba", "desktop", "both"))
+  write("TESTS/sheets/both-b.sheet.lua", sheet_text("t.bb", "browser", "both"))
+  local untrusted = function()
+    return nil
+  end
+  eq({ scan.engine_of("wv", eroot) }, { "webview" }, "engine: the one the app's sheets take")
+  eq(
+    { scan.engine_of("win", eroot) },
+    { "desktop" },
+    "engine: an app with a window and no sheet is desktop"
+  )
+  eq({ scan.engine_of("page", eroot) }, { "browser" }, "engine: an app without a window is browser")
+  local eng, eproblem = scan.engine_of("both", eroot)
+  eq(eng, nil, "engine: sheets that disagree name no engine")
+  has(eproblem, "browser and desktop: name one with --engine", "engine: ... and say so")
+
+  for _, case in ipairs({ { "win", "desktop" }, { "wv", "webview" } }) do
+    seen, drv = fake_driver({ answer = { ok = true, title = "w", elements = {}, problems = {} } })
+    code, out, err = main(
+      { "--app", case[1], "--root", eroot },
+      { driver = drv, trust_check = untrusted }
+    )
+    eq(code, 0, "engine: the app " .. case[1] .. " is scanned: " .. err)
+    eq(
+      { seen.sheet and seen.sheet.engine, vim.json.decode(out).engine },
+      { case[2], case[2] },
+      "engine: the app " .. case[1] .. " goes through the " .. case[2] .. " driver"
+    )
+  end
+  local page_stops = 0
+  code, out, err = main({ "--app", "page", "--root", eroot }, {
+    trust_check = untrusted,
+    start = function()
+      return {
+        vars = { link = "http://127.0.0.1:9/" },
+        stop = function()
+          page_stops = page_stops + 1
+        end,
+      }
+    end,
+    scan = fake_scan,
+  })
+  eq(code, 0, "engine: the app page is scanned: " .. err)
+  eq(
+    { vim.json.decode(out).engine, asked.opts.open, page_stops },
+    { "browser", "http://127.0.0.1:9/", 1 },
+    "engine: the app page goes through the browser at its link"
+  )
+  code, _, err = main({ "--app", "both", "--root", eroot }, { trust_check = untrusted })
+  eq(code, 2, "engine: sheets that disagree are bad usage")
+  has(err, "name one with --engine", "engine: ... with what to do")
+  seen, drv = fake_driver({ answer = { ok = true, title = "w", elements = {}, problems = {} } })
+  code = main(
+    { "--app", "both", "--engine", "desktop", "--root", eroot },
+    { driver = drv, trust_check = untrusted }
+  )
+  eq({ code, seen.sheet.engine }, { 0, "desktop" }, "engine: --engine decides for such an app")
+
   -- 4. for real: a page in a headless browser -------------------------------------------------------------------------
   local page = base .. "/page.html"
   f = assert(io.open(page, "wb"))
