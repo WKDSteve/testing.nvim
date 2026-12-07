@@ -47,6 +47,10 @@ return function(H)
     { "sheets", "step", "a.sheet.lua" },
     { "sheets", "report" },
     { "call", "status" },
+    -- they wait on GitHub and somebody waits on them: BelowNormal under a full machine starved the `gh auth token`
+    -- they start past its 5 s limit, and `ci land` waited for hours on a run that was long green
+    { "ci", "land", "abc1234", "--root=." },
+    { "ci", "remote", ".", "--sha=abc1234" },
   }) do
     eq(priority.heavy(args), false, "light: " .. table.concat(args, " "))
   end

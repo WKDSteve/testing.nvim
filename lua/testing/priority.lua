@@ -70,7 +70,10 @@ end
 function M.heavy(args)
   local cmd, sub = M.command(args)
   if cmd == "ci" then
-    return true
+    -- `ci land` and `ci remote` wait on GitHub, and somebody waits on them. Lowered, the `gh auth token` they start
+    -- inherits BelowNormal and gets no CPU on a full machine: it missed its 5 s limit round after round, and a land
+    -- waited for hours on a check run that had long been green.
+    return sub ~= "land" and sub ~= "remote"
   end
   if cmd == "sheets" then
     return sub == "run"
