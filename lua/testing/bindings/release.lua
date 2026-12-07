@@ -218,6 +218,13 @@ function M.result_lines(doc, problem)
   return lines
 end
 
+---@class Testing.Release.Opts
+---@field root string The folder the steps run in (its repository comes first).
+---@field repo? string owner/name; chosen when nil.
+---@field sha? string The commit; chosen when nil.
+---@field buf? integer The review buffer, once it is open.
+---@field on_done? fun(state: string) "released", "declined", "cancelled", "failed", "no-ui" or "usage".
+
 local NS = vim.api.nvim_create_namespace("testing_release")
 
 ---The scratch buffer of the assistant, shown in a split.
@@ -250,7 +257,7 @@ local function put(buf, lines, append)
 end
 
 ---Step 4 and 5: the question, then the release.
----@param o { root: string, repo: string, sha: string, buf: integer, on_done?: fun(state: string) }
+---@param o Testing.Release.Opts `repo`, `sha` and `buf` are set here.
 local function confirm(o)
   local done = o.on_done or function() end
   if not M.interactive() then
@@ -287,14 +294,14 @@ local function confirm(o)
 end
 
 ---Step 3: what changed, in the buffer; then the question.
----@param o { root: string, repo: string, sha: string, on_done?: fun(state: string) }
+---@param o Testing.Release.Opts `repo` and `sha` are set here.
 local function show(o)
   M.step(o.root, { o.repo, o.sha, "--show" }, function(doc, problem)
     if problem or not doc or type(doc.show) ~= "table" then
       notify().error("testing release: " .. tostring(problem or "no answer"))
       return (o.on_done or function() end)("failed")
     end
-    local sha = type(doc.sha) == "string" and doc.sha or o.sha
+    local sha = type(doc.sha) == "string" and doc.sha or tostring(o.sha)
     local buf = open_buffer(("testing://release/%s/%s"):format(o.repo, sha:sub(1, 12)))
     local lines, flagged = M.show_lines(o.repo, doc.show)
     put(buf, lines, false)
@@ -306,7 +313,7 @@ local function show(o)
 end
 
 ---Step 2: the commit, chosen when it is not given.
----@param o { root: string, repo: string, sha?: string, on_done?: fun(state: string) }
+---@param o Testing.Release.Opts `repo` is set here.
 local function with_commit(o)
   if o.sha then
     return show(o)
@@ -353,7 +360,7 @@ function M.assistant(root, on_done)
 end
 
 ---`:Testing release [<owner/repo>] [<sha>]`.
----@param o { root: string, repo?: string, sha?: string, on_done?: fun(state: string) }
+---@param o Testing.Release.Opts
 function M.run(o)
   local rg = require("testing.ci.runner_guard")
   if o.repo and not rg.repo_key(o.repo) then
