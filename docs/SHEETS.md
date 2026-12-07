@@ -356,7 +356,9 @@ return {
   sheet with `config = "user"` is a skip on CI too, not red: no workflow has the user's config.
 * **A project that is a Neovim config** (the nvim config itself) sets `sheets = { user_config = "root" }` in its
   `.testing.lua`: its `config = "user"` sheets then run on the root of the run, a worktree or the commit `ci commit`
-  checks, not on the installed config. `"root"` is the only value; another one fails the sheet.
+  checks, not on the installed config. `"root"` is the only value; another one fails the sheet. The child's
+  `NVIM_APPNAME` is `nvim` either way, not the folder name of the root: a long worktree name made the cache file
+  names of `vim.loader` (the encoded full path of a module) longer than a path component may be.
 * A real config starts and draws slower: one call may take 30 s, the start 60 s. `settle` rarely fits (a config
   keeps timers running); `wait` for what the step needs. `v:errmsg` is set by a `silent!` too: look at `:messages`.
 * **A start that runs out of time is marked, not hidden.** When the child of an rpc sheet does not start in time (the

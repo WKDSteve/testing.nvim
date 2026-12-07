@@ -296,6 +296,12 @@ require("lazy").setup({
       steps = {
         { expect = "vim.g.from_the_root == 'worktree'", note = "the init of the root ran" },
         { expect = "vim.g.user_config_mod == nil", note = "not the installed config" },
+        -- the root's folder name is not the app name: a long worktree name went into the name of every cache file of
+        -- vim.loader (the full path of the module, encoded) and pushed it past the 255 characters of a path component
+        {
+          expect = "vim.env.NVIM_APPNAME == 'nvim' and vim.fs.basename(vim.fn.stdpath('config')) == 'nvim'",
+          note = "the app name is nvim, as on a real start, not the root's folder name",
+        },
       },
     }))
     s3.path = cfg_root .. "/TESTS/sheets/uc-root.sheet.lua"

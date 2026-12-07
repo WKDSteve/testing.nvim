@@ -5,7 +5,8 @@
 --- The child keeps its sandbox (state, cache, the rest of data and config, temp) and gets the real config on top:
 ---
 --- * `stdpath('config')` is a link in the sandbox config folder to the user's config (`NVIM_APPNAME` of the child is
----   its folder name): on the runtimepath with its `after/`, its `init.lua` (or `init.vim`) is the init of the child.
+---   `nvim`, whatever the folder is called): on the runtimepath with its `after/`, its `init.lua` (or `init.vim`) is
+---   the init of the child.
 ---   `XDG_CONFIG_HOME` stays the sandbox's, so what other tools write there (lazygit, gh) stays in it.
 --- * The plugins are the installed ones: `lazy`, `lazy-rocks`, `site/pack`, the parsers and queries of `site/` and
 ---   the installed tools of mason (`packages`, `bin`, `share`, `opt`) in the sandbox data folder are links to the
@@ -31,6 +32,8 @@ local M = {}
 
 M.CONFIG_ENV = "TESTING_USER_CONFIG"
 M.DATA_ENV = "TESTING_USER_DATA"
+---The child's `NVIM_APPNAME`: the name of `stdpath('config')` in its sandbox, a link to the user's config.
+M.APPNAME = "nvim"
 ---The folders of the user's data folder the child sees through links (relative to it).
 M.LINKS = {
   "lazy",
@@ -239,7 +242,11 @@ end
 ---@param is_windows boolean
 ---@return { init: string, env: table<string, string> }|nil, string|nil err
 function M.prepare(user, sandbox, dirs, keep, is_windows)
-  local appname = vim.fs.basename(user.config)
+  -- `nvim`, as on a real start without NVIM_APPNAME, never the folder name of the config: a project that is a config
+  -- (`sheets.user_config = "root"`) is often a worktree with a long name, and the app name is in every path below the
+  -- sandbox (`<cache>/<app>/luac/<encoded path of <data>/<app>-data/...>`): vim.loader's cache file names grew past
+  -- the 255 characters of a path component, its write failed and a plugin's start became an error message
+  local appname = M.APPNAME
   -- stdpath('config') is `<sandbox config>/<appname>`: a link to the user's config
   local config = (vim.fs.normalize(dirs.config):gsub("/+$", "")) .. "/" .. appname
   local ok, err = link_dir(user.config, config)
