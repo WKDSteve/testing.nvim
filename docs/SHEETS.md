@@ -1066,7 +1066,7 @@ local program pairs with the secret. A `control` step reads a route there and ch
   (every 100 ms) until the number holds or `timeout` is over (default 2000 ms). `min` and `max` are bounds that hold on
   the bound itself; without them the value only has to be a number. A refused session pairs again.
 * Red, with the last reading: the number is out of its bounds (`dropouts_per_hour is 2.5, above 0 (in 10000 ms)`), it
-  is no number, the place is not there, the route gives another status than 200, or the hub never wrote its files.
+  is no number, the place is not there or null (pult says the level of silence as null), the route gives another status than 200, or the hub never wrote its files.
 * A reported skip: the sheet names no app, or the app's entry has no `control` (pult's demo window has no control
   interface). The other steps still run; the sheet is a skip, as a `requires` one.
 * The step runs in testing.nvim, not in the driver, and only against 127.0.0.1. A browser sheet has no `control` step

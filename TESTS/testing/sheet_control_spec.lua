@@ -166,7 +166,7 @@ end
     local _, why = control.at(doc, "a.b.3")
     eq(why, "a.b.3 is not there", "a position past the end")
     _, why = control.at(doc, "n")
-    eq(why, "n is not there", "a null is not a value")
+    eq(why, "n is null", "a null is no value, and says so")
     _, why = control.at(doc, "z.y")
     has(why, "z holds no fields", "a number has no fields")
     ok(control.valid_at("inputs.1.peak_db") and control.valid_at("a-b_c"), "names and positions")

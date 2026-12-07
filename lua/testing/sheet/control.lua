@@ -40,8 +40,12 @@ function M.at(doc, at)
     else
       v = here[part]
     end
-    if v == nil or v == vim.NIL then
+    if v == nil then
       return nil, ("%s is not there"):format(table.concat(path, "."))
+    end
+    -- null is there, but no value (a level of silence)
+    if v == vim.NIL then
+      return nil, ("%s is null"):format(table.concat(path, "."))
     end
     here = v
   end
