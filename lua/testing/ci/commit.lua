@@ -13,14 +13,15 @@
 --- Each commit is checked out into a detached `git worktree` of its own (`testing.ci.snapshot`) and its pipeline runs
 --- there in a child process (`testing ci --keep-going`, a throwaway state directory): what another session does in the
 --- working tree meanwhile does not change the result. A red run is compared with the base (`--base`, default the first
---- parent): only the red steps run on the base's snapshot, and `testing.ci.baseline` sorts every finding into new,
+--- parent): only the red steps run on the base's snapshot (a red process step after the process steps before it, which
+--- may leave what it needs), and `testing.ci.baseline` sorts every finding into new,
 --- known or fixed. A commit that changes only documentation is not run (`docs-only`, `--include-docs` runs it).
 ---
 --- Verdicts and exit codes (several commits: the worst code): `clean` 0 (green at the commit), `known-red` 0 (red, and
 --- all of it red at the base too), `flaky` 0 (what was new is green on one of up to `CONFIRM_ATTEMPTS` reruns of its
 --- spec files at the commit), `regression` 1 (something new is red on every one of those reruns too),
---- `unclassified` 1 (red, and there is no base
---- or the base did not run), `docs-only` / `empty` 0 (not run), `nothing-affected` 0 (green, and the suite's selection
+--- `unclassified` 1 (red, and there is no base,
+--- the base did not run, or a step before the red ones did not pass there), `docs-only` / `empty` 0 (not run), `nothing-affected` 0 (green, and the suite's selection
 --- reached no spec file: `--quick` on a commit that changes no spec input), `error` 2 (usage, pipeline), `infra` 3 (git, the
 --- snapshot, a tool). A result is kept per commit, profile, base, suite options and runner (the trees of testing.nvim
 --- and lib.nvim) in the project's state directory (`ci-commit/`) and returned again without a run (`reused`) until
@@ -659,6 +660,48 @@ function M.base_steps(red_steps, head_doc)
   return steps, true
 end
 
+---The process steps that ran before a red process step at the commit and were not red there themselves: the base runs
+---them first, since a later step may need what they leave in the tree (an install before a browser check, a build
+---before its tests). In-process steps (the suite, the conformance) leave nothing behind and are not repeated.
+---@param red_steps string[] The steps red at the commit.
+---@param head_doc table The `testing-ci/1` document of the commit's run.
+---@param pipeline table|nil The pipeline of the commit (`testing.ci.schema`), nil when it cannot be read.
+---@return string[] prereqs in run order
+function M.prereq_steps(red_steps, head_doc, pipeline)
+  local defs = type(pipeline) == "table" and type(pipeline.steps) == "table" and pipeline.steps
+    or {}
+  local function is_process(name)
+    local def = defs[name]
+    return type(def) == "table" and not def.inprocess
+  end
+  local ran = type(head_doc.steps) == "table" and head_doc.steps or {}
+  local last = 0
+  for i, s in ipairs(ran) do
+    if vim.tbl_contains(red_steps, s.name) and is_process(s.name) then
+      last = i
+    end
+  end
+  local out = {}
+  for i = 1, last - 1 do
+    local s = ran[i]
+    if s.state ~= "skipped" and not vim.tbl_contains(red_steps, s.name) and is_process(s.name) then
+      out[#out + 1] = s.name
+    end
+  end
+  return out
+end
+
+---The pipeline in `tree`, read as trusted (see `M.profile_has_suite`); nil when it cannot be read.
+---@param tree string
+---@return table|nil
+local function load_pipeline(tree)
+  local trust = require("testing.trust")
+  local prev = trust.arm(nil)
+  local okl, pipeline = pcall(require("testing.ci.schema").load, tree)
+  trust.arm(prev)
+  return okl and type(pipeline) == "table" and pipeline or nil
+end
+
 ---Does the profile (nil: the pipeline's default) of the pipeline in `tree` run a suite step? `--quick` selects through
 ---the suite (`--affected`); a pipeline of process steps only has nothing to select. The snapshot of a trusted
 ---repository is trusted (its `.testing.lua` passed `trust.check_commit_file`; the child gets `TESTING_TRUST=1`), so the
@@ -667,11 +710,8 @@ end
 ---@param profile? string
 ---@return boolean|nil has nil when the pipeline or the profile cannot be read: the child run says why
 function M.profile_has_suite(tree, profile)
-  local trust = require("testing.trust")
-  local prev = trust.arm(nil)
-  local okl, pipeline = pcall(require("testing.ci.schema").load, tree)
-  trust.arm(prev)
-  if not okl or type(pipeline) ~= "table" then
+  local pipeline = load_pipeline(tree)
+  if not pipeline then
     return nil
   end
   local names = pipeline.profiles and pipeline.profiles[profile or pipeline.default]
@@ -1052,7 +1092,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
         base:sub(1, 7)
       )
     )
-    local base_snap
+    local base_snap, prereqs
     base_snap, problem = snapshot.create(root, base, { state_dir = args.state_dir })
     local base_doc
     if not base_snap then
@@ -1060,6 +1100,17 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     else
       snaps[#snaps + 1] = base_snap
       local steps, reads_suite = M.base_steps(cls0.red_steps, head_doc)
+      -- a red process step runs at the base after the process steps before it (it may need what they leave behind)
+      prereqs = M.prereq_steps(cls0.red_steps, head_doc, load_pipeline(head_snap.tree))
+      if #prereqs > 0 then
+        steps = vim.list_extend(vim.deepcopy(prereqs), steps)
+        say(
+          ("ci commit %s: at the base first the steps before them (%s)"):format(
+            sha:sub(1, 7),
+            table.concat(prereqs, ", ")
+          )
+        )
+      end
       -- the base runs the profile the commit ran (its default may differ)
       local profile = type(r.profile) == "string" and { "--profile=" .. r.profile } or {}
       local base_code
@@ -1104,6 +1155,25 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
         base_doc = nil
       end
     end
+    -- a step before the red ones that did not pass at the base leaves their comparison without meaning: what is red at
+    -- the base may only be what that step did not build
+    local broken = {}
+    if base_doc then
+      local at_base = {}
+      for _, s in ipairs(base_doc.steps or {}) do
+        at_base[s.name] = s.state
+      end
+      for _, p in ipairs(prereqs or {}) do
+        if at_base[p] ~= nil and at_base[p] ~= "green" then
+          broken[#broken + 1] = ("%s (%s)"):format(p, at_base[p])
+        end
+      end
+      if #broken > 0 then
+        r.problems[#r.problems + 1] = ("a step before the red ones did not pass at the base: %s"):format(
+          table.concat(broken, ", ")
+        )
+      end
+    end
     r.base_run = base_doc or vim.NIL
     r.steps_base = step_states(base_doc)
     local cls = baseline.classify(head_doc, base_doc)
@@ -1114,7 +1184,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     end
     r.new, r.known, r.fixed, r.flaky, r.exact =
       items_doc(still), items_doc(cls.known), items_doc(cls.fixed), items_doc(flaky), cls.exact
-    if not base_doc then
+    if not base_doc or #broken > 0 then
       r.verdict = "unclassified"
     else
       r.verdict = #still > 0 and "regression" or #flaky > 0 and "flaky" or "known-red"

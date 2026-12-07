@@ -864,6 +864,13 @@ A worktree has no `target/` and no `node_modules`: set `CARGO_TARGET_DIR` to the
 environment that starts the run (cargo locks it, so two builds wait for each other rather than collide) and the
 first build is an incremental one; pnpm links from its store. The machine-wide queue still applies.
 
+When a process step is red at the commit, `ci commit` runs it again at the base to tell new from known. A fresh base
+worktree has nothing an earlier step would have left there (`node_modules`, a build), so the base runs the process
+steps that came before the red one in the commit's run first (`page-install` before `page-check`), then the red step.
+In-process steps (the suite, the conformance) are not repeated for this. If one of those earlier steps does not pass at
+the base, the red step there says nothing about the commit: the verdict is `UNCLASSIFIED`, with the step named
+(`a step before the red ones did not pass at the base: page-install (red)`).
+
 The test sheets of such an app go into its `ci` section through the preset `sheets`, without the path of
 testing.nvim in a process step:
 
