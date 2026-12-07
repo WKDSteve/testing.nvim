@@ -90,9 +90,9 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field lua? string
 ---@field settle? integer
 ---@field steady? integer Milliseconds the screen the UI was told must stay unchanged.
----@field wait? string|table A text, or a target of the engine (desktop: `{ name, state, contains, window }`).
+---@field wait? string|table A text, or a target of the engine (desktop: `{ name, state, value, text, contains, window }`).
 ---@field timeout? integer Milliseconds of a `wait` (one poll may take as long), the RPC limit of a `lua` or `keys` step, how long a `close` waits for its window, or the limit of one reading of a `measure`.
----@field expect? string|table A text, or a target of the engine (desktop: `{ name, window }`).
+---@field expect? string|table A text, or a target of the engine (desktop: `{ name, state, value, text, contains, window }`).
 ---@field screen? string
 ---@field open? string
 ---@field press? string
@@ -493,7 +493,14 @@ end
 ---@return string|nil err
 local function check_want(v, at)
   for k in pairs(v) do
-    if k ~= "name" and k ~= "contains" and k ~= "state" and k ~= "value" and k ~= "window" then
+    if
+      k ~= "name"
+      and k ~= "contains"
+      and k ~= "state"
+      and k ~= "value"
+      and k ~= "text"
+      and k ~= "window"
+    then
       return ("%s: unknown field %s"):format(at, tostring(k))
     end
   end
@@ -512,6 +519,9 @@ local function check_want(v, at)
   end
   if v.value ~= nil and type(v.value) ~= "number" then
     return at .. ".value must be a number"
+  end
+  if v.text ~= nil and type(v.text) ~= "string" then
+    return at .. ".text must be the whole text of a field, a string"
   end
   if v.window ~= nil and (type(v.window) ~= "string" or v.window == "") then
     return at .. ".window must be a part of a title, a non-empty string"
@@ -1273,6 +1283,9 @@ function M.value_text(v)
   end
   if v.value ~= nil then
     parts[#parts + 1] = "value=" .. tostring(v.value)
+  end
+  if v.text ~= nil then
+    parts[#parts + 1] = ("text=%q"):format(v.text)
   end
   if v.window ~= nil then
     parts[#parts + 1] = ("in %q"):format(v.window)

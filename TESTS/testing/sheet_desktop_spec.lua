@@ -122,6 +122,8 @@ end
       { toggle = "mute" },
       { click = "Matrix" },
       { set = "gain", value = -12 },
+      { fill = "Note:", value = "Grün & more" },
+      { expect = { name = "Note:", text = "Grün & more" } },
       { shot = "desk" },
       { close = "clip.mkv - Media Player", timeout = 3000 },
     })
@@ -142,6 +144,9 @@ end
       { { toggle = "" }, "must not be empty" },
       { { set = "", value = 1 }, "must not be empty" },
       { { set = "gain" }, "takes a value" },
+      { { fill = "Note:" }, "takes a value" },
+      { { fill = "Note:", value = 1 }, "must be the text to enter" },
+      { { expect = { name = "Note:", text = 1 } }, "whole text of a field" },
       { { toggle = "a", value = 1 }, "takes a value" },
       { { close = "" }, "must not be empty" },
       { { close = { window = "a" } }, "close must be a string" },
@@ -242,6 +247,11 @@ end
       session_mod.open(desktop("window", { { wait = { name = "mute", state = "on" } } }), opts())
     local next_step = session:peek()
     eq(next_step.value, "mute state=on", "a step-before reads as text")
+    eq(
+      sheet.value_text({ name = "Note:", text = "a b" }),
+      'Note: text="a b"',
+      "the text a field must hold, as text"
+    )
     session:step()
     session:close()
     eq(session:result().status, "pass", "and a green run is green")
