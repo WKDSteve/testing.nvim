@@ -2,8 +2,8 @@
 ---@brief `testing sheets scan`: the accessibility tree of a page as a document, each element with the target a step takes.
 ---@description
 --- ```
---- testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser] [--size <cols>x<rows>]
----                     [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]
+--- testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser|desktop|webview]
+---                     [--size <cols>x<rows>] [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]
 --- ```
 ---
 --- It starts the app of `sheets.apps` in `.testing.lua` as a test sheet does (`--app`; its page is `--open`, which may
@@ -14,22 +14,34 @@
 --- exactly this element and the number of matches when it does not. `suggested` is a name for the target in a module
 --- (unique within the document). The testing-desktop editor makes a module from it.
 ---
+--- The engines `desktop` and `webview` take an app (`--app`, no `--open`) and ask their driver (`testing-sheet-driver/1`
+--- command `scan`, after `open` as a sheet of that engine does): `desktop` is `sheet-driver` of appkit, UI Automation on
+--- Windows; an element's role is its control type in English (`button`, `checkbox`, `text`), its test id the
+--- AutomationId, and its target the whole name a desktop step takes (`click = "Save"`), unique when exactly this
+--- element below the window has it; `url` is the window's title. `webview` reads the page in the app's WebView2 through
+--- `webview_runner.mjs`, roles and names as a webview step finds them (`{ role, name }`, `[data-testid=...]`,
+--- `{ text }`).
+---
 --- Without `--out` the document is one line on stdout. Exit `0` written, `1` the scan failed (the app did not start,
---- the page did not load), `2` bad usage or an untrusted project, `3` a skip: what the engine needs is missing (node,
---- playwright-core, a browser), the reason on stderr. The engine `desktop` (UI Automation through `sheet-driver`) and
---- `webview` are not there yet (exit `2`). It runs the project's `.testing.lua` under the trust gate.
+--- the page did not load, the window did not show), `2` bad usage or an untrusted project, `3` a skip: what the engine
+--- needs is missing (node, playwright-core, a browser; sheet-driver; msedgedriver), the reason on stderr. It runs the
+--- project's `.testing.lua` under the trust gate.
 
 local M = {}
 
 M.SCHEMA = "testing-scan/1"
 M.USAGE = table.concat({
-  "usage: testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser]",
+  "usage: testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser|desktop|webview]",
   "                           [--size <cols>x<rows>] [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]",
-  "  the accessibility tree of the page as testing-scan/1, each element with the target a step takes",
-  "  exit 0 written, 1 the scan failed, 2 bad usage, 3 skip (node, playwright-core or a browser missing)",
+  "  the accessibility tree of the page (or the app's window) as testing-scan/1, each element with the target a step",
+  "  takes; desktop and webview take --app only",
+  "  exit 0 written, 1 the scan failed, 2 bad usage, 3 skip (what the engine needs is missing)",
 }, "\n")
 
 M.DEFAULT_SIZE = { cols = 1280, rows = 800 }
+
+---The engines whose driver process reads the tree (`testing-sheet-driver/1` command `scan`).
+M.DRIVER_ENGINES = { desktop = true, webview = true }
 
 ---A name for a target in a module: lower case letters, digits and `_`, at most 40 characters.
 ---@param s string
@@ -121,11 +133,11 @@ function M.parse(argv)
     if not o.app and not o.open then
       return nil, "--app or --open: what to scan"
     end
-    if o.engine ~= "browser" then
-      return nil,
-        ("--engine %s: not yet; scan knows the browser engine (desktop needs a tree command of sheet-driver)"):format(
-          o.engine
-        )
+    if o.engine ~= "browser" and not M.DRIVER_ENGINES[o.engine] then
+      return nil, ("--engine %s: browser, desktop or webview"):format(o.engine)
+    end
+    if M.DRIVER_ENGINES[o.engine] and (o.open or not o.app) then
+      return nil, ("--engine %s scans the window of an app: --app <id>, no --open"):format(o.engine)
     end
   end
   return o, nil
@@ -135,7 +147,59 @@ end
 ---@field trust_check? function As `testing.trust.check`.
 ---@field scan? function As `testing.sheet.browser.scan`.
 ---@field start? function As `testing.sheet.app.start`.
+---@field driver? function As `testing.sheet.desktop.driver` / `testing.sheet.webview.driver`.
+---@field driver_opts? table The `opts` of that driver (`driver_argv`, `tools`, ...).
 ---@field now? fun(): integer
+
+---The tree through the driver of `desktop` or `webview`: it starts the app (`open` as a sheet of the engine does), then
+---`scan`. As `testing.sheet.browser.scan`: data, or nil and the failure, or nil, nil and the reason of a skip.
+---@param o table
+---@param root string
+---@param deps Testing.Sheet.ScanDeps
+---@return table|nil data, string|nil failure, string|nil skip
+local function driver_scan(o, root, deps)
+  local s =
+    { id = "scan", title = "scan", engine = o.engine, app = o.app, steps = {}, sizes = { o.size } }
+  local ctx = {
+    root = root,
+    cancelled = function()
+      return false
+    end,
+  }
+  local make = deps.driver or require("testing.sheet." .. o.engine).driver
+  local opts = vim.tbl_extend("force", { root = root }, deps.driver_opts or {})
+  local drv = make(s, opts, ctx)
+  local ok, data, failure, skip = pcall(function()
+    local res = drv.open_size(o.size)
+    if res then
+      return nil, res.failure, res.skip
+    end
+    if o.wait_ms and o.wait_ms > 0 then
+      vim.wait(o.wait_ms)
+    end
+    local answer, why = drv.ask({ cmd = "scan", max = o.max or 500 })
+    if not answer then
+      return nil, why
+    end
+    if answer.skip then
+      return nil, nil, tostring(answer.skip)
+    end
+    if not answer.ok then
+      local said = tostring(answer.error or answer.reason)
+      if said:find("unknown command", 1, true) then
+        -- a driver from before the command (an older sheet-driver on the PATH)
+        said = said .. " (this driver cannot scan yet: build sheet-driver of a newer appkit)"
+      end
+      return nil, said
+    end
+    return answer
+  end)
+  drv.close()
+  if not ok then
+    return nil, tostring(data)
+  end
+  return data, failure, skip
+end
 
 ---`testing sheets scan ...`.
 ---@param argv string[] The arguments after `scan`.
@@ -170,7 +234,7 @@ function M.main(argv, sv, deps)
 
   local app_mod = require("testing.sheet.app")
   local app, open = nil, o.open
-  if o.app then
+  if o.app and not M.DRIVER_ENGINES[o.engine] then
     local started, aerr, skip = (deps.start or app_mod.start)(o.app, root)
     if not started then
       if skip then
@@ -194,12 +258,17 @@ function M.main(argv, sv, deps)
     end
   end
 
-  local ok, data, err, skip = pcall(deps.scan or require("testing.sheet.browser").scan, root, {
-    open = open,
-    size = o.size,
-    wait_ms = o.wait_ms,
-    max_elements = o.max,
-  })
+  local ok, data, err, skip
+  if M.DRIVER_ENGINES[o.engine] then
+    ok, data, err, skip = true, driver_scan(o, root, deps)
+  else
+    ok, data, err, skip = pcall(deps.scan or require("testing.sheet.browser").scan, root, {
+      open = open,
+      size = o.size,
+      wait_ms = o.wait_ms,
+      max_elements = o.max,
+    })
+  end
   if app then
     app.stop()
   end
@@ -222,7 +291,10 @@ function M.main(argv, sv, deps)
     schema = M.SCHEMA,
     engine = o.engine,
     app = o.app or vim.NIL,
-    url = type(data.url) == "string" and data.url or open,
+    -- a window has no address: its title stands for it
+    url = type(data.url) == "string" and data.url
+      or open
+      or (type(data.title) == "string" and data.title or ""),
     title = type(data.title) == "string" and data.title or vim.NIL,
     size = o.size,
     scanned_at = os.date("!%Y-%m-%dT%H:%M:%SZ", deps.now and deps.now() or os.time()),

@@ -111,10 +111,10 @@ export function targetText(t) {
 // tag (button, link, textbox, checkbox, radio, combobox, listbox, heading, img, ...); the name is aria-label,
 // aria-labelledby, a <label>, alt, the value of an input button, title, placeholder or the text, as browsers compute it
 // for the common cases (not the whole of the accessible name computation). A text matches the element whose own
-// normalized text is exactly it, the innermost one.
-export const FIND_TARGET = `
-const t = arguments[0];
-const norm = (s) => String(s ?? '').replace(/\\s+/g, ' ').trim();
+// normalized text is exactly it, the innermost one. `PAGE` is what the search and `SCAN_PAGE` share: a scan names the
+// targets this search finds.
+const PAGE = `
+const norm =(s) => String(s ?? '').replace(/\\s+/g, ' ').trim();
 const visible = (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
 const roleOf = (el) => {
   const own = el.getAttribute('role');
@@ -156,13 +156,67 @@ const nameOf = (el) => {
   return norm(el.getAttribute('title') || el.getAttribute('placeholder'));
 };
 const all = [...document.querySelectorAll('*')].filter(visible);
-let found;
-if (t.role !== undefined) {
-  found = all.filter((el) => roleOf(el) === t.role && (t.name === undefined || nameOf(el) === t.name));
-} else {
-  found = all.filter((el) => norm(el.textContent) === t.text && ![...el.children].some((c) => norm(c.textContent) === t.text));
-}
+const matchAll = (t) => t.role !== undefined
+  ? all.filter((el) => roleOf(el) === t.role && (t.name === undefined || nameOf(el) === t.name))
+  : all.filter((el) => norm(el.textContent) === t.text && ![...el.children].some((c) => norm(c.textContent) === t.text));
+`;
+
+export const FIND_TARGET = `${PAGE}
+const found = matchAll(arguments[0]);
 return found.length === 1 ? found[0] : { count: found.length };
+`;
+
+// `scan` (testing sheets scan, testing-scan/1): the visible elements with a role or a test id, in document order, each
+// hung on its nearest kept ancestor, with the first target that finds exactly it: `{ role, name }`, the CSS selector of
+// its test id (a CSS target takes the first match, so it counts every element of the page), `{ text }`. An element
+// without a role has a text instead of a name. At most `arguments[0]` elements.
+export const SCAN_PAGE = `// testing-scan
+${PAGE}
+const max = arguments[0] || 500;
+const kept = new Map();
+const elements = [];
+const problems = [];
+for (const el of all) {
+  const role = roleOf(el);
+  const testid = el.getAttribute('data-testid');
+  const roled = role !== null && role !== 'presentation' && role !== 'none';
+  if (!roled && !testid) continue;
+  if (elements.length >= max) {
+    problems.push('more than ' + max + ' elements: the rest is left out');
+    break;
+  }
+  let up = el.parentElement;
+  while (up && !kept.has(up)) up = up.parentElement;
+  const parent = up ? kept.get(up) : null;
+  const id = elements.length + 1;
+  kept.set(el, id);
+  const name = roled ? nameOf(el) : '';
+  const own = norm(el.textContent);
+  const tries = [];
+  if (roled) tries.push(name ? { role, name } : { role });
+  if (testid) tries.push('[data-testid=' + JSON.stringify(testid) + ']');
+  if (own) tries.push({ text: own });
+  let best = null;
+  for (const t of tries) {
+    const found = typeof t === 'string' ? [...document.querySelectorAll(t)] : matchAll(t);
+    if (found.length === 1 && found[0] === el) {
+      best = { target: t, unique: true, matches: 1 };
+      break;
+    }
+    if (!best) best = { target: t, unique: false, matches: found.length };
+  }
+  elements.push({
+    id,
+    parent,
+    depth: parent ? elements[parent - 1].depth + 1 : 0,
+    role: roled ? role : 'generic',
+    name: name || null,
+    text: name ? null : own || null,
+    testid: testid || null,
+    ...(best || { target: null, unique: false, matches: 0 }),
+  });
+}
+return { url: location.href, title: document.title, elements, problems };
 `;
 
 // The whole tree: tauri-driver starts msedgedriver, which starts the app; killing only the first leaves the others.
@@ -441,6 +495,23 @@ function driver() {
         answer(shot ? { ok: true, shot } : { ok: true });
       } catch (e) {
         answer({ ok: false, reason: String(e.message).split('\n')[0] });
+      }
+    } else if (cmd.cmd === 'scan') {
+      if (!base || !where) {
+        answer({ ok: false, error: 'scan before open' });
+        return;
+      }
+      try {
+        const page = await script(SCAN_PAGE, [cmd.max ?? 500]);
+        answer({
+          ok: true,
+          url: page?.url,
+          title: page?.title,
+          elements: Array.isArray(page?.elements) ? page.elements : [],
+          problems: Array.isArray(page?.problems) ? page.problems : [],
+        });
+      } catch (e) {
+        answer({ ok: false, error: String(e.message).split('\n')[0] });
       }
     } else if (cmd.cmd === 'close') {
       await shutdown();

@@ -73,6 +73,12 @@ while true do
   local cmd = vim.json.decode(line)
   if cmd.cmd == "open" then say({ ok = true })
   elseif cmd.cmd == "close" then say({ ok = true }); break
+  elseif cmd.cmd == "scan" then
+    say({ ok = true, title = "demo", problems = {}, elements = {
+      { id = 1, depth = 0, role = "window", name = "demo", unique = false, matches = 0 },
+      { id = 2, parent = 1, depth = 1, role = "checkbox", name = "Mute", testid = "mute", target = "Mute",
+        unique = true, matches = 1 },
+    } })
   elseif cmd.step.toggle == "nope" then say({ ok = false, reason = "no element is called nope" })
   elseif cmd.step.shot then say({ ok = true, shot = "out/x.png" })
   else say({ ok = true }) end
@@ -305,7 +311,58 @@ end
     has(crash.failures[1], "exit 1", "... with its code")
   end
 
-  -- 4. `--engine` -------------------------------------------------------------------------------------------------------
+  -- 4. testing sheets scan --engine desktop: the app starts, the driver opens its window and reads the tree ---------
+  do
+    vim.fn.delete(log)
+    local out, err = {}, {}
+    local code = require("testing.sheet.scan").main(
+      { "--app", "window", "--engine", "desktop", "--max", "9", "--root", root },
+      {
+        out = function(line)
+          out[#out + 1] = line
+        end,
+        err = function(line)
+          err[#err + 1] = line
+        end,
+      },
+      {
+        trust_check = function()
+          return nil
+        end,
+        driver_opts = {
+          driver_argv = opts().driver_argv,
+          driver_margin_ms = 20000,
+          driver_stop_ms = 2000,
+        },
+      }
+    )
+    eq(code, 0, "scan: written (" .. table.concat(err, " | ") .. ")")
+    local okd, doc = pcall(vim.json.decode, table.concat(out, "\n"))
+    doc = okd and doc or {}
+    local valid, problems =
+      schema.validate(schema.load(repo .. "/schemas/testing-scan/1/testing-scan.schema.json"), doc)
+    ok(valid, "scan: testing-scan/1: " .. vim.inspect(problems))
+    eq(
+      { doc.engine, doc.url },
+      { "desktop", "demo" },
+      "scan: the window's title stands for its address"
+    )
+    eq(doc.elements and doc.elements[2].target, "Mute", "scan: a target is the whole name")
+    local cmds = {}
+    for _, line in ipairs(vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}) do
+      local d = vim.json.decode(line)
+      cmds[#cmds + 1] = d.cmd
+      if d.cmd == "open" then
+        ok(type(d.options.pid) == "number", "scan: open names the app's process")
+        eq(d.options.window, "demo", "scan: ... and its window")
+      elseif d.cmd == "scan" then
+        eq(d.max, 9, "scan: --max goes to the driver")
+      end
+    end
+    eq(cmds, { "open", "scan", "close" }, "scan: open, scan, close")
+  end
+
+  -- 5. `--engine` -------------------------------------------------------------------------------------------------------
   do
     write(
       "TESTS/sheets/a.sheet.lua",

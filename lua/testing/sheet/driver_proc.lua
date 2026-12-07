@@ -288,6 +288,14 @@ function M.new(s, opts, ctx, how)
     return copied and to or nil
   end
 
+  ---Another command of `testing-sheet-driver/1` than a step (`scan`), after `open_size`: its answer, or nil and why.
+  ---@param msg table
+  ---@param ms? integer How long it may take; default the driver's margin.
+  ---@return table|nil answer, string|nil why
+  function D.ask(msg, ms)
+    return request(msg, ms or margin)
+  end
+
   ---The target stays until the next size opens: a window still shows the last step.
   function D.close_size() end
 

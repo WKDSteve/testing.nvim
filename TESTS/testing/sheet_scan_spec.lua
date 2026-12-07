@@ -26,8 +26,15 @@ return function(H)
   eq(o, nil, "parse: nothing to scan")
   has(why, "--app or --open", "parse: ... says what is missing")
   o, why = scan.parse({ "--open", "x.html", "--engine", "desktop" })
-  eq(o, nil, "parse: the desktop engine is not there yet")
-  has(why, "sheet-driver", "parse: ... and says why")
+  eq(o, nil, "parse: the desktop engine scans an app, not a page")
+  has(why, "--app <id>, no --open", "parse: ... and says so")
+  o = scan.parse({ "--app", "a", "--open", "x", "--engine", "webview" })
+  eq(o, nil, "parse: nor does webview take --open")
+  o, why = scan.parse({ "--app", "a", "--engine", "pty" })
+  eq(o, nil, "parse: an engine scan does not know")
+  has(why, "browser, desktop or webview", "parse: ... names the ones it knows")
+  o = scan.parse({ "--app", "a", "--engine", "desktop" })
+  eq(o and { o.app, o.engine }, { "a", "desktop" }, "parse: desktop with an app")
   o = scan.parse({
     "--open=x.html",
     "--size",
@@ -214,6 +221,108 @@ return function(H)
   eq(code, 2, "trust: refused")
   has(err, "not trusted", "trust: ... says so")
   os.remove(base .. "/.testing.lua")
+
+  -- the engines of a driver process (desktop, webview): open as a sheet does, then the command scan; closed always
+  local function fake_driver(script)
+    local seen = { closed = 0 }
+    return seen,
+      function(s, opts)
+        seen.sheet, seen.opts = s, opts
+        return {
+          open_size = function(size)
+            seen.size = size
+            return script.open
+          end,
+          ask = function(msg)
+            seen.asked = msg
+            if script.raise then
+              error(script.raise)
+            end
+            return script.answer, script.why
+          end,
+          close = function()
+            seen.closed = seen.closed + 1
+          end,
+        }
+      end
+  end
+  local seen, drv = fake_driver({
+    answer = {
+      ok = true,
+      title = "pult",
+      elements = {
+        {
+          id = 1,
+          depth = 0,
+          role = "window",
+          name = "pult",
+          target = vim.NIL,
+          unique = false,
+          matches = 0,
+        },
+        {
+          id = 2,
+          parent = 1,
+          depth = 1,
+          role = "checkbox",
+          name = "Mute",
+          testid = "mute",
+          target = "Mute",
+          unique = true,
+          matches = 1,
+        },
+      },
+      problems = {},
+    },
+  })
+  code, out, err = main(
+    { "--app", "pult", "--engine", "desktop", "--max", "40", "--root", base },
+    { driver = drv, driver_opts = { driver_argv = { "x" } } }
+  )
+  eq(code, 0, "desktop: written: " .. err)
+  doc = vim.json.decode(out)
+  valid, problems = schema.validate(sdoc, doc)
+  ok(valid, "desktop: testing-scan/1: " .. vim.inspect(problems))
+  eq(
+    { doc.engine, doc.app, doc.url, doc.title },
+    { "desktop", "pult", "pult", "pult" },
+    "desktop: a window's title stands for its address"
+  )
+  eq(
+    { seen.sheet.app, seen.sheet.engine, seen.size, seen.asked },
+    { "pult", "desktop", scan.DEFAULT_SIZE, { cmd = "scan", max = 40 } },
+    "desktop: the driver opens the app at the size and is asked for at most --max elements"
+  )
+  eq(seen.opts.driver_argv, { "x" }, "desktop: the driver's options")
+  eq(doc.elements[2].target, "Mute", "desktop: the target is the whole name")
+  eq(doc.elements[2].suggested, "mute", "desktop: suggested names")
+  eq(seen.closed, 1, "desktop: the driver is closed")
+
+  seen, drv = fake_driver({ open = { skip = "sheet-driver is not installed" } })
+  code, _, err = main({ "--app", "pult", "--engine", "desktop", "--root", base }, { driver = drv })
+  eq(code, 3, "desktop: no driver is a skip")
+  has(err, "skip: sheet-driver is not installed", "desktop: ... with its reason")
+  eq({ seen.asked, seen.closed }, { nil, 1 }, "desktop: ... nothing asked, closed")
+  _, drv = fake_driver({ open = { failure = "1280x800: process 7 shows no window" } })
+  code, _, err = main({ "--app", "pult", "--engine", "desktop", "--root", base }, { driver = drv })
+  eq(code, 1, "desktop: a window that does not show is exit 1")
+  has(err, "shows no window", "desktop: ... with its reason")
+  _, drv = fake_driver({ answer = { ok = false, error = "the window does not answer" } })
+  code, _, err = main({ "--app", "pult", "--engine", "webview", "--root", base }, { driver = drv })
+  eq(code, 1, "webview: a scan the driver could not do is exit 1")
+  has(err, "does not answer", "webview: ... with its reason")
+  _, drv = fake_driver({ answer = { ok = false, error = 'unknown command Some("scan")' } })
+  code, _, err = main({ "--app", "pult", "--engine", "desktop", "--root", base }, { driver = drv })
+  eq(code, 1, "desktop: a driver without scan is exit 1")
+  has(err, "build sheet-driver of a newer appkit", "desktop: ... and says what to do")
+  _, drv = fake_driver({ why = "the desktop driver ended (exit 3)" })
+  code, _, err = main({ "--app", "pult", "--engine", "desktop", "--root", base }, { driver = drv })
+  eq(code, 1, "desktop: no answer is exit 1")
+  has(err, "ended (exit 3)", "desktop: ... with its reason")
+  seen, drv = fake_driver({ raise = "boom" })
+  code, _, err = main({ "--app", "pult", "--engine", "desktop", "--root", base }, { driver = drv })
+  eq({ code, seen.closed }, { 1, 1 }, "desktop: an error is exit 1, and the driver is closed")
+  has(err, "boom", "desktop: ... with the error")
 
   -- 4. for real: a page in a headless browser -------------------------------------------------------------------------
   local page = base .. "/page.html"

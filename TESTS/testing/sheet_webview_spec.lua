@@ -209,6 +209,16 @@ createServer((req, res) => {
       return send(200, { [E]: 'e1' });
     }
     if (path.endsWith('/execute/sync')) {
+      // testing sheets scan: the page's elements as the runner's SCAN_PAGE gives them
+      if (json.script.startsWith('// testing-scan')) {
+        return send(200, {
+          url: 'tauri://localhost/',
+          title: 'Demo',
+          elements: [{ id: 1, parent: null, depth: 0, role: 'button', name: 'Save', text: null, testid: null,
+            target: { role: 'button', name: 'Save' }, unique: true, matches: 1, max: json.args[0] }],
+          problems: [],
+        });
+      }
       // the runner's search of a target by role or text (FIND_TARGET): `{ text = "nope" }` is nowhere
       if (json.script.includes('const roleOf')) {
         return send(200, json.args[0].text === 'nope' ? { count: 0 } : { [E]: 'e2' });
@@ -572,6 +582,74 @@ createServer((req, res) => {
     return vim.uv.kill(deaf_tree.pid, 0) ~= 0
   end, 50), "... and its tree is gone")
 
+  -- testing sheets scan --engine webview: the runner starts the app, opens it, runs SCAN_PAGE in the page ----------
+  do
+    vim.fn.delete(log)
+    local scan = require("testing.sheet.scan")
+    local out, err = {}, {}
+    local code = scan.main(
+      { "--app", "window", "--engine", "webview", "--max", "7", "--root", root },
+      {
+        out = function(line)
+          out[#out + 1] = line
+        end,
+        err = function(line)
+          err[#err + 1] = line
+        end,
+      },
+      {
+        trust_check = function()
+          return nil
+        end,
+        driver_opts = {
+          tools = {
+            { name = "node", path = node },
+            { name = "tauri-driver", path = "unused" },
+            { name = "msedgedriver", path = "msedge-fake" },
+          },
+          tauri_driver_argv = { node, fake },
+          msedgedriver_argv = WIN and { node, fake } or nil,
+          driver_stop_ms = 4000,
+        },
+      }
+    )
+    eq(code, 0, "scan webview: written (" .. table.concat(err, " | ") .. ")")
+    local okd, sdoc = pcall(vim.json.decode, table.concat(out, "\n"))
+    sdoc = okd and sdoc or {}
+    eq(
+      { sdoc.engine, sdoc.app, sdoc.url, sdoc.title },
+      { "webview", "window", "tauri://localhost/", "Demo" },
+      "scan webview: the page of the app"
+    )
+    local first = sdoc.elements and sdoc.elements[1] or {}
+    eq(
+      { first.target, first.unique, first.suggested, first.max },
+      { { role = "button", name = "Save" }, true, "save", 7 },
+      "scan webview: the elements as the page gave them, --max handed to the page"
+    )
+    local valid, problems = require("testing.export.schema").validate(
+      require("testing.export.schema").load(
+        vim.fs.dirname(
+          vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))))
+        ) .. "/schemas/testing-scan/1/testing-scan.schema.json"
+      ),
+      (function()
+        local d = vim.deepcopy(sdoc)
+        for _, e in ipairs(d.elements or {}) do
+          e.max = nil
+        end
+        return d
+      end)()
+    )
+    ok(valid, "scan webview: testing-scan/1: " .. vim.inspect(problems))
+    local saw_close = false
+    for _, line in ipairs(vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}) do
+      local d = vim.json.decode(line)
+      saw_close = saw_close or (d.method == "DELETE" and d.path == "/session/s1")
+    end
+    ok(saw_close, "scan webview: the session ends afterwards")
+  end
+
   -- no program of the runner gets a console window of its own (a runner step has none to inherit)
   -- this checkout's runner (not another copy of testing.nvim on the runtimepath)
   local spec_dir = vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
@@ -611,5 +689,131 @@ createServer((req, res) => {
   ok(
     okj and doc.ended == true,
     "killTree waits for the end of the root: " .. tostring(killed.stdout) .. tostring(killed.stderr)
+  )
+
+  -- SCAN_PAGE for real: the script the runner hands WebDriver, run in a headless browser of Playwright on a page, and
+  -- its targets checked with the runner's own search (FIND_TARGET), as a webview step would find them
+  local pw_dir =
+    require("testing.sheet.browser").playwright_dir(vim.fs.normalize(spec_dir .. "/../.."))
+  if not pw_dir then
+    print("n/a  playwright-core is not installed: SCAN_PAGE is not run in a browser")
+    return
+  end
+  local page = write(
+    "scan_page.html",
+    [[<!doctype html><html><head><title>Scan me</title></head><body>
+<header><h1>Demo</h1><nav><a href="#a">Home</a><a href="#b">Docs</a></nav></header>
+<main><form><label>Name <input data-testid="name"></label>
+<button>Save</button><button data-testid="save2">Save</button><button>Cancel</button>
+<input type="checkbox" aria-label="Agree"></form>
+<div data-testid="plain">Just text</div><ul><li>one</li><li>two</li><li><span>alone</span></li></ul>
+<p hidden><button>Hidden</button></p></main></body></html>
+]]
+  )
+  local scan_probe = write(
+    "scan_probe.mjs",
+    table.concat({
+      "import { createRequire } from 'node:module';",
+      "import { readFileSync } from 'node:fs';",
+      "import { resolve } from 'node:path';",
+      "import { pathToFileURL } from 'node:url';",
+      "const [runner, pwDir, pagePath] = process.argv.slice(2);",
+      "const { SCAN_PAGE, FIND_TARGET } = await import(pathToFileURL(runner).href);",
+      "const { chromium } = createRequire(resolve(pwDir, 'package.json'))('playwright-core');",
+      "let browser;",
+      "for (const channel of [undefined, 'msedge', 'chrome']) {",
+      "  try { browser = await chromium.launch({ headless: true, channel }); break; } catch {}",
+      "}",
+      "if (!browser) { console.log(JSON.stringify({ skip: 'no browser of Playwright starts' })); process.exit(0); }",
+      "const page = await browser.newPage();",
+      "await page.setContent(readFileSync(pagePath, 'utf8'));",
+      "const run = (code, args) => page.evaluate(([c, a]) => new Function(c).apply(null, a), [code, args]);",
+      "const scan = await run(SCAN_PAGE, [500]);",
+      "const small = await run(SCAN_PAGE, [3]);",
+      "const found = {};",
+      "for (const e of scan.elements) {",
+      "  if (e.unique && typeof e.target === 'object') {",
+      "    const n = await run(FIND_TARGET + ';', [e.target]).catch(() => null);",
+      "    found[e.id] = n && typeof n === 'object' && 'count' in n ? n.count : 1;",
+      "  }",
+      "}",
+      "await browser.close();",
+      "console.log(JSON.stringify({ scan, small, found }));",
+    }, "\n")
+  )
+  local probed = vim
+    .system(
+      { node, scan_probe, spec_dir .. "/../../lua/testing/sheet/webview_runner.mjs", pw_dir, page },
+      { text = true }
+    )
+    :wait(120000)
+  local okp, got = pcall(vim.json.decode, vim.trim(probed.stdout or ""))
+  ok(okp and type(got) == "table", "SCAN_PAGE: the probe answered: " .. tostring(probed.stderr))
+  if not okp or type(got) ~= "table" then
+    return
+  end
+  if got.skip then
+    print("n/a  " .. got.skip .. ": SCAN_PAGE is not run in a browser")
+    return
+  end
+  local by = {}
+  for _, e in ipairs(got.scan.elements) do
+    local label = e.name ~= vim.NIL and e.name or e.text
+    by[e.role .. ":" .. tostring(label) .. ":" .. tostring(e.testid)] = e
+  end
+  local function at(key)
+    local e = by[key]
+    ok(e ~= nil, "SCAN_PAGE: there is " .. key .. " in " .. vim.inspect(vim.tbl_keys(by)))
+    return e or {}
+  end
+  eq(
+    { at("heading:Demo:vim.NIL").target, at("heading:Demo:vim.NIL").unique },
+    { { role = "heading", name = "Demo" }, true },
+    "SCAN_PAGE: a heading by role and name"
+  )
+  local save = at("button:Save:vim.NIL")
+  eq(
+    { save.target, save.unique, save.matches },
+    { { role = "button", name = "Save" }, false, 2 },
+    "SCAN_PAGE: two buttons Save are not unique, and it says how many"
+  )
+  local save2 = at("button:Save:save2")
+  eq(
+    { save2.target, save2.unique },
+    { '[data-testid="save2"]', true },
+    "SCAN_PAGE: the second Save by its test id"
+  )
+  eq(
+    at("textbox:Name:name").target,
+    { role = "textbox", name = "Name" },
+    "SCAN_PAGE: a field by its label"
+  )
+  local plain = at("generic:Just text:plain")
+  eq(
+    { plain.target, plain.unique, plain.name },
+    { '[data-testid="plain"]', true, vim.NIL },
+    "SCAN_PAGE: an element without a role only with a test id, with its text"
+  )
+  local alone = at("listitem:alone:vim.NIL")
+  eq(alone.unique, true, "SCAN_PAGE: an item by role and name")
+  local link = at("link:Home:vim.NIL")
+  local nav = got.scan.elements[link.parent]
+  eq(nav and nav.role, "navigation", "SCAN_PAGE: the parent of a link is its navigation")
+  eq(link.depth, nav and nav.depth + 1, "SCAN_PAGE: one level deeper")
+  ok(by["button:Hidden:vim.NIL"] == nil, "SCAN_PAGE: a hidden element is not there")
+  for _, e in ipairs(got.scan.elements) do
+    if e.unique and type(e.target) == "table" then
+      eq(
+        got.found[tostring(e.id)],
+        1,
+        "SCAN_PAGE: the runner's search finds the one " .. vim.inspect(e.target)
+      )
+    end
+  end
+  eq(#got.small.elements, 3, "SCAN_PAGE: at most max elements")
+  ok(
+    type(got.small.problems[1]) == "string"
+      and got.small.problems[1]:find("more than 3", 1, true) ~= nil,
+    "SCAN_PAGE: ... and says the rest is left out"
   )
 end
