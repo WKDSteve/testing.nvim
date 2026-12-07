@@ -715,4 +715,43 @@ return function(H)
     ok(package.loaded["lib.nvim.watch_spec_fake"] ~= nil, "lib.nvim stays even when it is new")
     package.loaded["lib.nvim.watch_spec_fake"] = nil
   end
+
+  -- timing line: from the FIRST change of a cycle to the result, split into quiet, scan and plan, run
+  do
+    local h = harness()
+    h.fs["/proj/TESTS/a_spec.lua"] = "1"
+    h.w:start()
+    h.now = 1000
+    touch(h, "TESTS/a_spec.lua")
+    h.on_event() -- the first change
+    h.now = 1050
+    h.on_event() -- a second one moves the debounce, not the start of the measurement
+    h.now = 1150
+    h.on_run = function()
+      h.now = h.now + 300
+    end
+    eq(h.w:cycle(), true, "the cycle ran")
+    has(
+      table.concat(h.said, "\n"),
+      "watch: run 2: 450 ms from the first change to the result (quiet 150 ms, scan and plan 0 ms, run 300 ms)",
+      "the timing line counts from the first change"
+    )
+    -- a cycle with no pending event (called directly) measures from its own start
+    touch(h, "TESTS/a_spec.lua")
+    h.on_run = nil
+    h.w:cycle()
+    has(table.concat(h.said, "\n"), "watch: run 3: 0 ms", "no event: nothing before the cycle")
+    -- an interrupted run prints no timing
+    touch(h, "TESTS/a_spec.lua")
+    h.result = function()
+      return { exit_code = 1, interrupted = true }
+    end
+    local before = #h.said
+    h.w:cycle()
+    local tail = table.concat(vim.list_slice(h.said, before + 1), "\n")
+    ok(
+      not tail:find("from the first change", 1, true),
+      "an interrupted run has no timing line: " .. tail
+    )
+  end
 end

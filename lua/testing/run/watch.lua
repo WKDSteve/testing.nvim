@@ -24,7 +24,12 @@
 ---      over; the status line says so.
 ---
 --- STATUS LINES (to the out sink, one per fact): what is watched and how (`events` or `poll`), what
---- changed and what runs, how a run ended, and that it waits. The wait is silent.
+--- changed and what runs, how a run ended, and that it waits. The wait is silent. After every run of a
+--- change one timing line says where the time from the first change to the result went:
+---   `watch: run <n>: <total> ms from the first change to the result (quiet <q> ms, scan and plan <p> ms, run <r> ms)`
+--- `quiet` is the debounce (and any wait for a previous run), `scan and plan` the snapshot diff and the
+--- selection, `run` the run itself with its report. The time before the file system reported the change is
+--- not in it (`scripts/bench-watch.lua` measures from the write).
 ---
 --- EXIT. Ctrl-C (a luv `sigint` handle, plus `vim.wait` being interrupted) ends the loop cleanly: the
 --- source is closed, the children that are still alive are killed with their process trees
@@ -378,6 +383,8 @@ end
 ---@return boolean ran
 function Watch:cycle()
   local o = self.opts
+  local t_cycle = o.clock()
+  local t_first = self.first_event or t_cycle
   self.dirty = false
   self.first_event = nil
   local gen_at_start = self.gen
@@ -416,11 +423,27 @@ function Watch:cycle()
       note and (" [" .. note .. "]") or ""
     )
   )
+  local t_run = o.clock()
   local res = self:execute(files, false)
+  local t_done = o.clock()
   if not res.interrupted then
     self:track_writes(new)
   end
   local bad = self:failed_list()
+  if not res.interrupted then
+    local function ms(x)
+      return math.max(0, math.floor(x + 0.5))
+    end
+    o.say(
+      ("watch: run %d: %d ms from the first change to the result (quiet %d ms, scan and plan %d ms, run %d ms)"):format(
+        self.runs,
+        ms(t_done - t_first),
+        ms(t_cycle - t_first),
+        ms(t_run - t_cycle),
+        ms(t_done - t_run)
+      )
+    )
+  end
   o.say(
     ("watch: run %d finished (exit %d%s). %s"):format(
       self.runs,

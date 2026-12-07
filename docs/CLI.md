@@ -565,8 +565,14 @@ quiet and re-runs:
 watching TESTS, lua (fs events, debounce 150 ms). Ctrl-C quits.
 watch: run 1 finished (exit 1, failing: TESTS/a_spec.lua). Waiting for changes (Ctrl-C quits).
 watch: 1 change(s) (lua/x.lua) -> running 2 file(s)
+watch: run 2: 612 ms from the first change to the result (quiet 151 ms, scan and plan 38 ms, run 423 ms)
 watch: run 2 finished (exit 0). Waiting for changes (Ctrl-C quits).
 ```
+
+The timing line of every re-run says where the time from the first change to the result went: `quiet` (the debounce,
+and a wait for a run that was still going), `scan and plan` (the snapshot of the trees and the selection) and `run`
+(the run with its report). The time the file system took to report the change is not in it;
+`scripts/bench-watch.lua` measures from the write ([PERFORMANCE.md](PERFORMANCE.md)).
 
 **Cooldown.** The debounce waits for quiet, so a person (or a tool) that saves every few hundred milliseconds never
 gets a run. `watch.max_wait_ms` / `--watch-max-wait <ms>` (default `0` = off) caps the wait: once the first pending

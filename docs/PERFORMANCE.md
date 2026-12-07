@@ -81,7 +81,7 @@ Re-measured 2026-11-02 (`testing budget .`, same machine, 13 s): all nine cases 
 | --- | --- | --- | --- |
 | lib.nvim, in-process | < 3 s | 137.6 s (87 files; CPU shared with other runs) | **missed** |
 | lib.nvim, `--isolated file --jobs 8` | < 15 s | 39.7 s (same machine state) | **missed** |
-| incremental (`--changed`, `--cached`) after one spec file changed | < 1 s median | lib.nvim, one spec edited: 1.14 - 1.52 s median (1 of 87 selected). The fixed parts (editor, discovery, git, key) are about 0.9 s here: see "Incremental run" | **missed** (by 0.15 - 0.5 s) |
+| incremental (`--changed`, `--cached`) after one spec file changed | < 1 s median | lib.nvim, one spec edited: 1.14 - 1.52 s median (1 of 87 selected). The fixed parts (editor, discovery, git, key) are about 0.9 s here: see "Incremental run". `--watch` (2026-12-07, busy machine): 3.6 s median from the write to the result, see "Incremental run in a long-lived process" | **missed** (by 0.15 - 0.5 s) |
 | incremental after one module change | < 1 s median | `--changed` after a change of `core/result.lua`: 86 of 118 files (what depends on it), 193 s; lib.nvim, a leaf module: 62 of 87 files, 67 - 83 s | the selection is a safe superset; the budget is not reachable (see "Incremental run") |
 | conformance suite per plugin | median <= 3 s over the fleet (was < 2 s each) | `testing conformance`, wall clock with the editor start, warm file cache, 2026-10-31 on a shared Windows machine (CPU 30 - 40 % from other runs), after K1 kept going past a module that ends the editor and took 200 modules per editor (fc61256): 42 plugins, median 2.4 s; 13 under 2 s, 18 at 2 - 3 s, 11 above (docmap 5.5 s, sandbox 6.6 s); lib.nvim (405 modules) 4.0 - 4.8 s. Even plugins with 17 - 35 modules take 1.5 - 1.7 s: the floor is the fresh child editors a run starts (K1, probe and setup, health, load time; 150 - 250 ms each on Windows), not the checks. The budget became a fleet median because a per-plugin 2 s needs fewer child sessions (merging them) | met (median) |
 | one Tier-1 feature test in the warm pool | 50 - 200 ms | 106 ms per trivial file at `--jobs 1`, 249 ms at `--jobs 4` (finding 3) | met at `--jobs 1`, **missed at `--jobs 4`** |
@@ -242,6 +242,39 @@ seed of every child), and each of them needs the same test as this one: a proof 
 
 So on lib.nvim the incremental loop is "about 1.3 s after editing a spec" and "one to two minutes after editing a
 module". The budget stays missed; it is not adjusted.
+
+### Incremental run in a long-lived process: `--watch` (measured 2026-12-07)
+
+A watcher keeps the editor running, so the start of the editor and the loading of the runner are paid once. Every
+re-run prints where its time went (`watch: run <n>: <total> ms from the first change to the result (quiet, scan and
+plan, run)`, [CLI.md](CLI.md#watch)), and `scripts/bench-watch.lua` (a manual tool, never a CI step) measures from the
+write of the file to the result line: it starts `testing <project> --watch <options>`, waits for the first run, then
+alternately appends a comment line to the file and puts it back, and prints each change and the medians.
+
+On a copy of lib.nvim (289 spec files today), `TESTS/cache_spec.lua`, 7 changes, `TESTING_PRIORITY=normal`, the
+first run limited to that file (a path argument), Windows 11, the machine **not quiet** (CPU 88 - 99 % from four other
+sessions' suites):
+
+| Measured | Median | Range |
+| --- | --- | --- |
+| `--watch`: write to result | 3.60 s | 2.81 - 4.25 s |
+| of which: quiet (the 150 ms debounce, plus the events of one save) | 0.18 s | 0.16 - 0.30 s |
+| of which: scan and plan (snapshot diff of `TESTS` and `lua`, selection) | 0.15 s | 0.12 - 0.32 s |
+| of which: run | 3.09 s | 2.33 - 3.53 s |
+| the same spec, one process per run (`--file`, `--profile`, no export), 3 runs | 2.2 - 3.0 s wall | discovery 0.90 - 1.09 s, run 0.82 - 1.38 s, report 0.04 - 0.38 s |
+| `scripts/bench-incremental.sh` (`--changed --cached`), 5 runs, export armed | 36.9 s | 27.6 - 51.3 s |
+
+What this says:
+
+- **On a busy machine nothing is near 1 s**, and the watcher saves less than its editor start: a re-run in the watcher
+  is a whole `testing run` (configuration, discovery of 289 files, the run, the report), only without the process.
+  Discovery alone is about 0.9 s per cycle on lib.nvim; it is computed again although the snapshot diff of the cycle
+  already knows whether a file was added or removed. That is the next lever, not built here.
+- **The export after a run** (`TESTING_EXPORT_DIR`, `testing.export.auto`) is armed on this machine and writes the
+  export of the whole fleet (54 repositories) after **every** command-line run, a `--file` run of one spec included:
+  that took 27 - 55 s here, so a one-process incremental run costs ten times its own work. The watcher does not pay it.
+- The numbers of a quiet machine (1.14 - 1.52 s above) are the ones to compare a change with; measure again with the
+  same protocol when the machine is quiet.
 
 ## Why `--jobs` can change nothing
 
