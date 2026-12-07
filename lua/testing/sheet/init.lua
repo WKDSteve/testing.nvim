@@ -108,6 +108,10 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field set? string
 ---@field close? string A part of the title of the one window of another program to close (desktop).
 ---@field procs? "clean" No shell and no console window of the app up to this step, by app-proc-watch (desktop; webview: of the driver process, which starts tauri-driver and the app).
+---@field control? string A route of the app's control interface (`/api/pult/state`) whose answer holds a number
+---(`testing.sheet.control`; desktop, webview).
+---@field at? string Where the number of a `control` step is in the answer: keys and list positions (from 1) joined by
+---`.` (`inputs.1.peak_db`).
 ---@field value? number|string What a `set` step sets.
 ---@field fill? string|table The target of a `fill` step (a selector, or a target of the engine).
 ---@field ask? string A question to a person: asked in a stepped run, a `judge` criterion in any other.
@@ -218,6 +222,8 @@ local STEP_KEYS = {
   set = "string",
   close = "string",
   procs = "string",
+  control = "string",
+  at = "string",
   value = "number",
   ask = "string",
   masks = "table",
@@ -625,8 +631,10 @@ local function check_step(step, i, engine)
     and action ~= "keys"
     and action ~= "steady"
     and action ~= "measure"
+    and action ~= "control"
   then
-    return at .. ": timeout belongs to a wait, prompt, close, lua, keys, steady or measure step"
+    return at
+      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure or control step"
   end
   if action == "prompt" and not M.PROMPT_NAMES[step.prompt] then
     return at .. '.prompt: "hit-enter", "more" or "confirm"'
@@ -681,6 +689,18 @@ local function check_step(step, i, engine)
     end
     if not (step.drag.from and step.drag.to) then
       return at .. ".drag: from and to, each a CSS selector"
+    end
+  end
+  if (step.at ~= nil) ~= (action == "control") then
+    return at .. ": a control step takes at (where its number is), nothing else does"
+  end
+  if action == "control" then
+    local control = require("testing.sheet.control")
+    if not control.valid_path(step.control) then
+      return at .. ".control: a route of the app from / (/api/pult/state), no blanks, no .."
+    end
+    if not control.valid_at(step.at) then
+      return at .. ".at: keys and list positions (from 1) joined by . (inputs.1.peak_db)"
     end
   end
   if action == "procs" and step.procs ~= "clean" then
@@ -1016,20 +1036,27 @@ function M.check_measure(step, action, at)
     or step.max ~= nil
     or step.unit ~= nil
     or step.runs ~= nil
-  if action ~= "measure" then
+  if action == "control" then
+    if step.name ~= nil or step.unit ~= nil or step.runs ~= nil then
+      return at .. ": name, unit and runs belong to a measure step"
+    end
+  elseif action ~= "measure" then
     return any and (at .. ": name, min, max, unit and runs belong to a measure step") or nil
   end
-  if vim.trim(step.measure) == "" then
-    return at .. ".measure must not be empty"
-  end
-  if not step.name or not step.name:match("^[%w][%w_ .()%-]*$") or #step.name > 60 then
-    return at .. ".name: what is measured, letters, digits, blanks and '_ . ( ) -', at most 60"
-  end
-  if step.unit ~= nil and (#step.unit > 16 or step.unit:find("%c")) then
-    return at .. ".unit: at most 16 bytes"
-  end
-  if step.runs ~= nil and not pos_int(step.runs, M.MAX_RUNS) then
-    return ("%s.runs: a whole number from 1 to %d"):format(at, M.MAX_RUNS)
+  -- a control step takes min and max only (checked below)
+  if action == "measure" then
+    if vim.trim(step.measure) == "" then
+      return at .. ".measure must not be empty"
+    end
+    if not step.name or not step.name:match("^[%w][%w_ .()%-]*$") or #step.name > 60 then
+      return at .. ".name: what is measured, letters, digits, blanks and '_ . ( ) -', at most 60"
+    end
+    if step.unit ~= nil and (#step.unit > 16 or step.unit:find("%c")) then
+      return at .. ".unit: at most 16 bytes"
+    end
+    if step.runs ~= nil and not pos_int(step.runs, M.MAX_RUNS) then
+      return ("%s.runs: a whole number from 1 to %d"):format(at, M.MAX_RUNS)
+    end
   end
   for _, k in ipairs({ "min", "max" }) do
     local v = step[k]

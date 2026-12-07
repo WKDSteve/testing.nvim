@@ -51,6 +51,7 @@ return function(H)
     target = "#a",
     js_or_target = "true",
     element = "Save",
+    route = "/api/x/state",
     lua = "true",
     js = "true",
     want = "Save",

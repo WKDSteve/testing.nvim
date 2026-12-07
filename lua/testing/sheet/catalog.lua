@@ -40,6 +40,10 @@ M.TYPES = {
     summary = "a JavaScript expression, or a target ({ role, name } or { text }) that must be visible",
   },
   element = { lua = "string", summary = "the accessible name of an element (desktop)" },
+  route = {
+    lua = "string",
+    summary = "a route of the app's control interface, from / (/api/pult/state)",
+  },
   lua = { lua = "string", summary = "Lua in the child editor" },
   js = { lua = "string", summary = "a JavaScript expression in the page" },
   want = {
@@ -329,6 +333,28 @@ M.STEPS = {
     summary = "no shell and no console window of the app up to here",
     fields = {
       { name = "procs", type = "enum", required = true, values = { "clean" }, summary = "clean" },
+    },
+  },
+  {
+    action = "control",
+    engines = { "webview", "desktop" },
+    summary = "a number the app says through its control interface (sheets.apps control), checked",
+    fields = {
+      {
+        name = "control",
+        type = "route",
+        required = true,
+        summary = "a route of the app from / (/api/pult/state)",
+      },
+      {
+        name = "at",
+        type = "string",
+        required = true,
+        summary = "where the number is: keys and list positions (from 1) joined by . (inputs.1.peak_db)",
+      },
+      { name = "min", type = "number", summary = "the least it may be" },
+      { name = "max", type = "number", summary = "the most it may be" },
+      ms("timeout", "how long it may take to hold (read again and again)"),
     },
   },
   {

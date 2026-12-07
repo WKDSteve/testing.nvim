@@ -231,6 +231,11 @@ function M.new(s, opts, ctx, how)
       end
       return { reason = err or reason or again }
     end
+    -- the app's control interface is read here, not by the driver: the folder and its secret stay in this process
+    if step.control then
+      local out = require("testing.sheet.control").run(step, app, s.app)
+      return { reason = out.reason, skip = out.skip }
+    end
     if app then
       local expanded, eerr = require("testing.sheet.app").expand_step(step, app.vars)
       if not expanded then
