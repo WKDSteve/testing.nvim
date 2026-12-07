@@ -113,6 +113,8 @@ function M.open(s, opts)
   }
   if s.engine == "rpc" then
     self.driver = require("testing.sheet.driver_rpc").new(s, opts, ctx)
+  elseif s.engine == "pty" then
+    self.driver = require("testing.sheet.pty").driver(s, opts, ctx)
   elseif s.engine == "browser" then
     self.driver = require("testing.sheet.browser").driver(s, opts, ctx)
   elseif s.engine == "desktop" then

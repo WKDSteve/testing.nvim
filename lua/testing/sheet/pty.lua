@@ -1,0 +1,399 @@
+---@module 'testing.sheet.pty'
+-- @cache-env CI
+---@brief Engine "pty" of a test sheet: the child editor of an rpc sheet, seen and typed through a real terminal.
+---@description
+--- Per size the rpc driver starts the child as for an rpc sheet (sandbox, minit, `requires`, `files`, `setup`). Then
+--- Neovim's own terminal UI attaches to it from inside a pseudo-terminal of the same size (`nvim --remote-ui --server
+--- <v:servername>`, `testing.sheet.pty_term`): what the child draws goes through the real TUI as terminal bytes into
+--- libvterm, and keys go the other way, as the bytes a terminal sends, through the TUI's own key parser.
+---
+--- The server is the one every child opens anyway (a socket in the private `XDG_RUNTIME_DIR` of its sandbox, a named
+--- pipe on Windows): no `--listen`, nothing reachable that an rpc sheet does not have. The TUI process gets an
+--- allowlist of the environment (`M.TUI_ENV`), as a child does, never the runner's whole environment.
+---
+--- Steps of their own: `keys` (written into the terminal; done when the child has no input left and the terminal is
+--- quiet), `screen` (the snapshot is the terminal's screen), `see` (wait until the terminal shows a text) and `cell`
+--- (the text at a cell of a row: a wide character takes two). Every other step (`lua`, `wait`, `expect`, ...) is the
+--- rpc driver's, in the same child.
+---
+--- Where this system gives no pseudo-terminal, or the child's Neovim has no `--remote-ui` (before 0.9), the size is a
+--- skip with the reason, never green. On the workstation (`NVIM_MACHINE_ROLE`, also with `TESTING_ALLOW_WORKSTATION`)
+--- the engine starts nothing and skips: it sets the process's standard handles through FFI and starts a terminal.
+
+local M = {}
+
+---How long the terminal UI may take to attach to the child (ms).
+M.ATTACH_TIMEOUT_MS = 30000
+
+---In the child: a UI on a terminal is attached (the TUI of the pseudo-terminal; the rpc driver's UI is none).
+M.ATTACHED = "(function() for _, ui in ipairs(vim.api.nvim_list_uis()) do if ui.stdout_tty then return true end end "
+  .. "return false end)()"
+
+---In the child: count the keys read from a UI (`typed` is empty for the keys a mapping gives).
+M.COUNT_KEYS = [[
+_G.testing_pty_keys = 0
+vim.on_key(function(_, typed)
+  if typed ~= nil and typed ~= "" then
+    _G.testing_pty_keys = _G.testing_pty_keys + 1
+  end
+end, vim.api.nvim_create_namespace("testing.sheet.pty"))
+]]
+
+---In the child: where the terminal UI finds its server, as `<cwd>|<address>` (`cwd` empty: the address is absolute).
+---A child that has a server gives its address. One without (on POSIX the run directory of a sandbox can be longer
+---than a socket path may be, then Neovim starts none) starts one with a RELATIVE name in its own run directory (the
+---process changes into it for the moment of the start): the socket lies in the sandbox, private and removed with it,
+---and the terminal UI, started in that directory, reaches it by the same short name. Nothing goes outside the sandbox.
+M.SERVER = [[(function()
+  if vim.v.servername ~= '' then
+    return '|' .. vim.v.servername
+  end
+  local run = vim.fn.stdpath('run')
+  vim.fn.mkdir(run, 'p')
+  local back = vim.uv.cwd()
+  vim.uv.chdir(run)
+  local ok, addr = pcall(vim.fn.serverstart, './testing-pty.sock')
+  vim.uv.chdir(back)
+  if not ok then
+    error(addr, 0)
+  end
+  return run .. '|' .. addr
+end)()]]
+
+---In the child: its Neovim has `--remote-ui` (0.9 and later). A spec replaces it.
+M.REMOTE_UI = "vim.fn.has('nvim-0.9') == 1"
+
+---After the last key, at least this long before the keys count as read (ms): the TUI waits `ttimeoutlen` on an escape.
+M.KEYS_SETTLE_MS = 150
+
+---The variables of this process the terminal UI gets (what it needs to start and to find its runtime); with them
+---`TERM`, nothing else.
+M.TUI_ENV = {
+  "PATH",
+  "SystemRoot",
+  "SYSTEMROOT",
+  "windir",
+  "ComSpec",
+  "HOME",
+  "USERPROFILE",
+  "TEMP",
+  "TMP",
+  "TMPDIR",
+  "LANG",
+  "LC_ALL",
+  "LC_CTYPE",
+  "VIMRUNTIME",
+}
+
+---The environment of the terminal UI: `M.TUI_ENV` from this process, `TERM` an xterm (the terminal is libvterm; a
+---CI service sets no TERM, and a dumb one would draw nothing).
+---@param getenv? fun(name: string): string|nil Replaced by a spec (default `vim.uv.os_getenv`).
+---@return table<string, string>
+function M.tui_env(getenv)
+  getenv = getenv or vim.uv.os_getenv
+  local env = {}
+  for _, name in ipairs(M.TUI_ENV) do
+    local v = getenv(name)
+    if v and v ~= "" then
+      env[name] = v
+    end
+  end
+  env.TERM = "xterm-256color"
+  return env
+end
+
+---@param shown any
+---@return string
+local function text_of(shown)
+  return type(shown) == "string" and ("%q"):format(shown) or vim.inspect(shown)
+end
+
+---The screen as lines for a failure: the rows that are not blank, numbered.
+---@param lines string[]
+---@return string
+function M.screen_text(lines)
+  local out = {}
+  for i, l in ipairs(lines) do
+    if l ~= "" then
+      out[#out + 1] = ("  %2d|%s"):format(i, l)
+    end
+  end
+  return #out > 0 and ("\n" .. table.concat(out, "\n")) or " (the screen is blank)"
+end
+
+---@param s Testing.Sheet
+---@param opts table As `testing.sheet.run`.
+---@param ctx Testing.Sheet.DriverContext
+---@return table driver
+function M.driver(s, opts, ctx)
+  local sheet = require("testing.sheet")
+  local pty_term = require("testing.sheet.pty_term")
+  local inner = require("testing.sheet.driver_rpc").new(s, opts, ctx)
+  local D = {}
+  local term ---@type Testing.Sheet.PtyTerm|nil
+  local size
+
+  -- the child is asked through steps of the rpc driver (its stdio channel): this process opens no socket of its own,
+  -- which the guard of a suite would count as network
+  ---@param step table
+  ---@return string|nil why
+  local function child_step(step)
+    local out = inner.run(step)
+    return out.raised or out.reason
+  end
+
+  ---A value of the child as text: it comes back as the text of an error (a step returns no value).
+  ---@param expr string A Lua expression in the child.
+  ---@return string|nil value
+  ---@return string|nil err
+  local function child_value(expr)
+    local said = child_step({
+      lua = ("error('testing-pty-value=' .. tostring(%s), 0)"):format(expr),
+    }) or ""
+    local v = said:match("testing%-pty%-value=([^\n]*)")
+    if not v then
+      return nil, said
+    end
+    return v
+  end
+
+  local function close_term()
+    if term then
+      term:close()
+      term = nil
+    end
+  end
+
+  ---Close the terminal and the child of this size, and remove the child's own server directory.
+  local function release()
+    close_term()
+    inner.close_size()
+  end
+
+  ---@param new_size { rows: integer, cols: integer }
+  ---@return { failure?: string, skip?: string }|nil
+  function D.open_size(new_size)
+    size = new_size
+    local tag = ("%dx%d"):format(size.cols, size.rows)
+    if require("testing.machine").is_workstation() ~= false then
+      return {
+        skip = "the pty engine does not run on the workstation (or NVIM_MACHINE_ROLE is not set right)",
+      }
+    end
+    local answer = inner.open_size(size)
+    if answer then
+      return answer
+    end
+    if child_value(M.REMOTE_UI) ~= "true" then
+      release()
+      return { skip = "the child's Neovim has no --remote-ui (needs 0.9 or later)" }
+    end
+    -- the server the child opened itself; an embedded child on Linux may have none yet, then one in its own run
+    -- directory (`XDG_RUNTIME_DIR` of the sandbox, private), never a `--listen` of the runner
+    local server, aerr = child_value(M.SERVER)
+    local tui_cwd, addr = (server or ""):match("^([^|]*)|(.+)$")
+    if not addr then
+      release()
+      return {
+        failure = ("%s: the child has no server for the terminal UI: %s"):format(
+          tag,
+          tostring(aerr)
+        ),
+      }
+    end
+    local t, err = pty_term.open({
+      argv = { opts.nvim or vim.v.progpath, "--remote-ui", "--server", addr },
+      cols = size.cols,
+      rows = size.rows,
+      env = M.tui_env(),
+      clear_env = true,
+      cwd = (tui_cwd ~= "" and tui_cwd) or ctx.root,
+    })
+    if not t then
+      release()
+      if tostring(err):match("^no pseudo%-terminal") then
+        return { skip = err }
+      end
+      return { failure = ("%s: the terminal did not start: %s"):format(tag, tostring(err)) }
+    end
+    term = t
+    -- attached: the child lists a UI on a terminal
+    local why = child_step({ wait = M.ATTACHED, timeout = M.ATTACH_TIMEOUT_MS })
+    if why then
+      local screen = term:screen()
+      release()
+      return {
+        failure = ("%s: the terminal UI did not attach to the child: %s%s"):format(
+          tag,
+          why,
+          M.screen_text(screen)
+        ),
+      }
+    end
+    -- the child counts the keys it reads (typed ones: a mapping's keys are not counted again)
+    local counting = child_step({ lua = M.COUNT_KEYS })
+    if counting then
+      release()
+      return { failure = ("%s: the child does not count its keys: %s"):format(tag, counting) }
+    end
+    term:quiet(5000)
+    return nil
+  end
+
+  ---@param step Testing.Sheet.Step
+  ---@return string|nil reason
+  local function keys(step)
+    local t = assert(term)
+    local timeout = step.timeout or require("testing.sheet.driver_rpc").KEYS_TIMEOUT_MS
+    local cleared = child_step({ lua = "vim.v.errmsg = '' _G.testing_pty_keys = 0" })
+    if cleared then
+      return cleared
+    end
+    local sent, err, n_keys = t:send_keys(step.keys)
+    if not sent then
+      return err
+    end
+    -- the terminal hands keys on later than it takes them: done only when the child has read every one of them
+    local read =
+      child_step({ wait = ("_G.testing_pty_keys >= %d"):format(n_keys or 0), timeout = timeout })
+    if read and read:find("prompt", 1, true) then
+      -- the child stopped at a prompt (an error message of the keys, `confirm()`): the rpc driver says which and how
+      -- to answer it
+      return read
+    end
+    if read then
+      return ("the child read %s of %d keys in %d ms (%s)"):format(
+        child_value("_G.testing_pty_keys") or "?",
+        n_keys or 0,
+        timeout,
+        read
+      )
+    end
+    local deadline = vim.uv.hrtime() + timeout * 1e6
+    vim.wait(M.KEYS_SETTLE_MS)
+    -- nothing left to read in the child and the terminal quiet: what the keys did is drawn
+    while true do
+      local left = child_step({ wait = "vim.fn.getchar(1) == 0", timeout = timeout })
+      if left then
+        return ("the keys were not read: %s"):format(left)
+      end
+      if t:quiet(math.max(1, math.floor((deadline - vim.uv.hrtime()) / 1e6))) then
+        -- quiet, and still nothing left (output that went on may have been the keys still being read)
+        if not child_step({ expect = "vim.fn.getchar(1) == 0" }) then
+          break
+        end
+      end
+      if ctx.cancelled() then
+        return "aborted"
+      end
+      if vim.uv.hrtime() >= deadline then
+        return ("the keys were not read in %d ms"):format(timeout)
+      end
+    end
+    if not step.ignore_errmsg then
+      return child_step({
+        lua = "if vim.v.errmsg ~= '' then error('the keys caused an error: ' .. vim.v.errmsg, 0) end",
+      })
+    end
+    return nil
+  end
+
+  ---Poll `probe` until it gives no reason, at most `timeout` ms; the last reason when it never did.
+  ---@param timeout integer
+  ---@param probe fun(): string|nil
+  ---@return string|nil
+  local function until_ok(timeout, probe)
+    local t = assert(term)
+    local deadline = vim.uv.hrtime() + timeout * 1e6
+    while true do
+      local why = probe()
+      if not why then
+        return nil
+      end
+      if ctx.cancelled() then
+        return "aborted"
+      end
+      if vim.uv.hrtime() >= deadline then
+        return ("%s after %d ms%s"):format(why, timeout, M.screen_text(t:screen()))
+      end
+      vim.wait(20)
+    end
+  end
+
+  ---@param step Testing.Sheet.Step
+  ---@return { reason?: string, raised?: string, screen?: string[], shot?: string, skip?: string, measure?: Testing.Sheet.Measure }
+  function D.run(step)
+    local t = term
+    if not t then
+      return { raised = "the terminal of this size is not open" }
+    end
+    local own = step.keys or step.see or step.cell or step.screen
+    if not own then
+      return inner.run(step)
+    end
+    local ok, why = pcall(function()
+      if step.keys then
+        return keys(step)
+      elseif step.see then
+        return until_ok(step.timeout or sheet.DEFAULT_WAIT_MS, function()
+          return not t:shows(step.see)
+              and ("the terminal does not show %s"):format(text_of(step.see))
+            or nil
+        end)
+      elseif step.cell then
+        return until_ok(step.timeout or sheet.DEFAULT_WAIT_MS, function()
+          local got, err = t:cell(step.row, step.col)
+          if got and got:sub(1, #step.cell) == step.cell then
+            return nil
+          end
+          return ("row %d, cell %d: %s"):format(
+            step.row,
+            step.col,
+            err or ("shows %s, not %s"):format(text_of(got), text_of(step.cell))
+          )
+        end)
+      end
+      local name = ("%s.%dx%d"):format(step.screen, size.cols, size.rows)
+      local res = require("testing.screen").compare(name, {
+        size = { rows = size.rows, cols = size.cols },
+        lines = t:screen(),
+      }, {
+        root = ctx.root,
+        file = s.path,
+        masks = step.masks,
+        cursor = false,
+        update = opts.update,
+        ci = opts.ci,
+      })
+      ctx.snapshots[#ctx.snapshots + 1] = res.message
+      return not res.ok and res.message or nil
+    end)
+    local out = {}
+    if not ok then
+      out.raised = tostring(why)
+    elseif why then
+      out.reason = why
+    end
+    if opts.capture_screen and not out.raised then
+      out.screen = t:screen()
+    end
+    return out
+  end
+
+  function D.blocked()
+    return inner.blocked and inner.blocked() or nil
+  end
+
+  function D.close_size()
+    release()
+  end
+
+  function D.close()
+    close_term()
+    inner.close()
+  end
+
+  return D
+end
+
+return M
