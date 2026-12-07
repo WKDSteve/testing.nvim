@@ -872,6 +872,9 @@ return {
 * `window` is a part of the title of the app's window, for a desktop sheet, and `window_ms` how long the sheet waits for
   that window to appear (default 30 s; a program that shows its first window late, such as a message box after a start
   that gave up); `ended_early` see [Desktop sheets](#desktop-sheets-enginedesktop).
+* `control` is the folder where the app's hub writes `hub.json` and `control.secret` (the control interface of the
+  appkit family), usually `"${temp}"` with the app's `<APP>_CONFIG_DIR = "${temp}"` in `env`: the `control` steps of a
+  desktop or webview sheet read it ([The control interface](#the-control-interface-of-an-app-control)).
 
 A repository without a Lua spec needs no suite for its sheets:
 
@@ -995,6 +998,7 @@ return {
 | `set = name`, `value = n` | sets a slider | it has no settable range |
 | `fill = name`, `value = "text"` | puts the whole text into a field (UI Automation `ValuePattern.SetValue`, as a screen reader's edit does: no keys, no focus) | no element of that name takes text, or two do, or it is read only |
 | `shot = name` | a picture of the window, `TESTS/sheets/out/<id>.<name>.<w>x<h>.png` | never |
+| `control = "/route"`, `at = "a.1.b"`, `min`, `max` (`timeout` ms, default 2000) | reads a number through the app's control interface until it holds ([below](#the-control-interface-of-an-app-control)) | it does not hold in time; a skip without an interface |
 | `procs = "clean"` | asks app-proc-watch about the app's process tree up to here: no shell (cmd, powershell, ...) as a descendant, no console window; a later `procs` judges from this step on | it found one: the line names the program, its PID and command line, or the window |
 | `close = part of a title` (`timeout` ms, default 2000) | asks the one window of another program with that part in its title to close, as its close button does, and waits until it is gone | no such window in time, two of them, or it is still open 5 s later (it asks something) |
 
@@ -1043,6 +1047,31 @@ return {
 * A window on the runner is a question of its own: `testing sheets run --all --engine browser` leaves desktop sheets out of a
   CI job (a sheet that does not load stays in, it is red in every job).
 
+### The control interface of an app (`control`)
+
+What a window does not show (dropouts, levels, counters, an app in the tray) the app may say through its control
+interface: the hub of an appkit app writes `hub.json` (its port) and `control.secret` into its config folder, and a
+local program pairs with the secret. A `control` step reads a route there and checks a number in the answer:
+
+```lua
+{ control = "/api/pult/state", at = "dropouts_per_hour", max = 0, timeout = 10000, note = "no dropouts" },
+{ control = "/api/pult/state", at = "inputs.1.peak_db", min = -60, max = 0 },
+```
+
+* The sheet stays data: it names the route and the place, `at` (keys and list positions from 1, joined by `.`). Where
+  the folder is, is the app's entry in `sheets.apps` (`control = "${temp}"`); the secret stays in that folder and
+  reaches no sheet, no driver and no report.
+* The step pairs as a local program does (`POST /api/control/pair` with `Authorization: Bearer <secret>`, then
+  `POST /auth/exchange` with the code and an `Origin` of the hub) and reads the route with the token, again and again
+  (every 100 ms) until the number holds or `timeout` is over (default 2000 ms). `min` and `max` are bounds that hold on
+  the bound itself; without them the value only has to be a number. A refused session pairs again.
+* Red, with the last reading: the number is out of its bounds (`dropouts_per_hour is 2.5, above 0 (in 10000 ms)`), it
+  is no number, the place is not there, the route gives another status than 200, or the hub never wrote its files.
+* A reported skip: the sheet names no app, or the app's entry has no `control` (pult's demo window has no control
+  interface). The other steps still run; the sheet is a skip, as a `requires` one.
+* The step runs in testing.nvim, not in the driver, and only against 127.0.0.1. A browser sheet has no `control` step
+  yet: its plan runs in the browser runner in one go.
+
 ## Webview sheets (`engine = "webview"`)
 
 A sheet with `engine = "webview"` works in the page inside the WebView2 of an app (Tauri on Windows and Linux), with
@@ -1084,6 +1113,8 @@ return {
   starts the app, so the watch is on the driver process from its start on: the runner, the driver (msedgedriver, and
   tauri-driver off Windows) and the app with its WebView2 are all its descendants (a console program's `conhost` is no
   finding).
+* `control` reads a number through the app's control interface, as in a desktop sheet
+  ([below](#the-control-interface-of-an-app-control)).
 * `wait` and `expect` are JavaScript expressions, run as the body of a function (no `eval`, which the app's
   Content-Security-Policy may refuse); a promise is awaited. A selector that matches nothing is waited for 5 s.
 * `press` takes Playwright's key names (`Enter`, `Tab`, `Escape`, `ArrowDown`, `Control+k`, one character).
