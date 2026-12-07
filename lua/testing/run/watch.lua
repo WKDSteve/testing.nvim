@@ -4,7 +4,8 @@
 ---@description
 --- Two parts. The LOOP (`M.new`) is plain Lua over seams: a clock, a file-system source, a scanner, a
 --- runner and a selection function. Specs drive it with fake events and a fake clock, no editor needed.
---- The GLUE (`M.run_cli`) builds the real seams from a project plan and runs the loop in this editor.
+--- The GLUE (`M.run_cli`) builds the real seams from a project plan and runs the loop in this editor. It keeps
+--- the discovery between cycles (`M.discovery_memo`, told of every cycle's changes through `on_change`).
 ---
 --- HOW A CHANGE BECOMES A RUN
 ---   1. The source (`fs_event` handles, or polling) only says "something changed": `W:event()` sets a flag
@@ -102,6 +103,7 @@ M.EXIT_NO_RUN = 3
 ---@field wait? fun(ms: number, cond: fun(): boolean): boolean|nil, integer|nil `vim.wait` (default).
 ---@field kill_children? fun() Kills what is still running (default `testing.child.kill_all`).
 ---@field dirs? string[] Only for the status line.
+---@field on_change? fun(rels: string[], layout: boolean) Called by every cycle that saw a change, before its plan: the changed paths (project-relative) and whether one of them was added or removed.
 
 ---@class Testing.Watch.RunCtx
 ---@field first boolean The initial run.
@@ -389,8 +391,18 @@ function Watch:cycle()
   self.first_event = nil
   local gen_at_start = self.gen
   local new = o.scan()
-  local changed = M.diff(self.snapshot, new)
+  local old = self.snapshot
+  local changed = M.diff(old, new)
   self.snapshot = new
+  if o.on_change and #changed > 0 then
+    -- before the ignore filter: a file a spec keeps writing still adds or removes a path for the discovery
+    local rels, layout = {}, false
+    for i, p in ipairs(changed) do
+      rels[i] = M.rel_of(o.root, p)
+      layout = layout or old[p] == nil or new[p] == nil
+    end
+    pcall(o.on_change, rels, layout)
+  end
   if next(self.ignored) ~= nil then
     changed = vim.tbl_filter(function(p)
       return not self.ignored[p]
@@ -901,6 +913,153 @@ end
 ---Number of `run_cli` calls (the autocmd group of each is its own: a nested run cannot clear the one around it).
 local leave_count = 0
 
+---Files whose change makes the whole discovery stale even without an added or removed path: the configuration
+---(dialect overrides, spec patterns), a project harness (which spec runs on it), the order list of `TESTS/run.lua`.
+M.DISCOVERY_FILES = { [".testing.lua"] = true, ["harness.lua"] = true, ["run.lua"] = true }
+
+---@class Testing.Watch.DiscoveryMemo
+---@field discover fun(root: string, opts: table): table `testing.discover.discover`, from memory while nothing made it stale.
+---@field order fun(result: table): table[], string[] `testing.discover.order`.
+---@field note fun(self: Testing.Watch.DiscoveryMemo, rels: string[], layout: boolean) A cycle's changes.
+---@field stats { full: integer, refreshed: integer, reused: integer } Whole discoveries, specs looked at again alone, answers from memory.
+
+---The discovery of a watched project, kept between cycles. The whole discovery (every spec file read and sniffed) runs
+---again only when a path was added or removed, a file of `DISCOVERY_FILES` changed, or a changed file is named like a
+---spec without being one the discovery knows. A known spec that changed is discovered again on its own; if its
+---dialect, its source or its harness changed, the whole discovery runs (other entries and findings may depend on it).
+---@param real? table `testing.discover` (seam for specs)
+---@return Testing.Watch.DiscoveryMemo
+function M.discovery_memo(real)
+  real = real or require("testing.discover")
+  local memo = { stats = { full = 0, refreshed = 0, reused = 0 } }
+  local cached, cached_key, full, stale = nil, nil, true, {}
+
+  ---@param rels string[]
+  ---@param layout boolean
+  function memo:note(rels, layout)
+    if layout then
+      full = true
+    end
+    for _, rel in ipairs(rels) do
+      if M.DISCOVERY_FILES[vim.fs.basename(rel)] then
+        full = true
+      elseif cached and cached.by_rel[rel] then
+        stale[rel] = true
+      elseif cached and cached.is_spec(rel) then
+        full = true
+      end
+    end
+  end
+
+  ---Discover one known spec again, alone. nil when the answer cannot stand in for the whole discovery.
+  ---@param root string
+  ---@param opts table
+  ---@param old table The entry the memory has.
+  ---@return table|nil entry
+  ---@return table[] findings Of this file.
+  local function one(root, opts, old)
+    if old.origin ~= "root" or old.missing then
+      return nil, {}
+    end
+    local dir = vim.fs.dirname(old.rel)
+    local o = vim.tbl_extend("force", opts, {
+      roots = { dir },
+      spec_pattern = { "^" .. vim.pesc(old.rel) .. "$" },
+      legacy = {},
+      include_legacy = false,
+      scan_lua_dir = false,
+      case_insensitive = cached.case_insensitive,
+    })
+    local res = real.discover(root, o)
+    local entry = res.files[1]
+    if #res.files ~= 1 or entry.rel ~= old.rel then
+      return nil, {}
+    end
+    if
+      entry.dialect ~= old.dialect
+      or entry.source ~= old.source
+      or entry.harness ~= old.harness
+      or entry.sniffed ~= old.sniffed
+    then
+      return nil, {}
+    end
+    local own = {}
+    for _, f in ipairs(res.findings) do
+      if f.path == old.rel then
+        own[#own + 1] = f
+      end
+    end
+    return entry, own
+  end
+
+  function memo.discover(root, opts)
+    local key = root .. "\0" .. vim.inspect(opts or {})
+    if cached and cached_key == key and not full then
+      for rel in pairs(stale) do
+        local entry, own = one(root, opts or {}, cached.by_rel[rel])
+        if not entry then
+          full = true
+          break
+        end
+        local res = cached.result
+        for i, f in ipairs(res.files) do
+          if f.rel == rel then
+            res.files[i] = entry
+          end
+        end
+        local kept = {}
+        for _, f in ipairs(res.findings) do
+          if f.path ~= rel then
+            kept[#kept + 1] = f
+          end
+        end
+        vim.list_extend(kept, own)
+        res.findings = kept
+        cached.by_rel[rel] = entry
+        memo.stats.refreshed = memo.stats.refreshed + 1
+      end
+    end
+    if not cached or cached_key ~= key or full then
+      local res = real.discover(root, opts)
+      local patterns = (opts or {}).spec_pattern
+      if type(patterns) ~= "table" or #patterns == 0 then
+        patterns = real.DEFAULT_SPEC_PATTERN or { "_spec%.lua$" }
+      end
+      local by_rel = {}
+      for _, f in ipairs(res.files) do
+        by_rel[f.rel] = f
+      end
+      cached = {
+        result = res,
+        by_rel = by_rel,
+        case_insensitive = real.is_case_insensitive and real.is_case_insensitive(res.root) or nil,
+        is_spec = function(rel)
+          for _, p in ipairs(patterns) do
+            local ok, found = pcall(string.find, rel, p)
+            if ok and found then
+              return true
+            end
+          end
+          return false
+        end,
+      }
+      cached_key = key
+      memo.stats.full = memo.stats.full + 1
+    else
+      memo.stats.reused = memo.stats.reused + 1
+    end
+    full, stale = false, {}
+    -- a copy: the caller may sort or annotate what it gets, the memory stays as discovered
+    return vim.deepcopy(cached.result)
+  end
+
+  function memo.order(result)
+    return real.order(result)
+  end
+
+  return memo --[[@as Testing.Watch.DiscoveryMemo]]
+end
+
 ---The specs `testing.affected` says a set of changed files can reach.
 ---@param root string
 ---@param cfg Testing.ProjectConfig
@@ -967,6 +1126,13 @@ function M.run_cli(plan, sv, seams)
   end
 
   local baseline = M.loaded_set()
+  -- the discovery stays in memory between cycles (`M.discovery_memo`); every run of this watcher asks it
+  local memo = M.discovery_memo(sv.discover)
+  local cycle_sv = {}
+  for k, v in pairs(sv) do
+    cycle_sv[k] = v
+  end
+  cycle_sv.discover = memo
   local function is_spec(rel)
     for _, p in ipairs(cfg.spec_pattern) do
       if rel:find(p) then
@@ -1008,8 +1174,18 @@ function M.run_cli(plan, sv, seams)
         end
       or nil,
     is_spec = is_spec,
+    on_change = function(rels, layout)
+      memo:note(rels, layout)
+      for _, rel in ipairs(rels) do
+        if rel == ".testing.lua" then
+          sv.out(
+            "watch: .testing.lua changed: the configuration is read once, when the watcher starts; restart it to use the change"
+          )
+        end
+      end
+    end,
     select = function(changed)
-      return M.select_affected(root, cfg, changed, { no_cache = args.no_cache })
+      return M.select_affected(root, cfg, changed, { no_cache = args.no_cache, discover = memo })
     end,
     run = function(files, ctx)
       if not ctx.first then
@@ -1027,7 +1203,7 @@ function M.run_cli(plan, sv, seams)
       end
       local cycle_plan = vim.tbl_extend("force", plan, { args = cycle_args })
       sv.out(("--- run %d ---"):format(ctx.n))
-      local code = project.execute(cycle_plan, sv)
+      local code = project.execute(cycle_plan, cycle_sv)
       -- Ctrl-C during the run killed its children: whatever the driver made of that is no verdict
       return {
         exit_code = code,

@@ -81,7 +81,7 @@ Re-measured 2026-11-02 (`testing budget .`, same machine, 13 s): all nine cases 
 | --- | --- | --- | --- |
 | lib.nvim, in-process | < 3 s | 137.6 s (87 files; CPU shared with other runs) | **missed** |
 | lib.nvim, `--isolated file --jobs 8` | < 15 s | 39.7 s (same machine state) | **missed** |
-| incremental (`--changed`, `--cached`) after one spec file changed | < 1 s median | lib.nvim, one spec edited: 1.14 - 1.52 s median (1 of 87 selected). The fixed parts (editor, discovery, git, key) are about 0.9 s here: see "Incremental run". `--watch` (2026-12-07, busy machine): 3.6 s median from the write to the result, see "Incremental run in a long-lived process" | **missed** (by 0.15 - 0.5 s) |
+| incremental (`--changed`, `--cached`) after one spec file changed | < 1 s median | lib.nvim, one spec edited: 1.14 - 1.52 s median (1 of 87 selected). The fixed parts (editor, discovery, git, key) are about 0.9 s here: see "Incremental run". `--watch` (2026-12-07, busy machine): 3.6 s median from the write to the result, 2.0 s since the watcher keeps its discovery (under load, see "The watcher keeps its discovery") | **missed** (by 0.15 - 0.5 s) |
 | incremental after one module change | < 1 s median | `--changed` after a change of `core/result.lua`: 86 of 118 files (what depends on it), 193 s; lib.nvim, a leaf module: 62 of 87 files, 67 - 83 s | the selection is a safe superset; the budget is not reachable (see "Incremental run") |
 | conformance suite per plugin | median <= 3 s over the fleet (was < 2 s each) | `testing conformance`, wall clock with the editor start, warm file cache, 2026-10-31 on a shared Windows machine (CPU 30 - 40 % from other runs), after K1 kept going past a module that ends the editor and took 200 modules per editor (fc61256): 42 plugins, median 2.4 s; 13 under 2 s, 18 at 2 - 3 s, 11 above (docmap 5.5 s, sandbox 6.6 s); lib.nvim (405 modules) 4.0 - 4.8 s. Even plugins with 17 - 35 modules take 1.5 - 1.7 s: the floor is the fresh child editors a run starts (K1, probe and setup, health, load time; 150 - 250 ms each on Windows), not the checks. The budget became a fleet median because a per-plugin 2 s needs fewer child sessions (merging them) | met (median) |
 | one Tier-1 feature test in the warm pool | 50 - 200 ms | 106 ms per trivial file at `--jobs 1`, 249 ms at `--jobs 4` (finding 3) | met at `--jobs 1`, **missed at `--jobs 4`** |
@@ -268,13 +268,39 @@ What this says:
 
 - **On a busy machine nothing is near 1 s**, and the watcher saves less than its editor start: a re-run in the watcher
   is a whole `testing run` (configuration, discovery of 289 files, the run, the report), only without the process.
-  Discovery alone is about 0.9 s per cycle on lib.nvim; it is computed again although the snapshot diff of the cycle
-  already knows whether a file was added or removed. That is the next lever, not built here.
+  Discovery alone is about 0.9 s per cycle on lib.nvim; it was computed again although the snapshot diff of the cycle
+  already knows whether a file was added or removed. Since then the watcher keeps it (next section).
 - **The export after a run** (`TESTING_EXPORT_DIR`, `testing.export.auto`) is armed on this machine and writes the
   export of the whole fleet (54 repositories) after **every** command-line run, a `--file` run of one spec included:
   that took 27 - 55 s here, so a one-process incremental run costs ten times its own work. The watcher does not pay it.
 - The numbers of a quiet machine (1.14 - 1.52 s above) are the ones to compare a change with; measure again with the
   same protocol when the machine is quiet.
+
+### The watcher keeps its discovery (measured 2026-12-07)
+
+The watcher now keeps the discovery between its cycles (`testing.run.watch.discovery_memo`): a cycle discovers every
+spec again only when a path was added or removed, `.testing.lua`, a `harness.lua` or `TESTS/run.lua` changed, or a
+changed file is named like a spec the discovery does not know. An edited spec is looked at again alone (if its dialect
+or its harness changed, everything is discovered again); a changed module costs no discovery at all. The configuration
+was already read once, when the watcher starts (a changed `.testing.lua` is reported: restart the watcher).
+
+Where the discovery went on lib.nvim (289 spec files, warm file cache, CPU 100 % from other sessions): 0.88 s per
+discovery, of which 0.48 s is reading the dialect of every file (sniffing), 0.04 s finding project harnesses, the rest
+walking and reading the files.
+
+Same protocol as above (`scripts/bench-watch.lua`, copy of lib.nvim, `TESTS/cache_spec.lua`, 7 changes, first run
+limited to that file, `TESTING_PRIORITY=normal`, Windows 11), **under load**: CPU 80 - 100 % from other sessions'
+suites, so both sides were measured directly one after the other, twice, alternating (before, after, before, after):
+
+| Measured (median of 7) | Before (`testing.nvim@7f02e13` code) | After |
+| --- | --- | --- |
+| `--watch`: write to result | 3.45 s, 3.53 s | 1.95 s, 2.00 s |
+| of which: run | 2.97 s, 2.94 s | 1.33 s, 1.42 s |
+| of which: quiet, scan and plan | 0.35 s, 0.33 s | 0.34 s, 0.33 s |
+
+The run of one spec in the watcher lost its discovery (about 1.5 s under this load): the median from the write to the
+result dropped by 43 %. Still not under 1 s on a busy machine; what is left is the run itself (the spec, the report,
+the history) and the debounce. The quiet-machine number is still to be measured with the same protocol.
 
 ## Why `--jobs` can change nothing
 
