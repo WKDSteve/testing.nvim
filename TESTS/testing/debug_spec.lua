@@ -89,6 +89,17 @@ return function(H)
   local launched, lerr = run_debug.launch(nil)
   eq(launched, false, "without osv nothing starts")
   has(lerr, "--rtp", "and the error says how to pass it")
+  run_debug.load = function()
+    return true,
+      {
+        launch = function()
+          error("Vim:Failed to start server: invalid argument", 0)
+        end,
+      }
+  end
+  launched, lerr = run_debug.launch(nil)
+  eq(launched, false, "a server that cannot listen: nothing starts")
+  has(lerr, "XDG_RUNTIME_DIR", "and the error names the likely cause")
 
   local seen_opts
   run_debug.load = function()

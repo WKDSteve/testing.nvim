@@ -100,7 +100,13 @@ function M.launch(port)
   _G.print = real_print
   M.server = ok and osv or nil
   if not ok then
-    return false, "the debug server did not start: " .. tostring(server)
+    local why = tostring(server)
+    if why:find("Failed to start server", 1, true) then
+      -- osv's helper editor listens on a socket below the runtime directory, which a Unix socket path limits
+      why = why
+        .. " (a socket path that is too long? osv's helper listens below $XDG_RUNTIME_DIR or $TMPDIR: try a shorter one)"
+    end
+    return false, "the debug server did not start: " .. why
   end
   if not announced and type(server) == "table" and type(server.port) == "number" then
     M.write(M.LINE:format(server.port) .. "\n")

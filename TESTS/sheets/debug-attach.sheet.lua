@@ -68,6 +68,11 @@ return {
         end
         -- the project of the sheet is a fresh folder of its sandbox: trusted for the runner that :Testing starts
         vim.env.TESTING_TRUST_ROOTS = vim.g.testing_files
+        -- osv starts a helper editor on a socket below the runtime directory: the sandbox's nested one is longer than
+        -- a Unix socket path may be (108 bytes), so the debugged run gets a short one
+        if vim.fn.has("win32") == 0 then
+          vim.env.TMPDIR, vim.env.XDG_RUNTIME_DIR = "/tmp", "/tmp"
+        end
         vim.cmd.edit(vim.fn.fnameescape(vim.fs.normalize(vim.g.testing_files .. "/TESTS/x_spec.lua")))
         vim.api.nvim_win_set_cursor(0, { 3, 0 })
         require("dap").set_breakpoint()
