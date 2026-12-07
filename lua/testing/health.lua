@@ -43,6 +43,7 @@ local REQUIRED_LIB = {
   { "lib.nvim.fs.find_upward_dir", "finding the project root" },
   { "lib.nvim.fs.mkdirp", "creating the state directories" },
   { "lib.nvim.fs.create_exclusive", "the lock of the queue of heavy runs" },
+  { "lib.nvim.fs.with_lock", "taking turns on the kept results of the sheets" },
   { "lib.nvim.fs.normkey", "comparing paths" },
   { "lib.nvim.fs.watch", "the watch loop" },
   { "lib.nvim.fs.fast", "the watch loop on Linux through the file helper" },
