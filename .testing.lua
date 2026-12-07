@@ -118,13 +118,14 @@ return {
   -- `scripts/test.sh ci` (docs/CI.md): the pipeline of this repository, run locally. `full` checks what the CI
   -- workflow checks (stylua, luacheck with the workflow's paths, the specs, the conformance gate); `fast` is the
   -- quick check before a push. `strict` adds the LuaLS diagnostics (`luals`, held at zero, measured with the library
-  -- the editor gives LuaLS: docs/CI.md): about a minute more, so not in `full`, which the pre-push hook and the
-  -- proofs run.
+  -- the editor gives LuaLS: docs/CI.md): about a minute more locally. `full` carries it as `luals-ci`, which runs only
+  -- on the hosted ubuntu leg (the pinned lua-language-server of `workflow.luals`) and skips elsewhere (77), so the
+  -- pre-push hook and the local proofs stay as fast as before.
   ci = {
     profiles = {
       -- workflow-in-sync: .github/workflows/ci.yml is the one `workflow` below gives (testing init --workflow=public)
       fast = { "stylua", "luacheck", "workflow-in-sync" },
-      full = { "fast", "suite", "conformance", "contract" },
+      full = { "fast", "suite", "conformance", "contract", "luals-ci" },
       strict = { "full", "luals" },
     },
     -- The GitHub workflow, generated: `testing init --workflow=public --force` writes it (docs/WORKFLOW-CI.md). The
@@ -138,6 +139,8 @@ return {
       -- Chromium for the browser sheets (an unpacked extension needs the full Chromium, which this Windows machine
       -- cannot start): the real browser cases run on the hosted full leg instead of being a reported skip
       playwright = { version = "1.64.1", used_by = "the browser sheets" },
+      -- lua-language-server on the hosted ubuntu leg, the release pinned by its sha256 in this repository
+      luals = { version = "3.18.2", used_by = "the step luals-ci (scripts/luals-ci.sh)" },
       checkouts = {
         {
           repo = "WKDSteve/lib.nvim",
@@ -165,6 +168,9 @@ return {
       -- testing-export/1 from outside (schema, golden files, refused documents, TypeScript types); installs the dev
       -- dependencies of contract/ on first use.
       contract = { run = { "scripts/contract.sh" }, needs = { "node", "npm" } },
+      -- `testing lint luals --all` held at zero on the hosted ubuntu leg (scripts/luals-ci.sh); elsewhere it skips
+      -- (77): locally the same check is `scripts/test.sh ci --profile=strict`
+      ["luals-ci"] = { run = { "bash", "scripts/luals-ci.sh" }, skip_exit = 77, timeout = "10m" },
     },
   },
   -- What the specs of this repository start ON PURPOSE (their subject is the process driver): real child

@@ -494,10 +494,10 @@ The LuaLS diagnostics (`lua-language-server --check`) are held at zero, measured
 measures: the preset `luals` hands LuaLS the library an editor injects (the Neovim runtime, the
 `${3rd}` meta libraries, lib.nvim) in a configuration it builds for the run, so `.luarc.json` itself
 sets no `workspace.library` ([docs/CI.md](docs/CI.md#the-luals-preset-the-library-the-editor-gives-luals)).
-A run takes about a minute, so it is a profile of its own and no part of `full` or the pre-push
+A run takes about a minute, so locally it is a profile of its own and no part of the pre-push
 hook: `scripts/test.sh ci --profile=strict` (the whole pipeline plus `luals`), or
-`testing lint luals --all` alone. The CI workflow does not run it (the runner has no
-`lua-language-server`).
+`testing lint luals --all` alone. The CI workflow runs it on the hosted ubuntu leg (the step
+`luals-ci` of `full`, with a pinned `lua-language-server`); elsewhere that step skips.
 
 ## License
 

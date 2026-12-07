@@ -145,6 +145,17 @@ jobs:
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install --with-deps chromium
           echo "TESTING_PLAYWRIGHT_DIR=$RUNNER_TEMP/pw" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+      # the step luals-ci (scripts/luals-ci.sh): lua-language-server 3.18.2, the release tarball of LuaLS checked
+      # against its pinned sha256 (testing.ci.workflow.SHA256.luals), on the leg with the whole profile.
+      - if: matrix.hosted && matrix.steps == ''
+        shell: bash
+        run: |
+          tarball="$RUNNER_TEMP/luals.tar.gz"
+          curl -fsSL -o "$tarball" "https://github.com/LuaLS/lua-language-server/releases/download/3.18.2/lua-language-server-3.18.2-linux-x64.tar.gz"
+          echo "ca71415dd19f19e30aaa35a4915aefca9fdb5fec31b98331cc3d77f778d539c5  $tarball" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/luals"
+          tar -xzf "$tarball" -C "$RUNNER_TEMP/luals"
+          echo "$RUNNER_TEMP/luals/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: matrix.hosted && matrix.steps == ''
         with:

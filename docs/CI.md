@@ -168,7 +168,10 @@ names the library (`library: $VIMRUNTIME/lua, ${3rd} luv busted luassert, lib.nv
 A `luals` step takes about a minute on a repository of this size (the runtime is indexed every time), so it does not
 belong in a profile that runs before every push. testing.nvim keeps it in a profile of its own,
 `strict = { "full", "luals" }`, next to `full` (the pre-push hook and the proofs) and `fast`:
-`testing ci --profile=strict` is the whole pipeline with the LuaLS diagnostics held at zero.
+`testing ci --profile=strict` is the whole pipeline with the LuaLS diagnostics held at zero. The hosted CI holds them
+there too: `full` carries the step `luals-ci` (`scripts/luals-ci.sh`, `testing lint luals --all`), which runs on the
+hosted ubuntu leg with the lua-language-server that `ci.workflow.luals` pins by its sha256 and skips everywhere else
+(exit 77), so the pre-push hook and the local proofs do not pay the minute.
 
 **Another repository to zero** (the fleet): no `workspace.library` in its `.luarc.json` (only `runtime.version`,
 `workspace.checkThirdParty`, `workspace.ignoreDir` and its own diagnostics settings), every plugin it requires as a
