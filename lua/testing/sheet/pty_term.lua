@@ -314,6 +314,18 @@ end
 ---@field clear_env? boolean The program gets `env` and nothing else of this process's environment.
 ---@field cwd? string
 
+---Why `jobstart` gave no job. -1: the program is not there or not executable, 0: the arguments are wrong. Neither
+---says this system has no pseudo-terminal: a skip would hide a wrong path to the program.
+---@param job any What `jobstart` returned.
+---@param program any `argv[1]`.
+---@return string
+function M.start_error(job, program)
+  if job == -1 then
+    return ("the program is not executable: %s"):format(tostring(program))
+  end
+  return ("jobstart(pty) gave %s for %s"):format(tostring(job), tostring(program))
+end
+
 ---Start `argv` in a pseudo-terminal of `cols` x `rows`.
 ---@param opts Testing.Sheet.PtyTerm.Opts
 ---@return Testing.Sheet.PtyTerm|nil term
@@ -372,11 +384,7 @@ function M.open(opts)
     if err then
       return nil, err
     end
-    return nil,
-      ("no pseudo-terminal: jobstart(pty) gave %s for %s"):format(
-        tostring(job),
-        tostring(opts.argv[1])
-      )
+    return nil, M.start_error(job, opts.argv[1])
   end
   t.job = job
   local okp, pid = pcall(vim.fn.jobpid, job)

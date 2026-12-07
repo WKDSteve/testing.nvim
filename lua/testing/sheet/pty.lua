@@ -164,7 +164,7 @@ function M.driver(s, opts, ctx)
     end
   end
 
-  ---Close the terminal and the child of this size, and remove the child's own server directory.
+  ---Close the terminal and the child of this size (a server socket of the child goes with its sandbox).
   local function release()
     close_term()
     inner.close_size()

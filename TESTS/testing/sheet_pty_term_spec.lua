@@ -124,6 +124,14 @@ return function(H)
   )
   big:close()
   eq({ vim.o.columns, vim.o.lines }, { cols, lines }, "the grid of this editor is back as it was")
+  -- a program that is not there is a failure with its name, never "no pseudo-terminal" (which a sheet takes as a skip)
+  for _, job in ipairs({ -1, 0 }) do
+    local said = term.start_error(job, "no-such-program-xyz")
+    ok(
+      not said:match("^no pseudo%-terminal") and said:find("no-such-program-xyz", 1, true) ~= nil,
+      ("jobstart %d: the program named, no skip: %s"):format(job, said)
+    )
+  end
   -- the standard handles are this process's again after open: stdout as a pipe still writes, in a process whose
   -- stdout is a pipe (as under a suite or CI), and a terminal that ended leaves no process behind
   do
