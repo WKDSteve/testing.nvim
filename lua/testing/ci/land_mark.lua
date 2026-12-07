@@ -19,8 +19,9 @@ local M = {}
 ---How long a mark stays valid: a push with its hook, not the wait for the hosted CI.
 M.TTL_S = 600
 
----The file in the git directory (of the worktree: each worktree has its own).
-M.FILE = "testing-land-push.json"
+---The files in the git directory (of the worktree: each worktree has its own), one per push and named by its nonce:
+---two lands in one checkout never clear each other's mark.
+M.PREFIX = "testing-land-push-"
 
 ---The git directory of a checkout (absolute), nil when there is none.
 ---@param root string
@@ -38,11 +39,16 @@ function M.git_dir(root)
   return dir ~= "" and dir or nil
 end
 
+---The file of the mark a nonce names; nil for anything but 32 hex digits (no path comes in from the variable).
 ---@param root string
+---@param nonce string
 ---@return string|nil
-function M.path(root)
+function M.path(root, nonce)
+  if type(nonce) ~= "string" or not nonce:match("^%x+$") or #nonce ~= 32 then
+    return nil
+  end
   local dir = M.git_dir(root)
-  return dir and (dir .. "/" .. M.FILE) or nil
+  return dir and (dir .. "/" .. M.PREFIX .. nonce .. ".json") or nil
 end
 
 ---Write the mark of one push of land; the nonce its push carries in `TESTING_LAND_PUSH`.
@@ -52,10 +58,6 @@ end
 ---@return string|nil nonce
 ---@return string|nil err
 function M.write(root, mark, now)
-  local path = M.path(root)
-  if not path then
-    return nil, "no git directory in " .. root
-  end
   local bytes = vim.uv.random(16)
   if type(bytes) ~= "string" then
     return nil, "no random bytes"
@@ -63,6 +65,10 @@ function M.write(root, mark, now)
   local nonce = bytes:gsub(".", function(c)
     return ("%02x"):format(c:byte())
   end)
+  local path = M.path(root, nonce)
+  if not path then
+    return nil, "no git directory in " .. root
+  end
   local doc = {
     nonce = nonce,
     ref = mark.ref,
@@ -86,10 +92,11 @@ function M.write(root, mark, now)
   return nonce
 end
 
----Remove the mark (after the push, whatever it gave).
+---Remove the mark of a nonce (after its push, whatever the push gave).
 ---@param root string
-function M.clear(root)
-  local path = M.path(root)
+---@param nonce string
+function M.clear(root, nonce)
+  local path = M.path(root, nonce)
   if path then
     os.remove(path)
   end
@@ -101,10 +108,7 @@ end
 ---@param now? integer
 ---@return table|nil
 function M.read(root, value, now)
-  if type(value) ~= "string" or #value < 32 then
-    return nil
-  end
-  local path = M.path(root)
+  local path = M.path(root, value --[[@as string]])
   local f = path and io.open(path, "rb")
   if not f then
     return nil

@@ -91,8 +91,8 @@ M.deps = {
     write = function(root, mark)
       return require("testing.ci.land_mark").write(root, mark)
     end,
-    clear = function(root)
-      require("testing.ci.land_mark").clear(root)
+    clear = function(root, nonce)
+      require("testing.ci.land_mark").clear(root, nonce)
     end,
   },
   ---@param dir string
@@ -357,7 +357,7 @@ function M.run(args, say, state_dir)
       return d.git(root, { "push", ... })
     end
     local c, o, e = d.git(root, { "push", ... }, { [hook.LAND_PUSH_ENV] = nonce })
-    d.mark.clear(root)
+    d.mark.clear(root, nonce)
     return c, o, e
   end
   local code, out = git("rev-parse", "--verify", "--quiet", args.rev .. "^{commit}")

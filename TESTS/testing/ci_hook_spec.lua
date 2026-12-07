@@ -308,7 +308,7 @@ return function(H)
       1,
       "land: the mark of the check branch does not cover a push of main (" .. res.out .. ")"
     )
-    lm.clear(root)
+    lm.clear(root, env.TESTING_LAND_PUSH)
     env.TESTING_LAND_PUSH = nil
 
     -- a red profile blocks the push
@@ -621,8 +621,18 @@ return function(H)
         "mark: not a push of two refs"
       )
       eq(lm.covers(m, ""), false, "mark: not an empty push")
-      lm.clear(repo)
+      -- two lands in one checkout: each mark has its own file, clearing one leaves the other
+      local other = lm.write(repo, { ref = "refs/heads/ci/x", sha = sha }, 1000)
+      ok(other ~= nonce, "mark: each push its own nonce")
+      lm.clear(repo, nonce)
       eq(lm.read(repo, nonce, 1000), nil, "mark: gone after clear")
+      eq(
+        lm.read(repo, other, 1000) and lm.read(repo, other, 1000).ref,
+        "refs/heads/ci/x",
+        "mark: the other one stays"
+      )
+      eq(lm.path(repo, "../../x" .. ("0"):rep(24)), nil, "mark: no path from the variable")
+      lm.clear(repo, other)
       vim.fn.delete(repo, "rf")
     end
 

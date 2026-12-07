@@ -39,8 +39,9 @@ return function(H)
         w.marks[#w.marks + 1] = mark
         return "N" .. #w.marks
       end,
-      clear = function()
+      clear = function(_, nonce)
         w.cleared = w.cleared + 1
+        ok(nonce == "N" .. w.cleared, "land: each push clears its own mark: " .. tostring(nonce))
       end,
     }
     land.deps.git = function(_, args, env)

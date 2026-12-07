@@ -928,7 +928,7 @@ deletes it. The hook computes no verdict of its own:
    `1`) with the `testing ci land` line to run instead: such a push would put unchecked commits on `main`, and every
    later `land` of the repository stays red until they are fixed. `testing ci land` says that its own pushes are
    one, with a proof: before each push it writes a mark into the git directory of the checkout
-   (`testing-land-push.json`: a random nonce, the ref, the commit, whether it is `main` after green, valid for 10
+   (`testing-land-push-<nonce>.json`, one per push: a random nonce, the ref, the commit, whether it is `main` after green, valid for 10
    minutes) and pushes with `TESTING_LAND_PUSH=<nonce>`; after the push the mark goes. The guard lets a push with the
    variable through only when the push is exactly the one the mark names, and a push of `main` only with the mark
    after green. Any other push with the variable is refused: `TESTING_LAND_PUSH=1 git push` is no way around the hook.
