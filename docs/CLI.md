@@ -634,8 +634,27 @@ to stderr; the same numbers are `run.profile` of the IR (`--json`), an additive 
 * `pool`: jobs, members started, files that reused one, members discarded and the utilisation (busy time / jobs x
   run wall time; `approx` when the busy time is case time only, which leaves out the process overhead).
 
-LuaJIT's sampling profiler (`jit.p`) is not part of this: `--profile` is the cheap, always-available view; a
-line-level profile of one slow case is a separate tool.
+`--profile-jit` adds LuaJIT's sampling profiler (`jit.profile`, the engine of `jit.p`) around every case, in this
+editor and in every child (the variable `TESTING_PROFILE_JIT=1`). It implies `--profile` and `--no-cache` (a cached case
+has no samples). Each case of the IR then carries `jit`: `samples` (one per millisecond of Lua time), `interval_ms`,
+`top` (the five source lines hit most, `path:line`, relative to the project) and `vm` (samples per VM state: `N`
+compiled, `I` interpreted, `C` a C function, `G` the garbage collector, `J` the JIT compiler). The text report prints the
+hottest lines under each of the slowest cases:
+
+```
+  slowest cases:
+       206.9 ms  TESTS/hot_spec.lua::hot_spec.lua [pass]
+                jit  95%  TESTS/hot_spec.lua:5
+                jit   2%  <runner>/lua/testing/run/timeout.lua:98
+                jit   2%  TESTS/hot_spec.lua:4
+```
+
+A line of the runner itself (here the count hook of the timeout guard) is part of what the case costs.
+
+The profiler samples the Lua VM, not the clock: a case that waits (`vim.wait`, a child process, a timer) has few
+samples or none, and says so (`jit: no samples`). Sampling costs a little time of its own, so take the case durations
+of a plain `--profile` run as the reference. A spec that starts `jit.profile` itself replaces this one for the rest of
+its case. `--profile-jit` cannot be combined with `--watch` or `--list`, like `--profile`.
 
 ## What a run does
 

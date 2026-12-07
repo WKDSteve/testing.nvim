@@ -266,6 +266,10 @@ function M.new(opts)
   ---@type Testing.Result.Case|nil
   local case
   local case_started = 0
+  -- `--profile-jit` (`TESTING_PROFILE_JIT`): the sampling profiler of the open case, nil when it is off
+  local jitprof = require("testing.run.jitprof").enabled() and require("testing.run.jitprof") or nil
+  ---@type Testing.JitProf.Session|nil
+  local jit_sess
   -- what the open case asked to undo when it ends (`a.defer`), in the order it asked
   ---@type function[]
   local deferred = {}
@@ -696,6 +700,10 @@ function M.new(opts)
     case = result.new_case(case_opts)
     case_started = clock()
     deferred = {}
+    if jitprof then
+      jitprof.stop(jit_sess) -- a case that never ended must not keep the profiler
+      jit_sess = jitprof.start()
+    end
     if kit_host then
       HOSTS[#HOSTS + 1] = a
     end
@@ -747,6 +755,10 @@ function M.new(opts)
     local done = case
     case = nil
     done.duration_ms = math.floor((clock() - case_started) * 1000 + 0.5) / 1000
+    if jitprof then
+      done.jit = jitprof.stop(jit_sess)
+      jit_sess = nil
+    end
     return result.finish_case(done, finish)
   end
 

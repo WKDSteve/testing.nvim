@@ -88,6 +88,8 @@ M.ALLOW = {
   "GITHUB_ACTIONS",
   -- `--update-snapshots`: testing.screen in the child rewrites differing snapshots; not a secret
   "TESTING_UPDATE_SNAPSHOTS",
+  -- `--profile-jit`: the case contexts in the child sample their cases with jit.profile; not a secret
+  "TESTING_PROFILE_JIT",
   -- the project's `snapshots.dir`, the default folder of testing.screen in the child
   "TESTING_SNAPSHOTS_DIR",
   -- where the live-check engines find their tools and images (tier 2.5/3: testing.tier3, testing.pty,

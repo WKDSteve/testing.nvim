@@ -12,7 +12,9 @@
 ---   * `files`: the slowest files (most `MAX_FILES` = 50): wall milliseconds, number of cases and, when
 ---     the driver reports them (`report.file_timings`: `spawn_ms`, `load_ms`, `run_ms`), the per-phase
 ---     split; without that `ms` is the sum of the case durations and `source = "cases"`;
----   * `cases`: the slowest cases (most `MAX_CASES` = 50) with id, status and ms;
+---   * `cases`: the slowest cases (most `MAX_CASES` = 50) with id, status and ms; with `--profile-jit` also
+---     `jit` (`testing.run.jitprof`: samples, the hottest source lines, the VM states), the text report
+---     prints the hottest lines under each of the slowest cases;
 ---   * `histogram`: how many cases fell into each duration class (`edges_ms` are the upper bounds, the last
 ---     class is open);
 ---   * `spawn`: how many child editors were started and what they cost (pool members: `boot_ms` of the
@@ -49,6 +51,7 @@ M.VERSION = 1
 ---@field id string
 ---@field ms number
 ---@field status string
+---@field jit? Testing.JitProf.Case `--profile-jit`: where the Lua time of the case went
 
 ---@class Testing.Profile.Pool
 ---@field jobs integer
@@ -225,6 +228,7 @@ function M.build(res, opts)
       id = c.id,
       ms = round(type(c.duration_ms) == "number" and c.duration_ms or 0),
       status = c.status,
+      jit = c.jit,
     }
   end
   table.sort(cases, function(a, b)
@@ -404,6 +408,19 @@ function M.lines(profile, opts)
     for i = 1, math.min(top, #profile.cases) do
       local c = profile.cases[i]
       out[#out + 1] = ("    %10s  %s [%s]"):format(fmt_ms(c.ms), c.id, c.status)
+      local j = c.jit
+      if j then
+        if j.samples == 0 then
+          out[#out + 1] = "                jit: no samples (the case waited, or ran too short)"
+        else
+          for _, t in ipairs(j.top) do
+            out[#out + 1] = ("                jit %3d%%  %s"):format(
+              math.floor(t.samples / j.samples * 100 + 0.5),
+              t.at
+            )
+          end
+        end
+      end
     end
   end
   local h = profile.histogram

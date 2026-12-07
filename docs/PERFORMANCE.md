@@ -279,7 +279,7 @@ What the task text asks of `--jobs`, checked against the code and the specs:
 Not done, and said so: the drivers do not yet report per-file `spawn_ms` / `load_ms` / `run_ms`
 (`report.file_timings`); `--profile` uses them when they are there and falls back to the sum of the case
 times, which leaves out the process overhead. `--durations` and the durations of the history (`durations.json`)
-exist; LuaJIT's `jit.p` per case does not.
+exist; LuaJIT's sampler per case is `--profile-jit` ([CLI.md](CLI.md#profile)).
 
 ## Findings
 

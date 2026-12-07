@@ -1139,6 +1139,12 @@ local function validate_cases(cases, problems)
       if c.flaky ~= nil and type(c.flaky) ~= "boolean" then
         problems[#problems + 1] = at .. ".flaky: must be a boolean"
       end
+      if c.jit ~= nil then
+        local bad = require("testing.run.jitprof").check(c.jit)
+        if bad then
+          problems[#problems + 1] = at .. ".jit." .. bad
+        end
+      end
       if c.flaky == true and c.retries == 0 then
         problems[#problems + 1] = at .. ".flaky: a flaky case has passed on a retry (retries >= 1)"
       end

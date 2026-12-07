@@ -99,6 +99,7 @@ M.AGENT_BUDGET_MIN = 200
 ---@field watch_poll boolean `--watch-poll`: poll the file system instead of using fs events
 ---@field debug? boolean|string `--debug[=<port>]`: wait for a debugger (osv) on 127.0.0.1, then run in this process
 ---@field profile boolean `--profile`: per-phase timing, slowest files and cases, histogram (`run.profile` in the IR)
+---@field profile_jit boolean `--profile-jit`: `--profile` plus `jit.profile` per case (`case.jit`; implies `profile`, `no_cache`)
 ---@field baseline? string `--baseline <file>` (`budget`)
 ---@field factor_text? string `--factor <x>` as typed (`budget`)
 ---@field factor? number `--factor <x>`: a measurement may be this many times the baseline (`budget`)
@@ -644,6 +645,13 @@ local OPTIONS = {
     help = "per-phase timing, slowest files and cases, histogram, pool use (text on stderr; run.profile in the IR)",
   },
   {
+    name = "profile_jit",
+    long = "profile-jit",
+    kind = "flag",
+    field = "profile_jit",
+    help = "--profile plus LuaJIT's sampling profiler around every case: the hottest source lines of the slowest cases (implies --no-cache)",
+  },
+  {
     name = "baseline",
     long = "baseline",
     kind = "value",
@@ -1035,6 +1043,7 @@ local function new_args()
     watch = false,
     watch_poll = false,
     profile = false,
+    profile_jit = false,
     budget_update = false,
     budget_allow_new = false,
     cache_clear = false,
@@ -1215,6 +1224,11 @@ function M.parse(argv)
   if args.update_snapshots then
     args.no_cache = true
   end
+  -- a cached case has no samples, and the profile is the point of the run
+  if args.profile_jit then
+    args.profile = true
+    args.no_cache = true
+  end
   if args.fast then
     if args.shuffle then
       return nil, "fast orders by priority; --shuffle excludes it"
@@ -1281,6 +1295,7 @@ M.REPEAT_DROP = {
   seed = true,
   durations = true,
   profile = true,
+  profile_jit = true,
   timings = true,
   cache = true,
   no_cache = true,

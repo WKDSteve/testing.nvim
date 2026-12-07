@@ -451,6 +451,8 @@ Control ~
   --watch            Run, then re-run on every change.
   --watch-max-wait {ms}  Longest a change waits before a re-run (cooldown).
   --profile          Where the time went (stderr; `run.profile` in the IR).
+  --profile-jit      --profile plus LuaJIT's sampler per case: the hottest
+                     source lines of the slowest cases (`case.jit`; no cache).
   --pool-reuse, --no-pool-reuse
                      The warm pool: with `--isolated file` the files share
                      child editors that are reset and verified clean between

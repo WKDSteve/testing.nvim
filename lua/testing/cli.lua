@@ -745,6 +745,10 @@ local function execute(argv, sv)
   if args.update_snapshots then
     vim.env.TESTING_UPDATE_SNAPSHOTS = "1"
   end
+  -- every case context (this host and every child, env allowlist) samples its case with jit.profile
+  if args.profile_jit then
+    vim.env.TESTING_PROFILE_JIT = "1"
+  end
 
   for name in pairs(args.given) do
     if M.UNWIRED[name] then
