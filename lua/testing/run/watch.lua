@@ -932,7 +932,14 @@ M.DISCOVERY_FILES = { [".testing.lua"] = true, ["harness.lua"] = true, ["run.lua
 function M.discovery_memo(real)
   real = real or require("testing.discover")
   local memo = { stats = { full = 0, refreshed = 0, reused = 0 } }
-  local cached, cached_key, full, stale = nil, nil, true, {}
+  ---@class Testing.Watch.DiscoveryCache
+  ---@field result table The whole discovery.
+  ---@field by_rel table<string, table> Its entries by project-relative path.
+  ---@field case_insensitive? boolean
+  ---@field is_spec fun(rel: string): boolean
+  ---@type Testing.Watch.DiscoveryCache|nil
+  local cached
+  local cached_key, full, stale = nil, true, {}
 
   ---@param rels string[]
   ---@param layout boolean
@@ -955,9 +962,10 @@ function M.discovery_memo(real)
   ---@param root string
   ---@param opts table
   ---@param old table The entry the memory has.
+  ---@param ci? boolean Whether the file system is case-insensitive (as the whole discovery found).
   ---@return table|nil entry
   ---@return table[] findings Of this file.
-  local function one(root, opts, old)
+  local function one(root, opts, old, ci)
     if old.origin ~= "root" or old.missing then
       return nil, {}
     end
@@ -968,7 +976,7 @@ function M.discovery_memo(real)
       legacy = {},
       include_legacy = false,
       scan_lua_dir = false,
-      case_insensitive = cached.case_insensitive,
+      case_insensitive = ci,
     })
     local res = real.discover(root, o)
     local entry = res.files[1]
@@ -996,7 +1004,7 @@ function M.discovery_memo(real)
     local key = root .. "\0" .. vim.inspect(opts or {})
     if cached and cached_key == key and not full then
       for rel in pairs(stale) do
-        local entry, own = one(root, opts or {}, cached.by_rel[rel])
+        local entry, own = one(root, opts or {}, cached.by_rel[rel], cached.case_insensitive)
         if not entry then
           full = true
           break

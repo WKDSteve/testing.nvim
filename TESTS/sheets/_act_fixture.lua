@@ -3,6 +3,7 @@
 -- clipboard of the child, recorders for process starts, scripted answers for the questions of `testing.bindings.act`
 -- and recording engines. `opts.real_tasks`: no tasks recorder (the sheet sets up a throwaway vault for the real CLI).
 -- Not a sheet (no `.sheet.lua`), not a spec.
+---@diagnostic disable: duplicate-set-field, undefined-field -- the seams of testing.bindings.act and lib.nvim.data_classes are replaced on purpose; `_G` carries the sheet state
 ---@param opts? { real_tasks?: boolean }
 return function(opts)
   opts = opts or {}
