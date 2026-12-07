@@ -110,20 +110,33 @@ return {
       note = "AI for the second case (how: agent), answer Write",
     },
     {
+      expect = [[#_G.prompts == 2 and _G.prompt_has(2, "how?")]],
+      note = "the AI has two steps: what, then how",
+    },
+    {
       expect = [[(function()
         local doc
         for _, d in ipairs(_G.findings) do
           if tostring(d.title):find("second", 1, true) then doc = d end
         end
         local file = require("testing.act").handoff_file(_G.sheet_root, doc.fp)
-        local state = require("testing.history").dir(_G.sheet_root)
         _G.handoff = file
-        return #_G.prompts == 2 and _G.prompt_has(2, "how?")
-          and vim.uv.fs_stat(file) ~= nil
-          and file:sub(1, #state + 1) == state .. "/"
-          and file:sub(1, #_G.sheet_root + 1) ~= _G.sheet_root .. "/"
+        if not vim.uv.fs_stat(file) then
+          -- what :Testing act said instead (a write that failed names its reason)
+          error(("no hand-over at %s; testing act said: %s"):format(
+            file, table.concat(vim.list_slice(_G.noted, _G.mark), " | ")))
+        end
+        return true
       end)()]],
-      note = "two steps (what, how); the hand-over is written in testing's state folder, not in the project",
+      note = "Write: the hand-over file is there",
+    },
+    {
+      expect = [[(function()
+        local state = require("testing.history").dir(_G.sheet_root)
+        return _G.handoff:sub(1, #state + 1) == state .. "/"
+          and _G.handoff:sub(1, #_G.sheet_root + 1) ~= _G.sheet_root .. "/"
+      end)()]],
+      note = "it lies in testing's state folder, not in the project",
     },
     {
       expect = [[(vim.fn.getreg("+"):find('claude "Read ', 1, true) ~= nil)
