@@ -1,4 +1,5 @@
 ---@module 'testing.run.jitprof'
+-- @cache-env TESTING_PROFILE_JIT
 ---@brief `--profile-jit`: LuaJIT's sampling profiler (`jit.profile`, the engine of `jit.p`) around each case.
 ---@description
 --- With `TESTING_PROFILE_JIT=1` (set by `--profile-jit`, passed on to child editors) every case runs under
@@ -51,7 +52,9 @@ local active = nil
 ---Is the profiler asked for (`TESTING_PROFILE_JIT` set to something other than "" and "0")?
 ---@return boolean
 function M.enabled()
-  local v = os.getenv(M.ENV)
+  -- a literal name: the result cache sees which variable this is (a computed name makes every spec that loads the
+  -- runner uncacheable)
+  local v = os.getenv("TESTING_PROFILE_JIT")
   return v ~= nil and v ~= "" and v ~= "0"
 end
 
