@@ -90,6 +90,8 @@ server:listen(16, function()
       else
         reply(403, { error = "no" })
       end
+    elseif method == "GET" and path == "/api/x/hang" then
+      return -- it takes the request and never answers
     elseif method == "GET" and path == "/api/x/state" then
       if auth ~= "Bearer " .. TOKEN then
         reply(401, { error = "no" })
@@ -182,6 +184,13 @@ end
     has(control.judge({ at = "x", min = -60 }, -61), "x is -61, below -60", "below min")
     has(control.judge({ at = "x" }, "loud"), 'x is "loud", not a number', "a text is no number")
     has(control.judge({ at = "x" }, true), "not a number", "nor is a boolean")
+    eq(control.judge({ at = "x" }, { a = 1 }), "x is a table, not a number", "a table is named")
+    eq(control.judge({ at = "x" }, { 1, 2 }), "x is a list, not a number", "so is a list")
+    eq(
+      control.judge({ at = "x" }, ("y"):rep(200)),
+      ('x is "%s..., not a number'):format(("y"):rep(57)),
+      "a long text is cut"
+    )
   end
 
   -- 2. the shape -------------------------------------------------------------------------------------------------------
@@ -311,6 +320,17 @@ end
     eq(red.reason, "inputs.2 is not there (in 300 ms)", "a place that is not there is red")
     red = step({ control = "/api/x/nope", at = "glitches", timeout = 300 })
     eq(red.reason, "/api/x/nope gave HTTP 404 (in 300 ms)", "a route the hub does not know")
+    -- a hub that never answers holds the step about its timeout, not the 5 s of a request
+    local began = vim.uv.hrtime()
+    red = step({ control = "/api/x/hang", at = "glitches", timeout = 300 })
+    local took = (vim.uv.hrtime() - began) / 1e6
+    eq(red.reason, "no answer in time (in 300 ms)", "a hub that never answers")
+    ok(
+      took < 2500,
+      ("... ends near its timeout of 300 ms, not after 5 s (took %d ms)"):format(took)
+    )
+    red = step({ at = "inputs", timeout = 300 })
+    eq(red.reason, "inputs is a list, not a number (in 300 ms)", "a list is named, not printed")
     -- another secret than the hub's: the pairing is refused, and the secret is in no message
     local f = assert(io.open(dir .. "/control.secret", "wb"))
     f:write("not-the-secret")

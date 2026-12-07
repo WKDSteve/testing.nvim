@@ -16,6 +16,8 @@ local M = {}
 
 ---How long one request may take.
 M.REQUEST_MS = 5000
+---The least time a request is given, also at the end of a step.
+M.MIN_REQUEST_MS = 100
 ---The pause between two readings while the number does not hold yet.
 M.POLL_MS = 100
 ---The longest answer that is read.
@@ -196,8 +198,9 @@ end
 
 ---The hub the folder names: its port and a session token, or nil and why.
 ---@param dir string The app's config folder (`hub.json`, `control.secret`).
+---@param ms? integer How long each request may take (default `M.REQUEST_MS`).
 ---@return { port: integer, token: string }|nil hub, string|nil err
-function M.connect(dir)
+function M.connect(dir, ms)
   local record_text = read_file(dir .. "/hub.json")
   local secret = read_file(dir .. "/control.secret")
   if not record_text or not secret then
@@ -211,7 +214,7 @@ function M.connect(dir)
   local paired, perr = M.request(port, "POST", "/api/control/pair", {
     Authorization = "Bearer " .. vim.trim(secret),
     ["Content-Type"] = "application/json",
-  }, "{}")
+  }, "{}", ms)
   if not paired then
     return nil, "pairing: " .. perr
   end
@@ -223,7 +226,7 @@ function M.connect(dir)
   local exchanged, eerr = M.request(port, "POST", "/auth/exchange", {
     Origin = origin,
     ["Content-Type"] = "application/json",
-  }, vim.json.encode({ code = code.code }))
+  }, vim.json.encode({ code = code.code }), ms)
   if not exchanged then
     return nil, "the exchange of the code: " .. eerr
   end
@@ -245,7 +248,17 @@ end
 ---@return string|nil
 function M.judge(step, v)
   if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
-    return ("%s is %s, not a number"):format(step.at, vim.inspect(v))
+    -- a table is named, never printed: the line of a failure stays one short line
+    local what
+    if type(v) == "table" then
+      what = vim.islist(v) and "a list" or "a table"
+    else
+      what = vim.inspect(v)
+      if #what > 60 then
+        what = what:sub(1, 58) .. "..."
+      end
+    end
+    return ("%s is %s, not a number"):format(step.at, what)
   end
   if step.min and v < step.min then
     return ("%s is %s, below %s"):format(step.at, tostring(v), tostring(step.min))
@@ -276,14 +289,18 @@ function M.run(step, app, app_name)
   local limit = step.timeout or require("testing.sheet").DEFAULT_WAIT_MS
   local deadline = vim.uv.hrtime() + limit * 1e6
   local hub, why
+  -- a request takes at most what is left of the step (a hub that never answers ends the step near its timeout)
+  local function left()
+    return math.max(M.MIN_REQUEST_MS, math.min(M.REQUEST_MS, (deadline - vim.uv.hrtime()) / 1e6))
+  end
   repeat
     if not hub then
-      hub, why = M.connect(app.control)
+      hub, why = M.connect(app.control, left())
     end
     if hub then
       local reply, rerr = M.request(hub.port, "GET", step.control, {
         Authorization = "Bearer " .. hub.token,
-      })
+      }, nil, left())
       if not reply then
         why, hub = rerr, nil
       elseif reply.status == 401 or reply.status == 403 then
