@@ -22,7 +22,33 @@ local M = {}
 ---The mirror folder inside WSL (`$HOME` there).
 M.MIRROR = ".cache/testing-wsl"
 
----Replaced by a spec: run a bash script in WSL and wait.
+---How long a run in WSL may take once it holds the mirror lock, in milliseconds. The wait for the lock does not count:
+---behind a few full checks of other sessions it took two hours (2026-12-07), and a limit that counted it ended the
+---check without a verdict (exit 124) while it was still waiting its turn.
+M.RUN_LIMIT_MS = 2 * 60 * 60 * 1000
+
+---Where the waiting lines of a run go while it waits (a spec replaces it).
+M.waiting_out = io.stderr
+
+---Replaced by a spec: start the bash of WSL with `script` on stdin (`vim.system` options in `opts`).
+---@param script string
+---@param opts table
+---@param on_exit fun(res: vim.SystemCompleted)
+---@return vim.SystemObj
+M.spawn = function(script, opts, on_exit)
+  -- the script on stdin, not as an argument: the Windows command line rewrites quotes and `$(...)` of one long
+  -- argument, and the run in WSL then failed to load its own modules
+  return vim.system(
+    { "wsl.exe", "-e", "bash", "-s" },
+    vim.tbl_extend("force", opts, { stdin = script }),
+    on_exit
+  )
+end
+
+---Replaced by a spec: run a bash script in WSL and wait. The clock of `timeout_ms` starts again with every line that
+---says the run waits for the mirror lock and when it has taken it (`M.lock_lines`): only the run under the lock is
+---limited, its wait is not (each waiting line is shown, so a long wait is seen while it lasts). A run past the limit
+---is ended and returns 124 with a line on stderr that says so.
 ---@param script string
 ---@param timeout_ms integer
 ---@return integer code
@@ -30,44 +56,65 @@ M.MIRROR = ".cache/testing-wsl"
 ---@return string stderr
 M.run_bash = function(script, timeout_ms)
   local err, pending = {}, ""
-  local ok, res = pcall(function()
-    -- the script on stdin, not as an argument: the Windows command line rewrites quotes and `$(...)` of one long
-    -- argument, and the run in WSL then failed to load its own modules
-    return vim
-      .system({ "wsl.exe", "-e", "bash", "-s" }, {
-        text = true,
-        stdin = script,
-        stderr = function(_, data)
-          if not data then
-            return
-          end
-          err[#err + 1] = data
-          pending = M.forward_waiting(pending .. data, io.stderr)
-        end,
-      })
-      :wait(timeout_ms)
+  local deadline = vim.uv.hrtime() + timeout_ms * 1e6
+  local res
+  local ok, proc = pcall(M.spawn, script, {
+    text = true,
+    stderr = function(_, data)
+      if not data then
+        return
+      end
+      err[#err + 1] = data
+      local lock_said
+      pending, lock_said = M.forward_waiting(pending .. data, M.waiting_out)
+      if lock_said then
+        deadline = vim.uv.hrtime() + timeout_ms * 1e6
+      end
+    end,
+  }, function(r)
+    res = r
   end)
-  if not ok or not res then
-    return 127, "", tostring(res)
+  if not ok or not proc then
+    return 127, "", tostring(proc)
+  end
+  while not res do
+    local left_ms = math.floor((deadline - vim.uv.hrtime()) / 1e6)
+    if left_ms <= 0 then
+      pcall(proc.kill, proc, "sigkill")
+      vim.wait(10000, function()
+        return res ~= nil
+      end, 20)
+      err[#err + 1] = ("\ntesting: wsl: the run held the mirror lock longer than %d min and was stopped\n"):format(
+        math.floor(timeout_ms / 60000)
+      )
+      return 124, res and res.stdout or "", table.concat(err)
+    end
+    vim.wait(math.min(left_ms, 1000), function()
+      return res ~= nil
+    end, 20)
   end
   return res.code or 1, res.stdout or "", table.concat(err)
 end
 
 ---Hand the lines of the run's stderr that say it waits for the mirror lock (`M.lock_lines`) to `out` now, not when the
 ---run is over: a wait of an hour must be visible while it lasts. The unfinished last line is returned (to be continued
----by the next chunk).
+---by the next chunk), and whether a whole line said the run waits for the lock or has taken it.
 ---@param text string
 ---@param out { write: fun(self: any, s: string) }
 ---@return string rest
+---@return boolean lock_said
 function M.forward_waiting(text, out)
-  local rest = text
+  local rest, lock_said = text, false
   for line, after in text:gmatch("([^\n]*)\n()") do
     if line:find("testing: wsl: waiting for the mirror lock", 1, true) then
       out:write(line .. "\n")
+      lock_said = true
+    elseif line:find("testing: wsl: lock waited ", 1, true) then
+      lock_said = true
     end
     rest = text:sub(after)
   end
-  return rest
+  return rest, lock_said
 end
 
 ---How long the run waited for the mirror lock, from its stderr (`M.lock_lines` says it once the lock is taken), in
@@ -497,7 +544,7 @@ function M.run(root, argv, deps)
   for _, line in ipairs(M.behind(deps)) do
     io.stderr:write(line .. "\n")
   end
-  local code, _, err = M.run_bash(script, 2 * 60 * 60 * 1000)
+  local code, _, err = M.run_bash(script, M.RUN_LIMIT_MS)
   local f = io.open(json, "rb")
   local text = f and f:read("*a")
   if f then

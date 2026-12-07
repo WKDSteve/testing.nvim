@@ -1985,13 +1985,19 @@ function M.main_wsl(argv, args, sv)
   out(("ci commit: in WSL2 (mirror ~/%s)"):format(require("testing.ci.wsl").MIRROR))
   local started = vim.uv.hrtime()
   local doc, problem, lock_ms = require("testing.ci.wsl").run(root, inner, dirs)
-  if not doc then
-    err("testing ci commit --wsl: " .. tostring(problem))
-    return M.EXIT_INFRA
-  end
   local agent = args.agent
   if agent == nil then
     agent = require("testing.report.agent").choose(nil, sv.env) == "agent"
+  end
+  if not doc then
+    -- no document is no verdict: said as one (INFRA, exit 3), as a check without --wsl says its own failure, so a
+    -- caller that reads the first verdict line does not take the waiting lines before it for a result
+    local msg = tostring(problem):gsub("%s*\n%s*", " ")
+    err("testing ci commit --wsl: " .. msg)
+    if agent then
+      out(("ci commit INFRA --wsl: %s exit %d"):format(msg, M.EXIT_INFRA))
+    end
+    return M.EXIT_INFRA
   end
   local commits = type(doc.commits) == "table" and doc.commits or {}
   for _, r in ipairs(commits) do

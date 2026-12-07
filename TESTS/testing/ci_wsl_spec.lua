@@ -368,6 +368,61 @@ return function(H)
     }, "forward: the waiting line, whole, and nothing else")
     eq(rest, "part", "forward: the unfinished last line comes back")
   end
+
+  -- the time limit is the run's under the lock, not the wait for it: a check that waited its turn behind full checks
+  -- of other sessions for two hours ended at the limit with exit 124 and no verdict (2026-12-07). A real child stands
+  -- in for WSL here (the clock must run), saying what the lock lines say.
+  do
+    local dir = vim.fs.normalize(vim.fn.tempname()) .. "-wsl-clock"
+    vim.fn.mkdir(dir, "p")
+    local function child(body)
+      local file = dir .. "/c" .. tostring(vim.uv.hrtime()) .. ".lua"
+      local f = assert(io.open(file, "wb"))
+      f:write(
+        'local function say(s) io.stderr:write(s .. "\\n") io.stderr:flush() end\n' .. body .. "\n"
+      )
+      f:close()
+      return file
+    end
+    local saved_spawn = wsl.spawn
+    local function fake(file)
+      wsl.spawn = function(_, opts, on_exit)
+        return vim.system(
+          { vim.v.progpath, "-n", "-i", "NONE", "--headless", "-u", "NONE", "-l", file },
+          { text = true, stderr = opts.stderr },
+          on_exit
+        )
+      end
+    end
+    -- waits 4 s in all (longer than the limit), then runs 0.2 s under the lock
+    fake(child(table.concat({
+      "for _ = 1, 10 do",
+      "  say('testing: wsl: waiting for the mirror lock /m/.lock (60 s), held by: 1 S x (0 other check(s) waiting)')",
+      "  vim.uv.sleep(400)",
+      "end",
+      "say('testing: wsl: lock waited 4000 ms')",
+      "vim.uv.sleep(200)",
+      "io.stdout:write('done')",
+    }, "\n")))
+    local saved_out = wsl.waiting_out
+    wsl.waiting_out = { write = function() end }
+    local code, stdout = wsl.run_bash("", 2000)
+    wsl.waiting_out = saved_out
+    eq(
+      { code, stdout },
+      { 0, "done" },
+      "run_bash: the wait for the lock does not count against the limit"
+    )
+    -- past the limit under the lock: ended, 124, and it says why
+    fake(child("say('testing: wsl: lock waited 0 ms') vim.uv.sleep(20000)"))
+    local t0 = vim.uv.hrtime()
+    local code2, _, err2 = wsl.run_bash("", 500)
+    eq(code2, 124, "run_bash: a run past the limit under the lock is ended with 124")
+    ok((vim.uv.hrtime() - t0) / 1e6 < 15000, "run_bash: ... at the limit, not when it ends")
+    has(err2, "held the mirror lock longer than", "run_bash: ... and says why")
+    wsl.spawn = saved_spawn
+    vim.fn.delete(dir, "rf")
+  end
   has(
     script,
     "TESTING_QUEUE=off TESTING_METRICS=off",
@@ -557,6 +612,39 @@ return function(H)
     metrics = mfile,
   })
   eq(code, 0, "ci commit --wsl: the exit code of the run in WSL")
+  -- a run that left no document has no verdict: said as INFRA in the first verdict line, exit 3, never exit 0
+  do
+    wsl.run_bash = function()
+      return 124,
+        "",
+        "testing: wsl: the run held the mirror lock longer than 120 min and was stopped\n"
+    end
+    local said = {}
+    local code_none = commit.main({ "HEAD", "--wsl", "--agent" }, {
+      out = function(s)
+        said[#said + 1] = s
+      end,
+      err = function() end,
+    })
+    eq(code_none, commit.EXIT_INFRA, "ci commit --wsl, no document: exit 3")
+    local verdict
+    for _, s in ipairs(said) do
+      if s:match("^ci commit %u") then
+        verdict = verdict or s
+      end
+    end
+    has(
+      verdict,
+      "ci commit INFRA --wsl: the run in WSL left no document (exit 124)",
+      "ci commit --wsl, no document: the verdict line"
+    )
+    has(
+      verdict,
+      "held the mirror lock longer than 120 min",
+      "ci commit --wsl, no document: ... with the reason"
+    )
+    wsl.run_bash = record_bash
+  end
   local text = table.concat(lines, "\n")
   has(text, "in WSL2", "ci commit --wsl: says where it ran")
   has(text, "CLEAN", "ci commit --wsl: the verdict as without --wsl")
