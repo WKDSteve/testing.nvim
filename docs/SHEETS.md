@@ -840,7 +840,10 @@ with `--strict`), 2 bad usage, refused or no sheet, 3 the IR could not be writte
 
 Every form of `sheets run` keeps the last result of each sheet and case it ran (status, when it ended, the first
 failure line, how long it took) in the state directory of the project (`<state>/testing/<project>/sheet-results.json`,
-never in the repository): a later run replaces the result of what it ran and keeps the others. `testing call cases`
+never in the repository): a later run replaces the result of what it ran and keeps the others. `--state-dir <dir>`
+(or `--state-dir=<dir>`, any form of `sheets run`) keeps them in `<dir>` instead of `stdpath('state')`, the folder
+`testing run --state-dir` and `testing call cases --state-dir=<dir>` take: a hub with a state folder of its own gives
+all three the same one. `testing call cases`
 answers them for the cases below `TESTS/cases` (field `results`, docs/OUTPUT-FORMATS.md), so a hub shows the last result
 of each case after a restart. A store that cannot be written is said on stderr; it does not change the run's exit code.
 

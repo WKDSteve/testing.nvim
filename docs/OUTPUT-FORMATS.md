@@ -508,7 +508,8 @@ nothing of the repository. A directory outside git and a repository without `TES
 `--sheet`, `--list`), sorted by `file`, each with `id`, `status` (`pass`, `fail`, `skip`), `ts` (when the run of it
 ended), `message` (the first failure line, or why it did not run; redacted, missing on `pass`) and `duration_ms`. Every
 run keeps them in the state directory of the project (`<state>/testing/<project>/sheet-results.json`, never in the
-repository; `--state-dir` / `params.state_dir` replace `stdpath('state')`), so a hub shows them after a restart; a later
+repository; `--state-dir` / `params.state_dir` replace `stdpath('state')`, and `testing sheets run --state-dir <dir>`
+keeps them there), so a hub shows them after a restart; a later
 run replaces the result of each case it ran and keeps the others. A case that never ran is not listed. An engine before
 this field leaves it out. `hello` names it as the capability `cases`. Golden:
 `TESTS/golden/testing-export-1-cases/cases.json`.

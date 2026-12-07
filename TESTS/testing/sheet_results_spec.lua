@@ -195,6 +195,30 @@ return function(H)
     "a ended before b: " .. tostring(timed[1].ts) .. " < " .. tostring(timed[2].ts)
   )
 
+  -- `--state-dir <dir>` (and `--state-dir=<dir>`): the results go to that folder, as `testing run --state-dir` and
+  -- `call cases --state-dir=` take it (a hub with a state folder of its own), not to the default one
+  local other = base .. "/hub-state"
+  code = go({ "--sheet", "a", "--root", repo, "--state-dir=" .. other }, { a = pass })
+  eq(code, 0, "--state-dir=: runs")
+  local there = results.read(repo, { state_dir = other })
+  eq(
+    there["TESTS/cases/a.case.json"] and there["TESTS/cases/a.case.json"].status,
+    "pass",
+    "--state-dir=: kept there"
+  )
+  eq(shape(ask()), {
+    { file = "a.case.json", id = "a", status = "pass" },
+    { file = "b.case.json", id = "b", status = "pass" },
+  }, "--state-dir=: the default folder is untouched (a stays as the list left it)")
+  code = go({ "--list", cases .. "/smoke.list.json", "--root", repo, "--state-dir", other })
+  eq(code, 0, "--state-dir <dir> with --list: runs")
+  there = results.read(repo, { state_dir = other })
+  ok(there["TESTS/cases/b.case.json"] ~= nil, "--state-dir <dir>: the list's cases kept there too")
+  code = go({ "--all", "--root", repo, "--state-dir" })
+  eq(code, 2, "--state-dir without a folder: a usage error")
+  code = go({ "--all", "--root", repo, "--state-dir=" })
+  eq(code, 2, "--state-dir= without a folder: a usage error")
+
   -- never in the repository
   eq(
     vim.fn.glob(repo .. "/**/sheet-results.json", true, true),

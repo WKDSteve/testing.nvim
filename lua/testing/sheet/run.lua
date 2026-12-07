@@ -17,6 +17,9 @@
 ---   refuses the whole run, unless `TESTING_ALLOW_WORKSTATION=1`. Another value than `workstation` / `default` is
 ---   refused as a typo.
 --- * A red sheet carries its first failure line into the block (`red: <line>`).
+--- * `--state-dir <dir>` (any form) keeps the last result of each sheet and case in `<dir>` instead of
+---   `stdpath('state')` (`testing.sheet.results`), the folder `testing run --state-dir` and `testing call cases
+---   --state-dir=<dir>` take: a program with a state folder of its own (a hub) has specs and cases in one place.
 --- * `--result` prints one more line, the last one on stdout: a document of `testing-sheet-run/1`
 ---   (`schemas/testing-sheet-run/1/`) with the state of each sheet and what became of each task. The exit code
 ---   is 1 for a red sheet and for a task that could not be written alike; a program that started the run (a
@@ -30,7 +33,8 @@ local M = {}
 M.USAGE = "usage: testing sheets run --task <area/slug> [--root <dir>]... [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run]] [--live] [--result]\n"
   .. "       testing sheets run --all [--root <dir>]... [--engine <name>] [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]\n"
   .. "       testing sheets run --sheet <id> [--sheet <id>]... [--root <dir>]... [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]\n"
-  .. "       testing sheets run --list <file.list.json> [--root <dir>]... [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]"
+  .. "       testing sheets run --list <file.list.json> [--root <dir>]... [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]\n"
+  .. "       every form: [--state-dir <dir>]  where the last result of each case is kept (default: stdpath('state'))"
 
 ---The most runs of `--repeat`.
 M.MAX_REPEAT = 50
@@ -306,6 +310,14 @@ function M.main(argv, sv, deps)
       -- `--repeat=N` as well as `--repeat N`
       o["repeat"] = a:sub(#"--repeat=" + 1)
       i = i + 1
+    elseif a:match("^%-%-state%-dir=") then
+      -- `--state-dir=<dir>` as `testing call cases` writes it, as well as `--state-dir <dir>` as `testing run` does
+      o.state_dir = a:sub(#"--state-dir=" + 1)
+      if o.state_dir == "" then
+        sv.err("testing sheets: --state-dir needs a value\n" .. M.USAGE)
+        return 2
+      end
+      i = i + 1
     elseif
       a == "--dry-run"
       or a == "--all"
@@ -326,6 +338,7 @@ function M.main(argv, sv, deps)
         ["--sheet"] = "sheet",
         ["--repeat"] = "repeat",
         ["--list"] = "list",
+        ["--state-dir"] = "state_dir",
       })[a]
       if not key or not argv[i + 1] then
         local why = key and ("testing sheets: " .. a .. " needs a value")
@@ -671,7 +684,10 @@ function M.main(argv, sv, deps)
       ran[#ran + 1] = e
     end
   end
-  local kerr = require("testing.sheet.results").record(ran, { state_dir = deps.state_dir })
+  -- `--state-dir` first (a hub's folder), then what a spec hands in, else `stdpath('state')`
+  local kerr = require("testing.sheet.results").record(ran, {
+    state_dir = o.state_dir and M.abs(o.state_dir) or deps.state_dir,
+  })
   if kerr then
     sv.err("testing sheets: " .. kerr)
   end
