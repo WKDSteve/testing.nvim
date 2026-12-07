@@ -25,7 +25,7 @@
         "title": { "type": "string", "minLength": 1 },
         "task": { "description": "Where the check comes from (a task id).", "type": "string" },
         "feature": { "$ref": "#/$defs/id" },
-        "engine": { "enum": ["rpc", "browser", "desktop", "webview", "manual"] },
+        "engine": { "enum": ["rpc", "pty", "browser", "desktop", "webview", "manual"] },
         "app": { "description": "An app of `.testing.lua` (`sheets.apps`).", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
         "minit": { "type": "string" },
         "config": { "const": "user" },

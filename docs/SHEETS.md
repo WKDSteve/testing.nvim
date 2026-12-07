@@ -15,7 +15,7 @@ return {
   title = ":UI option float",
   task = "ui.nvim/try-the-ui-option-float-in-a-real-session",   -- optional: where the check comes from
   feature = "ui.option-float",           -- optional: the functionality it checks (TESTS/sheets/features.lua)
-  engine = "rpc",                        -- "rpc" (default) or "manual"
+  engine = "rpc",                        -- "rpc" (default), "pty" (through a real terminal) or "manual"
   minit = "TESTS/minimal_init.lua",      -- default; relative to the project root
   sizes = { { rows = 24, cols = 80 } },  -- one run per size (default 24x80)
   args = { "+Session load x" },          -- optional (rpc): the child's command line after its own, no shell
@@ -978,6 +978,64 @@ usage or a `.testing.lua` that does not load, `77` nothing was checked fully. In
 `check-start`: a repository puts it into its fast profile (`ci = { profiles = { fast = { "check-start", ... } } }`), and a
 skip there is a skipped step, not a red one ([CI.md](CI.md)).
 
+## Pty sheets (`engine = "pty"`)
+
+A pty sheet is an rpc sheet seen and typed **through a real terminal**. Per size the child starts as for an rpc sheet
+(sandbox, `minit`, `requires`, `files`, `setup`, `args`, `fakes`, `config`); then Neovim's own terminal UI attaches to
+it from inside a pseudo-terminal of the same size (`nvim --remote-ui --server <v:servername>`), and the terminal's
+screen is libvterm's (a terminal buffer of the running editor). What the child draws goes through the real TUI as
+terminal bytes; keys go the other way, as the bytes a terminal sends, through the TUI's own key parser. That is what a
+program in a terminal of the editor needs (fzf, lazygit, tmux): its screen exists only as a byte stream, and its width
+is that of the cells the terminal gives each character (an emoji takes two).
+
+```lua
+return {
+  id = "emojis.pick-fzf",
+  title = "pick an emoji with fzf",
+  engine = "pty",
+  requires = { { lua = 'vim.fn.executable("fzf") == 1', reason = "needs fzf" } },
+  steps = {
+    { keys = ":Emojis<CR>" },
+    { see = "> ", note = "fzf's prompt" },
+    { keys = "grinning<CR>" },
+    { cell = "😀", row = 1, col = 1 },
+    { cell = "x", row = 1, col = 3, note = "the emoji takes two cells" },
+  },
+}
+```
+
+| Step | Does | Fails when |
+|---|---|---|
+| `keys = s` (`timeout` ms) | written into the terminal as the bytes a terminal sends for the Vim notation (`<Esc>`, `<CR>`, `<C-x>`, `<M-x>`, `<S-Tab>`, `<F1>`..`<F12>`, arrows with modifiers, `<PageUp>`, ...); a lone `<Esc>` is followed by a pause, so the TUI reads it as an escape, not as an alt. Done when the child has read every key, has none left and the terminal is quiet | an unknown key (`<Leader>` too: write the key it is), the child does not read them in time, the keys end at a prompt (the line names it), or they left an error message (`v:errmsg`; `ignore_errmsg = true` as for rpc) |
+| `see = s` (`timeout` ms, default 2000) | waits until the terminal shows the text on some row | it does not, in time (the line shows the screen) |
+| `cell = s`, `row`, `col` (`timeout` ms, default 2000) | waits until the text at cell `col` of row `row` (both from 1) starts with `s`; a wide character takes two cells, the second of which is no place of its own | the cell shows something else, or it is the second half of a wide character (the line says so, with the screen) |
+| `screen = name` (`masks`) | compares the terminal's screen (its text, without colours or the cursor) with a snapshot, as for rpc | the snapshot differs (or is missing on CI) |
+
+Every other step of an rpc sheet (`lua`, `wait`, `expect`, `settle`, `steady`, `prompt`, `measure`, `rebaseline`,
+`ask`) runs as there, in the same child. `input`, `hl`, `shot` and `restart` are not steps of a pty sheet.
+
+* **Windows and Linux/macOS.** The pseudo-terminal is ConPTY on Windows and a pty of the system elsewhere. Where the
+  system gives none, or the child's Neovim has no `--remote-ui` (before 0.9), every size is a **skip** with the reason,
+  never green. On the workstation (`NVIM_MACHINE_ROLE=workstation`) a pty sheet is a skip even with
+  `TESTING_ALLOW_WORKSTATION=1`: it starts a terminal and, on Windows, sets the standard handles of its own process
+  for the moment of that start (through LuaJIT's FFI).
+* The terminal UI ends with its size, after a failure or a timeout too: no process of a sheet outlives it.
+* **A program the sheet needs** (fzf, lazygit, tmux) is named in `requires`: without it the sheet is a skip with the
+  reason. Such a sheet has no `feature`: a skip on a machine without the program must not count against the catalog.
+* **A typed command that fails** (`:NoSuchCommand<CR>`) leaves the TUI at a hit-enter prompt, as in a terminal; the
+  `keys` step fails with the prompt. An rpc sheet does not see it. Answer it in the next `keys`, or type `:silent! ...`
+  when the error is meant.
+* The TUI gets an allowlist of the environment (`PATH`, the system and home directories, `TEMP`, the locale,
+  `VIMRUNTIME`) and `TERM=xterm-256color`. It attaches to the server every child opens anyway; a child without one (on
+  Linux the run directory of a sandbox can be too long for a socket path) starts one by a short relative name in its
+  own run directory, and the TUI starts in that directory. The socket stays in the sandbox and goes with it, no
+  `--listen`: a pty sheet reaches nothing an rpc sheet does not.
+
+**What it does not check:** keys that only a keyboard layout or a terminal's own protocol makes (a dead key, an IME,
+the kitty keyboard protocol): the sheet writes bytes, it presses no key. Colours and the cursor are not part of the
+screen. The terminal is libvterm, not the terminal a person uses: what another terminal draws differently (a font's
+widths, ligatures) stays a check by hand.
+
 ## Desktop sheets (`engine = "desktop"`)
 
 A sheet with `engine = "desktop"` works in the real window of a program, the way a screen reader does: by accessible
@@ -1251,8 +1309,9 @@ return {
 
 ## Limits
 
-* The engines are RPC, browser, desktop and webview, and a sheet of several targets (`multi`); terminal byte streams are a
-  later engine.
+* The engines are RPC, pty, browser, desktop and webview, and a sheet of several targets (`multi`). A pty sheet
+  presses no key: what only a keyboard layout or a terminal's own key protocol makes is not checked
+  ([Pty sheets](#pty-sheets-engine--pty)).
 * `judge` is for a person; an AI reviewer that pre-sorts the inbox does not exist yet.
 * A step's Lua is code: review a sheet like a spec.
 

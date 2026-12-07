@@ -27,7 +27,7 @@ export interface TestingCase {
   title: string;
   task?: string;
   feature?: string;
-  engine: "rpc" | "browser" | "desktop" | "webview" | "manual";
+  engine: "rpc" | "pty" | "browser" | "desktop" | "webview" | "manual";
   app?: string;
   minit?: string;
   config?: "user";
