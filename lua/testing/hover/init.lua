@@ -256,7 +256,8 @@ local function indent_of(line)
 end
 
 ---The line of the `it` whose body contains `row`, when the cursor is below the `it` line itself. The nearest
----position above must be an `it`. With the parser's span (`end_line`, tree-sitter backend) the body is every line
+---position above must be a case: an `it`, or a `pending` one (`xit`, `pending("x", function() ... end)`; the
+---discovery normalises those to `pending`), never a `describe`. With the parser's span (`end_line`, tree-sitter backend) the body is every line
 ---after the `it` line up to the one before its closing line, whatever the indentation (a long string at column 0,
 ---unformatted code). Without it (regex backend) every non-blank line from the `it` down to `row` must be indented
 ---deeper than the `it` (the closing `end)` is not): formatted code, like the regex backend of the discovery. A
@@ -273,7 +274,7 @@ local function enclosing_it(lines, scan, row)
     end
     above = p
   end
-  if not above or above.kind ~= "it" or not above.name then
+  if not above or (above.kind ~= "it" and above.kind ~= "pending") or not above.name then
     return nil
   end
   if above.end_line then

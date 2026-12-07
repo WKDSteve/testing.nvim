@@ -415,6 +415,70 @@ return function(H)
   has(c.title, "body", "body: the describe line is still the group")
   lacks(c.title, "has a body", "body: the describe line is not a case")
 
+  -- the body of a skipped case (`xit`, `pending` with a function) answers with that case, under both backends -----------
+  local skip_spec = "TESTS/skipbody_spec.lua"
+  local skip_text = table.concat({
+    'describe("skips", function()',
+    '  xit("crossed out", function()',
+    "    local x = 1",
+    "    assert(x == 2)",
+    "  end)",
+    "",
+    '  pending("later", function()',
+    "    assert(false)",
+    "  end)",
+    '  pending("why")',
+    '  it("runs", function()',
+    "    assert(true)",
+    "  end)",
+    "end)",
+  }, "\n")
+  record("run-skipbody", skip_spec, skip_text, {
+    { name = "crossed out", describe = { "skips" }, line = 2, status = "skip" },
+    { name = "later", describe = { "skips" }, line = 7, status = "skip" },
+    { name = "why", describe = { "skips" }, line = 10, status = "skip" },
+    { name = "runs", describe = { "skips" }, line = 11 },
+  })
+  local kbuf = filebuf(skip_spec, skip_text)
+  local function check_skip_body(backend)
+    for _, row in ipairs({ 3, 4 }) do
+      c = hover.at(kbuf, row, opts)
+      ok(
+        c and c.title == "crossed out",
+        backend .. ": row " .. row .. " in the body of an xit answers with that case"
+      )
+      has(text(c), "is skip", backend .. ": as skipped (row " .. row .. ")")
+    end
+    c = hover.at(kbuf, 8, opts)
+    ok(c and c.title == "later", backend .. ": the body of pending(name, fn) is that case")
+    has(text(c), "is skip", backend .. ": as skipped")
+    for _, row in ipairs({ 5, 6, 9 }) do
+      c = hover.at(kbuf, row, opts)
+      ok(
+        c and c.title == skip_spec,
+        backend .. ": row " .. row .. " (a closing line or between cases) is the file"
+      )
+    end
+    -- the line under a one-line `pending("why")` is the next case's own line, never a body of it
+    c = hover.at(kbuf, 11, opts)
+    ok(c and c.title == "runs", backend .. ": the case after a one-line pending is its own")
+    c = hover.at(kbuf, 12, opts)
+    ok(c and c.title == "runs", backend .. ": and its body is its own")
+  end
+  check_skip_body("skip body")
+  do
+    -- the line scanner (no parser): the indentation rule
+    local positions = require("testing.discover.positions")
+    local real_scan = positions.scan
+    positions.scan = function(text_, o)
+      o = vim.tbl_extend("force", o or {}, { backend = "regex" })
+      return real_scan(text_, o)
+    end
+    local sok, serr = pcall(check_skip_body, "skip body (line scanner)")
+    positions.scan = real_scan
+    ok(sok, "the line-scanner pass ran: " .. tostring(serr))
+  end
+
   -- the body by the parser's span: a long string at column 0 and unformatted code still belong to their case --------
   if not pcall(vim.treesitter.get_string_parser, "local x = 1", "lua") then
     print(
