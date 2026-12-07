@@ -502,11 +502,19 @@ return function(H)
     for name, body in pairs({
       ["husky-comment"] = '#!/bin/sh\n# guard="$(git config --global core.hooksPath)"\n# exec "$guard/pre-push"\nexit 0\n',
       ["husky-test-only"] = '#!/bin/sh\nguard="$(git config --global core.hooksPath)"\n[ -x "$guard/pre-push" ] && echo there\nexit 0\n',
+      -- the exit code of the chain would be lost to what follows
+      ["husky-no-exec"] = '#!/bin/sh\nguard="$(git config --global core.hooksPath)"\n"$guard/pre-push" "$@"\necho done\n',
+      -- the refs would be gone before the hand-over
+      ["husky-reads-stdin"] = '#!/bin/sh\ncat >/dev/null\nguard="$(git config --global core.hooksPath)"\nexec "$guard/pre-push" "$@"\n',
+      ["husky-stdin-in-test"] = '#!/bin/sh\nguard="$(git config --global core.hooksPath)"\nif [ -n "$(cat)" ]; then\n  exec "$guard/pre-push" "$@"\nfi\n',
+      -- reading a hook must never change the configuration
+      ["husky-unset"] = '#!/bin/sh\nguard="$(git config --global --unset core.hooksPath)"\nexec "$guard/pre-push" "$@"\n',
     }) do
       local other = husky_project(name, body)
       res = run("install", "--root=" .. other)
       eq(res.code, 1, name .. ": refused")
       eq(read(other .. "/.git/hooks/pre-push"), nil, name .. ": nothing written")
+      has(read(husky_config), "hooksPath", name .. ": the global configuration is as it was")
     end
 
     -- the hand-over runs, but the global hook ends the chain: ours would never run

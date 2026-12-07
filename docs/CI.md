@@ -933,8 +933,9 @@ The same holds for a repository with a `core.hooksPath` of its own (Husky: `.hus
 `pre-push` runs the global one (`guard="$(git config --global core.hooksPath)"`, then `exec "$guard/pre-push" "$@"`) and that one
 hands over as above, `install` writes into the repository's own `hooks` folder and a push runs all three: the repository's hook,
 the global one, then this one. Neither of the first two is changed. A hook that does not run the global one, or a global one
-that does not hand over, is left alone; so is a hook of somebody else already in the repository's own folder. The repository's
-hook has to pass the refs on stdin through (read nothing from it before the hand-over).
+that does not hand over, is left alone; so is a hook of somebody else already in the repository's own folder. The recognition is strict: the hand-over has to be an
+`exec` (or the exit code of the chain gets lost), and before it only comments, that assignment, `echo` and `if [ ... ]; then`
+may stand (anything else could take the refs from stdin).
 
 `install` writes `pre-push` into the hooks folder git uses for the repository (a worktree, `core.hooksPath`), `remove`
 deletes it. The hook computes no verdict of its own:

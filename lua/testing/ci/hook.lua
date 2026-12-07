@@ -331,26 +331,54 @@ end
 
 ---Does a `pre-push` run the one of the global `core.hooksPath`? A repository with a `core.hooksPath` of its own
 ---(Husky: `.husky`) shadows the global hooks, and its hook hands over by asking git for them:
----`guard="$(git config --global core.hooksPath)"` and later `exec "$guard/pre-push" "$@"`. Only these two lines
----count, as commands: a comment or a mere test for the file runs nothing.
+---`guard="$(git config --global core.hooksPath)"` and later `exec "$guard/pre-push" "$@"`.
+---
+---Strict on purpose, the text is somebody else's. Only `exec` counts: without it the exit code of the chain is lost
+---to whatever follows, and a refusal of ours blocks nothing. Before it only lines that cannot take the refs from
+---stdin are allowed (comments, that assignment, `echo`, an `if [ ... ]; then`): an emptied stdin lets every push
+---through. The query git is asked with is built here; nothing but `--path` (what `~` means) is taken from the file,
+---or reading a hook could run `git config --unset`.
 ---@param text string
----@return string[]|nil query The `git config` arguments the hook asks with (`--path` changes what `~` means).
+---@return string[]|nil query The `git config` arguments to ask for the global hooks folder.
 local function global_handover(text)
   local var, query
-  for line in text:gmatch("[^\r\n]+") do
-    local name, flags =
-      line:match('^%s*([%a_][%w_]*)="?%$%(git config ([%w%- ]-)core%.hooksPath%)"?%s*$')
-    if name and flags:find("--global", 1, true) then
+  for raw in text:gmatch("[^\r\n]+") do
+    local line = vim.trim(raw)
+    local name, flags = line:match('^([%a_][%w_]*)="?%$%(git config ([%w%- ]-)core%.hooksPath%)"?$')
+    if name then
+      local seen = {}
+      for _, flag in ipairs(vim.split(flags, " ", { trimempty = true })) do
+        if flag ~= "--global" and flag ~= "--path" and flag ~= "--get" then
+          return nil
+        end
+        seen[flag] = true
+      end
+      if not seen["--global"] then
+        return nil
+      end
       var = name
-      query = vim.list_extend({ "config" }, vim.split(flags, " ", { trimempty = true }))
-      query[#query + 1] = "core.hooksPath"
-    elseif var then
-      local command = line:gsub("^%s+", ""):gsub("^exec%s+", "")
-      for _, call in ipairs({ '"$' .. var .. '/pre-push"', '"${' .. var .. '}/pre-push"' }) do
-        if command:sub(1, #call) == call then
+      query = { "config", "--global", "core.hooksPath" }
+      if seen["--path"] then
+        table.insert(query, 3, "--path")
+      end
+    elseif line:sub(1, 5) == "exec " then
+      for _, path in ipairs(var and { "$" .. var, "${" .. var .. "}" } or {}) do
+        local call = 'exec "' .. path .. '/pre-push"'
+        if line == call or line == call .. ' "$@"' then
           return query
         end
       end
+      return nil
+    elseif
+      not (
+        line == ""
+        or line == "fi"
+        or line:sub(1, 1) == "#"
+        or (line:match("^echo [^|;<`]*$") and not line:find("$(", 1, true))
+        or (line:match("^if %[ [^|<`]*%]; then$") and not line:find("$(", 1, true))
+      )
+    then
+      return nil
     end
   end
   return nil
