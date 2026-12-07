@@ -1031,7 +1031,7 @@ return {
   A `wait` or `expect` with `text` on such a name still finds two elements and fails: read the text back where the
   field has a name of its own (egui's `TextEdit` with a label or hint). egui takes `SetValue` on a `TextEdit` from
   0.37 on (its source says so); measured against a Win32 field, not yet against an egui app (pult has no text field).
-  It needs a driver that knows it (appkit's `sheet-driver` from `6b06c8d` on).
+  It needs a driver that knows it (appkit's `sheet-driver` from `054c268` on).
 * What a desktop sheet cannot do: drag as a real gesture (that needs the mouse, the foreground and the hit test; a
   fader or a knob is set with `set`, which egui's widgets take through AccessKit), type keys, or open a context menu
   of the right mouse button. Measured against `pult-app --demo` (2026-12-07): `click = "Scene"` opens the scene menu,
