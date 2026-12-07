@@ -399,6 +399,28 @@ end
 ---@field snapshots string[] Where the messages of the screen steps go.
 ---@field cancelled fun(): boolean
 
+M.APP_ENV_PREFIX = "TESTING_APP_"
+
+---What the child of an rpc sheet learns of its app: `TESTING_APP_TEMP` (the folder of the run, a path) and
+---`TESTING_APP_<AS>` for the line `ready.as` caught (`TESTING_APP_LINK`, an URL: passed as it is, not as a path).
+---@param vars? table<string, string> The `vars` of `testing.sheet.app.start`.
+---@return table<string, string>|nil paths, table<string, string> values Nil without an app.
+function M.app_env(vars)
+  if not vars then
+    return nil, {}
+  end
+  local paths, values = {}, {}
+  for k, v in pairs(vars) do
+    local name = M.APP_ENV_PREFIX .. k:upper()
+    if k == "temp" then
+      paths[name] = v
+    else
+      values[name] = v
+    end
+  end
+  return paths, values
+end
+
 ---@param s Testing.Sheet
 ---@param opts table As `testing.sheet.run`; `capture_screen` adds the screen text to each step's answer.
 ---@param ctx Testing.Sheet.DriverContext
@@ -426,6 +448,9 @@ function M.new(s, opts, ctx)
     return text
   end
   local blocked_seen = 0
+  -- the app of `sheets.apps` the sheet names: one for all sizes, started before the first child, stopped by `close`
+  ---@type Testing.Sheet.App|nil
+  local app
 
   ---@param new_size { rows: integer, cols: integer }
   ---@return { failure?: string, skip?: string }|nil
@@ -478,8 +503,24 @@ function M.new(s, opts, ctx)
         return { skip = why }
       end
     end
+    if s.app and not app then
+      local started, aerr, skip =
+        require("testing.sheet.app").start(s.app, ctx.root, { cancelled = ctx.cancelled })
+      if skip then
+        return { skip = skip }
+      end
+      if not started then
+        return { failure = ("%s: the app %s did not start: %s"):format(tag, s.app, tostring(aerr)) }
+      end
+      app = started
+    end
     -- a live sheet's values are keys and URLs, not paths: passed as they are (`raw_env`)
     local env = nil
+    local app_paths, app_values = M.app_env(app and app.vars)
+    if app_paths then
+      env = app_paths
+      live_env = vim.tbl_extend("force", app_values, live_env or {})
+    end
     if s.fakes then
       -- stand-ins first on the child's PATH, a fresh log per size; a step reads it with
       -- `require("testing.fake_programs").read(vim.env.TESTING_FAKES)`
@@ -677,6 +718,10 @@ function M.new(s, opts, ctx)
     if fake then
       fake:close()
       fake = nil
+    end
+    if app then
+      pcall(app.stop)
+      app = nil
     end
   end
 

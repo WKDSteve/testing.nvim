@@ -298,8 +298,13 @@ f:close()
     eq(copy, { open = "u/p", note = "n" }, "open takes the names")
     local press = { press = "${x}" }
     eq(app.expand_step(press, { x = "u" }), press, "nothing else does")
-    local refused = sheet.validate({ id = "a", title = "T", app = "x", steps = { { keys = "x" } } })
-    ok(refused == nil, "app belongs to a browser sheet")
+    local refused =
+      sheet.validate({ id = "a", title = "T", engine = "manual", app = "x", manual = { "x" } })
+    ok(refused == nil, "a manual sheet starts no app")
+    ok(
+      sheet.validate({ id = "a", title = "T", app = "x", steps = { { keys = "x" } } }) ~= nil,
+      "an rpc sheet may name an app"
+    )
     local bad_name = sheet.validate({
       id = "a",
       title = "T",

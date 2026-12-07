@@ -838,6 +838,11 @@ return {
   window (a real link would show one). On other systems the program starts as usual.
 * One app for the whole sheet, all sizes. At the end its stdin is closed, then the whole process tree is ended, and the
   next sheet starts only after the app's process has ended (up to 5 s): its ports are free again.
+* An rpc sheet may name an app too (`app = "fake-provider"`), such as a local server the plugin's real request tools
+  talk to instead of the network. The app starts before the first child editor and ends with the sheet; the child
+  finds `TESTING_APP_<AS>` in its environment (`TESTING_APP_LINK` for `ready.as = "link"`, as it is) and the folder of
+  the run as `TESTING_APP_TEMP`, for its `lua`, `wait` and `expect` steps
+  (`vim.env.TESTING_APP_LINK .. "repos/x"`). A manual sheet starts no app.
 * An app that does not build, does not start or does not get ready fails the sheet, with what it said.
 * Each step of `build` may take 10 minutes; `build_timeout_ms` (a whole number, at most an hour) gives the app another
   limit, for a release build that takes longer when the machine is busy. A step past it fails the sheet with

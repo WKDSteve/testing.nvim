@@ -945,8 +945,8 @@ function M.validate(s)
     end
   end
   if s.app then
-    if not M.PIXEL_ENGINES[s.engine] then
-      return nil, "app belongs to a browser, desktop or webview sheet"
+    if not M.PIXEL_ENGINES[s.engine] and s.engine ~= "rpc" then
+      return nil, "app belongs to an rpc, browser, desktop or webview sheet"
     end
     if not s.app:match("^[%w][%w_.%-]*$") then
       return nil, "app: letters, digits, '_', '-', '.'"
