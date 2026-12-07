@@ -27,6 +27,10 @@
 --- console (`testing/sheet/link_start.lua`), so a window program shows its errors in a message box. There is no
 --- stdout then, so it takes no `ready`. `cleanup` (like `prepare`) runs after the app has ended and before its folder
 --- is removed: for what it left outside its process tree, such as a window another program opened for it.
+---
+--- `control` is the folder where the app's hub writes `hub.json` and `control.secret` (the control interface of the
+--- appkit family, usually `${temp}` with `<APP>_CONFIG_DIR = "${temp}"` in `env`): a `control` step reads a number
+--- there (`testing.sheet.control`). The secret stays in that folder and never reaches a sheet.
 
 local M = {}
 
@@ -148,6 +152,7 @@ function M.check(spec)
       and k ~= "window_ms"
       and k ~= "build_timeout_ms"
       and k ~= "check_start"
+      and k ~= "control"
     then
       return "unknown field " .. tostring(k)
     end
@@ -223,6 +228,9 @@ function M.check(spec)
     then
       return "check_start.args must be a list of strings"
     end
+  end
+  if spec.control ~= nil and (type(spec.control) ~= "string" or spec.control == "") then
+    return "control must be a folder (${temp}): where the app's hub writes hub.json and control.secret"
   end
   if spec.ended_early ~= nil and (type(spec.ended_early) ~= "string" or spec.ended_early == "") then
     return "ended_early must be a text"
@@ -449,6 +457,7 @@ end
 ---@field ended? fun(): boolean Has the app's process ended (its exit seen)? Not with `prepare_only`.
 ---@field argv? string[] With `prepare_only`: the program and its arguments, filled in, the program resolved.
 ---@field env? table<string, string> With `prepare_only`: its environment, filled in.
+---@field control? string The folder of its control interface (`hub.json`, `control.secret`), filled in.
 
 ---Build and start an app, wait until it is ready.
 ---@param name string
@@ -563,6 +572,15 @@ function M.start(name, root, opts)
     end
     env[k] = e
   end
+  local control
+  if spec.control then
+    local cerr2
+    control, cerr2 = M.expand(spec.control, vars)
+    if not control then
+      stop()
+      return nil, "control: " .. tostring(cerr2)
+    end
+  end
   if opts.prepare_only then
     return {
       vars = vars,
@@ -571,6 +589,7 @@ function M.start(name, root, opts)
       env = env,
       window = spec.window,
       window_ms = spec.window_ms,
+      control = control,
     },
       nil
   end
@@ -699,6 +718,7 @@ function M.start(name, root, opts)
     pid = pid,
     window = spec.window,
     window_ms = spec.window_ms,
+    control = control,
   },
     nil
 end
