@@ -503,8 +503,15 @@ path below the folder, with `/`), each with `state` `modified` (differs, a confl
 added to the index) or `deleted` (gone from the worktree or the index); a renamed file is its old name `deleted` and
 its new name `new`, an ignored file is never named. It reads `git status` (read-only, 10 s per git question) and runs
 nothing of the repository. A directory outside git and a repository without `TESTS/cases` give an empty list (exit
-`0`); git out of time or failing is exit `3` with the reason on stderr, never an empty list. `hello` names it as the
-capability `cases`. Golden: `TESTS/golden/testing-export-1-cases/cases.json`.
+`0`); git out of time or failing is exit `3` with the reason on stderr, never an empty list. Beside `files` it answers
+`results`: the last result of each case below `TESTS/cases` that `testing sheets run` ran on this machine (`--all`,
+`--sheet`, `--list`), sorted by `file`, each with `id`, `status` (`pass`, `fail`, `skip`), `ts` (when the run of it
+ended), `message` (the first failure line, or why it did not run; redacted, missing on `pass`) and `duration_ms`. Every
+run keeps them in the state directory of the project (`<state>/testing/<project>/sheet-results.json`, never in the
+repository; `--state-dir` / `params.state_dir` replace `stdpath('state')`), so a hub shows them after a restart; a later
+run replaces the result of each case it ran and keeps the others. A case that never ran is not listed. An engine before
+this field leaves it out. `hello` names it as the capability `cases`. Golden:
+`TESTS/golden/testing-export-1-cases/cases.json`.
 
 ### The export folder (`testing export --out`)
 

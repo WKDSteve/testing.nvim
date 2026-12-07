@@ -943,14 +943,29 @@ end
 ---export form for every caller. Never in an export folder.
 ---@param key string The key of the repository.
 ---@param files { file: string, state: string }[] `M.deps.case_changes`, sorted by `file`.
+---@param results? { file: string, id: string, status: string, ts: string, message?: string, duration_ms: integer }[]
+---The last result of each case that `testing sheets run` ran (`testing.sheet.results.cases`), sorted by `file`.
 ---@return table
-function M.cases(key, files)
+function M.cases(key, files, results)
   local doc = head("cases", "export")
   doc.repo = key
   doc.files = files
   local lines = { key }
   for _, f in ipairs(files) do
     lines[#lines + 1] = f.state .. " " .. f.file
+  end
+  if results then
+    doc.results = results
+    for _, r in ipairs(results) do
+      lines[#lines + 1] = table.concat({
+        "result",
+        r.file,
+        r.status,
+        r.ts,
+        tostring(r.duration_ms),
+        r.message or "",
+      }, " ")
+    end
   end
   return seal(doc, lines)
 end

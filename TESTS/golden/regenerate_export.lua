@@ -37,11 +37,12 @@ local findings, ferr = require("testing.export").encode(
   require("testing.export").findings(require("testing.export").deps.key(fx.beta), found or {}),
   { indent = 2 }
 )
--- `testing call cases` of the repository beta, its changes as the fixture names them (the same spec compares it)
+-- `testing call cases` of the repository beta, its changes and last results as the fixture names them
 local cases, cerr = require("testing.export").encode(
   require("testing.export").cases(
     require("testing.export").deps.key(fx.beta),
-    vim.deepcopy(fixture.CASE_CHANGES)
+    vim.deepcopy(fixture.CASE_CHANGES),
+    vim.deepcopy(fixture.CASE_RESULTS)
   ),
   { indent = 2 }
 )

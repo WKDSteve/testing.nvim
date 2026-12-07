@@ -226,11 +226,19 @@ return function(H)
     local sd = call({ "cases", "--params=-" }, {
       env = { TESTING_REPOS_ROOT = base },
       stdin = function()
-        return vim.json.encode({ state_dir = base })
+        return vim.json.encode({ metrics = base .. "/metrics.jsonl" })
       end,
     })
-    eq(sd.code, 2, "state_dir is no parameter of cases")
-    has(sd.err, "state_dir is not a parameter of cases", "and says so")
+    eq(sd.code, 2, "metrics is no parameter of cases")
+    has(sd.err, "metrics is not a parameter of cases", "and says so")
+    -- state_dir is one: where the last results of the cases are kept (testing.sheet.results)
+    local st = call({ "cases", "--params=-" }, {
+      env = { TESTING_REPOS_ROOT = base },
+      stdin = function()
+        return vim.json.encode({ state_dir = base .. "/state" })
+      end,
+    })
+    ok(st.code ~= 2, "state_dir is a parameter of cases: " .. st.err)
     local h = call({ "hello" })
     ok(vim.tbl_contains(h.doc.capabilities, "cases"), "hello names cases")
     has(call({ "--help" }).out[1] or "", "testing call cases [<dir>]", "the usage names cases")

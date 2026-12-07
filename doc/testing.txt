@@ -673,7 +673,10 @@ docs/SHEETS.md, "How long the steps take".
 name), as `--all` would. `testing sheets run --list {file.list.json}` runs
 the cases of an execution list in the order of the list, each its own
 result `sheet:<id>`; a list that does not read is exit 2 before any case
-starts. See docs/SHEETS.md, "Running a list". `--live` (any form) lets live sheets (`live = { env,
+starts. See docs/SHEETS.md, "Running a list". Every form keeps the last
+result of each sheet and case it ran in the project's state directory
+(`sheet-results.json`); `testing call cases` answers it for the cases
+(field `results`). `--live` (any form) lets live sheets (`live = { env,
 hosts, cost }`) run with their real keys, only the named hosts and the cost
 said first; never on CI, a skip without it. See docs/SHEETS.md, "Live sheets".
 

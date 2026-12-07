@@ -39,6 +39,34 @@ M.CASE_CHANGES = {
   { file = "sign-in.case.json", state = "modified" },
 }
 
+---The last results of the cases the golden `cases` names (`testing sheets run`, `testing.sheet.results.cases`): one
+---of each status, one below a folder.
+M.CASE_RESULTS = {
+  {
+    file = "flows/checkout.case.json",
+    id = "checkout",
+    status = "fail",
+    ts = "2026-10-31T11:58:00Z",
+    message = "80x24 step 2: expected the total on screen",
+    duration_ms = 1840,
+  },
+  {
+    file = "search.case.json",
+    id = "search",
+    status = "skip",
+    ts = "2026-10-31T11:57:00Z",
+    message = "no chromium",
+    duration_ms = 3,
+  },
+  {
+    file = "sign-in.case.json",
+    id = "sign-in",
+    status = "pass",
+    ts = "2026-10-31T11:59:00Z",
+    duration_ms = 920,
+  },
+}
+
 M.NOW_ISO = "2026-10-31T12:00:00Z"
 M.ENGINE = { version = "0.1.0-dev", git = "fixture", nvim = "0.0.0" }
 M.TS = 1793448000 -- 2026-10-31T12:00:00Z

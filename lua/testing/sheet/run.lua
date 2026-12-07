@@ -106,6 +106,7 @@ end
 ---@field trust_check? fun(root: string): string|nil A stand-in for `testing.trust.check` (specs).
 ---@field on_ran? fun(entries: Testing.SheetReport.Entry[]) Called with the task's sheets after they ran (`e.result`).
 ---@field no_write? boolean Run only, never write the task (`testing sheets prompt explain`).
+---@field state_dir? string Replaces `stdpath('state')` for the results the run keeps (`testing.sheet.results`; specs).
 
 ---The first line of the first failure: what the block shows of a red run.
 ---@param res Testing.Sheet.Result
@@ -661,6 +662,18 @@ function M.main(argv, sv, deps)
     end
   end
 
+  -- the last result of each sheet and case stays in the project's state (`testing call cases`, `results`); a store
+  -- that cannot be written is said, it does not change the run
+  local ran = {}
+  for _, e in ipairs(mine) do
+    if e.sheet and e.result then
+      ran[#ran + 1] = e
+    end
+  end
+  local kerr = require("testing.sheet.results").record(ran, { state_dir = deps.state_dir })
+  if kerr then
+    sv.err("testing sheets: " .. kerr)
+  end
   if deps.on_ran then
     deps.on_ran(mine)
   end

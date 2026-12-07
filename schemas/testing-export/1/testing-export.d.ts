@@ -469,4 +469,30 @@ export interface CasesDoc {
      */
     state: "modified" | "new" | "deleted";
   }[];
+  /**
+   * The last result of each case below `TESTS/cases` that `testing sheets run` ran on this machine (`--all`, `--sheet`, `--list`), sorted by `file`; kept in the state directory, not in the repository, so it outlives the run and a restart of the client. A later run replaces the result of each case it ran. A case that never ran is not listed; none is an empty list. Missing in documents of an engine that does not keep results.
+   */
+  results?: {
+    /**
+     * The path below `TESTS/cases`, with `/`, as in `files`.
+     */
+    file: string;
+    /**
+     * The id of the case (its result in the IR is `sheet:<id>`).
+     */
+    id: string;
+    /**
+     * `pass`, `fail`, or `skip` (it could not run here: a missing browser, a sheet that needs --live).
+     */
+    status: "pass" | "fail" | "skip";
+    ts: Time;
+    /**
+     * The first line of the first failure (`fail`) or why it did not run (`skip`); redacted as every free text of the export form (no absolute path, no secret). Missing on `pass`.
+     */
+    message?: string;
+    /**
+     * How long the run of the case took, in milliseconds.
+     */
+    duration_ms: number;
+  }[];
 }

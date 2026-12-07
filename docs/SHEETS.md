@@ -838,6 +838,12 @@ written whole, with every sheet of it). `--strict` makes a skip red, for a CI jo
 something: without it a missing browser would leave the job green. Exit codes: 0 green, 1 a sheet is red (or a skip
 with `--strict`), 2 bad usage, refused or no sheet, 3 the IR could not be written.
 
+Every form of `sheets run` keeps the last result of each sheet and case it ran (status, when it ended, the first
+failure line, how long it took) in the state directory of the project (`<state>/testing/<project>/sheet-results.json`,
+never in the repository): a later run replaces the result of what it ran and keeps the others. `testing call cases`
+answers them for the cases below `TESTS/cases` (field `results`, docs/OUTPUT-FORMATS.md), so a hub shows the last result
+of each case after a restart. A store that cannot be written is said on stderr; it does not change the run's exit code.
+
 ### How long the steps take (`--repeat <n>`)
 
 `--repeat <n>` (or `--repeat=<n>`, 1 to 50; with `--all`, `--sheet` or `--task`, not with `--tasks`: N runs measure,

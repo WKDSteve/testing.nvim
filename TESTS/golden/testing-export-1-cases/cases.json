@@ -7,7 +7,7 @@
     "metrics",
     "repo"
   ],
-  "digest": "sha256:f7170ccd5e7302b4",
+  "digest": "sha256:3d9e96bed17c2e3b",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -32,6 +32,31 @@
   "kind": "cases",
   "plugin": "testing.nvim",
   "repo": "beta.nvim-ac6d3a4ece7f",
-  "rev": "rev:755db7",
+  "results": [
+    {
+      "duration_ms": 1840,
+      "file": "flows/checkout.case.json",
+      "id": "checkout",
+      "message": "80x24 step 2: expected the total on screen",
+      "status": "fail",
+      "ts": "2026-10-31T11:58:00Z"
+    },
+    {
+      "duration_ms": 3,
+      "file": "search.case.json",
+      "id": "search",
+      "message": "no chromium",
+      "status": "skip",
+      "ts": "2026-10-31T11:57:00Z"
+    },
+    {
+      "duration_ms": 920,
+      "file": "sign-in.case.json",
+      "id": "sign-in",
+      "status": "pass",
+      "ts": "2026-10-31T11:59:00Z"
+    }
+  ],
+  "rev": "rev:764311",
   "schema": "testing-export/1"
 }

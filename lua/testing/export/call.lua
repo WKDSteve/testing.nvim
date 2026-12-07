@@ -51,7 +51,10 @@ M.REMOTE_MAX_AGE_MAX = 86400
 ---The keys of `--params`, with their type and the methods that take them.
 ---@type table<string, { type: "string"|"boolean"|"number"|"names", methods: table<string, true> }>
 M.PARAMS = {
-  state_dir = { type = "string", methods = { fleet = true, repo = true, finding = true } },
+  state_dir = {
+    type = "string",
+    methods = { fleet = true, repo = true, finding = true, cases = true },
+  },
   areas = { type = "string", methods = { fleet = true, repo = true, finding = true } },
   metrics = { type = "string", methods = { fleet = true, repo = true } },
   export = { type = "boolean", methods = { fleet = true, repo = true } },
@@ -81,7 +84,8 @@ M.USAGE = table.concat({
   "                      with --fp only that one (exit 2 when there is none, or the data classes do not release it);",
   "                      with --params one document instead (kind findings), also when there is no finding",
   "  cases               the files of TESTS/cases that differ from the last commit: modified, new, deleted",
-  "                      (kind cases; git status, read-only; outside git an empty list)",
+  "                      (kind cases; git status, read-only; outside git an empty list), and the last result",
+  "                      of each case that testing sheets run ran (results; from the state directory)",
   "  --repos-root=<dir>  the repositories below <dir> (workflows or a .testing.lua; no vault; repeatable)",
   "  --include=<names>   also these directory names below --repos-root (besides lib.nvim)",
   "  --exclude=<names>   leave these directory names out",
@@ -425,12 +429,15 @@ function M.finding(args, state_dir, sv, as_document)
   return M.EXIT_OK
 end
 
----`testing call cases [<dir>]`: the files of `TESTS/cases` that differ from the last commit (`testing.export.cases`),
----one document whether it came by argument or by `--params`. Read-only (`git status`), runs nothing of the repository.
+---`testing call cases [<dir>]`: the files of `TESTS/cases` that differ from the last commit (`testing.export.cases`)
+---and the last result of each case that `testing sheets run` ran (`results`, `testing.sheet.results`), one document
+---whether it came by argument or by `--params`. Read-only (`git status`, the state folder), runs nothing of the
+---repository.
 ---@param args Testing.Export.Call.Args
 ---@param sv { out: fun(s: string), err: fun(s: string) }
+---@param state_dir? string Replaces `stdpath('state')` for the results.
 ---@return integer exit_code
-function M.cases(args, sv)
+function M.cases(args, sv, state_dir)
   local dir = args.roots[1] or "."
   if vim.fn.isdirectory(dir) ~= 1 then
     sv.err(("testing call: %s is not a directory"):format(dir))
@@ -453,7 +460,12 @@ function M.cases(args, sv)
     sv.err("testing call: the state of TESTS/cases is not known: " .. tostring(problem))
     return M.EXIT_INFRA
   end
-  local text, eerr = export.encode(export.cases(key, files))
+  local results = require("testing.sheet.results").cases(dir, { state_dir = state_dir })
+  -- the first failure line is free text: no absolute path and no secret leaves with it, as in every export form
+  for _, r in ipairs(results) do
+    r.message = r.message and export.clean(r.message, dir, state_dir) or nil
+  end
+  local text, eerr = export.encode(export.cases(key, files, results))
   if not text then
     sv.err("testing call: " .. tostring(eerr))
     return M.EXIT_INFRA
@@ -544,7 +556,7 @@ function M.main(argv, sv)
     return M.finding(args, state_dir, sv, by_params)
   end
   if args.method == "cases" then
-    return M.cases(args, sv)
+    return M.cases(args, sv, state_dir)
   end
   ---@type Testing.Export.Opts
   local opts = {
