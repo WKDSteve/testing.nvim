@@ -32,6 +32,17 @@ return function(H)
     local w = { pushes = {}, fetches = 0, base = o.base or BASE, looks = 0, said = {} }
     local clock = 1000
     w.push_env = {}
+    -- the marks land leaves for the pre-push hook: one per push, written before and cleared after it
+    w.marks, w.cleared = {}, 0
+    land.deps.mark = {
+      write = function(_, mark)
+        w.marks[#w.marks + 1] = mark
+        return "N" .. #w.marks
+      end,
+      clear = function()
+        w.cleared = w.cleared + 1
+      end,
+    }
     land.deps.git = function(_, args, env)
       local cmd = args[1]
       if cmd == "push" then
@@ -166,9 +177,19 @@ return function(H)
   }, "green: check branch, then main (no force), then the check branch is deleted")
   eq(
     w.push_env,
-    { "1", "1", "1" },
-    "green: every push of land says so (the guard and `ci verify` of the pre-push hook let it through)"
+    { "N1", "N2", "N3" },
+    "green: every push of land carries the nonce of its own mark (the pre-push hook trusts nothing else)"
   )
+  eq(
+    w.marks,
+    {
+      { ref = "refs/heads/" .. CHECK, sha = SHA },
+      { ref = "refs/heads/main", sha = SHA, main = true },
+      { ref = "refs/heads/" .. CHECK },
+    },
+    "green: the marks name each push: the check branch, main after green (main = true), the deletion"
+  )
+  eq(w.cleared, 3, "green: each mark is cleared after its push")
   has(w.text, "landed on main", "green: says so")
   has(w.text, "https://x/run/1", "green: ... with the run")
   has(w.text, ": running", "green: the states on the way")
@@ -612,8 +633,8 @@ return function(H)
   -- on that word (`ci verify` answers `landed`), the working tree of the checkout has no say
   eq(
     w.push_env,
-    { "1", "1", "1" },
-    "also green: every push of land (check branch, main, deletion) says it comes from land"
+    { "N1", "N2", "N3" },
+    "also green: every push of land (check branch, main, deletion) carries the nonce of its mark"
   )
 
   w = scenario({

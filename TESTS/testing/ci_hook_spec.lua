@@ -252,8 +252,9 @@ return function(H)
       -- TESTING_TRUST: the temp projects are this spec's own, trusted explicitly (not through scripts/test.sh)
       TESTING_TRUST = "1",
     }
-    local function sh(root, argv)
-      local res = vim.system(argv, { cwd = root, text = true, env = env }):wait(120000)
+    local function sh(root, argv, stdin)
+      local res =
+        vim.system(argv, { cwd = root, text = true, env = env, stdin = stdin }):wait(120000)
       return { code = res.code, out = (res.stdout or "") .. (res.stderr or "") }
     end
     local driver = hook._plugin_root() .. "/scripts/testing.lua"
@@ -282,12 +283,33 @@ return function(H)
     write(root .. "/lua/proj/echo.lua", FAILS)
     res = sh(root, { bash, hook_path })
     eq(res.code, 1, "land: a red uncommitted change blocks a plain push (" .. res.out .. ")")
+    local head = vim.trim(vim.fn.system({ "git", "-C", root, "rev-parse", "HEAD" }))
+    local check_push = ("refs/heads/main %s refs/heads/ci/proj-x %s\n"):format(head, ("0"):rep(40))
+    -- the variable alone is no way around the hook: without land's mark the push is checked as usual
     env.TESTING_LAND_PUSH = "1"
-    res = sh(root, { bash, hook_path })
-    env.TESTING_LAND_PUSH = nil
+    res = sh(root, { bash, hook_path }, check_push)
+    eq(res.code, 1, "land: the variable without a mark is refused (" .. res.out .. ")")
+    lacks(res.out, "ci verify: landed", "land: ... verify does not say landed")
+    -- with the mark land writes for exactly this push, the hook lets it through at verify
+    local lm = require("testing.ci.land_mark")
+    env.TESTING_LAND_PUSH = lm.write(root, { ref = "refs/heads/ci/proj-x", sha = head })
+    res = sh(root, { bash, hook_path }, check_push)
     eq(res.code, 0, "land: the push of land passes over a red working tree (" .. res.out .. ")")
     has(res.out, "ci verify: landed", "land: ... said by verify")
     lacks(res.out, "not proven", "land: ... without a run of the tree")
+    -- the same nonce for another push (main, before green) is refused by the guard
+    res = sh(
+      root,
+      { bash, hook_path },
+      ("refs/heads/main %s refs/heads/main %s\n"):format(head, ("0"):rep(40))
+    )
+    eq(
+      res.code,
+      1,
+      "land: the mark of the check branch does not cover a push of main (" .. res.out .. ")"
+    )
+    lm.clear(root)
+    env.TESTING_LAND_PUSH = nil
 
     -- a red profile blocks the push
     git(root, "add", "-A")
@@ -574,15 +596,100 @@ return function(H)
     eq(code, hook.EXIT_REFUSED, "guard: direct push of main in a land repository: refused")
     has(msg, "testing ci land " .. sha:sub(1, 12), "guard: names land")
     has(msg, hook.DIRECT_PUSH_ENV .. "=1", "guard: names the way around on purpose")
+    -- the mark itself, in a real git directory: written, read by its nonce only, expired, cleared
+    do
+      local lm = require("testing.ci.land_mark")
+      local repo = vim.fs.normalize(vim.fn.tempname()) .. "-land-mark"
+      vim.fn.mkdir(repo, "p")
+      vim.fn.system({ "git", "-C", repo, "init", "-q" })
+      local nonce =
+        lm.write(repo, { ref = "refs/heads/main", sha = sha:upper(), main = true }, 1000)
+      ok(
+        type(nonce) == "string" and #nonce == 32,
+        "mark: a nonce of 32 hex digits: " .. tostring(nonce)
+      )
+      local m = lm.read(repo, nonce, 1000)
+      eq(m and m.sha, sha, "mark: read by its nonce (the commit in lower case)")
+      eq(m and m.main, true, "mark: ... main after green")
+      eq(lm.read(repo, "1", 1000), nil, "mark: not by the variable's old value")
+      eq(lm.read(repo, ("f"):rep(32), 1000), nil, "mark: not by another nonce")
+      eq(lm.read(repo, nonce, 1000 + lm.TTL_S + 1), nil, "mark: not after it expired")
+      eq(lm.covers(m, refs("refs/heads/main")), true, "mark: covers its own push")
+      eq(
+        lm.covers(m, refs("refs/heads/main") .. refs("refs/heads/other")),
+        false,
+        "mark: not a push of two refs"
+      )
+      eq(lm.covers(m, ""), false, "mark: not an empty push")
+      lm.clear(repo)
+      eq(lm.read(repo, nonce, 1000), nil, "mark: gone after clear")
+      vim.fn.delete(repo, "rf")
+    end
+
+    -- a push of land: only with its mark, only the push the mark names, main only after green
+    local marks = {
+      green = { nonce = "g", ref = "refs/heads/main", sha = sha, main = true },
+      check = { nonce = "c", ref = "refs/heads/ci/proj-aaaa", sha = sha },
+      early = { nonce = "e", ref = "refs/heads/main", sha = sha },
+      gone = { nonce = "d", ref = "refs/heads/ci/proj-aaaa", delete = true },
+    }
+    local function read_mark(_, value)
+      return marks[value]
+    end
+    local function land_guard(rref, value, lsha)
+      return (
+        hook.guard(
+          "/r/proj",
+          refs(rref, lsha),
+          { [hook.LAND_PUSH_ENV] = value },
+          show_of(LAND_WF),
+          read_mark
+        )
+      )
+    end
     eq(
-      hook.guard(
-        "/r/proj",
-        refs("refs/heads/main"),
-        { [hook.LAND_PUSH_ENV] = "1" },
-        show_of(LAND_WF)
-      ),
+      land_guard("refs/heads/main", "green"),
       hook.EXIT_OK,
       "guard: the push of land after green passes"
+    )
+    eq(
+      land_guard("refs/heads/main", "1"),
+      hook.EXIT_REFUSED,
+      "guard: the variable without a mark is refused (no way around the hook)"
+    )
+    code, msg = hook.guard(
+      "/r/proj",
+      refs("refs/heads/ci/x"),
+      { [hook.LAND_PUSH_ENV] = "1" },
+      show_of(LAND_WF),
+      read_mark
+    )
+    eq(code, hook.EXIT_REFUSED, "guard: ... also for a branch that is not main")
+    has(msg, "not the one testing ci land announced", "guard: ... and says why")
+    eq(
+      land_guard("refs/heads/main", "early"),
+      hook.EXIT_REFUSED,
+      "guard: a mark for main before green is no leave to push main"
+    )
+    eq(
+      land_guard("refs/heads/main", "check"),
+      hook.EXIT_REFUSED,
+      "guard: the mark of the check branch does not cover main"
+    )
+    eq(
+      land_guard("refs/heads/ci/proj-aaaa", "check", ("b"):rep(40)),
+      hook.EXIT_REFUSED,
+      "guard: nor another commit on the check branch"
+    )
+    eq(
+      land_guard("refs/heads/ci/proj-aaaa", "check"),
+      hook.EXIT_OK,
+      "guard: the check branch with its mark"
+    )
+    eq(
+      land_guard("refs/heads/ci/proj-aaaa", "gone", zero),
+      hook.EXIT_OK,
+      "guard: the deletion of the check branch with its mark"
     )
     eq(
       hook.guard(

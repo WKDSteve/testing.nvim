@@ -23,8 +23,10 @@
 --- a shared checkout too, and checks HEAD when the push names another commit. `status` calls a hook that runs in the
 --- working tree without having been asked to (an install before that day) out of date.
 ---
---- A push of `testing ci land` (`TESTING_LAND_PUSH=1`: its check branch, main after green, a deletion) passes at step 1
---- in either kind: `testing ci verify` answers `landed`, the hosted CI is the check (`testing.ci.verify`).
+--- A push of `testing ci land` (its check branch, main after green, a deletion) passes at step 1 in either kind:
+--- `testing ci verify` answers `landed`, the hosted CI is the check. Only with the mark land writes for that one push
+--- (`testing.ci.land_mark`), which the guard matches with the pushed refs: the variable `TESTING_LAND_PUSH` alone is
+--- refused by the guard.
 ---
 --- It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`, `<repo>/.deps/testing.nvim`,
 --- `<repo>/../testing.nvim`, then the checkout the install ran from. A hook that is not ours is never overwritten
@@ -56,7 +58,7 @@ M.DEFAULT_RUN = "fast"
 ---not call it out of date for that (an install before the snapshot was the default has no such line).
 M.NO_SNAPSHOT_MARK = "# --no-snapshot: the profile runs in the working tree"
 
----The environment variable `testing ci land` sets for its own push of the default branch (after the hosted CI was green).
+---The environment variable `testing ci land` sets for each of its pushes: the nonce of its mark (`testing.ci.land_mark`).
 M.LAND_PUSH_ENV = "TESTING_LAND_PUSH"
 ---The environment variable that lets a direct push of the default branch of a land repository through on purpose.
 M.DIRECT_PUSH_ENV = "TESTING_DIRECT_PUSH"
@@ -72,11 +74,32 @@ M.LAND_BRANCH = "main"
 ---@param refs string
 ---@param env table<string, string|nil>
 ---@param show fun(root: string, sha: string): string|nil The workflow file at a commit (nil when there is none).
+---@param read_mark? fun(root: string, value: string): table|nil The mark of land (`testing.ci.land_mark.read`).
 ---@return integer code
 ---@return string|nil message
-function M.guard(root, refs, env, show)
-  if env[M.LAND_PUSH_ENV] == "1" or env[M.DIRECT_PUSH_ENV] == "1" then
+function M.guard(root, refs, env, show, read_mark)
+  if env[M.DIRECT_PUSH_ENV] == "1" then
     return M.EXIT_OK
+  end
+  -- a push of `testing ci land`: only with its mark, and only the push the mark names (main only after green); the
+  -- variable alone is no way around the hook (`testing.ci.land_mark`)
+  local land = env[M.LAND_PUSH_ENV]
+  if land and land ~= "" then
+    local lm = require("testing.ci.land_mark")
+    local mark = (read_mark or lm.read)(root, land)
+    local main_ref = "refs/heads/" .. M.LAND_BRANCH
+    if mark and lm.covers(mark, refs) and (mark.ref ~= main_ref or mark.main == true) then
+      return M.EXIT_OK
+    end
+    return M.EXIT_REFUSED,
+      table.concat({
+        ("pre-push: %s is set, but this push is not the one testing ci land announced (no mark, an expired one, or other refs): refused."):format(
+          M.LAND_PUSH_ENV
+        ),
+        ("  land it: testing ci land --root=%s; without the variable the hook checks the push as usual"):format(
+          root
+        ),
+      }, "\n")
   end
   for line in (refs or ""):gmatch("[^\r\n]+") do
     local _, sha, remote_ref = line:match("^(%S+)%s+(%x+)%s+(%S+)")

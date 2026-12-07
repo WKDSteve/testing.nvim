@@ -1,0 +1,148 @@
+---@brief The proof `testing ci land` leaves for the pre-push hook of its checkout, one push at a time.
+---@description
+--- Before each of its pushes (the check branch, main after the hosted CI was green, a deletion) `testing ci land`
+--- writes a mark into the git directory of the checkout: a random nonce, the ref it pushes, the commit (none for a
+--- deletion), whether it is the push of main after green, and an expiry a few minutes ahead. It sets
+--- `TESTING_LAND_PUSH=<nonce>` for that one push and removes the mark afterwards.
+---
+--- The pre-push hook trusts the variable only with a mark that matches it:
+---   * `testing ci hook guard` (the hook's first step, it reads the pushed refs) lets a push with the variable through
+---     only when the push is exactly the one the mark names, a push of the branch land lands on only when the mark is
+---     the one after green; any other push with the variable is refused;
+---   * `testing ci verify` answers `landed` only when the nonce names an unexpired mark, else it checks as usual;
+---   * `testing ci trust --pushed` releases commits for the runner under the variable only at the push of main after
+---     green (the hosted CI has checked them); the check branch and a deletion release nothing.
+--- So `TESTING_LAND_PUSH=1 git push` is no way around the hook: without a mark it is an ordinary push.
+
+local M = {}
+
+---How long a mark stays valid: a push with its hook, not the wait for the hosted CI.
+M.TTL_S = 600
+
+---The file in the git directory (of the worktree: each worktree has its own).
+M.FILE = "testing-land-push.json"
+
+---The git directory of a checkout (absolute), nil when there is none.
+---@param root string
+---@return string|nil
+function M.git_dir(root)
+  local ok, res = pcall(function()
+    return vim
+      .system({ "git", "-C", root, "rev-parse", "--absolute-git-dir" }, { text = true })
+      :wait(15000)
+  end)
+  if not ok or not res or res.code ~= 0 then
+    return nil
+  end
+  local dir = vim.trim(res.stdout or "")
+  return dir ~= "" and dir or nil
+end
+
+---@param root string
+---@return string|nil
+function M.path(root)
+  local dir = M.git_dir(root)
+  return dir and (dir .. "/" .. M.FILE) or nil
+end
+
+---Write the mark of one push of land; the nonce its push carries in `TESTING_LAND_PUSH`.
+---@param root string
+---@param mark { ref: string, sha?: string, main?: boolean } `sha` nil: a deletion of `ref`.
+---@param now? integer
+---@return string|nil nonce
+---@return string|nil err
+function M.write(root, mark, now)
+  local path = M.path(root)
+  if not path then
+    return nil, "no git directory in " .. root
+  end
+  local bytes = vim.uv.random(16)
+  if type(bytes) ~= "string" then
+    return nil, "no random bytes"
+  end
+  local nonce = bytes:gsub(".", function(c)
+    return ("%02x"):format(c:byte())
+  end)
+  local doc = {
+    nonce = nonce,
+    ref = mark.ref,
+    sha = mark.sha and mark.sha:lower() or nil,
+    delete = mark.sha == nil,
+    main = mark.main == true,
+    expires = (now or os.time()) + M.TTL_S,
+  }
+  local tmp = path .. ".tmp"
+  local f, err = io.open(tmp, "wb")
+  if not f then
+    return nil, err
+  end
+  f:write(vim.json.encode(doc))
+  f:close()
+  local ok, rerr = vim.uv.fs_rename(tmp, path)
+  if not ok then
+    os.remove(tmp)
+    return nil, rerr
+  end
+  return nonce
+end
+
+---Remove the mark (after the push, whatever it gave).
+---@param root string
+function M.clear(root)
+  local path = M.path(root)
+  if path then
+    os.remove(path)
+  end
+end
+
+---The mark the value of `TESTING_LAND_PUSH` names: unexpired and with that nonce; nil otherwise.
+---@param root string
+---@param value string|nil
+---@param now? integer
+---@return table|nil
+function M.read(root, value, now)
+  if type(value) ~= "string" or #value < 32 then
+    return nil
+  end
+  local path = M.path(root)
+  local f = path and io.open(path, "rb")
+  if not f then
+    return nil
+  end
+  local text = f:read("*a")
+  f:close()
+  local ok, doc = pcall(vim.json.decode, text)
+  if not ok or type(doc) ~= "table" or doc.nonce ~= value then
+    return nil
+  end
+  if type(doc.expires) ~= "number" or doc.expires < (now or os.time()) then
+    return nil
+  end
+  return doc
+end
+
+---Is the push (the lines git hands a pre-push hook) exactly the one push the mark names?
+---@param mark table
+---@param refs string
+---@return boolean
+function M.covers(mark, refs)
+  local n = 0
+  for line in (refs or ""):gmatch("[^\r\n]+") do
+    local _, sha, remote_ref = line:match("^(%S+)%s+(%x+)%s+(%S+)")
+    if not sha or remote_ref ~= mark.ref then
+      return false
+    end
+    if mark.delete then
+      if sha:find("[^0]") then
+        return false
+      end
+    elseif sha:lower() ~= mark.sha then
+      return false
+    end
+    n = n + 1
+  end
+  -- land pushes one ref at a time
+  return n == 1
+end
+
+return M

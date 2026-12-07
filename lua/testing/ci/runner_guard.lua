@@ -1271,11 +1271,28 @@ M._made_here = made_here
 ---`testing ci trust --pushed`: the pre-push hook releases the tip of every branch it pushes when all of what it
 ---adds was made here. Anything else is left to `testing ci trust`. Never fails the push (exit 0).
 ---@param stdin string The lines git gives a pre-push hook: `<local ref> <local sha> <remote ref> <remote sha>`.
----@param sv { out: fun(s: string), err: fun(s: string), cwd?: string }
+---@param sv { out: fun(s: string), err: fun(s: string), cwd?: string, land_push?: string|false, read_mark?: fun(root: string, value: string): table|nil }
 ---@param ctx? Testing.RunnerGuard.Ctx
 ---@return integer
 function M.trust_pushed(stdin, sv, ctx)
   local cwd = sv.cwd or "."
+  -- a push of `testing ci land` passed the hook without a local check: its commits go to the runner only with the push
+  -- of main after the hosted CI was green (the mark says so, `testing.ci.land_mark`), never with the check branch,
+  -- whose commits nobody has checked yet. The name as a literal (the cache key of a spec loading this module).
+  local land = sv.land_push
+  if land == nil then
+    land = vim.uv.os_getenv("TESTING_LAND_PUSH")
+  end
+  if type(land) == "string" and land ~= "" then
+    local lm = require("testing.ci.land_mark")
+    local mark = (sv.read_mark or lm.read)(cwd, land)
+    if not (mark and mark.main == true and lm.covers(mark, stdin or "")) then
+      sv.out(
+        "not released: a push of testing ci land before the hosted CI was green (its check branch, a deletion, or no mark): the commits go to the runner with the push of main after green"
+      )
+      return 0
+    end
+  end
   local repo, origin_why = repo_of_cwd(ctx, cwd)
   local key = repo_key(repo)
   if not key then

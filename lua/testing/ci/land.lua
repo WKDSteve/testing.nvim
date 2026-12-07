@@ -86,6 +86,15 @@ M.GIT_TIMEOUT_MS = 600000
 
 ---Replaced by a spec: processes, GitHub and the clock.
 M.deps = {
+  ---The proof of each push for the pre-push hook (`testing.ci.land_mark`).
+  mark = {
+    write = function(root, mark)
+      return require("testing.ci.land_mark").write(root, mark)
+    end,
+    clear = function(root)
+      require("testing.ci.land_mark").clear(root)
+    end,
+  },
   ---@param dir string
   ---@param args string[]
   ---@param env? table<string, string> Added to the environment (the push of main after green).
@@ -332,11 +341,24 @@ function M.run(args, say, state_dir)
     return d.git(root, { ... })
   end
   local hook = require("testing.ci.hook")
-  ---Every push of land (the check branch, main after green, a deletion) says so to the pre-push hook of this checkout:
-  ---the hosted CI decides, not the working tree the hook would check (`testing.ci.verify`, `landed`), and the guard
-  ---lets the push of main through.
-  local function push(...)
-    return d.git(root, { "push", ... }, { [hook.LAND_PUSH_ENV] = "1" })
+  ---Every push of land (the check branch, main after green, a deletion) says so to the pre-push hook of this checkout,
+  ---with a proof: a mark in the git directory that names exactly this push (`testing.ci.land_mark`), whose nonce the
+  ---push carries in `TESTING_LAND_PUSH`. The guard lets only that push through (main only after green), `ci verify`
+  ---answers `landed`, `trust --pushed` releases only main after green. Without a mark the hook checks as usual.
+  ---@param mark { ref: string, sha?: string, main?: boolean }
+  local function push(mark, ...)
+    local nonce, merr = d.mark.write(root, mark)
+    if not nonce then
+      say(
+        ("land: no mark for the pre-push hook (%s): it checks this push as usual"):format(
+          tostring(merr)
+        )
+      )
+      return d.git(root, { "push", ... })
+    end
+    local c, o, e = d.git(root, { "push", ... }, { [hook.LAND_PUSH_ENV] = nonce })
+    d.mark.clear(root)
+    return c, o, e
   end
   local code, out = git("rev-parse", "--verify", "--quiet", args.rev .. "^{commit}")
   local _, err
@@ -421,7 +443,7 @@ function M.run(args, say, state_dir)
         and git("merge-base", "--is-ancestor", tip, upstream) == 0
       then
         local name = ref:sub(#"refs/heads/" + 1)
-        local dc, _, de = push("--quiet", args.remote, "--delete", ref)
+        local dc, _, de = push({ ref = ref }, "--quiet", args.remote, "--delete", ref)
         if dc == 0 then
           say(("land: %s is on %s already, its check branch goes"):format(name, upstream))
         else
@@ -540,7 +562,13 @@ function M.run(args, say, state_dir)
       say(("land: the check branch %s stays (--keep)"):format(check))
       return
     end
-    local c, _, e = push("--quiet", args.remote, "--delete", "refs/heads/" .. check)
+    local c, _, e = push(
+      { ref = "refs/heads/" .. check },
+      "--quiet",
+      args.remote,
+      "--delete",
+      "refs/heads/" .. check
+    )
     if c ~= 0 then
       say(("land: the check branch %s could not be deleted: %s"):format(check, vim.trim(e)))
     end
@@ -561,7 +589,12 @@ function M.run(args, say, state_dir)
   local red_wf
   if not all_green_before then
     say(("land: %s -> %s, the hosted CI checks it"):format(short, check))
-    code, _, err = push("--quiet", args.remote, sha .. ":refs/heads/" .. check)
+    code, _, err = push(
+      { ref = "refs/heads/" .. check, sha = sha },
+      "--quiet",
+      args.remote,
+      sha .. ":refs/heads/" .. check
+    )
     if code ~= 0 and arrived(check) then
       say(
         ("land: the push of %s reported %s, but %s is there: the hosted CI checks it"):format(
@@ -823,7 +856,12 @@ function M.run(args, say, state_dir)
     end
     -- no force: a branch that moved between the fetch and this push refuses it. The pre-push hook refuses a direct
     -- push of main in a land repository; this is the push after green, said so (`testing.ci.hook.guard`)
-    code, _, err = push("--quiet", args.remote, sha .. ":refs/heads/" .. args.branch)
+    code, _, err = push(
+      { ref = "refs/heads/" .. args.branch, sha = sha, main = true },
+      "--quiet",
+      args.remote,
+      sha .. ":refs/heads/" .. args.branch
+    )
     if code ~= 0 and arrived(args.branch) then
       say(
         ("land: the push to %s reported %s, but %s is there"):format(

@@ -57,7 +57,13 @@ return function(H)
       lines[#lines + 1] = s
     end
     local root = vim.fn.tempname() .. "-no-repo"
-    local code = verify.main({ "--root=" .. root }, { out = sink, err = sink, land_push = true })
+    local function read_mark(_, value)
+      return value == "nonce" and { nonce = "nonce" } or nil
+    end
+    local code = verify.main(
+      { "--root=" .. root },
+      { out = sink, err = sink, land_push = "nonce", read_mark = read_mark }
+    )
     eq(code, verify.EXIT_OK, "land push: verify passes: " .. table.concat(lines, " | "))
     has(table.concat(lines, "\n"), "ci verify: landed", "land push: said so")
     has(table.concat(lines, "\n"), ci.SENTINEL, "land push: with the sentinel")
@@ -68,6 +74,15 @@ return function(H)
       "no land push: the same call is no proof: " .. table.concat(lines, " | ")
     )
     lacks(table.concat(lines, "\n"), "landed", "no land push: not said")
+    -- the variable alone (no mark of land, or another nonce) is no way around: checked as usual
+    lines = {}
+    code = verify.main(
+      { "--root=" .. root },
+      { out = sink, err = sink, land_push = "1", read_mark = read_mark }
+    )
+    ok(code ~= verify.EXIT_OK, "variable without a mark: no proof: " .. table.concat(lines, " | "))
+    lacks(table.concat(lines, "\n"), "ci verify: landed", "variable without a mark: not landed")
+    has(table.concat(lines, "\n"), "left no mark", "variable without a mark: says why")
 
     -- the pipeline drops the word: no run the hook starts (and no spec in it) sees it
     vim.uv.os_setenv("TESTING_LAND_PUSH", "1")

@@ -927,14 +927,25 @@ deletes it. The hook computes no verdict of its own:
    workflow at the pushed commit runs on `ci/**`, `ci.workflow.land = true`), a direct push of `main` is refused (exit
    `1`) with the `testing ci land` line to run instead: such a push would put unchecked commits on `main`, and every
    later `land` of the repository stays red until they are fixed. `testing ci land` says that its own pushes are
-   one (`TESTING_LAND_PUSH=1`); `TESTING_DIRECT_PUSH=1 git push ...` lets a direct push through on
-   purpose. Other branches, the check branches of `land`, tags and deletions pass.
+   one, with a proof: before each push it writes a mark into the git directory of the checkout
+   (`testing-land-push.json`: a random nonce, the ref, the commit, whether it is `main` after green, valid for 10
+   minutes) and pushes with `TESTING_LAND_PUSH=<nonce>`; after the push the mark goes. The guard lets a push with the
+   variable through only when the push is exactly the one the mark names, and a push of `main` only with the mark
+   after green. Any other push with the variable is refused: `TESTING_LAND_PUSH=1 git push` is no way around the hook.
+   `TESTING_DIRECT_PUSH=1 git push ...` lets a direct push through on purpose. Other branches, the check branches of
+   `land`, tags and deletions pass.
 1. `testing ci verify [--profile=<verify>]`. A state that is already proven ends the hook with exit `0`, in a tenth of
    a second, without a step. A push of `testing ci land` (its check branch, `main` after green, the deletion of the
-   check branch) ends here too: under `TESTING_LAND_PUSH=1` `verify` answers `landed`, because the hosted CI checks
-   what land pushes and the working tree of the checkout land runs in must have no say (a dirty or red tree once
-   blocked a land whose commit the hosted CI had seen green). This works for hooks of every earlier install: the
-   hook loads the driver anew on each push. `testing ci` itself drops the variable, so no run the hook starts sees it.
+   check branch) ends here too: when the variable names an unexpired mark of land, `verify` answers `landed`, because
+   the hosted CI checks what land pushes and the working tree of the checkout land runs in must have no say (a dirty
+   or red tree once blocked a land whose commit the hosted CI had seen green). The variable without such a mark is
+   checked as usual. This works for hooks of every earlier install: the hook loads the driver anew on each push.
+   `testing ci` itself drops the variable, so no run the hook starts sees it.
+   A hook with `--auto-trust` then runs `testing ci trust --pushed`. Under land that releases commits for the
+   self-hosted runner only at the push of `main` after green: the hosted CI has checked them, and they are the
+   commits made here that the standing approval of `--auto-trust` covers. The push of the check branch and a deletion
+   release nothing: nobody has checked those commits yet (a job of the check branch on the self-hosted runner waits
+   for `testing ci trust` as before).
 2. Otherwise `testing ci --profile=<run> --snapshot --rev=<sha>` (default `fast`) for each commit the push names (see
    below), or with `--no-snapshot` `testing ci --profile=<run> --reuse` in the working tree. Its exit code is the hook's:
    a red pipeline blocks the push. A push that names no commit on a branch (tags, a deletion) runs nothing.

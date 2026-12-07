@@ -976,9 +976,11 @@ return function(H)
     git("update-ref", "refs/remotes/origin/main", base)
     local zero = ("0"):rep(40)
     local store = tmp()
-    local function push(lines)
+    local function push(lines, land, read_mark)
       local o = sink()
       o.sv.cwd = root
+      o.sv.land_push = land or false
+      o.sv.read_mark = read_mark
       local code = guard.trust_pushed(lines, o.sv, { root = store, now = 1000 })
       eq(code, 0, "pushed: never fails the push")
       return joined(o), (guard.read(guard.store_path(store)))
@@ -988,7 +990,39 @@ return function(H)
     end
 
     local mine = commit("mine")
-    local out, repos = push(line(mine))
+    -- a push of `testing ci land`: its check branch releases nothing (nobody has checked the commits yet), nor
+    -- does the variable without a mark; the push of main after green does
+    local check_line = ("refs/heads/main %s refs/heads/ci/pushed-spec-x %s\n"):format(mine, zero)
+    local land_marks = {
+      check = { ref = "refs/heads/ci/pushed-spec-x", sha = mine },
+      green = { ref = "refs/heads/main", sha = mine, main = true },
+    }
+    local function read_mark(_, value)
+      return land_marks[value]
+    end
+    local out, repos = push(check_line, "check", read_mark)
+    has(
+      out,
+      "not released: a push of testing ci land",
+      "pushed: land's check branch releases nothing"
+    )
+    eq(repos["wkdsteve/pushed-spec"], nil, "pushed: ... nothing on the list")
+    out, repos = push(line(mine), "1", read_mark)
+    has(
+      out,
+      "not released: a push of testing ci land",
+      "pushed: the variable without a mark releases nothing"
+    )
+    eq(repos["wkdsteve/pushed-spec"], nil, "pushed: ... nothing on the list")
+    out, repos = push(line(mine), "check", read_mark)
+    has(out, "not released", "pushed: the check branch's mark does not cover main")
+    eq(repos["wkdsteve/pushed-spec"], nil, "pushed: ... nothing on the list")
+    out, repos = push(line(mine), "green", read_mark)
+    has(out, "released: ", "pushed: land's push of main after green releases")
+    eq(repos["wkdsteve/pushed-spec"].shas[1].sha, mine, "pushed: ... the tip is on the list")
+    store = tmp()
+
+    out, repos = push(line(mine))
     has(out, "released", "pushed: a commit made here is released")
     eq(repos["wkdsteve/pushed-spec"].shas[1].sha, mine, "pushed: the tip is on the list")
 
