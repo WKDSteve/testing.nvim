@@ -756,6 +756,13 @@ duration of each step (`ci`, `ci-commit`) and for a suite the spec files selecte
 no environment value, no path. `testing stats` sums them up (docs/CLI.md); `--json` gives `testing-stats/1`. A push needs no line of its own: with
 `--repos-root=<dir>` the stats read each checkout's reflog of `origin/main` (one "update by push" entry per push,
 `testing ci land` too) and show the runs per push, the number the CI cadence (one full run per push) is about.
+`--pushes` (with `--repos-root`) checks the rule itself: for each push of the period, was the state it pushed run fully
+before it? A full run is a `ci commit` that is no quick one with a verdict that lets a push out (`clean`, `known-red`,
+`flaky`, `docs-only`), a green `testing ci --profile=full`, or a landed `ci land` (its line follows its own push, so one
+within an hour after the push counts). The state is the tree (`git cat-file`), so a run of the commit before a rebase
+counts for the rebased one. It lists the pushes without such a run (repository, commit, time), newest first, and the
+document gets `push_check = { checked, without_full, list }`. A repository with a `ci` section is checked even without
+a run in the period: it is the one that skipped it.
 
 - Where: `$TESTING_METRICS_FILE`, else `%LOCALAPPDATA%\testing\metrics.jsonl` on Windows, `$XDG_DATA_HOME/testing/` or
   `~/.local/share/testing/` elsewhere: read from the environment, not from `stdpath()`, which `scripts/test.sh` points

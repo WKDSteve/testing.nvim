@@ -4,7 +4,7 @@
 ---@brief `testing stats`: what the heavy runs of this machine cost, from the lines of `testing.metrics`.
 ---@description
 --- ```
---- testing stats [--since=<YYYY-MM-DD|<n>d>] [--repo=<name>] [--repos-root=<dir>] [--json] [--file=<metrics.jsonl>]
+--- testing stats [--since=<YYYY-MM-DD|<n>d>] [--repo=<name>] [--repos-root=<dir> [--pushes]] [--json] [--file=<metrics.jsonl>]
 --- ```
 ---
 --- Per kind of run (`suite`, `suite-partial`, `ci`, `ci-commit`, `ci-commit-quick`, `land`): how many, the machine
@@ -12,8 +12,11 @@
 --- their mirror), the verdicts; per day the runs and machine minutes; per
 --- repository the same; for the suites the share of spec files that came from the cache; for `land` the median time
 --- until landed. With `--repos-root` also the pushes: each repository's reflog of `refs/remotes/origin/main` has an
---- "update by push" entry per push (a `testing ci land` too), so runs per push need no record of their own. `--json` prints the document `testing-stats/1` (what the history page of testing-desktop reads). It
---- only reads: allowed on the workstation too.
+--- "update by push" entry per push (a `testing ci land` too), so runs per push need no record of their own.
+--- `--pushes` checks each of those pushes against the rule of one full run per push: was the state it pushed (its
+--- tree, so a rebase with the same tree counts) run fully before (`M.FULL`), and lists the pushes without one.
+--- `--json` prints the document `testing-stats/1` (what the history page of testing-desktop reads). It only reads:
+--- allowed on the workstation too.
 
 local M = {}
 
@@ -24,6 +27,8 @@ M.USAGE = table.concat({
   "  --since=<day>|<n>d  only runs from that day (UTC) on, or of the last n days",
   "  --repo=<name>       only runs of one repository (its directory name)",
   "  --repos-root=<dir>  also the pushes of each repository below <dir> (its reflog of origin/main): runs per push",
+  "  --pushes            with --repos-root: was each push run fully before (ci commit, ci --profile=full, land)?",
+  "                      lists the pushes without such a run (repository, commit, time)",
   "  --json              the document testing-stats/1 instead of the table",
   "  --file=<path>       another metrics file (default: the one the runs write, testing.metrics)",
 }, "\n")
@@ -153,27 +158,36 @@ function M.aggregate(entries, opts)
   return doc
 end
 
----The pushes of a checkout: the epoch seconds of the "update by push" entries in its reflog of
----`refs/remotes/<remote>/<branch>` (every `git push` of that branch writes one, `testing ci land` too).
+---git in a directory: exit code and stdout (`stdin` for `cat-file --batch-check`).
+---@param argv string[]
+---@param cwd string
+---@param stdin? string
+---@return integer code
+---@return string stdout
+local function run_git(argv, cwd, stdin)
+  local ok, res = pcall(function()
+    return vim
+      .system(vim.list_extend({ "git" }, argv), { cwd = cwd, text = true, stdin = stdin })
+      :wait(30000)
+  end)
+  if not ok or not res then
+    return 127, ""
+  end
+  return res.code or 1, res.stdout or ""
+end
+
+---The pushes of a checkout, newest first: when (epoch seconds) and which commit, from the "update by push"
+---entries in its reflog of `refs/remotes/origin/main` (every `git push` of main writes one, `testing ci land` too).
 ---@param dir string
----@param git? fun(argv: string[], dir: string): integer, string Replaced by a spec.
----@return integer[]
-function M.pushes(dir, git)
-  git = git
-    or function(argv, cwd)
-      local ok, res = pcall(function()
-        return vim.system(vim.list_extend({ "git" }, argv), { cwd = cwd, text = true }):wait(30000)
-      end)
-      if not ok or not res then
-        return 127, ""
-      end
-      return res.code or 1, res.stdout or ""
-    end
+---@param git? fun(argv: string[], dir: string, stdin?: string): integer, string Replaced by a spec.
+---@return { ts: integer, sha?: string }[]
+function M.push_entries(dir, git)
+  git = git or run_git
   local code, out = git({
     "reflog",
     "show",
     "--date=unix",
-    "--format=%gd %gs",
+    "--format=%gd %H %gs",
     "refs/remotes/origin/main",
     "--",
   }, dir)
@@ -182,12 +196,164 @@ function M.pushes(dir, git)
     return list
   end
   for line in out:gmatch("[^\n]+") do
-    local ts, what = line:match("@{(%d+)} (.*)$")
+    local ts, rest = line:match("@{(%d+)} (.*)$")
+    -- the commit leads the subject (`%H`); a line without one still counts as a push, only it checks nothing
+    local sha, what = (rest or ""):match("^(%x%x%x%x%x%x%x+) (.*)$")
+    what = what or rest
     if ts and what == "update by push" then
-      list[#list + 1] = tonumber(ts) --[[@as integer]]
+      list[#list + 1] = {
+        ts = tonumber(ts) --[[@as integer]],
+        sha = sha,
+      }
     end
   end
   return list
+end
+
+---The pushes of a checkout: the epoch seconds of `M.push_entries`.
+---@param dir string
+---@param git? fun(argv: string[], dir: string, stdin?: string): integer, string Replaced by a spec.
+---@return integer[]
+function M.pushes(dir, git)
+  local list = {}
+  for _, p in ipairs(M.push_entries(dir, git)) do
+    list[#list + 1] = p.ts
+  end
+  return list
+end
+
+---Is a line of `metrics.jsonl` a full run of its state, as the rule of one full run per push means it: `ci commit`
+---(not `--quick`) with a verdict that lets the push out, `testing ci --profile=full` green and whole, a landed `land`
+---(the hosted CI of every system).
+---@param e table
+---@return boolean
+function M.FULL(e)
+  if e.kind == "ci-commit" then
+    local v = e.verdict
+    return v == "clean" or v == "known-red" or v == "flaky" or v == "docs-only"
+  elseif e.kind == "ci" then
+    return e.profile == "full" and e.verdict == "green"
+  elseif e.kind == "land" then
+    return e.verdict == "landed"
+  end
+  return false
+end
+
+---`land` records its line after its own push of main: a landed line this long after the push still covers it.
+M.LAND_AFTER_S = 3600
+
+---The trees of commits, asked once per repository (`git cat-file --batch-check`); a commit the clone does not have
+---(rebased away, never fetched) has none.
+---@param dir string
+---@param shas string[]
+---@param git fun(argv: string[], dir: string, stdin?: string): integer, string
+---@return table<string, string> tree by commit
+local function trees_of(dir, shas, git)
+  local trees = {}
+  if #shas == 0 then
+    return trees
+  end
+  local input = {}
+  for _, sha in ipairs(shas) do
+    input[#input + 1] = sha .. "^{tree}"
+  end
+  local code, out = git({ "cat-file", "--batch-check" }, dir, table.concat(input, "\n") .. "\n")
+  if code ~= 0 then
+    return trees
+  end
+  local i = 0
+  for line in out:gmatch("[^\n]+") do
+    i = i + 1
+    local tree = line:match("^(%x+) tree")
+    if tree and shas[i] then
+      trees[shas[i]] = tree
+    end
+  end
+  return trees
+end
+
+---Check each push of the repositories below `root` against the full runs of `entries` (all lines, not only those of
+---the period: a full run may lie before it): `doc.push_check` = { checked, without_full, list = { repo, sha, ts } }.
+---@param doc table `testing-stats/1`
+---@param entries table[] The lines of `testing.metrics.read`.
+---@param root string
+---@param opts { since?: string, repo?: string }
+---@param git? fun(argv: string[], dir: string, stdin?: string): integer, string
+function M.check_pushes(doc, entries, root, opts, git)
+  git = git or run_git
+  local names = {}
+  for name in pairs(doc.repos) do
+    names[name] = true
+  end
+  -- a repository that pushed without any run in the period is just what this looks for
+  local ok_scan, dirs = pcall(require("testing.ci.repos").scan, root)
+  for _, d in ipairs(ok_scan and dirs or {}) do
+    names[vim.fs.basename(d)] = true
+  end
+  local full_by_repo = {}
+  for _, e in ipairs(entries) do
+    if type(e.sha) == "string" and type(e.ts) == "string" and M.FULL(e) then
+      local list = full_by_repo[e.repo] or {}
+      list[#list + 1] = e
+      full_by_repo[e.repo] = list
+    end
+  end
+  local check = { checked = 0, without_full = 0, list = {} }
+  local repos = vim.tbl_keys(names)
+  table.sort(repos)
+  for _, name in ipairs(repos) do
+    local dir = vim.fs.joinpath(root, name)
+    if (not opts.repo or opts.repo == name) and vim.uv.fs_stat(dir .. "/.git") then
+      local pushes = {}
+      for _, p in ipairs(M.push_entries(dir, git)) do
+        -- a reflog line without the commit (an old git) cannot be checked
+        if p.sha and (not opts.since or os.date("!%Y-%m-%d", p.ts) >= opts.since) then
+          pushes[#pushes + 1] = p
+        end
+      end
+      if #pushes > 0 then
+        local full = full_by_repo[name] or {}
+        local shas, seen = {}, {}
+        for _, s in
+          ipairs(vim.list_extend(
+            vim.tbl_map(function(p)
+              return p.sha
+            end, pushes),
+            vim.tbl_map(function(e)
+              return e.sha
+            end, full)
+          ))
+        do
+          if not seen[s] then
+            seen[s], shas[#shas + 1] = true, s
+          end
+        end
+        local trees = trees_of(dir, shas, git)
+        for _, p in ipairs(pushes) do
+          check.checked = check.checked + 1
+          local at = os.date("!%Y-%m-%dT%H:%M:%SZ", p.ts) --[[@as string]]
+          local late = os.date("!%Y-%m-%dT%H:%M:%SZ", p.ts + M.LAND_AFTER_S) --[[@as string]]
+          local want = trees[p.sha] or p.sha
+          local covered = false
+          for _, e in ipairs(full) do
+            local same = e.sha == p.sha or (trees[e.sha] ~= nil and trees[e.sha] == want)
+            if same and (e.ts <= at or (e.kind == "land" and e.ts <= late)) then
+              covered = true
+              break
+            end
+          end
+          if not covered then
+            check.without_full = check.without_full + 1
+            check.list[#check.list + 1] = { repo = name, sha = p.sha, ts = at }
+          end
+        end
+      end
+    end
+  end
+  table.sort(check.list, function(a, b)
+    return a.ts > b.ts
+  end)
+  doc.push_check = check
 end
 
 ---Add the pushes of each repository of `doc` (a checkout `<root>/<name>`) to it: `pushes` and `runs_per_push` per
@@ -493,6 +659,22 @@ function M.lines(doc)
     add(("%-10s %5d %9.1f"):format(day, doc.days[day].runs, doc.days[day].minutes))
   end
   add("")
+  if doc.push_check then
+    local c = doc.push_check
+    add(
+      ("pushes checked: %d, without a full run of their state before: %d"):format(
+        c.checked,
+        c.without_full
+      )
+    )
+    if #c.list > 0 then
+      add(("%-24s %-12s %s"):format("repository", "commit", "pushed (UTC)"))
+      for _, p in ipairs(c.list) do
+        add(("%-24s %-12s %s"):format(p.repo, p.sha:sub(1, 12), p.ts))
+      end
+    end
+    add("")
+  end
   if doc.pushes ~= nil then
     add(
       ("pushes: %d, runs per push: %s (runs of the repositories with a checkout)"):format(
@@ -529,14 +711,14 @@ end
 ---@field err fun(s: string)
 ---@field metrics? Testing.Metrics
 ---@field now? fun(): integer
----@field git? fun(argv: string[], dir: string): integer, string How `--repos-root` asks git for the pushes (specs).
+---@field git? fun(argv: string[], dir: string, stdin?: string): integer, string How `--repos-root` asks git (specs).
 
 ---`testing stats ...`
 ---@param argv string[]
 ---@param sv Testing.Stats.Sv
 ---@return integer
 function M.main(argv, sv)
-  local opts, json, file = {}, false, nil
+  local opts, json, file, check = {}, false, nil, false
   for _, a in ipairs(argv) do
     local key, value = a:match("^%-%-([%w%-]+)=(.*)$")
     if a == "--help" or a == "-h" then
@@ -544,6 +726,8 @@ function M.main(argv, sv)
       return 0
     elseif a == "--json" then
       json = true
+    elseif a == "--pushes" then
+      check = true
     elseif key == "since" then
       -- lib.nvim's one calendar: a real day, or `<n>d` as the UTC day n days back.
       local day = require("lib.lua.time.presets").since_utc(value, (sv.now or os.time)())
@@ -563,6 +747,12 @@ function M.main(argv, sv)
       sv.err(M.USAGE)
       return 2
     end
+  end
+  if check and not opts.repos_root then
+    sv.err(
+      "testing stats: --pushes needs --repos-root=<dir> (the checkouts whose pushes it checks)"
+    )
+    return 2
   end
   local metrics = require("testing.metrics")
   if not file then
@@ -584,6 +774,9 @@ function M.main(argv, sv)
   local doc = M.aggregate(entries, opts)
   if opts.repos_root then
     M.add_pushes(doc, opts.repos_root, opts.since, sv.git)
+    if check then
+      M.check_pushes(doc, entries, opts.repos_root, opts, sv.git)
+    end
   end
   doc.file = file
   doc.broken = broken
