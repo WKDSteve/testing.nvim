@@ -755,8 +755,8 @@ that could hang.
 ## The tree of a page (`testing sheets scan`, `testing-scan/1`)
 
 ```
-testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser] [--size <cols>x<rows>]
-                    [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]
+testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser|desktop|webview]
+                    [--size <cols>x<rows>] [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]
 ```
 
 Reads the accessibility tree of a page and writes it as data, each element with the target a step of the engine
@@ -777,9 +777,27 @@ their own (`generic`, `none`) are kept only with a test id; the others hang on t
 
 Without `--out` the document is one line on stdout; with it, the file, and one line on stderr. Exit `0` written, `1`
 the scan failed (the app did not start, the page did not load), `2` bad usage or an untrusted project, `3` a skip
-(node, playwright-core or a browser missing; the reason on stderr). It runs the project's `.testing.lua` under the
-trust gate and is refused on the workstation, as `sheets run` is. The engines `desktop` (UI Automation through
-`sheet-driver`, the test id is the AutomationId) and `webview` are not there yet (exit `2`).
+(what the engine needs is missing: node, playwright-core or a browser; sheet-driver; msedgedriver; the reason on
+stderr). It runs the project's `.testing.lua` under the trust gate and is refused on the workstation, as `sheets run`
+is.
+
+**The window of an app (`--engine desktop|webview`).** These two take `--app` only (no `--open`): the app starts as a
+sheet of the engine starts it, its driver opens it at `--size` and answers the command `scan` of
+`testing-sheet-driver/1`.
+
+* `desktop`: `sheet-driver` of appkit (`$TESTING_DESKTOP_DRIVER`, else on the PATH; UI Automation on Windows) walks
+  the control view of the window. `role` is the control type in English and lower case (`button`, `checkbox`, `edit`,
+  `text`, `slider`, `tabitem`, `window`; not the localized name), `testid` the AutomationId (for the reader: a desktop
+  step does not take it), `url` the window's title. `target` is the whole name, the string a desktop step takes
+  (`click = "Mute"`), and `unique` is true when a step by that name finds exactly this element: the driver asks as a
+  step asks (every element below the window with that name) and compares the one it finds with the element. The
+  window itself and elements without a name have no target. With more elements than `--max` a problem says the rest
+  is left out (a name counted once may be there again).
+* `webview`: the page in the app's WebView2, through `webview_runner.mjs` (node and msedgedriver, as a webview sheet).
+  Roles and names are what a webview step finds them by (the `role` attribute or the usual role of the tag, the name
+  from aria-label, a label, alt or the text); the visible elements with a role or a test id are kept, `target` is the
+  first of `{ role, name }`, `[data-testid=...]` (counted over the whole page: a CSS target takes the first match) and
+  `{ text }` that finds exactly this element.
 
 ## Questions (`ask`)
 
