@@ -29,6 +29,7 @@ local sheet_mod = require("testing.sheet")
 ---@field timing? { runs: integer, rows: table[], measures: table[] } What `--repeat` measured over its runs (`testing.sheet.timing.aggregate`).
 ---@field new_notes? { date: string, notes: Testing.SheetStep.Note[] } A stepped run that just ended: its notes go into the task.
 ---@field answered? string[] Questions a stepped run that just ended answered yes.
+---@field ended_at? integer When its run ended (`os.time()`), set by `testing sheets run` (`testing.sheet.results`).
 ---@field task_missing? boolean
 
 ---@param p string

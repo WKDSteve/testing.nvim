@@ -59,7 +59,7 @@ return function(H)
   end
 
   ---Run `testing sheets run` with the sheets' results stubbed; the exit code and stderr.
-  local function go(argv, by_id)
+  local function go(argv, by_id, delay_ms)
     local err = {}
     local code = run.main(argv, {
       out = function() end,
@@ -74,6 +74,10 @@ return function(H)
         return nil
       end,
       run = function(s)
+        local wait = (delay_ms or {})[s.id]
+        if wait then
+          vim.wait(wait)
+        end
         return (by_id or {})[s.id] or pass
       end,
       state_dir = state,
@@ -181,6 +185,15 @@ return function(H)
   eq(shape(ask()), {
     { file = "b.case.json", id = "b", status = "pass" },
   }, "written anew with what ran")
+
+  -- each case keeps the time its own run ended, not the end of the whole run
+  code = go({ "--list", cases .. "/smoke.list.json", "--root", repo }, nil, { b = 1100 })
+  eq(code, 0, "the list again, b a second later")
+  local timed = ask().results
+  ok(
+    timed[1].file == "a.case.json" and timed[1].ts < timed[2].ts,
+    "a ended before b: " .. tostring(timed[1].ts) .. " < " .. tostring(timed[2].ts)
+  )
 
   -- never in the repository
   eq(

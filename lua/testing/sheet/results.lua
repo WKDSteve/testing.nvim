@@ -80,15 +80,15 @@ end
 
 ---The record of one entry that ran.
 ---@param e Testing.SheetReport.Entry
----@param ts string
+---@param now integer When the results are kept: the time of an entry that does not say when its run ended.
 ---@return Testing.SheetResults.Result
-local function result_of(e, ts)
+local function result_of(e, now)
   local c = e.case --[[@as Testing.State.Case]]
   local message = c.message and (tostring(c.message):match("^[^\r\n]*")) or nil
   return {
     id = e.sheet.id,
     status = (c.status == "fail" or c.status == "skip") and c.status or "pass",
-    ts = ts,
+    ts = os.date("!%Y-%m-%dT%H:%M:%SZ", e.ended_at or now) --[[@as string]],
     message = message and message:sub(1, 500) or nil,
     duration_ms = math.max(0, math.floor(tonumber(c.duration_ms) or 0)),
   }
@@ -97,14 +97,14 @@ end
 ---Merge the results of one root into its store and write it.
 ---@param root string
 ---@param list Testing.SheetReport.Entry[]
----@param ts string
+---@param now integer
 ---@param sopts? Testing.State.Opts
 ---@return boolean ok
 ---@return string|nil err
-local function store(root, list, ts, sopts)
+local function store(root, list, now, sopts)
   local results = M.read(root, sopts)
   for _, e in ipairs(list) do
-    results[M.key(root, e.rel)] = result_of(e, ts)
+    results[M.key(root, e.rel)] = result_of(e, now)
   end
   local files = vim.tbl_keys(results)
   if #files > M.MAX then
@@ -136,13 +136,13 @@ function M.record(entries, opts)
       table.insert(by_root[e.root], e)
     end
   end
-  local ts = os.date("!%Y-%m-%dT%H:%M:%SZ", opts.now and opts.now() or os.time()) --[[@as string]]
+  local now = opts.now and opts.now() or os.time()
   local sopts = opts.state_dir and { state_dir = opts.state_dir } or nil
   for _, root in ipairs(order) do
     local path = M.path(root, sopts)
     vim.fn.mkdir(vim.fs.dirname(path), "p")
     local ok, err = require("lib.nvim.fs.with_lock")(path, function()
-      return store(root, by_root[root], ts, sopts)
+      return store(root, by_root[root], now, sopts)
     end)
     if not ok then
       return ("cannot keep the results of %s: %s"):format(root, tostring(err))

@@ -608,6 +608,7 @@ function M.main(argv, sv, deps)
         runs[#runs + 1] = res
       until #runs >= (repeats or 1) or res.status == "fail" or res.status == "skip" or not res.ok
       e.result = res
+      e.ended_at = os.time()
       if repeats then
         local rows, measures = require("testing.sheet.timing").aggregate(runs)
         e.timing = { runs = #runs, rows = rows, measures = measures }
