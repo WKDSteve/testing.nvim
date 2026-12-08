@@ -302,6 +302,24 @@ function M.describe_group(name, cases, file_ts, stale, why, now)
   return describe_cases(name, cases, file_ts, stale, why, now)
 end
 
+---An `xdescribe` without recorded results: the group and the names of the cases it skips.
+---@param name string  Describe path joined for the title.
+---@param cases string[]  Names of the cases in the group.
+---@return Testing.Hover.Content
+function M.skipped_group(name, cases)
+  local lines = {
+    ("skipped group (xdescribe): %d case(s) in it, none of them runs"):format(#cases),
+  }
+  for i, case in ipairs(cases) do
+    if i > M.MAX_FAILS then
+      lines[#lines + 1] = ("... and %d more"):format(#cases - M.MAX_FAILS)
+      break
+    end
+    lines[#lines + 1] = "skip: " .. safe(case)
+  end
+  return { lines = lines, title = safe(name), highlight = M.HL_WARN }
+end
+
 ---A spec file or a case without a recorded result: said, not silent.
 ---@param what string  Path or case name.
 ---@param hint? string

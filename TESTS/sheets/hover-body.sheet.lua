@@ -2,7 +2,8 @@
 -- spec with a red case whose body holds a long string at column 0 runs with `:Testing file`; the hover on a line of
 -- that body (even the unindented one) shows the case and its failure, the closing `end)` line shows the file, the body
 -- of the second case shows that case. Where no Lua parser loads, the body is the indentation rule (the unindented line
--- of the long string then answers with the file).
+-- of the long string then answers with the file). A second spec with an `xdescribe`: its line shows the skipped group,
+-- its body before the first case is no case body.
 return {
   id = "testing.hover-body",
   feature = "testing.editor",
@@ -105,5 +106,34 @@ return {
       note = "the blank line between two cases: the file",
     },
     { expect = [[_G.title_at(10, "passes")]], note = "the body of the second case: that case" },
+    {
+      note = "a second spec with an xdescribe (never run: the runners do not know xdescribe) in the same window",
+      lua = [==[
+        vim.fn.writefile({
+          'describe("outer", function()',
+          '  xdescribe("off", function()',
+          "    local x = 1",
+          '    it("one", function()',
+          "      assert(x == 1)",
+          "    end)",
+          "  end)",
+          "end)",
+        }, _G.sheet_root .. "/TESTS/skip_spec.lua")
+        vim.api.nvim_set_current_win(_G.spec_win)
+        vim.cmd.edit(vim.fn.fnameescape(_G.sheet_root .. "/TESTS/skip_spec.lua"))
+      ]==],
+    },
+    {
+      expect = [[_G.title_at(2, "outer > off") and _G.text_at(2, "skipped group") and _G.text_at(2, "skip: one")]],
+      note = "the xdescribe line: the skipped group with the case it holds, not a skipped case",
+    },
+    {
+      expect = [[_G.title_at(3, "skip_spec.lua")]],
+      note = "the xdescribe body before its first case: no case body, the file",
+    },
+    {
+      expect = [[_G.title_at(5, "one")]],
+      note = "the body of the case inside the group: that case",
+    },
   },
 }

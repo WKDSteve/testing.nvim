@@ -479,6 +479,66 @@ return function(H)
     ok(sok, "the line-scanner pass ran: " .. tostring(serr))
   end
 
+  -- an `xdescribe` is a group, not a skipped case: its line shows the group and the cases it skips, its body before
+  -- the first case is no case body; under both backends ---------------------------------------------------------------
+  local xd_spec = "TESTS/xdescribe_spec.lua"
+  local xd_text = table.concat({
+    'describe("outer", function()',
+    '  xdescribe("off", function()',
+    "    local x = 1",
+    "",
+    '    it("one", function()',
+    "      assert(x == 1)",
+    "    end)",
+    '    xit("two", function() end)',
+    "  end)",
+    '  it("runs", function()',
+    "    assert(true)",
+    "  end)",
+    "end)",
+  }, "\n")
+  record("run-xdescribe", xd_spec, xd_text, {
+    { name = "runs", describe = { "outer" }, line = 10 },
+  })
+  local xbuf = filebuf(xd_spec, xd_text)
+  local function check_xdescribe(backend)
+    c = hover.at(xbuf, 2, opts)
+    ok(
+      c and c.title == "outer > off",
+      backend .. ": the xdescribe line is the group, got " .. tostring(c and c.title)
+    )
+    has(text(c), "skipped group", backend .. ": said to be skipped")
+    has(text(c), "skip: one", backend .. ": with its case")
+    has(text(c), "skip: two", backend .. ": and its xit")
+    for _, row in ipairs({ 3, 4 }) do
+      c = hover.at(xbuf, row, opts)
+      ok(
+        c and c.title == xd_spec,
+        backend
+          .. ": row "
+          .. row
+          .. " (the group's body before a case) is no case, got "
+          .. tostring(c and c.title)
+      )
+    end
+    c = hover.at(xbuf, 6, opts)
+    ok(c and c.title == "one", backend .. ": a case inside the group is still that case")
+    c = hover.at(xbuf, 11, opts)
+    ok(c and c.title == "runs", backend .. ": the case after the group is its own")
+  end
+  check_xdescribe("xdescribe")
+  do
+    local positions = require("testing.discover.positions")
+    local real_scan = positions.scan
+    positions.scan = function(text_, o)
+      o = vim.tbl_extend("force", o or {}, { backend = "regex" })
+      return real_scan(text_, o)
+    end
+    local sok, serr = pcall(check_xdescribe, "xdescribe (line scanner)")
+    positions.scan = real_scan
+    ok(sok, "the xdescribe line-scanner pass ran: " .. tostring(serr))
+  end
+
   -- the body by the parser's span: a long string at column 0 and unformatted code still belong to their case --------
   if not pcall(vim.treesitter.get_string_parser, "local x = 1", "lua") then
     print(

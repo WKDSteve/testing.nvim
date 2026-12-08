@@ -140,6 +140,63 @@ local function cases_under(st, file, path)
   return out
 end
 
+---Whether a position lies in the skipped group that starts at `line`, directly or in a group nested in it.
+---@param by_line table<integer, Testing.Position>  Group positions by line.
+---@param p Testing.Position
+---@param line integer
+---@return boolean
+local function in_group(by_line, p, line)
+  local at, hops = p.skipped_in, 0
+  while at and hops < 1000 do
+    if at == line then
+      return true
+    end
+    local outer = by_line[at]
+    at, hops = outer and outer.skipped_in, hops + 1
+  end
+  return false
+end
+
+---Content for the line of an `xdescribe`: the group with the cases it holds, none of which runs. A recorded result
+---of such a case (a runner that knows `xdescribe`) is shown as for a describe.
+---@param st Testing.State
+---@param file string
+---@param pos Testing.Position  The `xdescribe` (`group = true`).
+---@param scan Testing.Positions
+---@param ts? number
+---@param stale boolean
+---@param why? string
+---@param now number
+---@return Testing.Hover.Content
+local function skipped_group(st, file, pos, scan, ts, stale, why, now)
+  local format = require("testing.hover.format")
+  local by_line = {}
+  for _, p in ipairs(scan.positions) do
+    if p.group then
+      by_line[p.line] = p
+    end
+  end
+  local names, recorded = {}, {}
+  for _, p in ipairs(scan.positions) do
+    if
+      (p.kind == "it" or p.kind == "pending")
+      and not p.group
+      and in_group(by_line, p, pos.line)
+    then
+      names[#names + 1] = p.name or "<dynamic>"
+      local c = p.name and find_case(st, file, p)
+      if c then
+        recorded[#recorded + 1] = c
+      end
+    end
+  end
+  local title = table.concat(vim.list_extend(vim.list_slice(pos.path), { pos.name }), " > ")
+  if #recorded > 0 then
+    return format.describe_group(title, recorded, ts, stale, why, now)
+  end
+  return format.skipped_group(title, names)
+end
+
 ---Content for a file and a line of a project, from a loaded state.
 ---@param st Testing.State
 ---@param file string Project-relative.
@@ -166,7 +223,9 @@ function M.content(st, file, line, now, scan, view)
       break
     end
   end
-  if pos and pos.kind ~= "describe" then
+  if pos and pos.group then
+    return skipped_group(st, file, pos, scan --[[@as Testing.Positions]], ts, stale, why, now)
+  elseif pos and pos.kind ~= "describe" then
     local c = find_case(st, file, pos)
     if c then
       return format.describe_case(c, ts, stale, why, now, limits())
@@ -257,7 +316,7 @@ end
 
 ---The line of the `it` whose body contains `row`, when the cursor is below the `it` line itself. The nearest
 ---position above must be a case: an `it`, or a `pending` one (`xit`, `pending("x", function() ... end)`; the
----discovery normalises those to `pending`), never a `describe`. With the parser's span (`end_line`, tree-sitter
+---discovery normalises those to `pending`), never a `describe` and never an `xdescribe` (`group`). With the parser's span (`end_line`, tree-sitter
 ---backend) the body is every line after the `it` line up to the one before its closing line, whatever the
 ---indentation (a long string at column 0, unformatted code). Without it (regex backend) every non-blank line from
 ---the `it` down to `row` must be indented deeper than the `it` (the closing `end)` is not): formatted code, like the
@@ -275,7 +334,13 @@ local function enclosing_it(lines, scan, row)
     end
     above = p
   end
-  if not above or (above.kind ~= "it" and above.kind ~= "pending") or not above.name then
+  -- an `xdescribe` is pending too, but a group: its body is no case body
+  if
+    not above
+    or (above.kind ~= "it" and above.kind ~= "pending")
+    or above.group
+    or not above.name
+  then
     return nil
   end
   if above.end_line then

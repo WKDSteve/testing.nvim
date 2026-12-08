@@ -22,12 +22,14 @@ local lua_text = require("testing.discover.lua_text")
 local M = {}
 
 ---@class Testing.Position
----@field kind "describe"|"it"|"pending" Normalised kind (`context` is a describe, `xit` is pending).
+---@field kind "describe"|"it"|"pending" Normalised kind (`context` is a describe, `xit` and `xdescribe` are pending).
 ---@field name? string Literal name; nil when `dynamic`.
 ---@field dynamic boolean The name is not a plain string literal.
 ---@field line integer 1-based line of the call.
 ---@field end_line? integer 1-based last line of the call (its closing `end)`); tree-sitter backend only, the regex backend cannot know it.
 ---@field path string[] Names of the enclosing describes, outermost first (dynamic ones as `<dynamic>`).
+---@field group? true An `xdescribe`: a skipped group, not a skipped case (its kind is still `pending`).
+---@field skipped_in? integer Line of the innermost `xdescribe` this position lies in.
 
 ---@class Testing.Positions
 ---@field backend "treesitter"|"regex"
@@ -44,6 +46,11 @@ local KIND_OF = {
   pending = "pending",
   xit = "pending",
 }
+
+---Calls that skip a whole group: their position is `pending` (nothing in them runs) and carries `group = true`, so a
+---reader can tell them from a skipped case.
+---@type table<string, true>
+local GROUP = { xdescribe = true }
 
 ---@param s string
 ---@return string
@@ -105,9 +112,13 @@ local function by_treesitter(text)
 
   ---@type Testing.Position[]
   local positions = {}
-  ---Describe nodes already seen: node id -> path including the describe's own name.
-  ---@type table<string, string[]>
-  local describe_paths = {}
+  ---Describe nodes already seen: node id -> path including the describe's own name, and the line of the
+  ---innermost `xdescribe` around it.
+  ---@type table<string, { path: string[], skipped?: integer }>
+  local describe_info = {}
+  ---`xdescribe` calls seen: node id -> line.
+  ---@type table<string, integer>
+  local xdescribe_lines = {}
 
   ---`it` calls seen: a call inside one is runtime code of that case, not a position of its own.
   ---@type table<string, boolean>
@@ -116,22 +127,24 @@ local function by_treesitter(text)
   ---@param node TSNode
   ---@return string[] path Describe path of the nearest enclosing describe.
   ---@return boolean inside_it Some enclosing call is an `it`.
+  ---@return integer|nil skipped Line of the innermost enclosing `xdescribe`.
   local function enclosing(node)
-    local inside = false
+    local inside, skipped = false, nil
     local p = node:parent()
     while p do
       if p:type() == "function_call" then
         if it_ids[p:id()] then
           inside = true
         end
-        local path = describe_paths[p:id()]
-        if path then
-          return path, inside
+        skipped = skipped or xdescribe_lines[p:id()]
+        local info = describe_info[p:id()]
+        if info then
+          return info.path, inside, skipped or info.skipped
         end
       end
       p = p:parent()
     end
-    return {}, inside
+    return {}, inside, skipped
   end
 
   for _, node in query:iter_captures(root, text, 0, -1) do
@@ -140,7 +153,7 @@ local function by_treesitter(text)
       local head = vim.treesitter.get_node_text(node, text)
       local kind = KIND_OF[head]
       if kind then
-        local path, inside_it = enclosing(call)
+        local path, inside_it, skipped = enclosing(call)
         if kind == "it" then
           it_ids[call:id()] = true
         end
@@ -154,11 +167,15 @@ local function by_treesitter(text)
             line = srow + 1,
             end_line = erow + 1,
             path = vim.list_slice(path, 1, #path),
+            group = GROUP[head],
+            skipped_in = skipped,
           }
           if kind == "describe" then
             local own = vim.list_slice(path, 1, #path)
             own[#own + 1] = name or "<dynamic>"
-            describe_paths[call:id()] = own
+            describe_info[call:id()] = { path = own, skipped = skipped }
+          elseif GROUP[head] then
+            xdescribe_lines[call:id()] = srow + 1
           end
         end
       end
@@ -180,7 +197,7 @@ local function by_regex(text, reason)
   local src_lines = vim.split(text, "\n", { plain = true })
   ---@type Testing.Position[]
   local positions = {}
-  ---@type { indent: integer, name: string, kind: string }[]
+  ---@type { indent: integer, name: string, kind: string, line: integer }[]
   local stack = {}
 
   for idx, cline in ipairs(code_lines) do
@@ -218,21 +235,36 @@ local function by_regex(text, reason)
       while #stack > 0 and stack[#stack].indent >= depth do
         stack[#stack] = nil
       end
-      local path, inside_it = {}, false
+      local path, inside_it, skipped = {}, false, nil
       for _, s in ipairs(stack) do
         if s.kind == "it" then
           inside_it = true
+        elseif s.kind == "xdescribe" then
+          -- a skipped group is no part of the describe path (it never was): it only marks what it holds
+          skipped = s.line
         else
           path[#path + 1] = s.name
         end
       end
       -- a call inside an `it` body is runtime code of that case (`pending("why")` skips it), not a case
       if not inside_it then
-        positions[#positions + 1] =
-          { kind = kind, name = name, dynamic = dynamic, line = idx, path = path }
+        positions[#positions + 1] = {
+          kind = kind,
+          name = name,
+          dynamic = dynamic,
+          line = idx,
+          path = path,
+          group = GROUP[head],
+          skipped_in = skipped,
+        }
       end
-      if kind == "describe" or kind == "it" then
-        stack[#stack + 1] = { indent = depth, name = name or "<dynamic>", kind = kind }
+      if kind == "describe" or kind == "it" or GROUP[head] then
+        stack[#stack + 1] = {
+          indent = depth,
+          name = name or "<dynamic>",
+          kind = GROUP[head] and "xdescribe" or kind,
+          line = idx,
+        }
       end
     end
   end

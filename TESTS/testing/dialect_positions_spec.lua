@@ -124,6 +124,53 @@ return function(H)
     ok(forced.fallback_reason ~= nil, "with the reason")
   end
 
+  -- an `xdescribe` is a skipped group, not a skipped case: `group = true`, and what it holds says so (`skipped_in`);
+  -- the kinds and describe paths stay as they were (`:Testing nearest`, the tree and the estimate read them)
+  local XTEXT = table.concat({
+    "describe('outer', function()", -- 1
+    "  xdescribe('off', function()", -- 2
+    "    local x = 1", -- 3
+    "    it('one', function() end)", -- 4
+    "    describe('deeper', function()", -- 5
+    "      xit('two', function() end)", -- 6
+    "    end)", -- 7
+    "  end)", -- 8
+    "  xit('lone', function() end)", -- 9
+    "  it('runs', function() end)", -- 10
+    "end)", -- 11
+  }, "\n")
+  local function groups(list)
+    local out = {}
+    for _, p in ipairs(list) do
+      out[#out + 1] = ("%d:%s:%s:%s:%s"):format(
+        p.line,
+        p.kind,
+        table.concat(p.path, "/"),
+        p.group and "group" or "-",
+        p.skipped_in or "-"
+      )
+    end
+    return out
+  end
+  local XEXPECTED = {
+    "1:describe::-:-",
+    "2:pending:outer:group:-",
+    "4:it:outer:-:2",
+    "5:describe:outer:-:2",
+    "6:pending:outer/deeper:-:2",
+    "9:pending:outer:-:-",
+    "10:it:outer:-:-",
+  }
+  for _, backend in ipairs({ "regex", "treesitter" }) do
+    if backend == "regex" or can_parse then
+      eq(
+        groups(positions.scan(XTEXT, { backend = backend }).positions),
+        XEXPECTED,
+        backend .. ": xdescribe is a group, its cases know it, an xit is a case"
+      )
+    end
+  end
+
   -- cases(): only it/pending, with the describe path, plus the scan for the backend
   local cases, scan = positions.cases(TEXT)
   eq(#cases, 7, "seven cases: it and pending, no describe")
