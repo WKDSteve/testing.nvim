@@ -1127,7 +1127,8 @@ function M.reads_own_config(root, config_arg)
     return true
   end
   return require("lib.nvim.fs.same_path")(
-    vim.fn.fnamemodify(config_arg, ":p"),
+    -- `..` resolved by the spelling: a realpath cannot resolve it through a folder that does not exist (POSIX)
+    vim.fs.normalize(vim.fn.fnamemodify(config_arg, ":p")),
     root .. "/.testing.lua",
     { realpath = true }
   )

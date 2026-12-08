@@ -39,6 +39,7 @@ local REQUIRED_LIB = {
   { "lib.nvim.fs.read", "reading specs and the config" },
   { "lib.nvim.fs.relpath", "project-relative spec paths" },
   { "lib.nvim.fs.is_subpath", "containment check of the config file" },
+  { "lib.nvim.fs.same_path", "whether --config names the own .testing.lua (watch)" },
   { "lib.nvim.fs.collect_recursive", "spec discovery" },
   { "lib.nvim.fs.find_upward_dir", "finding the project root" },
   { "lib.nvim.fs.mkdirp", "creating the state directories" },
