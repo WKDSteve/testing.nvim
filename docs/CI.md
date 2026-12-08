@@ -677,7 +677,11 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
 - The check branch is deleted afterwards, green or red (`--keep` leaves it). At the start (after fetching `<branch>`),
   land also deletes every `ci/<repo>-<sha>` branch an earlier land left behind (killed before its cleanup) whose commit
   is on `<branch>` already, one line each (`land: ci/<repo>-<sha> is on origin/main already, its check branch goes`);
-  one whose commit is not there (a land still waiting, a red one) stays. `--keep` skips this too.
+  one whose commit is not there (a land still waiting, a red one) stays. `--keep` skips this too. When land is about to
+  push its check branch and the branch of this very commit is still there (an earlier land of the same commit), it
+  deletes it first and pushes it anew, so that a new run starts (`land: ci/<repo>-<sha> is there already from an
+  earlier land: it goes and is pushed anew, for a new run`); a push of it as it was would change nothing, start no run,
+  and the pre-push hook would refuse it for handing no refs.
 - It waits up to 90 minutes, a look every 30 s; a run that does not appear within 5 minutes means the pushed workflow
   does not run on `ci/**` (exit 3). Run it in the background: the machine stays free.
 - Exit codes: 0 landed (or already there), 1 red or `<branch>` moved, 2 usage (no land in the workflow), 3 git, GitHub

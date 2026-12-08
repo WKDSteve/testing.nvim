@@ -739,6 +739,11 @@ return function(H)
       has(lm.why_not(repo, other, push_x, 1000 + lm.TTL_S + 5), "expired 5 s ago", "why: expired")
       has(lm.why_not(repo, other, "", 1000), "no refs on stdin", "why: git handed no refs")
       has(
+        lm.why_not(repo, other, "", 1000),
+        "the push changes nothing",
+        "why: no refs names the no-op push"
+      )
+      has(
         lm.why_not(repo, other, refs("refs/heads/ci/y"), 1000),
         "the mark refs/heads/ci/x " .. sha,
         "why: another ref, with the mark's"

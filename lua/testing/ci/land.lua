@@ -603,6 +603,31 @@ function M.run(args, say, state_dir)
   end
   local red_wf
   if not all_green_before then
+    -- the check branch of an earlier land of this commit (killed, red, or given up on a job without a runner) is still
+    -- there at the commit: a push of it changes nothing, git hands the pre-push hook no refs, the hook refuses, and no
+    -- new run starts (2026-12-07). It goes first, and the push below makes it anew for a run of this land.
+    local lc, lout = git("ls-remote", args.remote, "refs/heads/" .. check)
+    local left = lc == 0 and (lout or ""):match("^(%x+)") or nil
+    if left == sha then
+      local dc, _, de = push(
+        { ref = "refs/heads/" .. check },
+        "--quiet",
+        args.remote,
+        "--delete",
+        "refs/heads/" .. check
+      )
+      if dc == 0 then
+        say(
+          ("land: %s is there already from an earlier land: it goes and is pushed anew, for a new run"):format(
+            check
+          )
+        )
+      else
+        say(
+          ("land: %s is there already, and could not be deleted: %s"):format(check, reason(dc, de))
+        )
+      end
+    end
     say(("land: %s -> %s, the hosted CI checks it"):format(short, check))
     code, _, err = push(
       { ref = "refs/heads/" .. check, sha = sha },

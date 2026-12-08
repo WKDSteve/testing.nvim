@@ -195,7 +195,8 @@ function M.why_not_covered(mark, refs)
     lines[#lines + 1] = line
   end
   if #lines == 0 then
-    return "git handed the hook no refs on stdin"
+    -- git runs the hook even for a push that updates nothing: the ref is on the remote at that commit already
+    return "git handed the hook no refs on stdin: most likely the push changes nothing, the remote ref is at that commit already"
   end
   if not M.covers(mark, refs) then
     return ("the push names %s, the mark %s %s"):format(

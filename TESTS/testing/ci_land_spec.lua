@@ -260,6 +260,43 @@ return function(H)
 
   -- the pre-push hook refused the mark of a push (a second land after a red one, 2026-12-07): once more with a new
   -- mark, saying why; refused twice, it gives up as before
+  -- the check branch of an earlier land of the same commit is still there (2026-12-07): a push of it would change
+  -- nothing, git hands the hook no refs and no new run starts; land deletes it first and pushes it anew
+  do
+    local left = scenario({
+      states = {
+        { overall = "no_run" },
+        { overall = "success", run = { url = "https://x/run/8" } },
+      },
+      remote_refs = { [CHECK] = SHA },
+    })
+    eq(left.code, 0, "left check branch: landed")
+    eq(left.pushes, {
+      "push --quiet origin --delete refs/heads/" .. CHECK,
+      "push --quiet origin " .. SHA .. ":refs/heads/" .. CHECK,
+      "push --quiet origin " .. SHA .. ":refs/heads/main",
+      "push --quiet origin --delete refs/heads/" .. CHECK,
+    }, "left check branch: deleted, pushed anew (a new run), main, deleted")
+    eq(
+      left.marks[1],
+      { ref = "refs/heads/" .. CHECK },
+      "left check branch: the deletion has its own mark"
+    )
+    has(
+      left.text,
+      CHECK .. " is there already from an earlier land",
+      "left check branch: says so in a line"
+    )
+    local elsewhere = scenario({
+      states = { { overall = "success", run = { url = "https://x/run/8" } } },
+      remote_refs = { [CHECK] = ("f"):rep(40) },
+    })
+    eq(
+      elsewhere.pushes[1],
+      "push --quiet origin " .. SHA .. ":refs/heads/" .. CHECK,
+      "a check branch at another commit is not deleted by this step"
+    )
+  end
   do
     local green = {
       { overall = "no_run" },
