@@ -69,7 +69,37 @@ return function(H)
     { "2026-11-01", "2026-11-02" },
     "the days end at the last run"
   )
-  eq(part.days[1], { day = "2026-11-01", runs = 2, minutes = 4 }, "a day")
+  eq(part.days[1], { day = "2026-11-01", runs = 2, minutes = 4, green = 1, red = 1 }, "a day")
+  eq(
+    part.days[2],
+    { day = "2026-11-02", runs = 1, minutes = 1, green = 0, red = 0 },
+    "a verdict that is no word counts in neither green nor red"
+  )
+
+  -- green and red of a day: which verdicts count; any other is in neither, green + red <= runs
+  local mixed = {}
+  for i, v in ipairs({
+    "green",
+    "green-partial",
+    "clean",
+    "landed",
+    "red",
+    "regression",
+    "known-red",
+    "flaky",
+    "unclassified",
+    "infra",
+    "error",
+    "docs-only",
+  }) do
+    mixed[i] = line(("2026-11-05T10:%02d:00Z"):format(i), "ci", { verdict = v })
+  end
+  local day = stats.export_part(mixed, "r").days[1]
+  eq(
+    { day.runs, day.green, day.red },
+    { 12, 4, 2 },
+    "green: green, green-partial, clean, landed; red: red, regression"
+  )
   eq(
     vim.tbl_map(function(k)
       return k.kind

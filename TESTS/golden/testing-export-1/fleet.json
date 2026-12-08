@@ -11,7 +11,7 @@
     "checked": true,
     "problem": null
   },
-  "digest": "sha256:e38c07f939e30153",
+  "digest": "sha256:71143838d83baae4",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -38,17 +38,23 @@
     "days": [
       {
         "day": "2026-10-29",
+        "green": 1,
         "minutes": 10,
+        "red": 0,
         "runs": 1
       },
       {
         "day": "2026-10-30",
+        "green": 1,
         "minutes": 2,
+        "red": 0,
         "runs": 1
       },
       {
         "day": "2026-10-31",
+        "green": 3,
         "minutes": 7,
+        "red": 0,
         "runs": 4
       }
     ],

@@ -442,6 +442,13 @@ local function verdict_word(v)
   return "other"
 end
 
+---The verdicts a day of `metrics.days` counts as green: the run passed (`green`, `green-partial`, `clean`) or landed.
+M.GREEN_VERDICTS = { green = true, ["green-partial"] = true, clean = true, landed = true }
+---The verdicts a day counts as red: the run failed (`red`) or broke something new (`regression`). Every other verdict
+---(`known-red`, `flaky`, `unclassified`, `infra`, `error`, `docs-only`, `nothing-affected`, `empty`, `other`) is in
+---neither count, so green + red is at most the runs of the day.
+M.RED_VERDICTS = { red = true, regression = true }
+
 ---@param map table<string, integer>
 ---@param name string
 ---@return { [string]: any }[]
@@ -513,8 +520,13 @@ function M.export_part(entries, name, pushes)
     total = total + dur
     local day = e.ts:sub(1, 10)
     if day >= cut then
-      local dd = days[day] or { runs = 0, seconds = 0 }
+      local dd = days[day] or { runs = 0, seconds = 0, green = 0, red = 0 }
       dd.runs, dd.seconds = dd.runs + 1, dd.seconds + dur
+      if M.GREEN_VERDICTS[v] then
+        dd.green = dd.green + 1
+      elseif M.RED_VERDICTS[v] then
+        dd.red = dd.red + 1
+      end
       days[day] = dd
     end
     if (kind == "suite" or kind == "suite-partial") and type(e.files) == "table" then
@@ -543,8 +555,14 @@ function M.export_part(entries, name, pushes)
   end
   local day_list = {}
   for _, day in ipairs(sorted_keys(days)) do
-    day_list[#day_list + 1] =
-      { day = day, runs = days[day].runs, minutes = round1(days[day].seconds / 60) }
+    local dd = days[day]
+    day_list[#day_list + 1] = {
+      day = day,
+      runs = dd.runs,
+      minutes = round1(dd.seconds / 60),
+      green = dd.green,
+      red = dd.red,
+    }
   end
   ---@type integer|vim.NIL
   local n_push = vim.NIL
