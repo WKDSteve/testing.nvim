@@ -1,0 +1,13 @@
+%% How a commit is checked: testing ci commit locally, then testing ci land on the hosted CI.
+flowchart TD
+  commit([Commit]) --> cc[ci commit]
+  cc -->|Windows| queue[Queue]
+  cc -->|--wsl| wsl[WSL2 mirror]
+  queue --> lint[Lint]
+  wsl --> lint
+  lint --> specs[Specs, sheets]
+  specs --> verdict{Verdict}
+  verdict -->|CLEAN| land[ci land]
+  verdict -->|REGRESSION| fix([Fix first])
+  land --> hosted[Hosted CI]
+  hosted -->|green| main([main])

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://wkdsteve.github.io/wkd/schema/wkd-profile.v1.json",
+  "version": 1,
+  "diagrams": [
+    {
+      "file": "docs/diagrams/check-flow.mmd",
+      "title": "How a commit is checked",
+      "alt": "testing ci commit checks a commit in a worktree of its own, on Windows after its turn in the queue or with --wsl in a WSL2 mirror; lint, the specs and the test sheets run, and red steps run again at the parent, so the verdict is CLEAN, KNOWN-RED or REGRESSION. A commit that is not red lands with testing ci land: the hosted CI checks it on every system, and main moves only when it is green."
+    }
+  ]
+}
