@@ -259,6 +259,56 @@ return function(H)
     API[RUNS] = { workflow_runs = { run(13, "success") } }
     code, err = guard(refs("refs/heads/feature"))
     eq({ code, err }, { 0, "" }, "guard: green, nothing said")
+
+    -- through `testing ci hook main-red`, the step of the hook of `testing init --hooks` (hook_pre_push.tpl): the same
+    -- line, no land guard (a direct push of main is not its business), refused only with "refuse"
+    local function main_red(stdin)
+      local said = {}
+      hook.read_refs = function()
+        return stdin
+      end
+      local c = hook.main({ "main-red", "--root=" .. root }, {
+        out = function() end,
+        err = function(s)
+          said[#said + 1] = s
+        end,
+      })
+      hook.read_refs = saved_read
+      return c, table.concat(said, "\n")
+    end
+    reset()
+    API[RUNS] = { workflow_runs = { run(21, "failure") } }
+    code, err = main_red(refs("refs/heads/main"))
+    eq(code, 0, "main-red: a red main lets the push go on")
+    has(err, "is red already: run 21", "main-red: names the run")
+    has(err, "the push goes on", "main-red: and says the push goes on")
+    reset()
+    config('return { ci_remote = { main_red = "refuse" } }')
+    API[RUNS] = { workflow_runs = { run(22, "failure") } }
+    code, err = main_red(refs("refs/heads/main"))
+    eq(code, hook.EXIT_REFUSED, "main-red: refuse in .testing.lua refuses")
+    has(err, "push refused", "main-red: says it refuses")
+    reset()
+    API[RUNS] = { workflow_runs = { run(23, "success") } }
+    code, err = main_red(refs("refs/heads/main"))
+    eq({ code, err }, { 0, "" }, "main-red: green, nothing said")
+    reset()
+    config('return { ci_remote = { main_red = "refuse" } }')
+    token_answer = { nil, "gh: not logged in" }
+    code, err = main_red(refs("refs/heads/main"))
+    eq(code, 0, "main-red: no token never refuses, not even with refuse")
+    has(err, "not asked (no GitHub token", "main-red: says it was not asked")
+    eq(#requests, 0, "main-red: without a token GitHub is not asked")
+    reset()
+    transport_fail = "curl: (6) Could not resolve host"
+    API[RUNS] = { workflow_runs = { run(24, "failure") } }
+    code, err = main_red(refs("refs/heads/main"))
+    eq(code, 0, "main-red: no network goes on")
+    has(err, "the push goes on", "main-red: and says so")
+    reset()
+    API[RUNS] = { workflow_runs = { run(25, "failure") } }
+    code, err = main_red(("refs/tags/v1 %s refs/tags/v1 %s\n"):format(HEAD, ("0"):rep(40)))
+    eq({ code, err, #requests }, { 0, "", 0 }, "main-red: a tag asks nothing")
   end
 
   for k, v in pairs(saved) do

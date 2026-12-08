@@ -924,6 +924,7 @@ testing ci hook remove [--root=<dir>]
 testing ci hook status [--root=<dir>]
 testing ci hook status --all --repos-root=<dir>
 testing ci hook guard [--root=<dir>]     # the hook's own first step (the refs of the push on stdin)
+testing ci hook main-red [--root=<dir>]  # the step of the hook of `testing init --hooks` (docs/HOOKS.md): names a red origin/main
 ```
 
 `install --all --repos-root=<dir>` (repeatable) installs the hook in every repository below the root whose `.testing.lua` has a `ci`

@@ -139,9 +139,16 @@ return function(H)
   has(scripts["pre-commit"], "not the index", "pre-commit says what it cannot do")
   eq(
     select(2, scripts["pre-push"]:gsub("testing_run [a-z]", "")),
-    2,
-    "pre-push has exactly two ways to ask testing.nvim (verify, then the stamping run)"
+    3,
+    "pre-push has exactly three ways to ask testing.nvim (the CI of origin/main, verify, the stamping run)"
   )
+  -- a red origin/main is named like the guard of `testing ci hook` does it (testing.ci.main_red), through the driver
+  has(
+    scripts["pre-push"],
+    "| testing_run ci hook main-red --root=.",
+    "pre-push hands the refs to testing ci hook main-red"
+  )
+  has(scripts["pre-push"], "[ $? = 1 ] && exit 1", "pre-push refuses only when main-red refuses")
 
   -- git on Windows records the hooks as 100644 and a clone elsewhere skips a hook that is not executable: the
   -- command that sets the bit is where a reader looks (the install lines of the docs, the templates, the notification)
@@ -221,6 +228,8 @@ return function(H)
 
   local p1 = hook("pre-push", push_line)
   eq(p1.code, 0, "a first push runs the suite and stamps it: exit 0\n" .. p1.out)
+  -- the step about origin/main ran and knew its subcommand (no origin here: it asks nothing and says nothing)
+  lacks(p1.out, "testing ci hook:", "the main-red step is a known subcommand\n" .. p1.out)
   ok(vim.uv.fs_stat(root .. "/.git/testing/stamp.json"), "the stamp is inside the git directory")
   eq(vim.trim(git(root, "status", "--porcelain")), "", "and the tree is still clean")
   local p2 = hook("pre-push", push_line)

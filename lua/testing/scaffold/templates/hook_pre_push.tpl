@@ -14,6 +14,8 @@ set -u
 # The run tests HEAD (the working tree). Pushing anything else would test a state that is not pushed.
 head="$(git rev-parse HEAD)"
 pushing=0
+# what git hands the hook, kept: the step about origin/main below reads it too
+refs="$(cat)"
 # the `|| [ -n ... ]` keeps a last line that has no newline
 while read -r local_ref local_sha remote_ref remote_sha || [ -n "$local_ref" ]; do
   case "$local_sha" in
@@ -42,12 +44,20 @@ while read -r local_ref local_sha remote_ref remote_sha || [ -n "$local_ref" ]; 
     echo "hook: check out what you push, or push with --no-verify on purpose." >&2
     exit 1
   fi
-done
+done <<EOF
+$refs
+EOF
 
 # only deletions, or nothing to push at all (everything up to date): there is nothing to test
 [ "$pushing" = 1 ] || exit 0
 
 testing_require_clean_tree || exit 1
+
+# Is the hosted CI of origin/main red already? testing names the run in one line and the push goes on; it refuses
+# (exit 1) only with ci_remote.main_red = "refuse" in .testing.lua. No token or no network says so and goes on. Any
+# other exit code (2: a testing.nvim older than this step) leaves the push to the checks below.
+printf '%s\n' "$refs" | testing_run ci hook main-red --root=.
+[ $? = 1 ] && exit 1
 
 testing_run verify . --stamp "$TESTING_STAMP" && exit 0
 testing_run stamp . --cached --order priority --reporter agent --out "$TESTING_STAMP"

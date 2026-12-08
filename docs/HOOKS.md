@@ -40,6 +40,7 @@ looks at the working tree either way, see below.)
 ## pre-push
 
 ```sh
+printf '%s\n' "$refs" | testing ci hook main-red --root=.   # exit 1 only with ci_remote.main_red = "refuse"
 testing verify . --stamp "$GIT_DIR/testing/stamp.json" && exit 0
 testing stamp . --cached --order priority --reporter agent --out "$GIT_DIR/testing/stamp.json"
 ```
@@ -56,9 +57,16 @@ testing stamp . --cached --order priority --reporter agent --out "$GIT_DIR/testi
    commit is never `HEAD`. The remote name counts too: a notes commit pushed onto a branch
    (`refs/notes/testing:refs/heads/main`) is still refused like any other ref that is not `HEAD`. This is the answer to "does the hook check what is pushed": it checks `HEAD` of a clean
    tree, or it refuses.
-2. `testing verify` answers from the cache keys without running a spec ([CACHE.md](CACHE.md#stamp)). `verified` ends the
+2. It hands the pushed refs to `testing ci hook main-red`: is the hosted CI of `origin/main` red already? Like the
+   guard step of the hook of `testing ci hook install` ([CI.md](CI.md), `testing.ci.main_red`) it asks GitHub for the
+   last completed push run of the CI workflow on `ci_remote.branch` and, when that run is red, prints one line with the
+   run, its commit, the red jobs and the link; the push goes on. Only `ci_remote.main_red = "refuse"` in `.testing.lua`
+   turns a red run into a refused push (exit 1); `"off"` asks nothing. No token, no network, an origin off GitHub, a
+   push without a branch (a tag) or a push of `testing ci land` never stop the push. A testing.nvim older than this
+   step answers with exit 2 (an unknown subcommand); the hook takes that as "nothing to say" and goes on.
+3. `testing verify` answers from the cache keys without running a spec ([CACHE.md](CACHE.md#stamp)). `verified` ends the
    hook with exit 0.
-3. Anything else (`partial`, `changed`, `expired`, ...) runs the suite as `testing stamp`: a run on the cache with
+4. Anything else (`partial`, `changed`, `expired`, ...) runs the suite as `testing stamp`: a run on the cache with
    the failed and changed specs first and the compact `agent` reporter, which writes the stamp for the next push after a
    complete green run. A red run blocks the push with testing's exit code.
 

@@ -144,6 +144,8 @@ M.USAGE = table.concat({
   "       testing ci hook status --all --repos-root=<dir>",
   "       testing ci hook guard [--root=<dir>]   (the hook's own first step: the pushed refs on stdin; refuses a",
   "                           direct push of main in a land repository, TESTING_DIRECT_PUSH=1 lets it through)",
+  "       testing ci hook main-red [--root=<dir>]   (the step of the hook of testing init --hooks: the pushed refs",
+  '                           on stdin; names a red CI run of origin/main, refuses only with ci_remote.main_red = "refuse")',
   "  --run=<profile>     the profile the hook runs when the state is not proven (default: fast)",
   "  --verify=<profile>  the profile whose proof is asked first (default: ci.default)",
   "  --auto-trust        after a green hook release the pushed commits for the runner guard when all of them",
@@ -465,7 +467,10 @@ function M.parse(argv)
     local key, value = a:match("^%-%-([%w%-]+)=(.*)$")
     if a == "-h" or a == "--help" then
       args.help = true
-    elseif i == 1 and (a == "install" or a == "remove" or a == "status" or a == "guard") then
+    elseif
+      i == 1
+      and (a == "install" or a == "remove" or a == "status" or a == "guard" or a == "main-red")
+    then
       args.action = a
     elseif a == "--auto-trust" then
       args.auto_trust = true
@@ -493,7 +498,7 @@ function M.parse(argv)
     end
   end
   if not args.action and not args.help then
-    return nil, "say install, remove, status or guard"
+    return nil, "say install, remove, status, guard or main-red"
   end
   if args.all and args.action == "remove" then
     return nil, "--all goes with install or status"
@@ -757,6 +762,17 @@ function M.main(argv, sv)
     return install_all(args, sv)
   end
   local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  if args.action == "main-red" then
+    -- the hook of `testing init --hooks` (`scripts/hooks/pre-push`) has checks of its own and no land guard: only the
+    -- line about a red origin/main, as in the guard step below (`printf '%s\n' "$refs" | testing ci hook main-red`)
+    local red = require("testing.ci.main_red").check(root, M.read_refs(), {
+      TESTING_LAND_PUSH = vim.uv.os_getenv("TESTING_LAND_PUSH"),
+    })
+    if red.line then
+      sv.err(red.line)
+    end
+    return red.refuse and M.EXIT_REFUSED or M.EXIT_OK
+  end
   if args.action == "guard" then
     -- what git hands the hook, passed on by it: `echo "$refs" | testing ci hook guard`
     -- the names as literals: a computed name hides from the cache key what a spec loading this module reads

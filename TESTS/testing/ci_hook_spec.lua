@@ -60,7 +60,7 @@ return function(H)
     has(why, "not a profile name", "args: ... is named")
     none, why = hook.parse({})
     eq(none, nil, "args: no action")
-    has(why, "install, remove, status or guard", "args: ... is named")
+    has(why, "install, remove, status, guard or main-red", "args: ... is named")
     none = hook.parse({ "remove", "--frobnicate" })
     eq(none, nil, "args: an unknown argument")
   end
