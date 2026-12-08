@@ -269,6 +269,26 @@ return function(H)
       end,
     })
     eq(new, nil, "reload: a load that raises keeps the old configuration")
+    -- which `--config` is the project's own `.testing.lua`: any spelling of it, never another file
+    local proot = vim.fs.normalize(vim.fn.tempname())
+    write(proot .. "/.testing.lua", "return {}\n")
+    write(proot .. "/other.lua", "return {}\n")
+    ok(watch.reads_own_config(proot, nil), "own config: no --config")
+    ok(watch.reads_own_config(proot, proot .. "/.testing.lua"), "own config: its own path")
+    ok(
+      watch.reads_own_config(proot, proot .. "/x/../.testing.lua"),
+      "own config: a spelling with .."
+    )
+    ok(not watch.reads_own_config(proot, proot .. "/other.lua"), "own config: another file is not")
+    if require("lib.nvim.cross.platform.case_blind")() then
+      ok(
+        watch.reads_own_config(proot, proot:upper() .. "/.TESTING.LUA"),
+        "own config: another case on a case-blind file system"
+      )
+    else
+      print("n/a  own config in another case: this file system tells case apart")
+    end
+    vim.fn.delete(proot, "rf")
     ok(table.concat(lines, "\n"):find("load blew up", 1, true) ~= nil, "reload: and says why")
   end
 

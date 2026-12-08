@@ -1117,6 +1117,22 @@ end
 ---snapshot folder of this editor (`snapshots`). A reload keeps their old values and says that a restart uses them.
 M.START_ONLY_KEYS = { "roots", "watch", "deps", "deps_optional", "cache", "snapshots" }
 
+---Whether the configuration in use is the project's own `.testing.lua`: no `--config`, or one that names that file
+---in any spelling (another case of the drive or the folders on a case-blind file system, `..`, a link).
+---@param root string
+---@param config_arg? string The `--config` of the start.
+---@return boolean
+function M.reads_own_config(root, config_arg)
+  if not config_arg then
+    return true
+  end
+  return require("lib.nvim.fs.same_path")(
+    vim.fn.fnamemodify(config_arg, ":p"),
+    root .. "/.testing.lua",
+    { realpath = true }
+  )
+end
+
 ---Load the project configuration again after `.testing.lua` changed, the way the start did (workspace trust, the same
 ---`--config`, `jobs = "auto"` resolved). A file that does not load or validate keeps the old configuration: nil and
 ---the lines that say why. The keys of `M.START_ONLY_KEYS` keep their old values in the new configuration.
@@ -1246,8 +1262,7 @@ function M.run_cli(plan, sv, seams)
       memo:note(rels, layout)
       for _, rel in ipairs(rels) do
         if rel == ".testing.lua" then
-          local own = root .. "/.testing.lua"
-          if args.config and vim.fs.normalize(vim.fn.fnamemodify(args.config, ":p")) ~= own then
+          if not M.reads_own_config(root, args.config) then
             sv.out(
               "watch: .testing.lua changed, but this watcher reads --config "
                 .. args.config
