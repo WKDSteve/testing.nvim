@@ -736,6 +736,116 @@ return function(H)
     "also red: the last line names the workflow"
   )
 
+  -- a job without a runner in the first workflow does not hide a red later one: red wins (exit 1); no verdict (exit 3)
+  -- only when nothing is red, and only once no workflow still runs (review-welle7b, 2026-12-08)
+  local no_runner_ci = {
+    overall = "no_runner",
+    os = { ubuntu = { state = "success" }, macos = { state = "no_runner" } },
+    run = { id = 47, url = "https://x/run/47", status = "completed" },
+  }
+  w = scenario({
+    also = { "native" },
+    states = { no_runner_ci },
+    also_states = {
+      native = {
+        {
+          overall = "failure",
+          os = { windows = { state = "failure", url = "https://x/job/8" } },
+          run = { url = "https://x/run/n" },
+        },
+      },
+    },
+  })
+  eq(w.code, 1, "no runner in CI, native red: red wins, exit 1")
+  has(
+    w.text,
+    "is red in the workflow native",
+    "no runner in CI, native red: names the red workflow"
+  )
+  eq(
+    w.text:find("nothing failed", 1, true),
+    nil,
+    "no runner in CI, native red: never 'nothing failed'"
+  )
+  eq(
+    w.said[#w.said],
+    "land: red (native: windows failure); origin/main does not move, nothing landed",
+    "no runner in CI, native red: the last line names the red workflow"
+  )
+
+  w = scenario({
+    also = { "native" },
+    states = { no_runner_ci },
+    also_states = { native = { { overall = "running" }, { overall = "success" } } },
+  })
+  eq(w.code, land.EXIT_INFRA, "no runner in CI, native green: no verdict, exit 3")
+  eq(w.wf_looks.native, 2, "no runner in CI, native green: it waited for native to finish")
+  eq(#w.pushes, 1, "no runner in CI, native green: the check branch stays, main does not move")
+  has(
+    w.text,
+    "no runner for macos, nothing failed",
+    "no runner in CI, native green: names the system"
+  )
+
+  w = scenario({
+    also = { "native" },
+    states = { no_runner_ci },
+    also_states = {
+      native = {
+        { overall = "running" },
+        { overall = "running" },
+        {
+          overall = "failure",
+          os = { macos = { state = "failure", url = "https://x/job/9" } },
+          run = { url = "https://x/run/n" },
+        },
+      },
+    },
+  })
+  eq(w.code, 1, "no runner in CI, native running then red: it waits, then red")
+  eq(w.wf_looks.native, 3, "no runner in CI, native running: waited for native")
+  eq(
+    w.text:find("nothing failed", 1, true),
+    nil,
+    "no runner in CI, native running: never 'nothing failed'"
+  )
+
+  -- the deadline while native still runs beside a job without a runner: no verdict, the check branch stays
+  w = scenario({
+    also = { "native" },
+    states = { no_runner_ci },
+    also_states = { native = { { overall = "running" } } },
+  }, { "--timeout=1" })
+  eq(w.code, land.EXIT_INFRA, "no runner in CI, native runs past the deadline: exit 3")
+  eq(#w.pushes, 1, "no runner in CI, native runs past the deadline: the check branch stays")
+  has(w.text, "no verdict within 1 min", "no runner in CI, native runs past the deadline: says so")
+
+  -- the same inside one run: a job without a runner while other jobs of the run still go is no answer yet
+  w = scenario({
+    states = {
+      {
+        overall = "no_runner",
+        os = { macos = { state = "no_runner" }, ubuntu = { state = "running" } },
+        run = { id = 48, status = "in_progress" },
+      },
+      {
+        overall = "failure",
+        os = {
+          macos = { state = "no_runner" },
+          ubuntu = { state = "failure", url = "https://x/job/3" },
+        },
+        run = { id = 48, status = "completed" },
+      },
+    },
+  })
+  eq(w.code, 1, "no runner while the run goes on: waits, then red")
+  eq(w.looks, 2, "no runner while the run goes on: looked again")
+  eq(
+    w.text:find("nothing failed", 1, true),
+    nil,
+    "no runner while the run goes on: never 'nothing failed'"
+  )
+
   -- --also adds one; a workflow named twice is waited for once
   w = scenario({
     also = { "native" },

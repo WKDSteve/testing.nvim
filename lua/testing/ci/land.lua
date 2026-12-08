@@ -691,6 +691,15 @@ function M.run(args, say, state_dir)
             { overall = "running", note = "jobs green, the run is not completed yet" }
           )
       end
+      -- a job without a runner while other jobs of the run still go: one of them can still fail, so no answer yet
+      if state == "no_runner" and run and run.status and run.status ~= "completed" then
+        return "running",
+          vim.tbl_extend(
+            "force",
+            rec,
+            { overall = "running", note = "a job got no runner, the run is not completed yet" }
+          )
+      end
       return state, rec
     end
     ---`ci/x` for the CI workflow (as before), `ci/x (native)` for another one.
@@ -700,6 +709,10 @@ function M.run(args, say, state_dir)
     local last = {}
     while true do
       local all_green = true
+      -- the first workflow whose job got no runner: no verdict, but only once no other workflow is red or still runs
+      -- (a red later workflow wins, whatever the order; review-welle7b, 2026-12-08)
+      local idle_wf
+      local settled = true
       for i, wf in ipairs(workflows) do
         local state, rec = look(wf, i)
         recs[i] = rec
@@ -714,9 +727,13 @@ function M.run(args, say, state_dir)
           )
           last[i] = state
         end
-        if RED[state] then
+        if state == "no_runner" then
+          idle_wf = idle_wf or i
+        elseif RED[state] then
           red_wf = i
           break
+        elseif not GREEN[state] then
+          settled = false
         end
         if not GREEN[state] then
           all_green = false
@@ -750,6 +767,9 @@ function M.run(args, say, state_dir)
           return M.EXIT_INFRA
         end
       end
+      if not red_wf and idle_wf and settled then
+        red_wf = idle_wf
+      end
       if red_wf or all_green then
         break
       end
@@ -765,7 +785,12 @@ function M.run(args, say, state_dir)
             upstream
           )
         )
-        drop_check()
+        if idle_wf then
+          -- a job got no runner: the check branch stays for its rerun and a second land, as below
+          say(("land: a job got no runner; the check branch %s stays"):format(check))
+        else
+          drop_check()
+        end
         return M.EXIT_INFRA
       end
       d.sleep(M.POLL_S)

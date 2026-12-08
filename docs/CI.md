@@ -623,7 +623,11 @@ A job that got no runner (`no_runner`: GitHub cancelled it before a step ran) is
 <remote>/<branch> does not move, the check branch ci/... stays`, then the rerun to start (`gh run rerun <id> --failed`)
 and exit `3`, the code `land` already has for "no verdict" (git, GitHub, a timeout); no new exit code. The check branch
 stays, so a second `land` of the same commit waits for the rerun (`an earlier run of this commit ... still runs`) and
-lands on its verdict. A `no_runner` next to a real failure stays red.
+lands on its verdict. A `no_runner` next to a real failure stays red, also across workflows (`ci.workflow.land.also`):
+a job without a runner in one workflow does not end the wait while another workflow still runs, and a red one wins
+(exit `1`, the red workflow named), whatever the order. Only when no workflow is red and none still runs is it no
+verdict. Inside one run the same holds: a job without a runner while other jobs of the run still go is waited for.
+A timeout with a job without a runner keeps the check branch as well.
 Green means the run is completed: while it is still in progress, jobs that are all green so far are no verdict (a job
 created later or the run's own conclusion could still be red).
 A push (of the check branch or of `<branch>`) runs the pre-push hook and may take minutes on a loaded machine; one that
