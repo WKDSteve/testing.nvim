@@ -500,7 +500,7 @@ function M.parse(argv)
   if not args.action and not args.help then
     return nil, "say install, remove, status, guard or main-red"
   end
-  if args.all and args.action == "remove" then
+  if args.all and args.action and args.action ~= "install" and args.action ~= "status" then
     return nil, "--all goes with install or status"
   end
   if args.all and #args.repos_roots == 0 then

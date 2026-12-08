@@ -63,6 +63,14 @@ return function(H)
     has(why, "install, remove, status, guard or main-red", "args: ... is named")
     none = hook.parse({ "remove", "--frobnicate" })
     eq(none, nil, "args: an unknown argument")
+    -- --all installs or reports over many repositories: with a hook step (guard, main-red) or remove it is an error,
+    -- never an install below --repos-root
+    for _, action in ipairs({ "remove", "guard", "main-red" }) do
+      none, why = hook.parse({ action, "--all", "--repos-root=/r" })
+      eq(none, nil, "args: --all with " .. action)
+      has(why, "--all goes with install or status", "args: --all with " .. action .. " says why")
+    end
+    ok(hook.parse({ "status", "--all", "--repos-root=/r" }), "args: --all with status")
   end
 
   local text = hook.text({ run = "fast", verify = "full", driver_dir = "/opt/testing.nvim" })
