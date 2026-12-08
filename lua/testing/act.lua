@@ -298,26 +298,17 @@ function M.to_ai(intent, yes, file)
       ),
     }
   end
-  vim.fn.mkdir(vim.fs.dirname(file), "p")
   local text = require("testing.export").encode(intent)
   if not text then
     return nil, "the intent could not be encoded"
   end
-  local tmp = file .. ".tmp"
-  local f, oerr = io.open(tmp, "wb")
-  if not f then
-    return nil, ("cannot write %s: %s"):format(tmp, tostring(oerr))
-  end
-  f:write(text, "\n")
-  f:close()
-  -- Windows does not rename over an existing file: the second try after removing the old hand-over
-  if not os.rename(tmp, file) then
-    os.remove(file)
-    local okr, rerr = os.rename(tmp, file)
-    if not okr then
-      os.remove(tmp)
-      return nil, ("cannot write %s: %s"):format(file, tostring(rerr))
-    end
+  -- the fleet's atomic writer: a unique temp file, every write checked, the rename over an old hand-over retried
+  -- while Windows reports a sharing error (a scanner or an indexer holding the fresh file); a folder that cannot be
+  -- made is an error, not a raise
+  local wrote, werr =
+    require("lib.nvim.fs.write.atomic")(file, text .. "\n", { mkdirp = true, tag = "handoff-tmp" })
+  if not wrote then
+    return nil, ("cannot write %s: %s"):format(file, tostring(werr))
   end
   local command = M.claude_command(file)
   return {

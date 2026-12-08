@@ -221,7 +221,14 @@ return function(H)
   has(table.concat(outay, "\n"), 'claude "Read ', "the command for Claude Code is printed")
   -- a second write replaces the first (Windows does not rename over a file)
   eq(run({ first.fp, "--do=ai", "--yes" }), 0, "written again")
-  eq(vim.uv.fs_stat(file .. ".tmp"), nil, "no temporary file left")
+  eq(vim.fn.glob(vim.fs.dirname(file) .. "/*tmp*", false, true), {}, "no temporary file left")
+  -- a folder that cannot be made (a file in its place) is an error of the write, not a raise
+  local blocked = base .. "/blocked-handoff"
+  fixture.write(blocked, "x")
+  local called, res, werr = pcall(act.to_ai, written, true, blocked .. "/act/h.json")
+  ok(called, "to_ai does not raise when the folder cannot be made: " .. tostring(res))
+  eq(res, nil, "no result")
+  has(tostring(werr), "cannot write " .. blocked, "the reason names the hand-over")
 
   -- ── data classes: a private repository gives nothing ──
   local areas = base .. "/private-areas.json"

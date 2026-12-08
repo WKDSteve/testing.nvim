@@ -110,7 +110,19 @@ return {
       note = "AI for the second case (how: agent), answer Write",
     },
     {
-      expect = [[#_G.prompts == 2 and _G.prompt_has(2, "how?")]],
+      expect = [[(function()
+        if #_G.prompts == 2 and _G.prompt_has(2, "how?") then
+          return true
+        end
+        -- which questions came instead, and what :Testing act said (a target it did not find asks for the finding)
+        local seen = {}
+        for _, p in ipairs(_G.prompts) do
+          seen[#seen + 1] = ("%s (%d)"):format(tostring(p.prompt), p.n)
+        end
+        error(("prompts: %s; asked: %s; testing act said: %s"):format(
+          table.concat(seen, " | "), table.concat(_G.asked, " | "),
+          table.concat(vim.list_slice(_G.noted, _G.mark), " | ")))
+      end)()]],
       note = "the AI has two steps: what, then how",
     },
     {
