@@ -210,12 +210,14 @@ export interface Metrics {
    */
   kinds: MetricsKind[];
   /**
-   * The days with a run of the 90 days that end at the last run, oldest first.
+   * The days with a run of the 90 days that end at the last run, oldest first. green and red (since 2026-12-08; an older export has neither): the runs of the day with a green verdict (green, green-partial, clean, landed) and with a red one (red, regression); every other verdict counts in neither, so green + red is at most runs.
    */
   days: {
     day: string;
     runs: Count;
     minutes: number;
+    green?: Count;
+    red?: Count;
   }[];
   /**
    * The spec files of the suite runs (suite, suite-partial): selected, taken from the cache, run. hit_rate in percent, null without a selected file.

@@ -436,7 +436,9 @@ not be used. `history` is the log of its runs (`testing history`).
 `runs`, `minutes` (machine minutes), `first`, `last`, `backfilled` (lines entered afterwards, part of `runs`),
 `kinds[{ kind, runs, minutes, median_s, wait_minutes, waited, verdicts[{ verdict, n }] }]` sorted by kind (a kind this
 version does not know is `other`, a verdict that is no short word is `other`: the file is untrusted),
-`days[{ day, runs, minutes }]` (the days with a run of the 90 days that end at the last run), `cache = { selected,
+`days[{ day, runs, minutes, green, red }]` (the days with a run of the 90 days that end at the last run; `green` counts
+the runs with a verdict `green`, `green-partial`, `clean` or `landed`, `red` those with `red` or `regression`, every
+other verdict neither; both optional in the schema, an export before 2026-12-08 has neither), `cache = { selected,
 cached, ran, hit_rate }` (the spec files of the suite runs; `hit_rate` in percent or `null`), `pushes` (pushes of main
 since the day of the first run, from the checkout's reflog of `origin/main`; `null`: not known) and `runs_per_push`.
 Like `history` it ends at the last run and the first day, not at the clock: an export without a new run or push is the
