@@ -459,7 +459,9 @@ Control ~
                      `auto`: busted files `file`, the others `none`; a
                      `script` is always a child.
   --jobs {n|auto}    Child editors at once; the report is the same for any n.
-  --watch            Run, then re-run on every change.
+  --watch            Run, then re-run on every change. A changed
+                     `.testing.lua` is loaded again for the next run; one
+                     that does not load keeps the old configuration.
   --watch-max-wait {ms}  Longest a change waits before a re-run (cooldown).
   --profile          Where the time went (stderr; `run.profile` in the IR).
   --profile-jit      --profile plus LuaJIT's sampler per case: the hottest

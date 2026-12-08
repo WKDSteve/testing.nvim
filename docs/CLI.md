@@ -580,9 +580,13 @@ change is that old, the run starts however fresh the last event is, and the next
 A value below the debounce is raised to it: the cooldown is the longest wait, never the shortest.
 With `--events` the watcher also writes a `watch_change` event (the changed files) before every re-run.
 
-**What a re-run keeps.** The editor, the loaded runner, the configuration and the discovery stay between runs. The
-configuration is read once, when the watcher starts: a changed `.testing.lua` is reported
-(`watch: .testing.lua changed: ... restart it to use the change`). The discovery (every spec file and its dialect) is
+**What a re-run keeps.** The editor, the loaded runner, the configuration and the discovery stay between runs. A
+changed `.testing.lua` is loaded again (workspace trust and `--config` as at the start; `watch: .testing.lua changed:
+reloaded, ...`): the next run uses it and discovers every spec again. What the watcher reads only when it starts stays
+as it was, and is named when it changed (`roots`, `watch`, `deps`, `deps_optional`, `cache`, `snapshots`: restart it
+to use them). A `.testing.lua` that does not load (a syntax error, an error it raises, an untrusted root) does not stop
+the watcher: it says why and the next run keeps the configuration it had. With `--config` naming another file a change
+of `.testing.lua` reloads nothing. The discovery (every spec file and its dialect) is
 done again only when a file was added or removed, `.testing.lua`, a `harness.lua` or `TESTS/run.lua` changed, or a
 changed file is named like a spec the discovery does not know; an edited spec is looked at again alone, and if its
 dialect or harness changed, everything is discovered again ([PERFORMANCE.md](PERFORMANCE.md)).

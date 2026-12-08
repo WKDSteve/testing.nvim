@@ -1112,6 +1112,65 @@ function M.select_affected(root, cfg, changed, over)
   return res.files, nil
 end
 
+---Keys of the project configuration that the watcher reads when it starts: the folders it watches (`roots`), its own
+---timing (`watch`), the dependencies on the runtimepath (`deps`, `deps_optional`), the cache settings (`cache`) and the
+---snapshot folder of this editor (`snapshots`). A reload keeps their old values and says that a restart uses them.
+M.START_ONLY_KEYS = { "roots", "watch", "deps", "deps_optional", "cache", "snapshots" }
+
+---Load the project configuration again after `.testing.lua` changed, the way the start did (workspace trust, the same
+---`--config`, `jobs = "auto"` resolved). A file that does not load or validate keeps the old configuration: nil and
+---the lines that say why. The keys of `M.START_ONLY_KEYS` keep their old values in the new configuration.
+---@param root string
+---@param old Testing.ProjectConfig The configuration in use.
+---@param opts? { file?: string, load?: fun(root: string, o: table): Testing.ProjectConfig.Loaded } `file`: the `--config` of the start; `load` replaces `testing.config.project.load` (specs).
+---@return Testing.ProjectConfig|nil config The new configuration, nil when the old one stays.
+---@return string[] lines What to tell the person.
+function M.reload_config(root, old, opts)
+  opts = opts or {}
+  local load = opts.load or require("testing.config.project").load
+  local ok, loaded = pcall(load, root, { file = opts.file })
+  if not ok or type(loaded) ~= "table" then
+    return nil,
+      {
+        ("watch: .testing.lua changed but did not load (%s); the next run keeps the configuration it had"):format(
+          tostring(loaded)
+        ),
+      }
+  end
+  if loaded.error then
+    return nil,
+      {
+        ("watch: .testing.lua changed but is not used: %s; the next run keeps the configuration it had"):format(
+          loaded.error
+        ),
+      }
+  end
+  local lines = {}
+  for _, problem in ipairs(loaded.problems or {}) do
+    lines[#lines + 1] = "watch: config: " .. problem
+  end
+  local config = loaded.config
+  if config.jobs == "auto" then
+    config.jobs = require("testing.cli").auto_jobs()
+  end
+  local kept = {}
+  for _, key in ipairs(M.START_ONLY_KEYS) do
+    if not vim.deep_equal(config[key], old[key]) then
+      kept[#kept + 1] = key
+    end
+    config[key] = old[key]
+  end
+  lines[#lines + 1] =
+    "watch: .testing.lua changed: reloaded, the next run uses it and discovers every spec again"
+  if #kept > 0 then
+    lines[#lines + 1] = ("watch: .testing.lua: %s changed too; the watcher reads %s when it starts: restart it to use the change"):format(
+      table.concat(kept, ", "),
+      #kept == 1 and "it" or "them"
+    )
+  end
+  return config, lines
+end
+
 ---`testing run --watch`: the loop over the real project. Returns the exit code of the last completed run.
 ---@param plan Testing.Cli.RunPlan
 ---@param sv Testing.Run.Services
@@ -1141,6 +1200,7 @@ function M.run_cli(plan, sv, seams)
     cycle_sv[k] = v
   end
   cycle_sv.discover = memo
+  -- `cfg` follows a reloaded `.testing.lua` (`M.reload_config`); what the start read once stays in it
   local function is_spec(rel)
     for _, p in ipairs(cfg.spec_pattern) do
       if rel:find(p) then
@@ -1186,9 +1246,23 @@ function M.run_cli(plan, sv, seams)
       memo:note(rels, layout)
       for _, rel in ipairs(rels) do
         if rel == ".testing.lua" then
-          sv.out(
-            "watch: .testing.lua changed: the configuration is read once, when the watcher starts; restart it to use the change"
-          )
+          local own = root .. "/.testing.lua"
+          if args.config and vim.fs.normalize(vim.fn.fnamemodify(args.config, ":p")) ~= own then
+            sv.out(
+              "watch: .testing.lua changed, but this watcher reads --config "
+                .. args.config
+                .. ": nothing reloaded"
+            )
+          else
+            local new, lines = M.reload_config(root, cfg, { file = args.config })
+            for _, line in ipairs(lines) do
+              sv.out(line)
+            end
+            if new then
+              cfg = new
+              plan = vim.tbl_extend("force", plan, { project = cfg })
+            end
+          end
         end
       end
     end,

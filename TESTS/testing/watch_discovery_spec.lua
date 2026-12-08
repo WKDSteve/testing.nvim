@@ -230,4 +230,146 @@ return function(H)
     vim.fn.delete(root, "rf")
     vim.fn.delete(state, "rf")
   end
+
+  -- `M.reload_config`: a new `.testing.lua` replaces what a run reads; what the start read once stays, and is named
+  do
+    local old = vim.deepcopy(require("testing.config.DEFAULTS").project)
+    old.roots = { "TESTS" }
+    old.deps = { "lib.nvim" }
+    local function load_of(raw)
+      return function()
+        local cfg = vim.tbl_extend("force", vim.deepcopy(old), raw)
+        return { config = cfg, problems = { "x is unknown" } }
+      end
+    end
+    local new, lines = watch.reload_config("/r", old, {
+      load = load_of({
+        spec_pattern = { "_check%.lua$" },
+        roots = { "SPEC" },
+        deps = { "other.nvim" },
+      }),
+    })
+    eq(new and new.spec_pattern, { "_check%.lua$" }, "reload: the new spec pattern is used")
+    eq(new and new.roots, { "TESTS" }, "reload: the watched roots stay as the start read them")
+    eq(new and new.deps, { "lib.nvim" }, "reload: so do the dependencies")
+    local said = table.concat(lines, "\n")
+    ok(said:find("config: x is unknown", 1, true) ~= nil, "reload: a problem is said: " .. said)
+    ok(said:find("reloaded", 1, true) ~= nil, "reload: the reload is said")
+    ok(said:find("roots, deps changed too", 1, true) ~= nil, "reload: the kept keys: " .. said)
+    new, lines = watch.reload_config("/r", old, {
+      load = function()
+        return { config = {}, problems = {}, error = "x.lua raised: boom" }
+      end,
+    })
+    eq(new, nil, "reload: a file that does not load keeps the old configuration")
+    ok(table.concat(lines, "\n"):find("boom", 1, true) ~= nil, "reload: and says why")
+    new, lines = watch.reload_config("/r", old, {
+      load = function()
+        error("load blew up")
+      end,
+    })
+    eq(new, nil, "reload: a load that raises keeps the old configuration")
+    ok(table.concat(lines, "\n"):find("load blew up", 1, true) ~= nil, "reload: and says why")
+  end
+
+  -- through `testing --watch`: a changed `.testing.lua` is used by the next run, a broken one does not stop the watcher
+  do
+    local cli = require("testing.cli")
+    local result_mod = require("testing.core.result")
+    local real_inproc = require("testing.run.inproc")
+    local root = vim.fs.normalize(vim.fn.tempname())
+    local state = vim.fs.normalize(vim.fn.tempname())
+    local CONFIG = 'return { roots = { "TESTS" }, spec_pattern = { "%s" } }\n'
+    write(root .. "/.testing.lua", CONFIG:format("_spec%.lua$"))
+    write(root .. "/TESTS/a_spec.lua", A)
+    write(root .. "/TESTS/x_check.lua", B)
+    ---@type string[][]
+    local ran = {}
+    local driver = setmetatable({
+      run = function(opts)
+        local files = {}
+        local res = result_mod.new({ root = root })
+        for _, f in ipairs(opts.files) do
+          files[#files + 1] = f.rel
+          local c = result_mod.new_case({ file = f.rel, name = vim.fs.basename(f.rel) })
+          c.assertions[1] = { ok = true, kind = "eq", msg = "x" }
+          result_mod.add_case(res, result_mod.finish_case(c))
+        end
+        table.sort(files)
+        ran[#ran + 1] = files
+        result_mod.finalize(res)
+        return {
+          result = res,
+          failed = 0,
+          failed_files = 0,
+          total = #res.cases,
+          files_run = #opts.files,
+          files_unrun = 0,
+          files_unselected = 0,
+          skipped = 0,
+          stopped = false,
+          wall_ms = 1,
+          exit_code = 0,
+        }
+      end,
+    }, { __index = real_inproc })
+    local out = {}
+    local function text()
+      return table.concat(out, "\n")
+    end
+    local stage, waits = 0, 0
+    local seams = {
+      poll_ms = 15,
+      wait = function(ms, cond)
+        waits = waits + 1
+        local t = text()
+        if stage == 0 and t:find("run 1 finished", 1, true) then
+          stage = 1
+          write(root .. "/.testing.lua", CONFIG:format("_check%.lua$"))
+        elseif stage == 1 and t:find("run 2 finished", 1, true) then
+          stage = 2
+          write(root .. "/.testing.lua", "return {\n")
+          write(root .. "/TESTS/x_check.lua", B .. "-- edited\n")
+        elseif stage == 2 and t:find("run 3 finished", 1, true) then
+          stage = 3
+          return nil, -2
+        end
+        if waits > 4000 then
+          return nil, -2
+        end
+        return vim.wait(ms, cond, 5)
+      end,
+    }
+    local code = cli.main({
+      root,
+      "--watch",
+      "--watch-poll",
+      "--watch-debounce",
+      "20",
+      "--no-timings",
+    }, {
+      out = function(line)
+        out[#out + 1] = line
+      end,
+      err = function(line)
+        out[#out + 1] = "err: " .. line
+      end,
+      state_dir = state,
+      color = false,
+      inproc = driver,
+      watch = seams,
+    })
+    eq(stage, 3, "config: the script went through every stage (" .. text():sub(-600) .. ")")
+    eq(code, 0, "config: green")
+    eq(ran[1], { "TESTS/a_spec.lua" }, "config: the first run uses the start's spec pattern")
+    eq(ran[2], { "TESTS/x_check.lua" }, "config: the next run after the change uses the new one")
+    ok(text():find("reloaded", 1, true) ~= nil, "config: the reload is said")
+    ok(
+      text():find("is not used", 1, true) ~= nil,
+      "config: a broken .testing.lua is named (" .. text():sub(-600) .. ")"
+    )
+    eq(ran[3], { "TESTS/x_check.lua" }, "config: the watcher goes on with the configuration it had")
+    vim.fn.delete(root, "rf")
+    vim.fn.delete(state, "rf")
+  end
 end
