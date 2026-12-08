@@ -309,6 +309,19 @@ return function(H)
     API[RUNS] = { workflow_runs = { run(25, "failure") } }
     code, err = main_red(("refs/tags/v1 %s refs/tags/v1 %s\n"):format(HEAD, ("0"):rep(40)))
     eq({ code, err, #requests }, { 0, "", 0 }, "main-red: a tag asks nothing")
+    -- an error inside the step (a bug, an answer nobody expected) is no refusal: the hook refuses on exit 1 only
+    local real_check = mr.check
+    mr.check = function()
+      error("boom in check")
+    end
+    local fine
+    fine, code, err = pcall(main_red, refs("refs/heads/main"))
+    mr.check = real_check
+    hook.read_refs = saved_read
+    ok(fine, "main-red: an error in the step does not escape: " .. tostring(code))
+    eq(code, hook.EXIT_INFRA, "main-red: an error is exit 3, never the exit 1 of a refusal")
+    has(err, "internal error", "main-red: says so")
+    has(err, "the push goes on", "main-red: and that the push goes on")
   end
 
   for k, v in pairs(saved) do

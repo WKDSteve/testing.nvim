@@ -765,9 +765,21 @@ function M.main(argv, sv)
   if args.action == "main-red" then
     -- the hook of `testing init --hooks` (`scripts/hooks/pre-push`) has checks of its own and no land guard: only the
     -- line about a red origin/main, as in the guard step below (`printf '%s\n' "$refs" | testing ci hook main-red`)
-    local red = require("testing.ci.main_red").check(root, M.read_refs(), {
-      TESTING_LAND_PUSH = vim.uv.os_getenv("TESTING_LAND_PUSH"),
-    })
+    -- the hook refuses on exit 1 only: an error here (a bug, an answer of GitHub nobody expected) must not end with the
+    -- exit 1 of `nvim -l` and refuse the push, it is no "refuse" of .testing.lua
+    local fine, red = pcall(function()
+      return require("testing.ci.main_red").check(root, M.read_refs(), {
+        TESTING_LAND_PUSH = vim.uv.os_getenv("TESTING_LAND_PUSH"),
+      })
+    end)
+    if not fine or type(red) ~= "table" then
+      sv.err(
+        ("pre-push: CI of origin/main not asked (internal error: %s); the push goes on"):format(
+          tostring(red):gsub("%s+", " "):sub(1, 200)
+        )
+      )
+      return M.EXIT_INFRA
+    end
     if red.line then
       sv.err(red.line)
     end
