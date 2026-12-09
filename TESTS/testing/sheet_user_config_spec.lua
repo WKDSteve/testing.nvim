@@ -164,6 +164,17 @@ require("lazy").setup({
       "XDG: NVIM_APPNAME"
     )
     eq(by_app(true, ""), { config, data }, "Windows: empty NVIM_APPNAME is nvim")
+    -- scripts/test.sh exports NVIM_APPNAME="<plugin>-tests" for its own sandbox: not a user's config, so nvim
+    eq(
+      by_app(true, "testing-nvim-tests"),
+      { config, data },
+      "Windows: the runner's own app name is nvim"
+    )
+    eq(
+      by_app(false, "lib-nvim-tests"),
+      { base .. "/user/nvim", base .. "/user/nvim" },
+      "XDG: the runner's own app name is nvim"
+    )
     local _, why = uc.locate(function(n)
       return ({ XDG_CONFIG_HOME = base .. "/nowhere", XDG_DATA_HOME = base })[n]
     end, false)

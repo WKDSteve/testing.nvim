@@ -89,7 +89,13 @@ function M.locate(getenv, is_windows)
   local config, data = env(M.CONFIG_ENV), env(M.DATA_ENV)
   local home = env("HOME") or env("USERPROFILE")
   -- as Neovim itself: the folders are named after the caller's NVIM_APPNAME (empty = nvim)
-  local app = env("NVIM_APPNAME") or M.APPNAME
+  -- except the name the runner scripts (`scripts/test.sh`) export for their own sandbox (`<plugin>-tests`): that is
+  -- never the name of a user's config, the caller's own is gone by then
+  local caller_app = env("NVIM_APPNAME")
+  if caller_app and caller_app:match("%-tests$") then
+    caller_app = nil
+  end
+  local app = caller_app or M.APPNAME
   if is_windows then
     local local_app = env("LOCALAPPDATA") or (home and (home .. "/AppData/Local"))
     config = config or (local_app and (local_app .. "/" .. app))
@@ -111,7 +117,7 @@ function M.locate(getenv, is_windows)
         config = config,
         data = data,
         init = config .. "/" .. name,
-        appname = env("NVIM_APPNAME") or M.APPNAME,
+        appname = caller_app or M.APPNAME,
       }
     end
   end
