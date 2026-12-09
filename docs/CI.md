@@ -1029,7 +1029,10 @@ A pre-push hook that is not ours is never overwritten or removed (exit `1`). The
 ```
 :Testing ci [<profile>] [--step=<a,b>] [--keep-going] [--reuse] [--root=<dir>]
 :Testing ci status | verify | hook install | hook remove
+:Testing ci hook install [--auto-trust] [--no-snapshot] [--all [--repos-root=<dir>]]
 ```
+
+`:Testing ci hook install` takes the flags of the command line; `--all` without `--repos-root` looks below `$REPOS_DIR`.
 
 The same pipeline, from Neovim, without ever blocking it. `:Testing ci` starts `testing ci --no-agent` in a headless
 child (a step that hangs cannot take the session down), streams its output into the buffer `testing-ci://<repo>` (a

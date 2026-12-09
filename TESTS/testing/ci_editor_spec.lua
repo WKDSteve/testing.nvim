@@ -1091,6 +1091,54 @@ return function(H)
     has(joined, "--root=" .. root, "capture: for the project")
     vim.cmd("silent! bwipeout!")
 
+    -- :Testing ci hook install passes the CLI's own flags; --all without --repos-root takes $REPOS_DIR
+    local hook_usrcmds = require("testing.bindings.usrcmds")
+    local saved_repos_dir = vim.env.REPOS_DIR
+    messages, captured = {}, nil
+    hook_usrcmds.hook_install({
+      args = {},
+      flags = { ["auto-trust"] = true, ["no-snapshot"] = true, root = root },
+    })
+    ok(
+      vim.wait(2000, function()
+        return captured ~= nil
+      end),
+      "hook install: the CLI is asked"
+    )
+    has(
+      table.concat(captured, " "),
+      "ci hook install --auto-trust --no-snapshot",
+      "hook install: --auto-trust and --no-snapshot reach the CLI"
+    )
+    vim.cmd("silent! bwipeout!")
+    messages, captured = {}, nil
+    vim.env.REPOS_DIR = root
+    hook_usrcmds.hook_install({ args = {}, flags = { all = true, ["auto-trust"] = true } })
+    ok(
+      vim.wait(2000, function()
+        return captured ~= nil
+      end),
+      "hook install --all: the CLI is asked"
+    )
+    local all_joined = table.concat(captured, " ")
+    has(all_joined, "--all", "hook install --all: --all reaches the CLI")
+    has(
+      all_joined,
+      "--repos-root=" .. root,
+      "hook install --all: $REPOS_DIR is the default --repos-root"
+    )
+    vim.cmd("silent! bwipeout!")
+    messages, captured = {}, nil
+    vim.env.REPOS_DIR = ""
+    eq(
+      hook_usrcmds.hook_install({ args = {}, flags = { all = true } }),
+      false,
+      "hook install --all: no root, no run"
+    )
+    eq(captured, nil, "hook install --all: nothing started without a root")
+    has(said(), "$REPOS_DIR", "hook install --all: says what is missing")
+    vim.env.REPOS_DIR = saved_repos_dir
+
     -- a process that cannot start
     editor.system = function()
       error("no such program")

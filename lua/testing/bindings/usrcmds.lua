@@ -836,6 +836,30 @@ function M.ci_capture(ctx, sub, spec, title)
   end
 end
 
+---`:Testing ci hook install`: the CLI's own flags; `--all` without `--repos-root` looks below `$REPOS_DIR`.
+---@param ctx { args: table, flags: table<string, any> }
+---@return boolean started
+function M.hook_install(ctx)
+  local flags = vim.deepcopy(ctx.flags)
+  if flags.all and type(flags["repos-root"]) ~= "string" then
+    local base = vim.env.REPOS_DIR
+    if base == nil or base == "" then
+      require("testing.notify")
+        .get()
+        .error("testing ci hook install --all: set --repos-root=<dir> or $REPOS_DIR")
+      return false
+    end
+    flags["repos-root"] = base
+  end
+  M.ci_capture(
+    { args = ctx.args, flags = flags },
+    { "hook", "install" },
+    { value = { "run", "verify", "repos-root" }, bool = { "auto-trust", "no-snapshot", "all" } },
+    "hook install"
+  )
+  return true
+end
+
 ---`:Testing migrate [dry-run|apply] [<root>]`: plan the migration of a repository (nothing is written
 ---without the word `apply`, and `apply` refuses a repository with uncommitted changes). The first
 ---word is the mode when it is `dry-run` or `apply`, else it is the root.
@@ -1608,15 +1632,26 @@ function M.routes()
           type = M.TYPE_CI_PROFILE,
           desc = "The profile whose proof is asked first",
         },
+        {
+          name = "auto-trust",
+          bool = true,
+          desc = "After a green hook, release the pushed commits for the runner guard",
+        },
+        {
+          name = "no-snapshot",
+          bool = true,
+          desc = "Run the profile in the working tree instead of a snapshot",
+        },
+        {
+          name = "all",
+          bool = true,
+          desc = "Every repository with a ci section below --repos-root (default $REPOS_DIR)",
+        },
+        { name = "repos-root", type = "DIR", desc = "Where --all looks (default $REPOS_DIR)" },
         { name = "root", type = "DIR", desc = "The project root directory" },
       },
       run = function(ctx)
-        M.ci_capture(
-          ctx,
-          { "hook", "install" },
-          { value = { "run", "verify" }, bool = {} },
-          "hook install"
-        )
+        M.hook_install(ctx)
       end,
     },
     {
