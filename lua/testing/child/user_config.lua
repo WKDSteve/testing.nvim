@@ -1,5 +1,5 @@
 ---@module 'testing.child.user_config'
--- @cache-env CI TESTING_USER_CONFIG TESTING_USER_DATA HOME USERPROFILE LOCALAPPDATA XDG_CONFIG_HOME XDG_DATA_HOME
+-- @cache-env CI TESTING_USER_CONFIG TESTING_USER_DATA NVIM_APPNAME HOME USERPROFILE LOCALAPPDATA XDG_CONFIG_HOME XDG_DATA_HOME
 ---@brief A child editor on the user's installed config, read only (`config = "user"` of a test sheet).
 ---@description
 --- The child keeps its sandbox (state, cache, the rest of data and config, temp) and gets the real config on top:
@@ -88,15 +88,17 @@ function M.locate(getenv, is_windows)
   end
   local config, data = env(M.CONFIG_ENV), env(M.DATA_ENV)
   local home = env("HOME") or env("USERPROFILE")
+  -- as Neovim itself: the folders are named after the caller's NVIM_APPNAME (empty = nvim)
+  local app = env("NVIM_APPNAME") or M.APPNAME
   if is_windows then
     local local_app = env("LOCALAPPDATA") or (home and (home .. "/AppData/Local"))
-    config = config or (local_app and (local_app .. "/nvim"))
-    data = data or (local_app and (local_app .. "/nvim-data"))
+    config = config or (local_app and (local_app .. "/" .. app))
+    data = data or (local_app and (local_app .. "/" .. app .. "-data"))
   else
     local xdg_config = env("XDG_CONFIG_HOME") or (home and (home .. "/.config"))
     local xdg_data = env("XDG_DATA_HOME") or (home and (home .. "/.local/share"))
-    config = config or (xdg_config and (xdg_config .. "/nvim"))
-    data = data or (xdg_data and (xdg_data .. "/nvim"))
+    config = config or (xdg_config and (xdg_config .. "/" .. app))
+    data = data or (xdg_data and (xdg_data .. "/" .. app))
   end
   if not config or not data then
     return nil, ("no user config: set %s and %s"):format(M.CONFIG_ENV, M.DATA_ENV)

@@ -139,6 +139,31 @@ require("lazy").setup({
     end, true)
     eq(win and win.config, config, "Windows: LOCALAPPDATA/nvim")
     eq(win and win.data, data, "... and nvim-data")
+    -- without the named folders the default places follow the caller's NVIM_APPNAME, as Neovim itself does
+    vim.fn.mkdir(base .. "/user/lazyvim", "p")
+    vim.fn.writefile({ "-- lazyvim" }, base .. "/user/lazyvim/init.lua")
+    local function by_app(is_win, app)
+      local u = uc.locate(function(n)
+        return ({
+          LOCALAPPDATA = base .. "/user",
+          XDG_CONFIG_HOME = base .. "/user",
+          XDG_DATA_HOME = base .. "/user",
+          NVIM_APPNAME = app,
+        })[n]
+      end, is_win)
+      return u and { u.config, u.data }
+    end
+    eq(
+      by_app(true, "lazyvim"),
+      { base .. "/user/lazyvim", base .. "/user/lazyvim-data" },
+      "Windows: NVIM_APPNAME"
+    )
+    eq(
+      by_app(false, "lazyvim"),
+      { base .. "/user/lazyvim", base .. "/user/lazyvim" },
+      "XDG: NVIM_APPNAME"
+    )
+    eq(by_app(true, ""), { config, data }, "Windows: empty NVIM_APPNAME is nvim")
     local _, why = uc.locate(function(n)
       return ({ XDG_CONFIG_HOME = base .. "/nowhere", XDG_DATA_HOME = base })[n]
     end, false)

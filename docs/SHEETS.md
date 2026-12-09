@@ -347,7 +347,8 @@ return {
   through the link, as the user's own editor would; so does a step that runs `:Lazy sync`, `update`, `clean` or
   `build`, and a config that installs another way.
 * Where: `$TESTING_USER_CONFIG` and `$TESTING_USER_DATA` (made absolute), else the platform's places
-  (`%LOCALAPPDATA%\nvim` and `nvim-data`; `$XDG_CONFIG_HOME/nvim` and `$XDG_DATA_HOME/nvim`, else below `~`). The
+  (`%LOCALAPPDATA%\nvim` and `nvim-data`; `$XDG_CONFIG_HOME/nvim` and `$XDG_DATA_HOME/nvim`, else below `~`), where
+  `nvim` is the caller's `NVIM_APPNAME` when it is set (`lazyvim`, `lazyvim-data`), as Neovim itself reads. The
   child gets the caller's whole environment, its `NVIM_*` variables too (`NVIM_MACHINE_ROLE`); only `NVIM` and
   `NVIM_LISTEN_ADDRESS` (the calling editor) stay out, `NVIM_APPNAME` and `NVIM_LOG_FILE` are the harness's. The
   determinism of every child holds: `TZ=UTC` and a C locale.
