@@ -1110,16 +1110,54 @@ return function(H)
       "ci hook install --auto-trust --no-snapshot",
       "hook install: --auto-trust and --no-snapshot reach the CLI"
     )
+    -- the start message and the answer (scheduled): wait for both before the next call
+    ok(
+      vim.wait(2000, function()
+        return #messages >= 2
+      end),
+      "hook install: says it started and what came back"
+    )
+    has(
+      messages[1].msg,
+      "testing ci hook install ...",
+      "hook install: the start message comes first"
+    )
     vim.cmd("silent! bwipeout!")
     messages, captured = {}, nil
     vim.env.REPOS_DIR = root
+    local verify_system = editor.system
+    editor.system = function(argv, opts, cb)
+      captured = argv
+      cb({
+        code = 3,
+        stdout = table.concat({
+          "alpha.nvim                   installed",
+          "beta.nvim                    skipped: not a git checkout",
+          "testing ci hook: 2 repositories, 1 skipped",
+        }, "\n"),
+        stderr = "",
+      })
+      return {}
+    end
     hook_usrcmds.hook_install({ args = {}, flags = { all = true, ["auto-trust"] = true } })
+    has(
+      messages[1] and messages[1].msg or "",
+      "every repository below",
+      "hook install --all: says it started"
+    )
     ok(
       vim.wait(2000, function()
-        return captured ~= nil
+        return captured ~= nil and #messages >= 2
       end),
       "hook install --all: the CLI is asked"
     )
+    has(
+      messages[2].msg,
+      "testing ci hook: 2 repositories, 1 skipped",
+      "hook install --all: the summary is the message, not the first repository"
+    )
+    eq(messages[2].level, vim.log.levels.WARN, "hook install --all: a skipped repository warns")
+    editor.system = verify_system
     local all_joined = table.concat(captured, " ")
     has(all_joined, "--all", "hook install --all: --all reaches the CLI")
     has(

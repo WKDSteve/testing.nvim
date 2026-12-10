@@ -1033,6 +1033,8 @@ A pre-push hook that is not ours is never overwritten or removed (exit `1`). The
 ```
 
 `:Testing ci hook install` takes the flags of the command line; `--all` without `--repos-root` looks below `$REPOS_DIR`.
+It says when it starts, notifies the summary (`testing ci hook: <n> repositories, ...`, a warning when one was skipped)
+and shows the line of every repository in a viewer.
 
 The same pipeline, from Neovim, without ever blocking it. `:Testing ci` starts `testing ci --no-agent` in a headless
 child (a step that hangs cannot take the session down), streams its output into the buffer `testing-ci://<repo>` (a

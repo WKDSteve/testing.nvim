@@ -812,7 +812,10 @@ end
 ---@param sub string[]
 ---@param spec { bool: string[], value: string[] }
 ---@param title string
-function M.ci_capture(ctx, sub, spec, title)
+---@param opts? { start?: string, summary?: string } `start`: a message while the child runs; `summary`: a Lua pattern,
+---the last line that matches it is the message instead of the first line
+function M.ci_capture(ctx, sub, spec, title, opts)
+  opts = opts or {}
   local root = M.resolve_root(ctx.flags.root, vim.api.nvim_buf_get_name(0))
   local args = vim.list_extend({}, sub)
   vim.list_extend(args, raw_args(ctx.flags, spec))
@@ -821,6 +824,14 @@ function M.ci_capture(ctx, sub, spec, title)
     local lines = vim.split(text, "\n", { plain = true })
     local notify = require("testing.notify").get()
     local first = lines[1] ~= "" and lines[1] or ("testing ci " .. title)
+    if opts.summary then
+      for i = #lines, 1, -1 do
+        if lines[i]:find(opts.summary) then
+          first = lines[i]
+          break
+        end
+      end
+    end
     if res.code == 0 then
       notify.info(first)
     else
@@ -833,6 +844,8 @@ function M.ci_capture(ctx, sub, spec, title)
   end)
   if not started then
     require("testing.notify").get().error("testing ci: " .. tostring(err))
+  elseif opts.start then
+    require("testing.notify").get().info(opts.start)
   end
 end
 
@@ -851,11 +864,20 @@ function M.hook_install(ctx)
     end
     flags["repos-root"] = base
   end
+  local running = "testing ci hook install ..."
+  if flags.all then
+    running = ("testing ci hook install: every repository below %s ..."):format(flags["repos-root"])
+  end
   M.ci_capture(
     { args = ctx.args, flags = flags },
     { "hook", "install" },
     { value = { "run", "verify", "repos-root" }, bool = { "auto-trust", "no-snapshot", "all" } },
-    "hook install"
+    "hook install",
+    {
+      start = running,
+      -- `--all` ends with `testing ci hook: <n> repositories, ...`; one repository says it in its only line
+      summary = "^testing ci hook: %d+ repositor",
+    }
   )
   return true
 end
