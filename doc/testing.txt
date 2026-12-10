@@ -123,10 +123,11 @@ tree ~
 5. Commands                                                      *testing-commands*
 
                                                                        *:Testing*
-:Testing [run] [{root}] [--file=..] [--filter=..] [--reporter=..] [--cached]
-        [--no-cache] [--changed] [--since={rev}] [--shard={i}/{n}]
+:Testing [run] [{root}] [{options}]
         Run the specs of the project in a headless child Neovim, never in this
-        editor. {root} defaults to the nearest directory upwards that holds
+        editor. {options} are `--file=..`, `--filter=..`, `--reporter=..`,
+        `--cached`, `--no-cache`, `--changed`, `--since={rev}` and
+        `--shard={i}/{n}`. {root} defaults to the nearest directory upwards that holds
         `.testing.lua`, `TESTS` or `.git`. `--cached` skips spec files whose
         inputs did not change since a green run (reported as cached);
         `--changed` and `--since` run only the specs the changes can reach (a
