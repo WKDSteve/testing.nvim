@@ -112,7 +112,7 @@ function M.forward_waiting(text, out)
       lock_said = true
     elseif line:find("testing: wsl: lock waited ", 1, true) then
       lock_said = true
-    elseif line:find("testing: wsl: mirror ", 1, true) then
+    elseif line:find("testing: wsl: mirror", 1, true) then
       -- a mirror of another repository brought up, or left old (`refresh_others`): said before the verdict
       out:write(line .. "\n")
     end
@@ -407,8 +407,11 @@ function M.script(o)
     -- and a build that reads the checkouts of other repositories there (wkd's pages from the plugins) read mirrors left
     -- behind by the last check of those repositories, days old (wkd, 2026-12-09: red `dist-words` on old plugin
     -- texts). Each is brought to the HEAD of the checkout it was cloned from, as a dependency is; only when it differs
-    -- (one rev-parse per mirror otherwise). A mirror whose checkout is gone or cannot be read stays and is named.
+    -- (one rev-parse per mirror otherwise). Mirrors whose checkout is gone or cannot be read stay; they are named once
+    -- in one line (`$M/.unreadable-<name>` marks one already named, until its checkout can be read again), not in
+    -- every run.
     "refresh_others() {",
+    '  gone=""',
     '  for d in "$M"/*/; do',
     '    n="${d%/}"; n="${n##*/}"',
     '    case " $1 " in *" $n "*) continue;; esac',
@@ -416,9 +419,10 @@ function M.script(o)
     '    o="$(git -C "$d" rev-parse HEAD 2>/dev/null)"',
     '    src="$(git -C "$d" remote get-url origin 2>/dev/null)"',
     '    if [ -z "$src" ] || [ ! -d "$src" ] || ! h="$(git -C "$src" rev-parse HEAD 2>/dev/null)"; then',
-    '      echo "testing: wsl: mirror $n stays at ${o:0:7}: its checkout ${src:-?} cannot be read" >&2',
+    '      [ -e "$M/.unreadable-$n" ] || { : > "$M/.unreadable-$n"; gone="$gone${gone:+, }$n at ${o:0:7}"; }',
     "      continue",
     "    fi",
+    '    rm -f "$M/.unreadable-$n"',
     '    [ "$h" = "$o" ] && continue',
     '    if head_at "$n" "$src" "$h"; then',
     '      echo "testing: wsl: mirror $n brought from ${o:0:7} to ${h:0:7} (the HEAD of $src; REPOS_DIR of the run)" >&2',
@@ -426,6 +430,8 @@ function M.script(o)
     '      echo "testing: wsl: mirror $n stays at ${o:0:7}: it could not be brought to ${h:0:7} of $src" >&2',
     "    fi",
     "  done",
+    '  [ -z "$gone" ] || echo "testing: wsl: mirror(s) whose checkout cannot be read stay as they are: $gone'
+      .. ' (said once; remove them below $M if the repositories are gone)" >&2',
     "}",
   })
   ---@param name string
@@ -452,9 +458,13 @@ function M.script(o)
   end
   -- the repository at the Windows HEAD as well: `--since` and the worktrees start from the mirror's HEAD
   mirror(o.repo, o.root)
-  -- the mirrors of the other repositories, which the run may read through `REPOS_DIR` (`refresh_others`)
-  local mirrored = vim.list_extend(vim.deepcopy(names), { o.repo })
-  lines[#lines + 1] = ("refresh_others %s 9>&-"):format(q(table.concat(mirrored, " ")))
+  -- the mirrors of the other repositories, which the run may read through `REPOS_DIR` (`refresh_others`): only for a
+  -- whole run, which builds what reads them (wkd's pages); a quick run lints and runs the specs the diff reaches, and
+  -- one rev-parse per mirror over the slow mount of each would cost it seconds for nothing
+  if not vim.tbl_contains(o.argv, "--quick") then
+    local mirrored = vim.list_extend(vim.deepcopy(names), { o.repo })
+    lines[#lines + 1] = ("refresh_others %s 9>&-"):format(q(table.concat(mirrored, " ")))
+  end
   local repo_src = worktrees[o.repo] and M.wsl_path(worktrees[o.repo].src) or M.wsl_path(o.root)
   for _, sha in ipairs(M.commit_ids(o.argv)) do
     lines[#lines + 1] = ("have %s %s %s 9>&- || exit 3"):format(q(o.repo), q(repo_src), q(sha))

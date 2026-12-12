@@ -245,6 +245,19 @@ return function(H)
       refresh_at and repo_at and run_at and repo_at < refresh_at and refresh_at < run_at,
       "script: the other mirrors are brought up after the repository, before the run"
     )
+    -- a quick run lints and runs the specs the diff reaches: it reads no other mirror, and one rev-parse per mirror
+    -- over the slow mount would cost it seconds (review of b814d4c)
+    local quick_s = wsl.script({
+      repo = "wkd",
+      root = "E:/repos/wkd",
+      deps = {},
+      argv = { "--quick" },
+      json = "C:/o",
+    })
+    ok(
+      not quick_s:find("refresh_others '", 1, true),
+      "script: a quick run does not bring the other mirrors up"
+    )
     local said = {}
     wsl.forward_waiting(
       "testing: wsl: mirror ui.nvim brought from aaaaaaa to bbbbbbb (x)\nother\n",
@@ -266,7 +279,7 @@ return function(H)
     else
       local fns = s:match("(fetch_win%(%) {\n.-\n}\nsync%(%) {\n.-\n})")
       local head_at = s:match("(head_at%(%) {\n.-\n})")
-      local refresh = s:match("(refresh_others%(%) {\n.-\n  done\n})")
+      local refresh = s:match("(refresh_others%(%) {\n.-\n  done\n.-\n})")
       ok(fns and head_at and refresh, "script: fetch_win, sync, head_at and refresh_others")
       local dir = vim.fs.normalize(vim.fn.tempname()) .. "-others"
       local src, mirror = dir .. "/ui.nvim", dir .. "/M"
@@ -328,13 +341,18 @@ return function(H)
       )
       has(
         res.stderr,
-        "testing: wsl: mirror gone.nvim stays at " .. old:sub(1, 7),
-        "refresh_others: a mirror whose checkout is gone is named with its state"
+        "testing: wsl: mirror(s) whose checkout cannot be read stay as they are: gone.nvim at "
+          .. old:sub(1, 7),
+        "refresh_others: a mirror whose checkout is gone is named with its state, in one line"
       )
       local again = vim.system({ bash, sh, mirror }, { text = true }):wait(60000)
       ok(
         not (again.stderr or ""):find("mirror ui.nvim", 1, true),
         "refresh_others: a mirror at its checkout's HEAD is not fetched again"
+      )
+      ok(
+        not (again.stderr or ""):find("gone.nvim", 1, true),
+        "refresh_others: ... and a mirror already named is not named again"
       )
       vim.fn.delete(dir, "rf")
     end
