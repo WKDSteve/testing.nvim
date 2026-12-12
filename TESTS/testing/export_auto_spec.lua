@@ -79,6 +79,9 @@ return function(H)
         error("boom")
       end
       if result.code == 0 then
+        if result.warn then
+          sv.err("testing export: warning: " .. result.warn)
+        end
         sv.out("export: 3 repositories to C:/x (1 written, 2 unchanged, 0 removed)")
       else
         sv.err("another export is writing")
@@ -120,13 +123,30 @@ return function(H)
     "after: the state of the command line wins over the services'"
   )
 
+  -- a warning of the export (a file in the way, its repository left out) is said under the summary
+  result.warn =
+    "C:/x/repos/zzz.json is in the way and not listed in testing-export.json: left alone"
+  lines = {}
+  eq(auto.after("commit", { "HEAD" }, sv), true, "after: written with a warning")
+  has(
+    lines[1],
+    "export (TESTING_EXPORT_DIR): export: 3 repositories",
+    "after: ... the summary first"
+  )
+  eq(
+    lines[2],
+    "export (TESTING_EXPORT_DIR): warning: " .. result.warn,
+    "after: ... then the warning"
+  )
+  result.warn = nil
+
   eq(auto.after("commit", { "HEAD", "--quick" }, sv), nil, "after: nothing for --quick")
-  eq(#calls, 2, "after: --quick does not export")
+  eq(#calls, 3, "after: --quick does not export")
 
   sv.export_after = { dir = "C:/x" }
   auto.after("land", {}, sv)
   eq(
-    calls[3].argv[3],
+    calls[4].argv[3],
     "--repos-root=" .. vim.fs.dirname(root),
     "after: without a root, the folder above the repository"
   )

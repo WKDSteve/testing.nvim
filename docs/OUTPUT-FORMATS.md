@@ -381,7 +381,8 @@ hashed), or indented by two spaces with a final line feed (the files of an expor
 
 `repos[]`, one row per repository, sorted by directory name; `excluded` (how many were left out: vaults,
 `--exclude` and, in the export form, the data classes; their names are not in the document); `excluded_by =
-{ selection, private, unclassified }` (the same by reason: `selection` the vaults and excludes, `private` and
+{ selection, private, unclassified }` (the same by reason: `selection` the vaults and excludes, and in an export folder a repository whose
+`repos/<key>.json` is someone else's file in the way, `private` and
 `unclassified` what the data classes kept on this machine; both `null` when the data classes were not asked, as in
 the local form, never 0; the export form, of `testing call --export` too, always asks them); `classes = { checked, problem }` (whether the data classes were asked and why nothing or
 less was released: no `areas.json` on this device, an unusable one, named by its kind only); `local_read` (`false`
@@ -580,8 +581,14 @@ Atomic, and nothing of someone else is touched:
 - Refused with exit `2`, before anything is written: a folder that is not empty and has no `testing-export.json`
   (an empty or missing folder is fine: export into a subfolder of a results repository), a `testing-export.json`
   that is no manifest of this contract, a manifest that names another file (`../x`), a `repos` that is a link, a
-  file of the shape this command writes (`fleet.json`, `repos/*.json`) that the manifest does not list (in the way;
-  remove it by hand if it is no one's), a `.tmp-*` that is no leftover of a write (above).
+  `fleet.json` that the manifest does not list (in the way: it is the whole fleet), a `.tmp-*` that is no leftover
+  of a write (above).
+- A `repos/<key>.json` that the manifest does not list (someone else's, or the rest of an aborted export of another
+  engine) is never touched and **blocks only its own entry**: the repository of that key is left out of this export
+  (counted in `excluded_by.selection`), every other one is written (exit `0`). One warning on stderr names every such
+  file at once (remove them by hand if they are no one's) and the repositories left out; `testing ci --export` and
+  the export after `ci commit`/`ci land` (`TESTING_EXPORT_DIR`) say it too. A reader ignores a file the manifest does
+  not list. (Until 2026-12, one such file refused the whole folder, and each refusal named only the first of them.)
 - The folder's current texts are passed as `previous`: a second export of an unchanged state writes the same bytes
   and the same `digest` (nothing is moved; no git diff), whenever and on whichever system it runs.
 

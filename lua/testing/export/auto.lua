@@ -89,6 +89,12 @@ local function write(auto, root, run_state, sv)
   })
   if ok and code == 0 then
     sv.out(("export (%s): %s"):format(M.DIR_ENV, said[#said] or "written"))
+    -- a file in the way (left alone, its repository left out) is said, or nobody learns why a repository is missing
+    for _, line in ipairs(errs) do
+      if line:find("warning: ", 1, true) then
+        sv.out(("export (%s): %s"):format(M.DIR_ENV, (line:gsub("^testing export: ", ""))))
+      end
+    end
     return true
   end
   local why = ok and (errs[1] or ("exit " .. tostring(code))) or tostring(code)

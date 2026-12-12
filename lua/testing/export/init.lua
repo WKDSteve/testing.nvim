@@ -1249,6 +1249,10 @@ end
 ---@field classes? table The export form only: the options of `lib.nvim.data_classes.load` (`path`, `dir`, `env`, `os`);
 ---nil reads this device's `areas.json`. A spec always names its own file.
 ---@field lock? { timeout_ms?: integer, stale_ms?: integer } `testing.export.folder` only: the wait for the folder's lock (specs).
+---@field blocked? table<string, true> `testing.export.folder` only: the keys of the repositories whose file in the
+---export folder is someone else's (in the way, not listed in its manifest): left out of the fleet and counted in
+---`excluded_by.selection`.
+---@field on_blocked? fun(key: string) Told about each repository `blocked` left out.
 ---@field warn? fun(msg: string) The export form only: told about what does not go into a document but the user should
 ---know (a shallow clone, whose key differs from that of a full clone). The commands print it on stderr.
 
@@ -1442,13 +1446,19 @@ local function build_fleet(dirs, info, opts, remote, remote_info, classed)
     root = vim.fs.normalize(vim.fn.fnamemodify(opts.repos_roots[1], ":p")):gsub("([^:/])/+$", "%1")
   end
   local doc = head("fleet", form, root)
-  local rows, lines, by_key = {}, {}, {}
+  local rows, lines, by_key, kept, n_blocked = {}, {}, {}, {}, 0
   for _, dir in ipairs(dirs) do
     local row, src = row_of(
       dir,
       { form = form, state_dir = opts.state_dir, remote = remote, no_local = opts.no_local }
     )
-    if by_key[row.key] then
+    if opts.blocked and opts.blocked[row.key] then
+      -- its file in the export folder is someone else's (`testing.export.folder`): left out, as if not selected
+      n_blocked = n_blocked + 1
+      if opts.on_blocked then
+        opts.on_blocked(row.key)
+      end
+    elseif by_key[row.key] then
       error(
         (
           "two repositories have the key %s (%s and %s): the key is the directory name and the root commit, so"
@@ -1459,15 +1469,18 @@ local function build_fleet(dirs, info, opts, remote, remote_info, classed)
         0
       )
     end
-    by_key[row.key] = { row = row, src = src, dir = dir }
-    rows[#rows + 1] = row
-    lines[#lines + 1] = src.rev
+    if not (opts.blocked and opts.blocked[row.key]) then
+      by_key[row.key] = { row = row, src = src, dir = dir }
+      rows[#rows + 1] = row
+      lines[#lines + 1] = src.rev
+      kept[#kept + 1] = dir
+    end
   end
   doc.repos = rows
-  local metrics, metrics_line = fleet_metrics_of(dirs, opts)
+  local metrics, metrics_line = fleet_metrics_of(kept, opts)
   doc.metrics = metrics
   lines[#lines + 1] = metrics_line
-  local selection = #(info.excluded or {})
+  local selection = #(info.excluded or {}) + n_blocked
   doc.excluded = selection + (classed and classed.n_private + classed.n_unclassified or 0)
   -- by reason, never by name; null: the data classes were not asked (a document that stays on this machine)
   doc.excluded_by = {

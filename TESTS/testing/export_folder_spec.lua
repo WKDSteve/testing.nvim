@@ -375,20 +375,76 @@ return function(H)
     has(r.err, "names a file this command never writes", "... says so")
     eq(fixture.read(fx3.root .. "/../outside.json"), "not yours\n", "... the file outside is kept")
 
-    -- a file in the way that the manifest does not list is someone else's
+    -- a file in the way that the manifest does not list is someone else's: it blocks only its own entry, never
+    -- the export of the others (2026-12-08: ten files of an aborted fleet export blocked every run of the fleet,
+    -- and each refusal named only the first of them)
     local way = fx3.root .. "/../way"
     fixture.write(fx3.areas, fixture.areas({ ["alpha.nvim"] = "public" }))
     ok(write(fx3, way), "only alpha first")
     fixture.write(fx3.areas, fixture.areas({ ["alpha.nvim"] = "public", ["beta.nvim"] = "public" }))
     local restore = fixture.install()
-    local beta_key = export.deps.key(fx3.beta)
+    local alpha_key, beta_key = export.deps.key(fx3.alpha), export.deps.key(fx3.beta)
     restore()
+    local orphan = way .. "/repos/zzz.nvim-000000000000.json"
     fixture.write(way .. "/repos/" .. beta_key .. ".json", "someone else's\n")
+    fixture.write(orphan, "an orphan\n")
+    local _, insp_err = folder.inspect(way)
+    eq(insp_err, nil, "a file in the way does not refuse the folder")
     local res, err = write(fx3, way)
-    eq(res, nil, "a file in the way: refused")
+    ok(res, "a file in the way: the export is written: " .. tostring(err and err.message))
+    eq(fixture.read(way .. "/repos/" .. beta_key .. ".json"), "someone else's\n", "... it is kept")
+    eq(fixture.read(orphan), "an orphan\n", "... so is the other one")
+    local ok_way, m_way = check(way)
+    ok(ok_way, "... the folder is true to its manifest")
+    local listed = {}
+    for _, f in ipairs(m_way.files) do
+      listed[f.path] = true
+    end
+    ok(listed["repos/" .. alpha_key .. ".json"], "... alpha is exported")
+    ok(not listed["repos/" .. beta_key .. ".json"], "... beta, whose file is in the way, is not")
+    local wfleet = vim.json.decode(fixture.read(way .. "/fleet.json"))
+    eq(#wfleet.repos, 1, "... the fleet holds alpha only")
+    eq(wfleet.repos[1].key, alpha_key, "... alpha")
+    local warned = table.concat(res.warnings, "\n")
+    has(warned, "repos/" .. beta_key .. ".json", "the warning names the blocking file")
+    has(warned, "repos/zzz.nvim-000000000000.json", "... and the other one, at once")
+    has(
+      warned,
+      "not exported, its file is in the way: " .. beta_key,
+      "... and the repository left out"
+    )
+    -- a cli run says it on stderr and exits 0
+    r = cli_export(fx3, { "--out", way, "--repos-root", fx3.root })
+    eq(r.code, 0, "testing export with files in the way: exit 0: " .. r.err)
+    has(r.err, "testing export: warning: ", "... a warning on stderr")
+    has(r.err, "zzz.nvim-000000000000.json", "... naming the orphan")
+    -- once they are gone, the next export writes beta again
+    vim.uv.fs_unlink(orphan)
+    vim.uv.fs_unlink(way .. "/repos/" .. beta_key .. ".json")
+    res = write(fx3, way)
+    ok(res and #res.warnings == 0, "without the strays: no warning")
+    eq(#vim.json.decode(fixture.read(way .. "/fleet.json")).repos, 2, "... and beta is back")
+    -- a fleet.json the manifest does not list is the whole fleet: refused, and the message names every stray
+    local wm = vim.json.decode(fixture.read(way .. "/" .. export.MANIFEST))
+    local kept_files = {}
+    for _, f in ipairs(wm.files) do
+      if f.path ~= "fleet.json" then
+        kept_files[#kept_files + 1] = f
+      end
+    end
+    wm.files = kept_files
+    fixture.write(way .. "/" .. export.MANIFEST, vim.json.encode(wm))
+    fixture.write(orphan, "an orphan\n")
+    res, err = write(fx3, way)
+    eq(res, nil, "a fleet.json in the way: refused")
     eq(err.code, 2, "... exit 2")
-    eq(fixture.read(way .. "/repos/" .. beta_key .. ".json"), "someone else's\n", "... and kept")
-    ok(check(way), "... the folder is as it was")
+    has(err.message, "fleet.json, ", "... names it")
+    has(
+      err.message,
+      "zzz.nvim-000000000000.json are in the way",
+      "... and every other stray at once"
+    )
+    vim.uv.fs_unlink(orphan)
 
     local file_out = fx3.root .. "/../a-file"
     fixture.write(file_out, "x")
@@ -624,15 +680,16 @@ return function(H)
     r = run({ "--repos=" .. list, "--force", "--export=" .. busy })
     eq(r.code, 2, "ci --export into a foreign folder: exit 2")
     eq(#seen, 0, "... nothing ran")
-    -- a file in the way that the manifest does not list: refused before anything runs, not exit 3 after the runs
+    -- a file in the way that the manifest does not list blocks only its own entry: the runs go ahead
     local stranger = out5 .. "/repos/zzz.nvim-000000000000.json"
     fixture.write(stranger, "someone else's\n")
     r = run({ "--repos=" .. list, "--force", "--export=" .. out5 })
-    eq(r.code, 2, "ci --export with a file in the way: exit 2")
-    has(r.err, "in the way", "... says why")
-    eq(#seen, 0, "... before anything ran")
+    eq(r.code, 0, "ci --export with a file in the way: exit 0: " .. r.err)
+    has(r.out, "export: 3 repositories", "... the three are exported")
+    has(r.err, "in the way", "... a warning says so")
     eq(fixture.read(stranger), "someone else's\n", "... the file is kept")
     vim.uv.fs_unlink(stranger)
+    seen = {}
     -- a typo in NVIM_MACHINE_ROLE: refused before anything runs
     r = run({ "--repos=" .. list, "--force", "--export=" .. out5 }, "wrkstation")
     eq(r.code, 2, "ci --export with a role typo: exit 2")
@@ -875,14 +932,16 @@ return function(H)
     ok(fixture.read(beta_file), "... its file is back")
     ok(check(out6), "... true to its manifest")
 
-    -- a file of the shape this command writes that the manifest does not list: refused by inspect, kept
+    -- a file of the shape this command writes that the manifest does not list: inspect names it, nothing refuses,
+    -- it is kept
     local stranger = out6 .. "/repos/zzz.nvim-000000000000.json"
     fixture.write(stranger, "someone else's\n")
     local st, problem = folder.inspect(out6)
-    eq(st, nil, "inspect: a file in the way is refused")
-    has(tostring(problem), "repos/zzz.nvim-000000000000.json is in the way", "... named")
+    ok(st, "inspect: a file in the way does not refuse: " .. tostring(problem))
+    eq(st.strays, { "repos/zzz.nvim-000000000000.json" }, "... it is named")
     local r = cli_export(fx6, { "--out", out6, "--repos-root", fx6.root })
-    eq(r.code, 2, "... the CLI: exit 2")
+    eq(r.code, 0, "... the CLI: exit 0: " .. r.err)
+    has(r.err, "repos/zzz.nvim-000000000000.json is in the way", "... a warning names it")
     eq(fixture.read(stranger), "someone else's\n", "... kept")
     vim.uv.fs_unlink(stranger)
 

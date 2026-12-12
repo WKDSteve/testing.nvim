@@ -22,8 +22,10 @@
 --- and matches the files it lists. The files of repositories that are no longer exported are moved to `old/` too,
 --- right before the manifest (put back when that fails, so the old manifest still owns them): none stays next to a
 --- manifest that no longer lists it. Nothing is ever deleted that the folder's manifest does not own: a folder that
---- is not empty and has no manifest is refused, and so is a manifest that names a file of another shape, or a file
---- of the shape this command writes (`fleet.json`, `repos/*.json`) that the manifest does not list.
+--- is not empty and has no manifest is refused, and so is a manifest that names a file of another shape, or a
+--- `fleet.json` that the manifest does not list. A `repos/<key>.json` the manifest does not list (someone else's, or
+--- the rest of an aborted export) is left alone: it blocks only its own entry (the repository of that key is left out
+--- and counted in `excluded_by.selection`), and one warning names every such file at once.
 ---
 --- A `.tmp-<id>/` that an earlier write left behind (a crash, or one it could not remove) may hold the documents of a
 --- repository that is no longer released, and the folder may be committed as it is: the next write removes it first,
@@ -417,6 +419,8 @@ end
 ---@field owned table<string, true> The files the current manifest lists.
 ---@field manifest? boolean The folder has a manifest of this command (which lists every file but itself).
 ---@field leftovers? string[] The `.tmp-<id>` folders of earlier writes (`M.leftovers`), removed by the next write.
+---@field strays? string[] Files in the way (`repos/<key>.json` the manifest does not list), relative; each blocks only
+---its own entry and is left alone.
 
 ---What the folder holds now, or why it is refused: not a directory, not empty without a manifest (the leftover
 ---temporary folders of earlier writes do not count), a manifest that is none or names a file this command never
@@ -486,8 +490,9 @@ function M.inspect(out)
     return nil, ("%s/repos is not a plain directory (a link?): refused"):format(out)
   end
   -- a file of a shape this command writes that the manifest does not list is someone else's (or one a former write
-  -- could not clean up): any export that names it would be refused, so the folder is refused now, before anything
-  -- runs (`testing ci --export` asks here before an hour of pipelines)
+  -- could not clean up, an aborted fleet export of another engine): never touched. It blocks only its own entry (the
+  -- repository of that key is left out, `M.blocked_keys`), never the export of the others; only a `fleet.json` the
+  -- manifest does not own refuses the folder (the fleet is every entry), and the message names every such file
   local candidates = { "fleet.json" }
   local handle = repos and vim.uv.fs_scandir(dir .. "/repos")
   while handle do
@@ -498,17 +503,58 @@ function M.inspect(out)
     candidates[#candidates + 1] = "repos/" .. name
   end
   table.sort(candidates)
+  local strays = {}
   for _, path in ipairs(candidates) do
     if M.owned_path(path) and not owned[path] and vim.uv.fs_lstat(dir .. "/" .. path) then
-      return nil,
-        ("%s/%s is in the way and not listed in %s: refused (remove it by hand if it is no one's)"):format(
-          out,
-          path,
-          export.MANIFEST
-        )
+      strays[#strays + 1] = path
     end
   end
-  return { dir = dir, exists = true, owned = owned, manifest = true, leftovers = leftovers }
+  if strays[1] == "fleet.json" then
+    return nil, M.stray_message(out, strays, "refused")
+  end
+  return {
+    dir = dir,
+    exists = true,
+    owned = owned,
+    manifest = true,
+    leftovers = leftovers,
+    strays = strays,
+  }
+end
+
+---What is said about the files in the way that the manifest does not list: every one of them at once (one cleanup by
+---hand, not one per run).
+---@param out string As the user named it.
+---@param strays string[] Relative, sorted.
+---@param verdict string "refused", or what became of them.
+---@return string
+function M.stray_message(out, strays, verdict)
+  local names = {}
+  for i, path in ipairs(strays) do
+    names[i] = out .. "/" .. path
+  end
+  return ("%s %s in the way and not listed in %s: %s (remove %s by hand if %s no one's)"):format(
+    table.concat(names, ", "),
+    #strays == 1 and "is" or "are",
+    require("testing.export").MANIFEST,
+    verdict,
+    #strays == 1 and "it" or "them",
+    #strays == 1 and "it is" or "they are"
+  )
+end
+
+---The keys of the repositories whose file a stray blocks (`repos/<key>.json` in the way): left out of this export.
+---@param strays string[]
+---@return table<string, true>
+function M.blocked_keys(strays)
+  local keys = {}
+  for _, path in ipairs(strays) do
+    local key = path:match("^repos/(.+)%.json$")
+    if key then
+      keys[key] = true
+    end
+  end
+  return keys
 end
 
 ---@param path string
@@ -597,7 +643,13 @@ function write_unlocked(out, opts)
   if not warnings then
     return nil, lerr
   end
+  local strays = state.strays or {}
+  local blocked = {}
   local o = vim.tbl_extend("force", {}, opts, {
+    blocked = M.blocked_keys(strays),
+    on_blocked = function(key)
+      blocked[#blocked + 1] = key
+    end,
     previous = function(path)
       if state.owned[path] or (path == export.MANIFEST and state.manifest) then
         return read(dir .. "/" .. path)
@@ -608,6 +660,18 @@ function write_unlocked(out, opts)
   local bundle, berr = export.export(o)
   if not bundle then
     return nil, { code = M.EXIT_INFRA, message = tostring(berr) }
+  end
+  if #strays > 0 then
+    table.sort(blocked)
+    warnings[#warnings + 1] = M.stray_message(
+      out,
+      strays,
+      #blocked > 0
+          and ("left alone; not exported, its file is in the way: %s"):format(
+            table.concat(blocked, ", ")
+          )
+        or "left alone, the export of every repository is written"
+    )
   end
   local files = vim.list_extend(vim.list_slice(bundle.files, 1), { bundle.manifest })
   local new = {}
@@ -622,11 +686,7 @@ function write_unlocked(out, opts)
       return nil,
         {
           code = M.EXIT_USAGE,
-          message = ("%s/%s is in the way and not listed in %s: refused"):format(
-            out,
-            f.path,
-            export.MANIFEST
-          ),
+          message = M.stray_message(out, { f.path }, "refused"),
         }
     end
   end
