@@ -15,6 +15,7 @@
 ---   * the executable (basename, `.exe`/`.cmd`/`.bat` ignored, case-insensitive) is in
 ---     `allow_exec`, the host in `allow_hosts` (config: nothing is hard-coded here; a harness that
 ---     needs `git` lists it), or
+---   * the executable is in `allow_url_exec` and every URL of its arguments (if any) names a host of `allow_hosts`, or
 ---   * the case called `handle:allow("spawn", "git")` / `handle:allow("network", "host")`.
 --- Otherwise (mode `error`) the call raises an error naming the tag and the config key, the
 --- ledger entry is marked `[blocked]` and the finding `process.spawn_blocked` / `network.blocked`
@@ -116,6 +117,23 @@ local function http_allowed(cfg, exe, cmd)
   return true
 end
 
+---A program of `allow_url_exec` whose URLs (if any) all name hosts of `allow_hosts`.
+---@param cfg table
+---@param exe string
+---@param cmd any
+---@return boolean
+local function url_exec_allowed(cfg, exe, cmd)
+  if not listed(cfg.allow_url_exec, exe) then
+    return false
+  end
+  for _, host in ipairs(M.url_hosts(cmd) or {}) do
+    if not listed(cfg.allow_hosts, host) then
+      return false
+    end
+  end
+  return true
+end
+
 ---Decide and record. Returns `true` when the call may proceed.
 ---@param self Testing.Guard.ProcessNet
 ---@param kind "spawn"|"network"
@@ -129,7 +147,9 @@ local function judge(self, kind, text, key, api, cmd)
   local ledger_kind = kind == "spawn" and "spawned" or "network"
   local tag_ok = h:has_tag(kind) or h.dyn_allow[kind][key] == true
   local cfg_ok = listed(kind == "spawn" and self.cfg.allow_exec or self.cfg.allow_hosts, key)
-    or (kind == "spawn" and http_allowed(self.cfg, key, cmd))
+    or (
+      kind == "spawn" and (http_allowed(self.cfg, key, cmd) or url_exec_allowed(self.cfg, key, cmd))
+    )
   local mode = self.cfg.mode
   if tag_ok or cfg_ok then
     h:log(ledger_kind, text, { allowed = tag_ok and "tag" or "config" })

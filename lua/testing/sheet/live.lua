@@ -36,10 +36,44 @@ M.MAX_COST = 300
 M.MIN_SECRET = 6
 ---The HTTP clients the guard lets through to the named hosts.
 M.HTTP_CLIENTS = { "curl" }
+---Programs `programs` may not name: each runs whatever it is told, so naming it would let anything through.
+M.NOT_PROGRAMS = {
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "dash",
+  "cmd",
+  "powershell",
+  "pwsh",
+  "wsl",
+  "nvim",
+  "vim",
+  "python",
+  "python3",
+  "py",
+  "node",
+  "deno",
+  "bun",
+  "lua",
+  "luajit",
+  "perl",
+  "ruby",
+  "env",
+  "xargs",
+  "sudo",
+  "start",
+  "explorer",
+  "rundll32",
+  "wscript",
+  "cscript",
+  "mshta",
+}
 
 ---@class Testing.Sheet.Live
 ---@field env? string[] nil or empty: the sheet needs no key, only the network
 ---@field hosts string[]
+---@field programs? string[] Programs it may start (`gh`, `git`), their URLs only to `hosts`.
 ---@field cost string
 
 ---@param v any
@@ -69,7 +103,7 @@ function M.check(live, engine, steps)
     return "live must be a table { env, hosts, cost }"
   end
   for k in pairs(live) do
-    if k ~= "env" and k ~= "hosts" and k ~= "cost" then
+    if k ~= "env" and k ~= "hosts" and k ~= "cost" and k ~= "programs" then
       return "live: unknown field " .. tostring(k)
     end
   end
@@ -82,6 +116,20 @@ function M.check(live, engine, steps)
   local herr = names(live.hosts, "^[%w][%w.-]*$", "host names", 1)
   if herr then
     return "live.hosts: " .. herr
+  end
+  if live.programs ~= nil then
+    local perr = names(live.programs, "^[%w][%w._-]*$", "program names", 1)
+    if perr then
+      return "live.programs: " .. perr
+    end
+    for _, p in ipairs(live.programs) do
+      local base = p:lower():gsub("%.exe$", "")
+      if vim.tbl_contains(M.NOT_PROGRAMS, base) then
+        return ("live.programs: %s runs whatever it is told (a shell, an interpreter): name the program it would start"):format(
+          p
+        )
+      end
+    end
   end
   for _, name in ipairs(live.env or {}) do
     if require("testing.child.env").is_denied(name) then
@@ -233,6 +281,7 @@ function M.guard_config(s)
     allow_exec = {},
     allow_hosts = vim.deepcopy(s.live.hosts),
     allow_http_exec = vim.deepcopy(M.HTTP_CLIENTS),
+    allow_url_exec = vim.deepcopy(s.live.programs or {}),
   }
   return { guards = off }
 end
@@ -243,10 +292,13 @@ end
 function M.notice(s)
   local env = s.live.env or {}
   local keys = #env > 0 and ("real keys (%s)"):format(table.concat(env, ", ")) or "no keys"
-  return ("live sheet %s: %s and network (%s); cost: %s"):format(
+  local programs = s.live.programs and (", programs %s"):format(table.concat(s.live.programs, ", "))
+    or ""
+  return ("live sheet %s: %s and network (%s)%s; cost: %s"):format(
     s.id,
     keys,
     table.concat(s.live.hosts, ", "),
+    programs,
     s.live.cost
   )
 end

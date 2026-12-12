@@ -3,7 +3,7 @@
 -- network guard for the named hosts, and the values are masked in every failure, screen and snapshot.
 -- No real service is reached here: the variable is a stand-in, and the one URL that is let through is 127.0.0.1.
 -- @cache-allow spawn
--- (it starts child editors, and curl in one of them against 127.0.0.1)
+-- (it starts child editors, and curl and git in them against 127.0.0.1)
 ---@diagnostic disable: missing-fields
 return function(H)
   local ok = H.ok
@@ -44,6 +44,31 @@ return function(H)
       has(err, needle, msg)
     end
     refused(base({ live = { env = { "X" }, hosts = { "h" } } }), "live.cost", "no cost")
+    -- programs: named ones go through the guard, their URLs only to the hosts; a shell or an interpreter would let
+    -- anything through
+    ok(
+      sheet.validate(
+        base({ live = { hosts = { "api.github.com" }, programs = { "gh", "git.exe" }, cost = "c" } })
+      ) ~= nil,
+      "programs gh and git"
+    )
+    refused(
+      base({ live = { hosts = { "h" }, programs = {}, cost = "c" } }),
+      "live.programs: a list of 1 to 10",
+      "an empty list"
+    )
+    refused(
+      base({ live = { hosts = { "h" }, programs = { "git log" }, cost = "c" } }),
+      "live.programs: program names",
+      "a command, not a name"
+    )
+    for _, shell in ipairs({ "bash", "PowerShell.exe", "nvim", "python3", "node" }) do
+      refused(
+        base({ live = { hosts = { "h" }, programs = { "git", shell }, cost = "c" } }),
+        "runs whatever it is told",
+        shell
+      )
+    end
     refused(base({ live = { env = { "X" }, hosts = {}, cost = "c" } }), "live.hosts", "no host")
     refused(base({ live = { env = { "X" }, cost = "c" } }), "live.hosts", "hosts left out")
     local eleven = {}
@@ -165,6 +190,20 @@ return function(H)
       "--live and the variable: it runs"
     )
     has(live.notice(s), "cost: nothing, a stand-in", "the notice names the cost")
+    local withp = assert(sheet.validate(base({
+      live = { hosts = { "api.github.com" }, programs = { "gh", "git" }, cost = "c" },
+    })))
+    has(
+      live.notice(withp),
+      "network (api.github.com), programs gh, git; cost: c",
+      "the notice names the programs"
+    )
+    eq(
+      live.guard_config(withp).guards.process_net.allow_url_exec,
+      { "gh", "git" },
+      "the guard lets the programs through"
+    )
+    eq(live.guard_config(s).guards.process_net.allow_url_exec, {}, "... none when it names none")
     local hosts = require("testing.guard.process_net").url_hosts({
       "curl",
       "-sS",
@@ -289,6 +328,44 @@ return function(H)
       has(table.concat(r.failures, "\n"), "reached what it does not name", "... and says why")
     else
       print("n/a  no curl on this machine: the guard part is not checked")
+    end
+
+    -- programs: git goes through (no URL, or one of a named host), with a URL of another host it is blocked, and a
+    -- program the sheet does not name is blocked
+    if vim.fn.executable("git") == 1 then
+      local function probe(cmd)
+        return sheet.run(
+          assert(sheet.validate(base({
+            live = {
+              env = { "TESTING_LIVE_PROBE" },
+              hosts = { "127.0.0.1" },
+              programs = { "git" },
+              cost = "nothing, a stand-in",
+            },
+            steps = {
+              { lua = ("vim.g.r = vim.system(%s):wait().code"):format(cmd) },
+              { expect = "vim.g.r ~= nil" },
+            },
+          }))),
+          { root = root, ci = true, live = true, getenv = getenv }
+        )
+      end
+      local pass = probe("{ 'git', '--version' }")
+      eq(pass.status, "pass", "a named program goes through: " .. table.concat(pass.failures, "; "))
+      local named = probe("{ 'git', 'ls-remote', '--exit-code', 'http://127.0.0.1:9/x.git' }")
+      eq(
+        named.status,
+        "pass",
+        "... with a URL of a named host: " .. table.concat(named.failures, "; ")
+      )
+      local other = probe("{ 'git', 'ls-remote', 'https://example.org/x.git' }")
+      eq(other.status, "fail", "... a URL of another host is blocked")
+      has(table.concat(other.failures, "\n"), "example.org", "... naming it")
+      local foreign = probe("{ vim.v.progpath, '--version' }")
+      eq(foreign.status, "fail", "a program the sheet does not name is blocked")
+      has(table.concat(foreign.failures, "\n"), "started a process: nvim", "... and says what")
+    else
+      print("n/a  no git on this machine: the programs part is not checked")
     end
     vim.fn.delete(root, "rf")
   end

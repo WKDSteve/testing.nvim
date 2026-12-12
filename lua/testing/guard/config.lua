@@ -124,6 +124,9 @@ M.DEFAULTS = {
       -- HTTP clients (`curl`) let through only when their arguments name URLs and every one of them a host of
       -- `allow_hosts`: the live sheets of testing.sheet.live reach the hosts they name, no other.
       allow_http_exec = {},
+      -- Programs (`gh`, `git`) let through when every URL of their arguments names a host of `allow_hosts`, also when
+      -- they name none (`git commit`): the `programs` of a live sheet (testing.sheet.live).
+      allow_url_exec = {},
     },
     clock = { mode = "off", seed = nil },
   },
@@ -192,6 +195,7 @@ function M.normalize(cfg)
       "allow_exec",
       "allow_hosts",
       "allow_http_exec",
+      "allow_url_exec",
       "ignore",
       "ignore_patterns",
       "ignore_groups",

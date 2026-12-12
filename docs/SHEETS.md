@@ -1374,7 +1374,7 @@ return {
 * Its child gets exactly the named variables, their values as they are (not rewritten as paths: a URL keeps its
   `//` on Windows too), and a network guard (`testing.guard.process_net`, mode error, the other
   guards off) that lets it reach the named hosts only: a Lua connection to another host is blocked, `curl` goes through
-  only when every URL of its arguments names one of them, any other program is blocked. A blocked attempt fails the
+  only when every URL of its arguments names one of them, any other program is blocked unless the sheet names it in `programs`. A blocked attempt fails the
   step: `the live sheet reached what it does not name (live.hosts): ...`. A safety net, not a sandbox: what a started
   program does on its own (a `curl -K` file with another URL) is not seen.
 * The values never leave the run: every failure line, the screen of every step and the screen a `screen` or `hl` step
@@ -1384,6 +1384,11 @@ return {
   masked.
 * `live` belongs to an rpc sheet. `env` names (letters, digits, `_`, never `NVIM*`) are a list of 0 to 10, `hosts` a
   list of 1 to 10, `cost` a text of up to 300 bytes.
+* `programs = { "gh", "git" }` (1 to 10 names) lets those programs start; every `http://` / `https://` URL of their
+  arguments has to name a host of `hosts` (a command without one, `git commit`, goes through). Where the program goes
+  on its own (`gh` to `api.github.com`, `git push` to the remote of the repository) is not seen: name those hosts all
+  the same, the notice says them. A shell or an interpreter (`bash`, `pwsh`, `cmd`, `nvim`, `python`, `node`, ...) is
+  refused: it runs whatever it is told. The notice names the programs.
 * A sheet that needs the network alone (a page of a public host, no key) leaves `env` out or writes `env = {}`: it still
   runs only with `--live`, its child gets no variable of the environment, and the notice says `no keys`.
 
