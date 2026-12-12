@@ -97,7 +97,8 @@ M.run_bash = function(script, timeout_ms)
 end
 
 ---Hand the lines of the run's stderr that say it waits for the mirror lock (`M.lock_lines`) to `out` now, not when the
----run is over: a wait of an hour must be visible while it lasts. The unfinished last line is returned (to be continued
+---run is over: a wait of an hour must be visible while it lasts; so are the lines about the mirrors of other
+---repositories (`refresh_others`). The unfinished last line is returned (to be continued
 ---by the next chunk), and whether a whole line said the run waits for the lock or has taken it.
 ---@param text string
 ---@param out { write: fun(self: any, s: string) }
@@ -111,6 +112,9 @@ function M.forward_waiting(text, out)
       lock_said = true
     elseif line:find("testing: wsl: lock waited ", 1, true) then
       lock_said = true
+    elseif line:find("testing: wsl: mirror ", 1, true) then
+      -- a mirror of another repository brought up, or left old (`refresh_others`): said before the verdict
+      out:write(line .. "\n")
     end
     rest = text:sub(after)
   end
@@ -399,6 +403,30 @@ function M.script(o)
     '  rm -rf "$d"; git -C "$c" worktree prune',
     '  git -C "$c" -c core.autocrlf=false worktree add -q --detach "$d" "$2" || return 1',
     "}",
+    -- every other mirror below `$M` (`$1`: the names already mirrored, blank-separated): the run gets `REPOS_DIR=$M`,
+    -- and a build that reads the checkouts of other repositories there (wkd's pages from the plugins) read mirrors left
+    -- behind by the last check of those repositories, days old (wkd, 2026-12-09: red `dist-words` on old plugin
+    -- texts). Each is brought to the HEAD of the checkout it was cloned from, as a dependency is; only when it differs
+    -- (one rev-parse per mirror otherwise). A mirror whose checkout is gone or cannot be read stays and is named.
+    "refresh_others() {",
+    '  for d in "$M"/*/; do',
+    '    n="${d%/}"; n="${n##*/}"',
+    '    case " $1 " in *" $n "*) continue;; esac',
+    '    [ -d "$d.git" ] || continue',
+    '    o="$(git -C "$d" rev-parse HEAD 2>/dev/null)"',
+    '    src="$(git -C "$d" remote get-url origin 2>/dev/null)"',
+    '    if [ -z "$src" ] || [ ! -d "$src" ] || ! h="$(git -C "$src" rev-parse HEAD 2>/dev/null)"; then',
+    '      echo "testing: wsl: mirror $n stays at ${o:0:7}: its checkout ${src:-?} cannot be read" >&2',
+    "      continue",
+    "    fi",
+    '    [ "$h" = "$o" ] && continue',
+    '    if head_at "$n" "$src" "$h"; then',
+    '      echo "testing: wsl: mirror $n brought from ${o:0:7} to ${h:0:7} (the HEAD of $src; REPOS_DIR of the run)" >&2',
+    "    else",
+    '      echo "testing: wsl: mirror $n stays at ${o:0:7}: it could not be brought to ${h:0:7} of $src" >&2',
+    "    fi",
+    "  done",
+    "}",
   })
   ---@param name string
   ---@param path string Windows path of the checkout.
@@ -424,6 +452,9 @@ function M.script(o)
   end
   -- the repository at the Windows HEAD as well: `--since` and the worktrees start from the mirror's HEAD
   mirror(o.repo, o.root)
+  -- the mirrors of the other repositories, which the run may read through `REPOS_DIR` (`refresh_others`)
+  local mirrored = vim.list_extend(vim.deepcopy(names), { o.repo })
+  lines[#lines + 1] = ("refresh_others %s 9>&-"):format(q(table.concat(mirrored, " ")))
   local repo_src = worktrees[o.repo] and M.wsl_path(worktrees[o.repo].src) or M.wsl_path(o.root)
   for _, sha in ipairs(M.commit_ids(o.argv)) do
     lines[#lines + 1] = ("have %s %s %s 9>&- || exit 3"):format(q(o.repo), q(repo_src), q(sha))

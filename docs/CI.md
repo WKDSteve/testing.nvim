@@ -350,7 +350,12 @@ third-party checkouts the hosted CI pins (`ci.workflow.checkouts` with a full co
 are laid out at their pins too: one clone per repository from GitHub below `~/.cache/testing-wsl/.pins/<owner>/<name>`,
 one worktree per pin beside it (`<name>@<sha>`, kept for the next check), handed to the run as `$<NAME>_DIR`
 (`NEO_TREE_NVIM_DIR`); a pin that cannot be fetched is named, and the check runs without it. A checkout at
-`ci-verified` is not mirrored. Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
+`ci-verified` is not mirrored. The run gets `REPOS_DIR` set to the mirror folder, so a build that reads the checkouts
+of other repositories (wkd's pages from the plugins, through `PLUGINS_DIR` or `REPOS_DIR`) reads their mirrors: every
+other mirror below `~/.cache/testing-wsl/` (one an earlier check of that repository left there) is brought to the HEAD
+of the Windows checkout it was cloned from before the run, as a dependency is, and each one brought up is named
+(`testing: wsl: mirror ui.nvim brought from <old> to <new> ...`); one whose checkout cannot be read stays and is named
+with its state (`testing: wsl: mirror <name> stays at <sha>: ...`). Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
 `--cache-dir` of the suite: Windows paths). It takes no turn in the queue (a minute must not wait behind a Windows run
 of ten) and writes its metrics line with `os = "wsl"`; two `--wsl` checks at once wait for each other on a lock of
 the mirror (`flock`), since the second would check the dependencies out under the first one's suite. The lock is held

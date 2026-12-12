@@ -221,6 +221,118 @@ return function(H)
     end
   end
 
+  -- the mirrors of other repositories are brought to the HEAD of their checkouts before the run: the run reads them
+  -- through REPOS_DIR, and wkd's build read plugin mirrors days old (red `dist-words` on texts long fixed, 2026-12-09)
+  do
+    local s = wsl.script({
+      repo = "wkd",
+      root = "E:/repos/wkd",
+      deps = { ["lib.nvim"] = "E:/repos/lib.nvim" },
+      argv = {},
+      json = "C:/o",
+    })
+    local refresh_at = s:find("refresh_others 'lib.nvim wkd' 9>&-", 1, true)
+    local repo_at = s:find("head_of 'wkd'", 1, true)
+    local run_at = s:find("ci commit --root=", 1, true)
+    ok(
+      refresh_at and repo_at and run_at and repo_at < refresh_at and refresh_at < run_at,
+      "script: the other mirrors are brought up after the repository, before the run"
+    )
+    local said = {}
+    wsl.forward_waiting(
+      "testing: wsl: mirror ui.nvim brought from aaaaaaa to bbbbbbb (x)\nother\n",
+      {
+        write = function(_, line)
+          said[#said + 1] = line
+        end,
+      }
+    )
+    eq(
+      said,
+      { "testing: wsl: mirror ui.nvim brought from aaaaaaa to bbbbbbb (x)\n" },
+      "forward_waiting: the mirror lines are shown while the run lasts"
+    )
+    local bash = vim.fn.has("win32") == 1 and "C:/Program Files/Git/bin/bash.exe"
+      or vim.fn.exepath("bash")
+    if bash == "" or vim.fn.executable(bash) ~= 1 then
+      print("n/a  no bash to run the mirror functions")
+    else
+      local fns = s:match("(fetch_win%(%) {\n.-\n}\nsync%(%) {\n.-\n})")
+      local head_at = s:match("(head_at%(%) {\n.-\n})")
+      local refresh = s:match("(refresh_others%(%) {\n.-\n  done\n})")
+      ok(fns and head_at and refresh, "script: fetch_win, sync, head_at and refresh_others")
+      local dir = vim.fs.normalize(vim.fn.tempname()) .. "-others"
+      local src, mirror = dir .. "/ui.nvim", dir .. "/M"
+      vim.fn.mkdir(src, "p")
+      vim.fn.mkdir(mirror, "p")
+      local function g(cwd, ...)
+        local res = vim
+          .system({
+            "git",
+            "-C",
+            cwd,
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+            ...,
+          }, { text = true })
+          :wait()
+        return vim.trim(res.stdout or "")
+      end
+      g(src, "init", "-q")
+      g(src, "commit", "-q", "--allow-empty", "-m", "one")
+      local old = g(src, "rev-parse", "HEAD")
+      -- the mirrors as an earlier check left them: ui.nvim (another repository), lib.nvim (mirrored by this run)
+      g(mirror, "clone", "-q", src, mirror .. "/ui.nvim")
+      g(mirror, "clone", "-q", src, mirror .. "/lib.nvim")
+      g(mirror, "clone", "-q", src, mirror .. "/gone.nvim")
+      g(mirror .. "/gone.nvim", "remote", "set-url", "origin", dir .. "/nowhere")
+      g(src, "commit", "-q", "--allow-empty", "-m", "two")
+      local new = g(src, "rev-parse", "HEAD")
+      local sh = dir .. "/run.sh"
+      local f = assert(io.open(sh, "wb"))
+      f:write(
+        ('M="$1"\n%s\n%s\n%s\nrefresh_others "lib.nvim wkd"\necho OK\n'):format(
+          fns or "",
+          head_at or "",
+          refresh or ""
+        )
+      )
+      f:close()
+      local res = vim.system({ bash, sh, mirror }, { text = true }):wait(60000)
+      has(res.stdout, "OK", "refresh_others: runs (" .. tostring(res.stderr) .. ")")
+      eq(
+        g(mirror .. "/ui.nvim", "rev-parse", "HEAD"),
+        new,
+        "refresh_others: a mirror behind its checkout is brought to the checkout's HEAD"
+      )
+      has(
+        res.stderr,
+        ("testing: wsl: mirror ui.nvim brought from %s to %s"):format(old:sub(1, 7), new:sub(1, 7)),
+        "refresh_others: ... and it says so"
+      )
+      eq(
+        g(mirror .. "/lib.nvim", "rev-parse", "HEAD"),
+        old,
+        "refresh_others: a mirror this run syncs itself is left to it"
+      )
+      has(
+        res.stderr,
+        "testing: wsl: mirror gone.nvim stays at " .. old:sub(1, 7),
+        "refresh_others: a mirror whose checkout is gone is named with its state"
+      )
+      local again = vim.system({ bash, sh, mirror }, { text = true }):wait(60000)
+      ok(
+        not (again.stderr or ""):find("mirror ui.nvim", 1, true),
+        "refresh_others: a mirror at its checkout's HEAD is not fetched again"
+      )
+      vim.fn.delete(dir, "rf")
+    end
+  end
+
   -- the pinned third-party checkouts of `ci.workflow.checkouts` are laid out at their pins and handed to the run as
   -- `$<NAME>_DIR`: WSL had none or old ones (filetree.nvim's neo-tree suites n/a, gitsuite.nvim's gitsigns of June)
   do
