@@ -185,11 +185,12 @@ M.deps = {
       return nil
     end
     local pipeline = require("testing.ci.schema").load(root)
-    local names = vim.tbl_keys(pipeline and pipeline.steps or {})
+    local steps = pipeline and pipeline.steps or {}
+    local names = vim.tbl_keys(steps)
     table.sort(names)
     local step
     for _, name in ipairs(names) do
-      if pipeline.steps[name].preset == "luals" then
+      if steps[name].preset == "luals" then
         step = name
         break
       end
