@@ -42,7 +42,7 @@ end
 
 ---Why the clipboard steps of a sheet do not run here; nil when they do.
 ---@param s Testing.Sheet
----@param opts? { getenv?: fun(name: string): string|nil, windows?: boolean, backend?: table }
+---@param opts? { getenv?: (fun(name: string): string|nil), windows?: boolean, backend?: table }
 ---@return string|nil
 function M.gate(s, opts)
   opts = opts or {}
@@ -254,7 +254,8 @@ function Clip:run(step, root, opts)
     local err = self.backend.set(what)
     return { reason = err and ("copy: " .. err) or nil }
   end
-  local format = step.clipboard
+  -- not a copy step: a clipboard step (the session sends only these two here)
+  local format = assert(step.clipboard, "a copy or a clipboard step")
   local limit = step.timeout or M.DEFAULT_WAIT_MS
   local now = opts.now or function()
     return vim.uv.hrtime() / 1e6

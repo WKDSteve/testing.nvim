@@ -73,6 +73,7 @@ function M.run(name, env, what)
   if not ok then
     return nil, "powershell.exe did not start: " .. tostring(obj)
   end
+  ---@cast obj vim.SystemObj
   local done = obj:wait(M.CALL_MS)
   if done.signal and done.signal ~= 0 then
     return nil,

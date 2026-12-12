@@ -63,7 +63,7 @@ function M.uses(s)
 end
 
 ---Why the steps do not run here; nil when they do.
----@param opts? { getenv?: fun(name: string): string|nil, windows?: boolean, backend?: table }
+---@param opts? { getenv?: (fun(name: string): string|nil), windows?: boolean, backend?: table }
 ---@return string|nil
 function M.gate(opts)
   opts = opts or {}

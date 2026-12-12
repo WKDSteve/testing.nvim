@@ -242,6 +242,7 @@ function Session:step(answer)
   local sheet = require("testing.sheet")
   local step = self.sheet.steps[next_step.n]
   local started = vim.uv.hrtime()
+  ---@type Testing.Sheet.StepOut
   local out
   if step.ask then
     out = {}

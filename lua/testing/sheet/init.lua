@@ -153,6 +153,26 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field args? string[] The command line of a `restart` (else the sheet's `args`).
 ---@field hl? table How a place on the screen is drawn (`testing.screen.hl_check`).
 ---@field groups? boolean A `screen` step also compares the highlight groups of the cells.
+---@field copy? string What a `copy` step puts on the real clipboard as plain text (`""`: none).
+---@field html? string The HTML fragment a `copy` step puts on the clipboard besides.
+---@field image? string A PNG below the project root that a `copy` step puts on the clipboard besides.
+---@field clipboard? "text"|"html"|"image" The format a `clipboard` step reads from the real clipboard.
+---@field match? string A Lua pattern the clipboard's content must hold (`clipboard`).
+---@field window? string A part of the title of a window of another program (`window` step).
+---@field process? string[] The process names whose windows a `window` step looks at.
+---@field state? "visible"|"front"|"minimized" The state of the window a `window` step waits for.
+
+---What a step yields, from a driver, the clipboard or the windows of other programs (`testing.sheet.session`).
+---@class Testing.Sheet.StepOut
+---@field reason? string Why the step failed.
+---@field raised? string What the step raised.
+---@field skip? string Why the step could not be done here.
+---@field screen? string[] The screen after the step (a stepped run).
+---@field shot? string The file a `shot` wrote.
+---@field ms? number How long the step took, measured next to its target.
+---@field after_ms? number From the start of the last acting step to the moment a `wait` held.
+---@field after_n? integer The number of that acting step.
+---@field measure? Testing.Sheet.Measure What a `measure` step read.
 
 ---@class Testing.Sheet
 ---@field id string
