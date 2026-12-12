@@ -236,6 +236,62 @@ end
 ---Seconds after which an unused warm snapshot is swept.
 M.WARM_MAX_AGE = 7 * 24 * 3600
 
+---Note the checkout a warm snapshot belongs to (`<dir>/root`): its key is a hash of the path and cannot be read
+---back, and the `.git` file of its tree names only the shared repository, not the worktree it was made for.
+---@param dir string The warm snapshot's directory.
+---@param root string
+function M.note_root(dir, root)
+  pcall(
+    require("lib.nvim.fs.write.atomic"),
+    dir .. "/root",
+    vim.fs.normalize(root) .. "\n",
+    { mkdirp = true }
+  )
+end
+
+---The checkout a warm snapshot belongs to (`M.note_root`); nil for one made before roots were noted.
+---@param dir string
+---@return string|nil
+function M.root_of(dir)
+  local text = require("lib.nvim.fs.read")(dir .. "/root")
+  local root = text and vim.trim(text) or ""
+  return root ~= "" and root or nil
+end
+
+---Replaced by a spec: the free bytes of the file system that holds `path`, nil when it cannot be told.
+---@param path string
+---@return integer|nil
+M.free_bytes = function(path)
+  local ok, st = pcall(vim.uv.fs_statfs, path)
+  if not ok or type(st) ~= "table" or not st.bavail or not st.bsize then
+    return nil
+  end
+  return st.bavail * st.bsize
+end
+
+---The free space a check needs below the snapshot base before it starts: a snapshot of a large repository takes about
+---100 MB, a build in it more, and a full disk ended checks inside the linker (os error 112, 2026-12-08) instead of
+---before them.
+M.MIN_FREE_BYTES = 2 * 1024 * 1024 * 1024
+
+---Why no check should start for lack of space below the snapshot base, nil when there is enough (or the system cannot
+---tell).
+---@param opts? { state_dir?: string }
+---@return string|nil
+function M.space_problem(opts)
+  local base = M.base(opts)
+  vim.fn.mkdir(base, "p")
+  local free = M.free_bytes(base)
+  if not free or free >= M.MIN_FREE_BYTES then
+    return nil
+  end
+  return ("only %d MB free below %s (needs %d MB): remove old snapshots there or free the disk"):format(
+    math.floor(free / 1024 / 1024),
+    base,
+    math.floor(M.MIN_FREE_BYTES / 1024 / 1024)
+  )
+end
+
 ---The directory of the warm snapshot of a repository (one per repository, its key from the path).
 ---@param root string
 ---@param opts? { state_dir?: string }
@@ -372,7 +428,8 @@ function M.warm(root, sha, opts)
   if vim.fn.mkdir(state, "p") ~= 1 then
     return fail("cannot create " .. state)
   end
-  -- its age for `sweep`: the directory's time is the last use
+  -- its checkout for `sweep` (gone: the snapshot goes at once), its age (the directory's time is the last use)
+  M.note_root(dir, root)
   pcall(vim.uv.fs_utime, dir, os.time(), os.time())
   return {
     root = root,
@@ -407,7 +464,22 @@ function M.remove(snap)
   return true
 end
 
----Remove the snapshots older than `M.MAX_AGE` (a crashed run's) and prune the entries they left in `root`.
+---Prune the worktree entry a removed warm snapshot left in its repository: the `.git` file of its tree names the
+---shared repository (`<git dir>/worktrees/<name>`), whose checkout may be another than the one swept from.
+---@param tree string
+local function prune_owner(tree)
+  local text = require("lib.nvim.fs.read")(tree .. "/.git") or ""
+  local gitdir = vim.trim(text):match("^gitdir:%s*(.+)$")
+  local common = gitdir and vim.fs.normalize(gitdir):match("^(.*)/worktrees/[^/]+$")
+  if common and vim.fn.isdirectory(common) == 1 then
+    git({ "--git-dir=" .. common, "worktree", "prune" }, vim.fs.dirname(common))
+  end
+end
+
+---Remove the snapshots older than `M.MAX_AGE` (a crashed run's) and prune the entries they left in `root`. Every
+---snapshot below the base is looked at, not only those of `root`. A warm snapshot no run holds goes when its checkout
+---(`M.note_root`) is gone, at once: short-lived worktrees (one per vault write) left one each, swept only after a week,
+---250 of them filled the disk (24 GB, 2026-12-08); else when nobody used it for `M.WARM_MAX_AGE`.
 ---@param root string
 ---@param opts? { state_dir?: string, now?: integer }
 ---@return integer removed
@@ -415,7 +487,11 @@ function M.sweep(root, opts)
   local base = M.base(opts)
   local now = (opts and opts.now) or os.time()
   local removed = 0
-  for name, kind in vim.fs.dir(base) do
+  local ok_dir, iter = pcall(vim.fs.dir, base)
+  if not ok_dir then
+    return 0
+  end
+  for name, kind in iter do
     if kind == "directory" and name:match("^%x+%-%x+$") then
       local st = vim.uv.fs_stat(base .. "/" .. name)
       if st and now - st.mtime.sec > M.MAX_AGE then
@@ -423,12 +499,19 @@ function M.sweep(root, opts)
         removed = removed + 1
       end
     elseif kind == "directory" and name:match("^warm%-%x+$") then
-      -- a warm snapshot nobody used for a week, and that no run holds now
-      local st = vim.uv.fs_stat(base .. "/" .. name)
-      local held = vim.uv.fs_stat(base .. "/" .. name .. ".lock") ~= nil
-      if st and not held and now - st.mtime.sec > M.WARM_MAX_AGE then
-        vim.fn.delete(base .. "/" .. name, "rf")
-        removed = removed + 1
+      local dir = base .. "/" .. name
+      local st = vim.uv.fs_stat(dir)
+      local lock = dir .. ".lock"
+      local held = vim.uv.fs_stat(lock) ~= nil and lock_held(lock)
+      local owner = M.root_of(dir)
+      local orphan = owner ~= nil and vim.fn.isdirectory(owner) ~= 1
+      if st and not held and (orphan or now - st.mtime.sec > M.WARM_MAX_AGE) then
+        prune_owner(dir .. "/tree")
+        vim.fn.delete(dir, "rf")
+        if vim.fn.isdirectory(dir) ~= 1 then
+          os.remove(lock)
+          removed = removed + 1
+        end
       end
     end
   end

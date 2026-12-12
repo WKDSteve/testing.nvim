@@ -1,5 +1,6 @@
 -- TESTS/testing/ci_snapshot_spec.lua -- testing.ci.snapshot without a run: what a failed `git worktree add` says
--- (a timeout under load was an empty message and an UNCLASSIFIED verdict) and the limit of that call.
+-- (a timeout under load was an empty message and an UNCLASSIFIED verdict), the limit of that call, `sweep` of warm
+-- snapshots whose checkout is gone (short-lived worktrees filled the disk with them, 2026-12-08) and the space check.
 
 ---@diagnostic disable: need-check-nil, duplicate-set-field
 
@@ -79,6 +80,79 @@ return function(H)
       "other git calls keep the short limit"
     )
     snapshot.system = saved.system
+  end
+
+  -- sweep: a warm snapshot whose checkout is gone is removed at once, not after a week; one whose checkout is there
+  -- stays, and so does one a run holds; a warm leftover without a tree is removed when it is old enough
+  do
+    local base = snapshot.base(opts)
+    vim.fn.mkdir(base, "p")
+    local function warm_of(root, with_tree)
+      local dir = snapshot.warm_dir(root, opts)
+      vim.fn.mkdir(dir .. "/state", "p")
+      if with_tree then
+        vim.fn.mkdir(dir .. "/tree", "p")
+        local f = assert(io.open(dir .. "/tree/.git", "wb"))
+        f:write("gitdir: " .. tmp .. "/nowhere/.git/worktrees/tree\n")
+        f:close()
+      end
+      snapshot.note_root(dir, root)
+      return dir
+    end
+    local live = tmp .. "/live-checkout"
+    vim.fn.mkdir(live, "p")
+    local gone = tmp .. "/gone-checkout"
+    local held_gone = tmp .. "/held-gone"
+    local d_live = warm_of(live, true)
+    local d_gone = warm_of(gone, true)
+    local d_held = warm_of(held_gone, true)
+    local lf = assert(io.open(d_held .. ".lock", "wb"))
+    lf:write(vim.json.encode({ pid = vim.uv.os_getpid() }))
+    lf:close()
+    -- an old warm snapshot from before roots were noted: no `root` file; it keeps its week
+    local d_old = snapshot.warm_dir(tmp .. "/unnoted", opts)
+    vim.fn.mkdir(d_old .. "/tree", "p")
+    snapshot.system = saved.system
+    local removed = snapshot.sweep(tmp .. "/whatever", opts)
+    eq(
+      vim.fn.isdirectory(d_gone),
+      0,
+      "sweep: the warm snapshot of a checkout that is gone is removed"
+    )
+    eq(vim.fn.isdirectory(d_live), 1, "sweep: one whose checkout is there stays")
+    eq(vim.fn.isdirectory(d_held), 1, "sweep: one a run holds stays, checkout or not")
+    eq(vim.fn.isdirectory(d_old), 1, "sweep: one without a noted root keeps its week")
+    eq(removed, 1, "sweep: counts what it removed")
+    eq(snapshot.root_of(d_live), live, "note_root: the checkout is read back")
+    os.remove(d_held .. ".lock")
+  end
+
+  -- the free space below the base: a check stops when it is short, and says how much there is
+  do
+    local saved_free = snapshot.free_bytes
+    snapshot.free_bytes = function()
+      return 28 * 1024
+    end
+    local why = snapshot.space_problem(opts)
+    has(why, "only 0 MB free below", "space: a full disk is said with what is free")
+    has(
+      why,
+      ("needs %d MB"):format(snapshot.MIN_FREE_BYTES / 1024 / 1024),
+      "space: ... and what is needed"
+    )
+    snapshot.free_bytes = function()
+      return snapshot.MIN_FREE_BYTES + 1
+    end
+    eq(snapshot.space_problem(opts), nil, "space: enough is no problem")
+    snapshot.free_bytes = function()
+      return nil
+    end
+    eq(
+      snapshot.space_problem(opts),
+      nil,
+      "space: a system that cannot tell does not stop the check"
+    )
+    snapshot.free_bytes = saved_free
   end
 
   snapshot.system, snapshot.in_temp, snapshot.temp_dir = saved.system, saved.in_temp, saved.temp_dir

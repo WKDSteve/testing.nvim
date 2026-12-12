@@ -856,8 +856,14 @@ moved to the next commit with `checkout --force --detach` and `clean -ffdx`, so 
 while only the files that differ are written. On Windows the first read of each new file is what costs: tasks-vault
 (7863 files) took 33 to 36 s per push on a fresh worktree and 3.7 to 4 s on the warm one (2026-11-21). A lock beside
 it (`warm-<key>.lock`, with the pid; a dead holder's lock is taken over, a lock whose pid is not written yet counts as
-held for a minute) keeps it to one run; a second run at the same time takes a fresh snapshot as before. `sweep` removes a warm snapshot nobody used for seven days. `testing ci commit`
-still uses fresh snapshots.
+held for a minute) keeps it to one run; a second run at the same time takes a fresh snapshot as before. A warm
+snapshot notes its checkout (`warm-<key>/root`): `sweep` looks at every snapshot below the base, not only those of the
+repository it runs for, and removes a warm snapshot no live run holds at once when its checkout is gone (a short-lived
+worktree, one per vault write, left one each: 250 of them, 24 GB, filled C: on 2026-12-08), and its entry in the
+repository it came from is pruned; else when nobody used it for seven days. `testing ci commit` still uses fresh
+snapshots, and it stops before the first one when less than `snapshot.MIN_FREE_BYTES` (2 GiB) is free below the base:
+each commit is `INFRA` with `only <n> MB free below <base> (needs 2048 MB): ...`, instead of failing in rustc or the
+linker (os error 112).
 
 **A red run answers for its tree a while.** A red, complete run leaves `<tree>-<profile>.red.json` beside the proofs
 for 15 minutes (`RED_KEEP_S`), with what it printed: the same tree again (the pre-push hooks of several sessions in a

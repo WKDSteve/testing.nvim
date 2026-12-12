@@ -1561,9 +1561,15 @@ end
 ---@return table[] results
 local function check_shas(root, shas, args, say)
   pcall(snapshot.sweep, root, { state_dir = args.state_dir })
+  -- a full disk below the snapshots ended checks inside rustc or the linker (os error 112, 2026-12-08): said first
+  local ok_s, space = pcall(snapshot.space_problem, { state_dir = args.state_dir })
+  space = ok_s and space or nil
   local results = {}
   for _, sha in ipairs(shas) do
-    local ok_c, r = pcall(M.check, root, sha, args, say)
+    local ok_c, r = true, { sha = sha, verdict = "infra", problems = { space } }
+    if not space then
+      ok_c, r = pcall(M.check, root, sha, args, say)
+    end
     if not ok_c then
       r = { sha = sha, verdict = "infra", problems = { "internal error: " .. tostring(r) } }
     end
