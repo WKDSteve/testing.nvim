@@ -1076,13 +1076,67 @@ return function(H)
     )
 
     -- where a check runs: --quick goes to WSL2 by itself on Windows with wsl.exe, nothing else does
-    local saved_probe = commit.wsl_probe
+    local saved_probe, saved_missing = commit.wsl_probe, commit.wsl_missing
+    local missing_says = { {} }
     local function where(argv, env, windows, wsl)
       commit.wsl_probe = function()
         return windows, wsl
       end
+      commit.wsl_missing = function()
+        return missing_says[1], missing_says[2]
+      end
       local a = assert(commit.parse(argv))
       return { commit.choose_wsl(a, env) }
+    end
+    -- a WSL2 without the tools of the steps, or one that does not start, keeps quick on Windows with a line: it ended
+    -- INFRA there with no verdict (`step fmt needs cargo`, 2026-12-07; a distribution whose disk is gone, 2026-12-12)
+    missing_says = { { "cargo", "cmake" } }
+    local lacks = where({ "HEAD", "--quick" }, {}, true, true)
+    eq(lacks[1], false, "wsl: tools missing in WSL2, quick stays on Windows ...")
+    has(lacks[2], "WSL2 lacks cargo, cmake", "wsl: ... and names them")
+    missing_says = { nil, "exit 1: the disk was not found" }
+    local broken = where({ "HEAD", "--quick" }, {}, true, true)
+    eq(broken[1], false, "wsl: a WSL2 that does not start keeps quick on Windows ...")
+    has(broken[2], "WSL2 does not start (exit 1: the disk was not found)", "wsl: ... and says why")
+    missing_says = { { "cargo" } }
+    eq(
+      where({ "HEAD", "--quick", "--wsl" }, {}, true, true),
+      { true },
+      "wsl: --wsl as given is not second-guessed"
+    )
+    missing_says = { {} }
+    do
+      local proj = vim.fs.normalize(vim.fn.tempname()) .. "-wsltools"
+      vim.fn.mkdir(proj, "p")
+      local tf = assert(io.open(proj .. "/.testing.lua", "wb"))
+      tf:write([[return { ci = {
+  default = "full",
+  profiles = { full = { "fmt", "web", "gui", "sh" }, other = { "fmt" } },
+  steps = {
+    fmt = { run = { "cargo", "fmt", "--check" }, needs = { "cmake" } },
+    web = { run = { "pnpm.cmd", "lint" } },
+    gui = { run = { "winonly.exe" }, when = { os = { "windows" } } },
+    sh = { run = { "scripts/x.sh" } },
+  },
+} }
+]])
+      tf:close()
+      eq(
+        commit.wsl_tools(proj, nil),
+        { "bash", "cargo", "cmake", "git", "nvim", "pnpm" },
+        "wsl_tools: needs, programs (pnpm.cmd as pnpm, .sh as bash), not a Windows-only step"
+      )
+      eq(
+        commit.wsl_tools(proj, "other"),
+        { "cargo", "cmake", "git", "nvim" },
+        "wsl_tools: per profile"
+      )
+      eq(
+        commit.wsl_tools(proj .. "/nowhere", nil),
+        { "git", "nvim" },
+        "wsl_tools: without a pipeline nvim and git"
+      )
+      vim.fn.delete(proj, "rf")
     end
     eq(
       where({ "HEAD", "--quick" }, {}, true, true),
@@ -1114,7 +1168,7 @@ return function(H)
       { false },
       "wsl: not with --repos-root"
     )
-    commit.wsl_probe = saved_probe
+    commit.wsl_probe, commit.wsl_missing = saved_probe, saved_missing
     -- `CI` comes from the trust environment of the entry (scripts/testing.lua does not put it into sv.env)
     eq(
       commit.wsl_env({ env = {}, trust = { env = { CI = "true" } } }),

@@ -1931,7 +1931,100 @@ function M.choose_wsl(args, env)
   if not wsl then
     return false, "ci commit --quick: no WSL2 here (wsl.exe), the check runs on Windows"
   end
+  -- what the steps start must be there: without it every Rust or C++ app ended INFRA in WSL2 with no verdict
+  -- (`step fmt needs cargo`, 2026-12-07), and a WSL2 whose only distribution does not start ended every check so
+  local tools = M.wsl_tools(args.root or ".", args.profile)
+  local missing, broken = M.wsl_missing(tools)
+  if broken then
+    return false,
+      ("ci commit --quick: WSL2 does not start (%s), the check runs on Windows"):format(broken)
+  end
+  if missing and #missing > 0 then
+    return false,
+      ("ci commit --quick: WSL2 lacks %s (what the steps start), the check runs on Windows; scripts/wsl-tools.sh installs the pipeline's tools"):format(
+        table.concat(missing, ", ")
+      )
+  end
   return true
+end
+
+---The programs a check in WSL2 starts: nvim and git, and per step of the profile that runs on Linux its `needs` and
+---the program of its `run` (a bare name; `pnpm.cmd` as `pnpm`, a `.sh` script as `bash`). Each once, sorted. Only the
+---checkout's pipeline is asked (as `ci verify` asks it); one that does not load gives nvim and git.
+---@param root string
+---@param profile string|nil The profile asked for, else the pipeline's default.
+---@return string[]
+function M.wsl_tools(root, profile)
+  local set = { nvim = true, git = true }
+  local ok, pipeline = pcall(require("testing.ci.schema").load, root)
+  pipeline = ok and pipeline or nil
+  local names = pipeline
+      and pipeline.profiles
+      and pipeline.profiles[profile or pipeline.default or ""]
+    or {}
+  for _, name in ipairs(type(names) == "table" and names or {}) do
+    local step = pipeline.steps and pipeline.steps[name]
+    if type(step) == "table" and not (step.os and not step.os.linux) and not step.inprocess then
+      for _, t in ipairs(type(step.needs) == "table" and step.needs or {}) do
+        set[t] = true
+      end
+      local first = type(step.argv) == "table" and step.argv[1]
+      if type(first) == "string" then
+        if first:match("%.sh$") then
+          set.bash = true
+        elseif not first:find("[/\\$]") and not first:match("%.ps1$") then
+          set[(first
+            :gsub("%.[Cc][Mm][Dd]$", "")
+            :gsub("%.[Ee][Xx][Ee]$", "")
+            :gsub("%.[Bb][Aa][Tt]$", ""))] =
+            true
+        end
+      end
+    end
+  end
+  local list = vim.tbl_keys(set)
+  table.sort(list)
+  return list
+end
+
+---Replaced by a spec: which of `tools` WSL2 lacks (on the PATH a check there gets, `~/.local/bin` first). A tool found
+---only below `/mnt/` is the Windows one (pnpm's shim in `AppData`), which would start Windows programs on Linux paths,
+---and counts as missing. The second value is set when WSL2 does not start or does not answer within 30 s.
+---@param tools string[]
+---@return string[]|nil missing
+---@return string|nil broken
+M.wsl_missing = function(tools)
+  local quoted = {}
+  for _, t in ipairs(tools) do
+    quoted[#quoted + 1] = "'" .. t:gsub("'", "'\\''") .. "'"
+  end
+  local script = table.concat({
+    'export PATH="$HOME/.local/bin:$PATH"',
+    "for t in " .. table.concat(quoted, " ") .. "; do",
+    '  p="$(command -v "$t" 2>/dev/null)"',
+    '  case "$p" in ""|/mnt/*) echo "missing $t";; esac',
+    "done",
+    "echo testing-wsl-ready",
+  }, "\n") .. "\n"
+  local ok, res = pcall(function()
+    return vim
+      .system({ "wsl.exe", "-e", "bash", "-s" }, { text = true, stdin = script })
+      :wait(30000)
+  end)
+  local stdout = ok and res and res.stdout or ""
+  if not stdout:find("testing-wsl-ready", 1, true) then
+    -- wsl.exe writes its own errors in UTF-16 (the NULs go), on stdout or stderr
+    local why = ok and res and vim.trim(((res.stderr or "") .. " " .. stdout):gsub("%z", ""))
+      or tostring(res)
+    why = why:gsub("%s+", " "):sub(1, 200)
+    return nil,
+      ("exit %s%s"):format(tostring(ok and res and res.code), why ~= "" and (": " .. why) or "")
+  end
+  local missing = {}
+  for t in stdout:gmatch("missing ([^\n]+)") do
+    missing[#missing + 1] = vim.trim(t)
+  end
+  return missing
 end
 
 ---`ci commit ... --wsl`: the same check in WSL2 (`testing.ci.wsl`), the report printed here as without it.

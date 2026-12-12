@@ -394,7 +394,12 @@ kept results in `commits`, `unknown` (the ids nothing is kept about) and `proofs
 
 **`--quick` goes to WSL2 by itself.** On Windows, a `--quick` check of one repository runs in WSL2 without `--wsl`
 when `wsl.exe` is there and no CI service runs it (`CI` unset); `--no-wsl` keeps it on Windows, and without WSL2 one line
-says that it stays there. Measured 2026-11-12 to 11-20 before this: 725 quick checks on Windows (median 170 s) against
+says that it stays there. Before it goes, one short shell in WSL2 asks for what the steps of the profile start (nvim,
+git, each step's `needs` and the program of its `run`, `pnpm.cmd` as `pnpm`; a Windows-only step not): when one is
+missing there (or is only the Windows one below `/mnt/`), or WSL2 does not start at all, the check stays on Windows
+with a line that names it (`ci commit --quick: WSL2 lacks cargo, cmake (what the steps start), the check runs on
+Windows; ...`, `ci commit --quick: WSL2 does not start (exit ...: <its message>), ...`) instead of ending INFRA in
+there without a verdict. `--wsl` as given is not second-guessed. Measured 2026-11-12 to 11-20 before this: 725 quick checks on Windows (median 170 s) against
 one in WSL2. A full check goes to WSL2 only with `--wsl`, as before. Linux and macOS are not touched.
 WSL needs `nvim`, `git` and the tools of the pipeline (`stylua`, `luacheck`, at the versions of
 `testing.ci.workflow.TOOLS`) on its PATH; `~/.local/bin` is added (a shell started by `wsl.exe` reads no profile), so
