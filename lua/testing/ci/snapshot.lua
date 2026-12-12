@@ -464,16 +464,16 @@ function M.remove(snap)
   return true
 end
 
----Prune the worktree entry a removed warm snapshot left in its repository: the `.git` file of its tree names the
----shared repository (`<git dir>/worktrees/<name>`), whose checkout may be another than the one swept from.
+---The shared repository of a warm snapshot's tree, from the `.git` file of the tree (`<git dir>/worktrees/<name>`),
+---whose checkout may be another than the one swept from. Read before the tree is deleted: `git worktree prune` takes
+---only entries whose folder is gone, so it runs after the delete (review of d2cad20).
 ---@param tree string
-local function prune_owner(tree)
+---@return string|nil common
+local function owner_git_dir(tree)
   local text = require("lib.nvim.fs.read")(tree .. "/.git") or ""
   local gitdir = vim.trim(text):match("^gitdir:%s*(.+)$")
   local common = gitdir and vim.fs.normalize(gitdir):match("^(.*)/worktrees/[^/]+$")
-  if common and vim.fn.isdirectory(common) == 1 then
-    git({ "--git-dir=" .. common, "worktree", "prune" }, vim.fs.dirname(common))
-  end
+  return common and vim.fn.isdirectory(common) == 1 and common or nil
 end
 
 ---Remove the snapshots older than `M.MAX_AGE` (a crashed run's) and prune the entries they left in `root`. Every
@@ -506,11 +506,14 @@ function M.sweep(root, opts)
       local owner = M.root_of(dir)
       local orphan = owner ~= nil and vim.fn.isdirectory(owner) ~= 1
       if st and not held and (orphan or now - st.mtime.sec > M.WARM_MAX_AGE) then
-        prune_owner(dir .. "/tree")
+        local common = owner_git_dir(dir .. "/tree")
         vim.fn.delete(dir, "rf")
         if vim.fn.isdirectory(dir) ~= 1 then
           os.remove(lock)
           removed = removed + 1
+          if common then
+            git({ "--git-dir=" .. common, "worktree", "prune" }, vim.fs.dirname(common))
+          end
         end
       end
     end

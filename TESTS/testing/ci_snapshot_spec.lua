@@ -133,6 +133,49 @@ return function(H)
     os.remove(d_held .. ".lock")
   end
 
+  -- the entry a swept warm snapshot left in its repository is pruned (after the tree is gone: prune takes only entries
+  -- whose folder is missing; review of d2cad20)
+  do
+    snapshot.system = saved.system
+    local owner = tmp .. "/owner"
+    vim.fn.mkdir(owner, "p")
+    local function g(...)
+      local res = vim
+        .system({
+          "git",
+          "-C",
+          owner,
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@t",
+          "-c",
+          "commit.gpgsign=false",
+          ...,
+        }, { text = true })
+        :wait()
+      return vim.trim(res.stdout or "")
+    end
+    g("init", "-q")
+    g("commit", "-q", "--allow-empty", "-m", "one")
+    local checkout = tmp .. "/short-lived"
+    vim.fn.mkdir(checkout, "p")
+    local snap = assert(snapshot.warm(owner, g("rev-parse", "HEAD"), opts))
+    snapshot.remove(snap)
+    snapshot.note_root(snap.dir, checkout)
+    vim.fn.delete(checkout, "rf")
+    ok(
+      g("worktree", "list"):find("/tree", 1, true) ~= nil,
+      "prune: the warm tree is registered first"
+    )
+    snapshot.sweep(tmp .. "/elsewhere", opts)
+    eq(vim.fn.isdirectory(snap.dir), 0, "prune: the warm snapshot of the gone checkout is removed")
+    ok(
+      not g("worktree", "list"):find("/tree", 1, true),
+      "prune: ... and its entry in the repository it came from is pruned"
+    )
+  end
+
   -- the free space below the base: a check stops when it is short, and says how much there is
   do
     local saved_free = snapshot.free_bytes
