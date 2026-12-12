@@ -973,6 +973,20 @@ return function(H)
     ok(not plain:find("matrix.nvim", 1, true), "min_nvim: ... and no matrix.nvim")
   end
 
+  -- the unzip shim of the Windows leg is for action-setup-vim only: removed after it, so the specs that look for an
+  -- `unzip` (and call it with -Z1, -o -d, which the shim does not know) take their tar fallback as before
+  do
+    local root = project("uz", "{ 'suite' }", [[{ name = "uz.nvim", platform = { "suite" } }]])
+    local text = workflow.render(root)
+    local made = text:find("Set-Content -Path (Join-Path $dir 'unzip.cmd')", 1, true)
+    local setup = text:find("rhysd/action-setup-vim@", 1, true)
+    local gone = text:find("Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'unzip')", 1, true)
+    local suite = text:find("      - name: scripts/ci.sh ${{ matrix.steps }}", 1, true)
+    ok(made and setup and made < setup, "unzip: the shim is made before action-setup-vim")
+    ok(gone and gone > setup, "unzip: and removed after it")
+    ok(gone and suite and gone < suite, "unzip: before the suite runs")
+  end
+
   -- luacheck is the release binary, checked against its pinned sum; no Lua from www.lua.org (it timed out)
   do
     local root = project("lc", "{ 'suite' }", [[{ name = "lc.nvim", platform = { "suite" } }]])

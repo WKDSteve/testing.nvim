@@ -49,6 +49,10 @@ jobs:
         with:
           neovim: true
           version: v@@NVIM_VERSION@@
+      # The shim was for the action only: specs that find an `unzip` call it with options it does not know (-Z1, -o -d)
+      # and fail where they would take tar otherwise.
+      - if: matrix.hosted && runner.os == 'Windows'
+        run: Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'unzip')
       # The action installs stylua on PATH; `--version` only proves it is there, the check itself is the pipeline's.
       - uses: JohnnyMorganz/stylua-action@@@STYLUA_ACTION|raw@@
         if: matrix.hosted && matrix.steps == ''
