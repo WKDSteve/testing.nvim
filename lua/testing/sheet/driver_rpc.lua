@@ -186,6 +186,8 @@ end
 ---@return string|nil
 ---@return { shot?: string, skip?: string, measure?: Testing.Sheet.Measure }|nil
 local function run_step(child, step, ctx)
+  -- `limits` of the sheet: the defaults of its steps; a `timeout` of the step goes first
+  local limits = ctx.sheet.limits or {}
   if step.keys then
     -- an error the keys caused (`E492: Not an editor command`) fails the step; feed itself never raises
     child.lua("vim.v.errmsg = ''")
@@ -205,9 +207,10 @@ local function run_step(child, step, ctx)
   elseif step.lua then
     -- `timeout` is the RPC limit of this one call: a command that computes in the child (`:checkhealth`) answers
     -- only when it is done, and under load that is past the default limit
-    child.request("nvim_exec_lua", { step.lua, {} }, step.timeout)
+    child.request("nvim_exec_lua", { step.lua, {} }, step.timeout or limits.lua)
   elseif step.settle then
-    local idle, why = child.settle(step.settle)
+    -- `limits.settle` is the least a settle of this sheet waits for the child to go idle
+    local idle, why = child.settle(math.max(step.settle, limits.settle or 0))
     if not idle then
       return why or "not idle"
     end
@@ -256,7 +259,7 @@ local function run_step(child, step, ctx)
   elseif step.wait then
     -- a loop of its own: every poll is an RPC call that waits with `vim.wait` itself, and a
     -- `vim.wait` inside the condition of another one does not keep the outer deadline
-    local timeout = step.timeout or require("testing.sheet").DEFAULT_WAIT_MS
+    local timeout = step.timeout or limits.wait or require("testing.sheet").DEFAULT_WAIT_MS
     local deadline = vim.uv.hrtime() + timeout * 1e6
     local last
     -- one poll may wait as long as the step: a child busy with the command before it answers the poll only then
@@ -283,8 +286,9 @@ local function run_step(child, step, ctx)
       -- `timeout`: the RPC limit of one reading, as of a `lua` step (an if, not `a and b or c`: a reading of nil or
       -- false must not be asked a second time)
       local v
-      if step.timeout then
-        v = child.request("nvim_exec_lua", { "return (" .. step.measure .. ")", {} }, step.timeout)
+      local limit = step.timeout or limits.expect
+      if limit then
+        v = child.request("nvim_exec_lua", { "return (" .. step.measure .. ")", {} }, limit)
       else
         v = child.lua_get(step.measure)
       end
@@ -296,7 +300,14 @@ local function run_step(child, step, ctx)
     local m, why = sheet.measure_of(step, values)
     return why, { measure = m }
   elseif step.expect then
-    local v = child.lua_get(step.expect)
+    -- `timeout`: the RPC limit of the call, as of a `lua` step
+    local limit = step.timeout or limits.expect
+    local v
+    if limit then
+      v = child.request("nvim_exec_lua", { "return (" .. step.expect .. ")", {} }, limit)
+    else
+      v = child.lua_get(step.expect)
+    end
     if not v then
       return "got " .. shown(v)
     end

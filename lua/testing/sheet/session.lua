@@ -299,7 +299,8 @@ function Session:step(answer)
   end
   local line
   if out.raised then
-    line = ("%s: %s"):format(self.tag, out.raised)
+    -- the step that raised by number and kind: `RPC call nvim_exec_lua timed out` alone does not say which
+    line = ("%s step %d, %s: %s"):format(self.tag, next_step.n, sheet._describe(step), out.raised)
     next_step.reason = out.raised
   elseif out.reason then
     line = ("%s step %d, %s: %s"):format(self.tag, next_step.n, sheet._describe(step), out.reason)

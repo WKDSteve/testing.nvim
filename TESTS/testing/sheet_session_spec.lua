@@ -120,7 +120,7 @@ return function(H)
     eq(res.failures, plain.failures, "the same failure lines as sheet.run")
     eq(session:peek(), nil, "a closed session has nothing next")
 
-    -- a step that raises keeps its line, without a step number
+    -- a step that raises names its number and kind, as a failed one does
     local raising = loaded({ id = "s.raise", title = "T", steps = { { lua = "error('boom')" } } })
     local rs = session_mod.open(raising, run_opts)
     local rr = rs:step()
@@ -128,7 +128,7 @@ return function(H)
     eq(rr.status, "fail", "a raising step fails")
     eq(rr.failure, rs:result().failures[1], "... with the line of the result")
     ok(
-      rr.failure:match("^80x24: ") ~= nil,
+      rr.failure:match("^80x24 step 1, lua error%('boom'%): .*boom") ~= nil,
       "... as a normal run writes it: " .. tostring(rr.failure)
     )
 

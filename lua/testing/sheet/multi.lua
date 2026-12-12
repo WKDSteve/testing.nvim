@@ -27,7 +27,7 @@ local M = {}
 
 ---The rpc fields of a multi sheet that each rpc target takes.
 local RPC_FIELDS =
-  { "minit", "requires", "fakes", "args", "files", "setup", "config", "prompts", "ui" }
+  { "minit", "requires", "fakes", "args", "files", "setup", "config", "prompts", "ui", "limits" }
 
 ---A step as the driver of its target sees it: without `on` and `as`.
 ---@param step table
