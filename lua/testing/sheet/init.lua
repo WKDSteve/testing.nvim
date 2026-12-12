@@ -165,6 +165,8 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field config? "user" The child runs the user's installed config, read only, instead of the minit (rpc only).
 ---@field live? Testing.Sheet.Live Real keys and network, only with `testing sheets run --live` (`testing.sheet.live`).
 ---@field extension? string An unpacked browser extension (folder with `manifest.json`, relative to the root) Chromium loads: browser only.
+---@field media? string[] Fake camera, microphone and screen for getUserMedia/getDisplayMedia, no prompt: browser only.
+---@field pick_dir? string The folder (relative to the root) window.showDirectoryPicker answers with, as a throwaway copy: browser only.
 ---@field native_host? { name: string, path: string } The extension's native messaging host for the run: a program of
 ---the project, registered before Chromium starts and removed after (`testing.sheet.native_host`).
 ---@field prompts? "cancel"|"real" rpc: `confirm()`, `input()`, `inputlist()` from Lua answer "cancelled" at once (default) or show their prompt (`"real"`, for a `prompt` step).
@@ -296,6 +298,8 @@ local SHEET_KEYS = {
   fakes = "table",
   extension = "string",
   native_host = "table",
+  media = "table",
+  pick_dir = "string",
   prompts = "string",
   ui = "string",
   files = "table",
@@ -968,6 +972,29 @@ local function check_multi_step(step, i, targets)
   return nil
 end
 
+---The test devices a browser sheet asks for (`media`): Chromium answers getUserMedia and getDisplayMedia with its own
+---fake camera, microphone and screen, without a prompt.
+M.MEDIA = { camera = true, microphone = true, screen = true }
+
+---@param media any
+---@return string|nil err
+function M.check_media(media)
+  if not vim.islist(media) or #media == 0 then
+    return 'media: a list of "camera", "microphone", "screen"'
+  end
+  local seen = {}
+  for i, m in ipairs(media) do
+    if not M.MEDIA[m] then
+      return ('media[%d]: "camera", "microphone" or "screen" (got %s)'):format(i, vim.inspect(m))
+    end
+    if seen[m] then
+      return ("media[%d]: %s twice"):format(i, m)
+    end
+    seen[m] = true
+  end
+  return nil
+end
+
 ---Check the shape of a sheet; fills the defaults.
 ---@param s any
 ---@return Testing.Sheet|nil sheet, string|nil err
@@ -1145,6 +1172,24 @@ function M.validate(s)
     -- Chromium splits `--load-extension` on commas: one folder would become two
     if e:find(",", 1, true) then
       return nil, "extension: no comma in the folder name (Chromium reads a list there)"
+    end
+  end
+  if s.media ~= nil then
+    if s.engine ~= "browser" then
+      return nil, "media belongs to a browser sheet"
+    end
+    local merr = M.check_media(s.media)
+    if merr then
+      return nil, merr
+    end
+  end
+  if s.pick_dir ~= nil then
+    if s.engine ~= "browser" then
+      return nil, "pick_dir belongs to a browser sheet"
+    end
+    local d = s.pick_dir
+    if d == "" or d:find("^[/\\]") or d:find("^%a:") or d:find("%.%.") or d:find("%c") then
+      return nil, "pick_dir: a folder relative to the project root (no '..', not absolute)"
     end
   end
   if s.fakes ~= nil then

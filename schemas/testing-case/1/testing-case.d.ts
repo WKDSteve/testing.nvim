@@ -38,6 +38,8 @@ export interface TestingCase {
   fakes?: string[];
   extension?: string;
   native_host?: Record<string, unknown>;
+  media?: ("camera" | "microphone" | "screen")[];
+  pick_dir?: string;
   requires?: { lua: string; reason: string }[];
   files?: Record<string, string | string[] | true>;
   setup?: { module: string; opts?: Record<string, unknown> };

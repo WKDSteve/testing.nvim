@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>sheet media and pick_dir</title>
+<p id="state">ready</p>
+<script>
+  // what the sheet_media_pick_dir_spec asks the page: each function answers a short text the steps compare
+  window.media = async () => {
+    const cam = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    const screen = await navigator.mediaDevices.getDisplayMedia({ video: true });
+    const kinds = [...cam.getTracks(), ...screen.getTracks()].map((t) => t.kind).sort().join(',');
+    return kinds;
+  };
+  const db = () =>
+    new Promise((ok, fail) => {
+      const r = indexedDB.open('pick', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('h');
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => fail(r.error);
+    });
+  const idb = async (mode, fn) => {
+    const d = await db();
+    return new Promise((ok, fail) => {
+      const req = fn(d.transaction('h', mode).objectStore('h'));
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => fail(req.error);
+    });
+  };
+  window.pick = async () => {
+    const dir = await window.showDirectoryPicker({ mode: 'readwrite' });
+    const names = [];
+    for await (const [name, h] of dir.entries()) names.push(`${name}:${h.kind}`);
+    const a = await (await (await dir.getFileHandle('a.txt')).getFile()).text();
+    const sub = await dir.getDirectoryHandle('sub');
+    const b = await (await (await sub.getFileHandle('b.txt')).getFile()).text();
+    const w = await (await dir.getFileHandle('c.txt', { create: true })).createWritable();
+    await w.write('gamma');
+    await w.close();
+    await idb('readwrite', (s) => s.put({ dir }, 'last'));
+    const path = await dir.resolve(await sub.getFileHandle('b.txt'));
+    return [
+      dir.name,
+      dir instanceof FileSystemDirectoryHandle,
+      names.sort().join(' '),
+      a.trim(),
+      b.trim(),
+      path.join('/'),
+      await dir.queryPermission({ mode: 'readwrite' }),
+    ].join('|');
+  };
+  // after a reload: the handle comes back out of IndexedDB and still reads what pick() wrote
+  window.again = async () => {
+    const { dir } = await idb('readonly', (s) => s.get('last'));
+    const c = await (await (await dir.getFileHandle('c.txt')).getFile()).text();
+    await dir.removeEntry('c.txt');
+    let gone = false;
+    try {
+      await dir.getFileHandle('c.txt');
+    } catch (e) {
+      gone = e.name === 'NotFoundError';
+    }
+    return `${dir.name}|${c}|${gone}`;
+  };
+  // the bridge refuses a path above the folder
+  window.escape = async () => {
+    try {
+      await window.__testingPickDir('read', { path: '../page.html' });
+      return 'read';
+    } catch (e) {
+      return 'refused';
+    }
+  };
+</script>

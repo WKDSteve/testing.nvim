@@ -218,7 +218,7 @@ with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
 - The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
   example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
-  `ui`, `fakes`, `extension`, `native_host`, `requires`, `files`, `setup`, `live`, `perf`), `steps`, `judge`, `manual`,
+  `ui`, `fakes`, `extension`, `native_host`, `media`, `pick_dir`, `requires`, `files`, `setup`, `live`, `perf`), `steps`, `judge`, `manual`,
   `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
   `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
 - `steps`, `cases` and `targets` have one item per line, indented by four (`[]` or `{}` when empty). Every other value
@@ -1241,8 +1241,8 @@ return {
   start ends the run, and its failure line names it (`editor2: 80x24: the child did not start`). At the end they close
   in reverse. A sheet has no `sizes`: the run has one, the first target's, which names it in the report.
 * The rpc fields of the sheet (`minit`, `requires`, `fakes`, `args`, `files`, `setup`, `config`, `prompts`, `ui`) hold
-  for each rpc target; a sheet without an rpc target has none of them. `app` is per target; `live` and `extension` do
-  not belong to a multi sheet.
+  for each rpc target; a sheet without an rpc target has none of them. `app` is per target; `live`, `extension`, `media` and
+  `pick_dir` do not belong to a multi sheet.
 * A question (`ask`) needs no `on`. The picture of a stepped run is the one of the step's target.
 * `testing sheets run --all --engine <name>` leaves a multi sheet out unless the name is `multi`.
 
@@ -1421,3 +1421,25 @@ its app through a variable (a folder of the run) never reaches the app the perso
 * From a packaged app on Windows (the Claude desktop app is an MSIX package), what it installs under `%LOCALAPPDATA%`
   lands in the package's copy, and Windows cannot start Chromium from there ("side-by-side configuration is
   invalid"): install Playwright's browsers outside it and name the folder with `PLAYWRIGHT_BROWSERS_PATH`.
+
+**Camera, microphone, screen** (`media = { "camera", "microphone", "screen" }`, browser only, each at most once):
+`getUserMedia` and `getDisplayMedia` answer without a prompt, with Chromium's own test devices (a moving test picture,
+a beep, a screen stream), never the real camera or screen. Chromium has one switch for all three, so the list says
+what the sheet needs rather than switching devices one by one. Without the field the page gets `NotAllowedError`, as
+it would with a prompt nobody answers.
+
+**A picked folder** (`pick_dir = "fixtures/vault"`, a folder relative to the project root; browser only):
+`window.showDirectoryPicker()` answers at once with a handle on a throwaway copy of that folder, made fresh for each
+size and removed after it. The page lists, reads, writes, creates and removes in the copy; the fixture is never
+written. The handle is a stand-in (`lua/testing/sheet/pick_dir.js`, run before the page's own scripts), not
+Chromium's: the origin private file system, the only real handle Chromium makes without a dialog, refuses `file://`
+pages. It answers as the real one does where apps use it:
+
+* `entries`/`keys`/`values`/`for await`, `getFileHandle`, `getDirectoryHandle` (with `create`), `removeEntry` (with
+  `recursive`), `resolve`, `isSameEntry`, `getFile`, `createWritable` (`write`, `seek`, `truncate`,
+  `keepExistingData`); `queryPermission` and `requestPermission` answer `granted`. The errors carry the real names
+  (`NotFoundError`, `TypeMismatchError`, `InvalidModificationError`); `instanceof FileSystemDirectoryHandle` holds.
+* A handle put into IndexedDB comes back as a handle on the same path, so an app that remembers its folder finds it
+  after an `open` of its page again.
+* Every path goes through the runner, which refuses one outside the copy.
+* Without the field the real picker opens, and a headless Chromium answers it with `AbortError`.

@@ -124,6 +124,19 @@ function M.extension_dir(root, s)
   return require("testing.platform").is_windows() and (dir:gsub("/", "\\")) or dir
 end
 
+---The absolute fixture folder that window.showDirectoryPicker answers with (`pick_dir`, relative to the project root):
+---the runner copies it to a throwaway folder per size and the page reads and writes that copy. nil without one.
+---@param root string
+---@param s Testing.Sheet
+---@return string|nil
+function M.pick_dir(root, s)
+  if not s.pick_dir then
+    return nil
+  end
+  local dir = vim.fs.normalize(root .. "/" .. s.pick_dir)
+  return require("testing.platform").is_windows() and (dir:gsub("/", "\\")) or dir
+end
+
 ---@class Testing.Sheet.BrowserOpts
 ---@field root? string
 ---@field out_dir? string Where `shot` steps write (default `<root>/TESTS/sheets/out`).
@@ -270,6 +283,8 @@ function M.run(s, opts)
     channel = M.channel_for(s, opts),
     extension = M.extension_dir(root, s),
     native_host = host,
+    media = s.media,
+    pick_dir = M.pick_dir(root, s),
     sizes = s.sizes,
     steps = steps,
   }))
@@ -446,6 +461,8 @@ function M.driver(s, opts, ctx)
         channel = M.channel_for(s, opts),
         extension = M.extension_dir(ctx.root, s),
         native_host = with_env,
+        media = s.media,
+        pick_dir = M.pick_dir(ctx.root, s),
       }
     end,
     cleanup = function()

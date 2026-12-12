@@ -41,6 +41,8 @@ M.ORDER = {
     "fakes",
     "extension",
     "native_host",
+    "media",
+    "pick_dir",
     "requires",
     "files",
     "setup",

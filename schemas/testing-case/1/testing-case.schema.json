@@ -48,6 +48,8 @@
         "fakes": { "$ref": "#/$defs/strings" },
         "extension": { "type": "string" },
         "native_host": { "type": "object" },
+        "media": { "type": "array", "items": { "enum": ["camera", "microphone", "screen"] }, "minItems": 1 },
+        "pick_dir": { "type": "string" },
         "requires": {
           "type": "array",
           "items": {

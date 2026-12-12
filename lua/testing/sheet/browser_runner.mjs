@@ -3,14 +3,25 @@
 //                                         failed steps); exit 77 = a prerequisite is missing. The suite's way.
 //   node browser_runner.mjs --driver      one JSON line per command on stdin, one answer per line on stdout
 //                                         (testing-sheet-driver/1): open, step, close. stdin at its end closes too.
-import { mkdirSync, existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
-import { resolve, isAbsolute, join } from 'node:path';
+import { basename, dirname, resolve, isAbsolute, join, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SKIP = 77;
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
@@ -196,6 +207,89 @@ async function timedStep(page, step, where, n) {
   return out;
 }
 
+// `media` of a sheet (camera, microphone, screen): Chromium answers getUserMedia and getDisplayMedia without asking and
+// with its own test devices. Both switches always go together: the fake UI alone would share the real screen and open
+// the real camera, the fake devices alone would wait for a permission nobody gives.
+function mediaArgs(media) {
+  if (!media || media.length === 0) return [];
+  return ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'];
+}
+
+// `pick_dir` of a sheet: a throwaway copy of the fixture folder that window.showDirectoryPicker answers with (the
+// stand-in pick_dir.js reads and writes it through the binding `__testingPickDir`). Every path the page names is
+// checked to stay below the copy. Answers the function that removes the copy.
+const PICK_DIR_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'pick_dir.js');
+
+async function installPickDir(page, fixture) {
+  const base = mkdtempSync(join(tmpdir(), 'testing-sheet-pick-'));
+  const top = join(base, basename(fixture));
+  cpSync(fixture, top, { recursive: true });
+  const inside = (rel) => {
+    if (typeof rel !== 'string' || /[\\:]/.test(rel) || rel.split('/').some((p) => p === '..' || p === '.')) {
+      throw new Error(`pick_dir: the page named a path outside the folder: ${rel}`);
+    }
+    const full = rel === '' ? top : resolve(top, rel);
+    if (full !== top && !full.startsWith(top + sep)) throw new Error(`pick_dir: outside the folder: ${rel}`);
+    return full;
+  };
+  const kindOf = (full) => {
+    try {
+      return statSync(full).isDirectory() ? 'directory' : 'file';
+    } catch {
+      return null;
+    }
+  };
+  const ops = {
+    stat: ({ path }) => kindOf(inside(path)),
+    list: ({ path }) => {
+      const full = inside(path);
+      if (kindOf(full) !== 'directory') return null;
+      return readdirSync(full, { withFileTypes: true })
+        .map((e) => ({ name: e.name, kind: e.isDirectory() ? 'directory' : 'file' }))
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    },
+    read: ({ path }) => {
+      const full = inside(path);
+      if (kindOf(full) !== 'file') return null;
+      return { data: readFileSync(full).toString('base64'), mtime: Math.floor(statSync(full).mtimeMs) };
+    },
+    write: ({ path, data }) => {
+      writeFileSync(inside(path), Buffer.from(data, 'base64'));
+      return true;
+    },
+    mkdir: ({ path }) => {
+      mkdirSync(inside(path), { recursive: true });
+      return true;
+    },
+    remove: ({ path, recursive }) => {
+      const full = inside(path);
+      const kind = kindOf(full);
+      if (!kind) return 'missing';
+      if (kind === 'directory') {
+        if (!recursive && readdirSync(full).length > 0) return 'not-empty';
+        if (recursive) rmSync(full, { recursive: true, force: true });
+        else rmdirSync(full);
+      } else {
+        rmSync(full);
+      }
+      return null;
+    },
+  };
+  await page.exposeBinding('__testingPickDir', (_source, op, args) => {
+    if (!Object.hasOwn(ops, op)) throw new Error(`pick_dir: unknown operation ${op}`);
+    return ops[op](args || {});
+  });
+  const script = readFileSync(PICK_DIR_SCRIPT, 'utf8').replace('__TESTING_PICK_DIR_NAME__', JSON.stringify(basename(fixture)));
+  await page.addInitScript({ content: script });
+  return () => {
+    try {
+      rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    } catch {
+      // left in the temp folder
+    }
+  };
+}
+
 // An unpacked extension needs a persistent context (a profile of its own, thrown away at the end): `launch` cannot
 // load one. It answers like a browser (`newPage({ viewport })`, `close()`), so the steps do not know the difference.
 // Headless works with the full Chromium (`channel: 'chromium'`, the new headless mode), not with the headless shell.
@@ -257,7 +351,7 @@ function registerHost(host, extension, profile) {
   };
 }
 
-async function launchWithExtension(chromium, headless, channel, extension, nativeHost) {
+async function launchWithExtension(chromium, headless, channel, extension, nativeHost, media) {
   if (!existsSync(join(extension, 'manifest.json'))) {
     throw new Error(`the extension ${extension} has no manifest.json`);
   }
@@ -279,7 +373,7 @@ async function launchWithExtension(chromium, headless, channel, extension, nativ
     context = await chromium.launchPersistentContext(profile, {
       headless,
       channel: channel || 'chromium',
-      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, ...mediaArgs(media)],
       // Chromium hands its environment to the host it starts: the sheet's `native_host.env` reaches the host this way
       ...(nativeHost && nativeHost.env ? { env: { ...process.env, ...nativeHost.env } } : {}),
     });
@@ -303,31 +397,32 @@ async function launchWithExtension(chromium, headless, channel, extension, nativ
 }
 
 // Answers with the browser, or throws an Error whose message is the reason for the skip.
-async function launch(playwrightDir, headless, channel, extension, nativeHost) {
+async function launch(playwrightDir, headless, channel, extension, nativeHost, media) {
   let chromium;
   try {
     ({ chromium } = createRequire(resolve(playwrightDir, 'package.json'))('playwright-core'));
   } catch {
     throw new Error('playwright-core cannot be loaded');
   }
-  if (extension) return launchWithExtension(chromium, headless, channel, extension, nativeHost);
+  if (extension) return launchWithExtension(chromium, headless, channel, extension, nativeHost, media);
+  const args = mediaArgs(media);
   // the project asked for this browser (sheets.browser of .testing.lua): nothing else proves what it wants proved
   if (channel) {
     try {
-      return await chromium.launch({ headless, channel });
+      return await chromium.launch({ headless, channel, args });
     } catch (e) {
       throw new Error(`${channel} cannot be started (${String(e.message).split('\n')[0]})`);
     }
   }
   try {
-    return await chromium.launch({ headless });
+    return await chromium.launch({ headless, args });
   } catch (e) {
     // a visible window is for looking, any Chromium will do: Playwright's own full build is a separate install from the
     // headless shell the suite uses, and it can be missing or broken while that one works
     if (!headless) {
       for (const channel of ['chrome', 'msedge']) {
         try {
-          return await chromium.launch({ headless, channel });
+          return await chromium.launch({ headless, channel, args });
         } catch {
           // the next one; the message below names the first failure
         }
@@ -341,7 +436,7 @@ async function wholePlan(planPath) {
   const plan = JSON.parse(readFileSync(planPath, 'utf8'));
   let browser;
   try {
-    browser = await launch(plan.playwright_dir, true, plan.channel, plan.extension, plan.native_host);
+    browser = await launch(plan.playwright_dir, true, plan.channel, plan.extension, plan.native_host, plan.media);
   } catch (e) {
     if (e.sheetFailure) {
       console.log(JSON.stringify({ failures: [String(e.message).split('\n')[0]], shots: [] }));
@@ -357,6 +452,8 @@ async function wholePlan(planPath) {
   for (const size of plan.sizes) {
     const tag = `${size.cols}x${size.rows}`;
     const page = await browser.newPage({ viewport: { width: size.cols, height: size.rows } });
+    // a fresh copy of the folder per size: what one size wrote is not the start of the next
+    const dropPick = plan.pick_dir ? await installPickDir(page, plan.pick_dir) : () => {};
     const where = { root: plan.root, out_dir: plan.out_dir, id: plan.id, tag };
     let n = 0;
     for (const step of plan.steps) {
@@ -375,6 +472,7 @@ async function wholePlan(planPath) {
       if (broke) break;
     }
     await page.close();
+    dropPick();
   }
   await browser.close();
   console.log(JSON.stringify({ failures, shots, steps }));
@@ -384,11 +482,14 @@ function driver() {
   let browser;
   let page;
   let where;
+  let dropPick = () => {};
   let stopping = false;
   const answer = (o) => process.stdout.write(`${JSON.stringify({ schema: DRIVER_SCHEMA, ...o })}\n`);
   const closePage = async () => {
     if (page) await page.close().catch(() => {});
     page = undefined;
+    dropPick();
+    dropPick = () => {};
   };
   // A browser that does not close in time must not keep this process: whoever started it kills it then.
   const shutdown = async () => {
@@ -422,6 +523,7 @@ function driver() {
             cmd.options.channel,
             cmd.options.extension,
             cmd.options.native_host,
+            cmd.options.media,
           );
         } catch (e) {
           answer(e.sheetFailure ? { ok: false, error: e.message } : { ok: false, skip: e.message });
@@ -435,6 +537,7 @@ function driver() {
       }
       const { cols, rows } = cmd.size;
       page = await browser.newPage({ viewport: { width: cols, height: rows } });
+      if (cmd.options.pick_dir) dropPick = await installPickDir(page, cmd.options.pick_dir);
       where = { root: cmd.sheet.root, out_dir: cmd.sheet.out_dir, id: cmd.sheet.id, tag: `${cols}x${rows}` };
       answer({ ok: true });
     } else if (cmd.cmd === 'step') {
