@@ -419,6 +419,24 @@ function M.scan(root, o)
   return decoded
 end
 
+---The ports of this machine an app of the sheet answers on, from its link (`ready.as`, a `http://127.0.0.1:<port>/...`
+---or `localhost`): on a phone (`device`) each is made reachable at the same port (`adb reverse`).
+---@param app Testing.Sheet.App|nil
+---@return integer[]
+function M.app_ports(app)
+  local ports, seen = {}, {}
+  for _, v in pairs(app and app.vars or {}) do
+    local port = type(v) == "string"
+      and (v:match("^https?://127%.0%.0%.1:(%d+)") or v:match("^https?://localhost:(%d+)"))
+    if port and not seen[port] then
+      seen[port] = true
+      ports[#ports + 1] = tonumber(port)
+    end
+  end
+  table.sort(ports)
+  return ports
+end
+
 ---@param s Testing.Sheet
 ---@param opts Testing.Sheet.BrowserOpts
 ---@param ctx Testing.Sheet.DriverContext
@@ -465,6 +483,8 @@ function M.driver(s, opts, ctx)
         native_host = with_env,
         media = s.media,
         pick_dir = M.pick_dir(ctx.root, s),
+        device = s.device,
+        reverse_ports = s.device and M.app_ports(app) or nil,
       }
     end,
     cleanup = function()

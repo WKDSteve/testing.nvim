@@ -16,6 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { connectPhone, findDevice } from './android.mjs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
@@ -509,6 +510,8 @@ async function limitHosts(page, hosts, blocked) {
 
 function driver() {
   let browser;
+  // Chrome on an Android phone (`device = "android"`, android.mjs): taken instead of a browser of this machine
+  let phone;
   // the hosts a live page reached that the sheet does not name, and how many of them a step has reported
   let blocked = [];
   let reported = 0;
@@ -539,6 +542,12 @@ function driver() {
     if (closing) {
       await Promise.race([closing.close().catch(() => {}), new Promise((done) => setTimeout(done, 4000))]);
     }
+    // the phone: the connection, the filter and the adb rules the run added go; Chrome and the person's tabs stay
+    const leaving = phone;
+    phone = undefined;
+    if (leaving) {
+      await Promise.race([leaving.close().catch(() => {}), new Promise((done) => setTimeout(done, 10000))]);
+    }
   };
   // a pipe's write is asynchronous on Windows: the last answer has to be out before the exit
   const leave = () => process.stdout.write('', () => process.exit(0));
@@ -552,7 +561,41 @@ function driver() {
       answer({ ok: false, error: `not JSON: ${e.message}` });
       return;
     }
-    if (cmd.cmd === 'open') {
+    if (cmd.cmd === 'open' && cmd.options.device === 'android') {
+      await closePage();
+      if (!phone) {
+        let chromium;
+        try {
+          ({ chromium } = createRequire(resolve(cmd.options.playwright_dir, 'package.json'))('playwright-core'));
+        } catch {
+          answer({ ok: false, skip: 'playwright-core cannot be loaded' });
+          return;
+        }
+        const found = findDevice();
+        if (found.skip) {
+          answer({ ok: false, skip: found.skip });
+          return;
+        }
+        try {
+          phone = await connectPhone(chromium, cmd.options.playwright_dir, found.serial, cmd.options.reverse_ports ?? []);
+        } catch (e) {
+          // a phone in use is its state, not the sheet's fault
+          const why = String(e.message).split('\n')[0];
+          answer(e.skip ? { ok: false, skip: why } : { ok: false, error: why });
+          return;
+        }
+      }
+      // the phone's own screen: the sizes of the sheet name the run, they do not size the page
+      page = await phone.context.newPage();
+      if (Array.isArray(cmd.options.live_hosts)) {
+        blocked = [];
+        reported = 0;
+        await limitHosts(page, cmd.options.live_hosts, blocked);
+      }
+      const { cols, rows } = cmd.size;
+      where = { root: cmd.sheet.root, out_dir: cmd.sheet.out_dir, id: cmd.sheet.id, tag: `${cols}x${rows}` };
+      answer({ ok: true });
+    } else if (cmd.cmd === 'open') {
       await closePage();
       if (!browser) {
         try {

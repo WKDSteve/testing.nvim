@@ -187,6 +187,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field extension? string An unpacked browser extension (folder with `manifest.json`, relative to the root) Chromium loads: browser only.
 ---@field media? string[] Fake camera, microphone and screen for getUserMedia/getDisplayMedia, no prompt: browser only.
 ---@field pick_dir? string The folder (relative to the root) window.showDirectoryPicker answers with, as a throwaway copy: browser only.
+---@field device? "android" Chrome on a real Android phone over adb instead of a browser of this machine: browser only.
 ---@field clipboard? "real" Its `clipboard` steps write and read the clipboard of this machine (`testing.sheet.clipboard`); without it they are a reported skip.
 ---@field native_host? { name: string, path: string } The extension's native messaging host for the run: a program of
 ---the project, registered before Chromium starts and removed after (`testing.sheet.native_host`).
@@ -329,6 +330,7 @@ local SHEET_KEYS = {
   native_host = "table",
   media = "table",
   pick_dir = "string",
+  device = "string",
   clipboard = "string",
   prompts = "string",
   ui = "string",
@@ -1289,6 +1291,23 @@ function M.validate(s)
       return nil, merr
     end
   end
+  if s.device ~= nil then
+    if s.device ~= "android" then
+      return nil, 'device: "android" (Chrome on a phone over adb)'
+    end
+    if s.engine ~= "browser" then
+      return nil, "device belongs to a browser sheet"
+    end
+    -- what needs this machine's Chromium: its switches, its profile, its window
+    for _, k in ipairs({ "extension", "native_host", "media", "pick_dir", "clipboard" }) do
+      if s[k] ~= nil then
+        return nil,
+          ("%s does not go with device (Chrome on the phone takes no switch of this machine)"):format(
+            k
+          )
+      end
+    end
+  end
   if s.pick_dir ~= nil then
     if s.engine ~= "browser" then
       return nil, "pick_dir belongs to a browser sheet"
@@ -1697,7 +1716,13 @@ function M.run(s, opts)
   -- (a question has no answer here: the plan and the loop pass over it, `judge` keeps it)
   -- a browser sheet with the real clipboard goes step by step: the clipboard is read and set in this process; a live
   -- one too: its gate, its masks and its hosts are the driver's (`testing.sheet.driver_proc`)
-  if s.engine == "browser" and not s.live and not require("testing.sheet.clipboard").uses(s) then
+  -- a sheet on a phone (`device`) too: its run ends with the connection, not with a browser of its own
+  if
+    s.engine == "browser"
+    and not s.live
+    and not s.device
+    and not require("testing.sheet.clipboard").uses(s)
+  then
     return require("testing.sheet.browser").run(s, opts)
   end
   local session = require("testing.sheet.session").open(s, opts)

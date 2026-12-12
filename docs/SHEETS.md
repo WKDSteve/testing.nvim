@@ -223,7 +223,7 @@ with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
 - The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
   example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
-  `ui`, `fakes`, `extension`, `native_host`, `media`, `pick_dir`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`), `steps`, `judge`, `manual`,
+  `ui`, `fakes`, `extension`, `native_host`, `media`, `pick_dir`, `device`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`), `steps`, `judge`, `manual`,
   `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
   `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
 - `steps`, `cases` and `targets` have one item per line, indented by four (`[]` or `{}` when empty). Every other value
@@ -1539,3 +1539,24 @@ pages. It answers as the real one does where apps use it:
   after an `open` of its page again.
 * Every path goes through the runner, which refuses one outside the copy.
 * Without the field the real picker opens, and a headless Chromium answers it with `AbortError`.
+
+**On an Android phone** (`device = "android"`, browser only): the steps run in Chrome on a real phone over adb instead
+of a browser of this machine (`lua/testing/sheet/android.mjs`, the way of the device suite of tasks-desktop):
+
+* adb is `$ADB`, else the one in `$ANDROID_HOME` (or `$ANDROID_SDK_ROOT`) `platform-tools`, else `adb` on the PATH. The
+  phone is the one `adb devices` lists as ready (one phone on the cable and over the network counts once, by its USB
+  entry), or `ANDROID_SERIAL`. No adb, no phone, or two phones without `ANDROID_SERIAL` is a skip that says why.
+* A phone in use is left alone: unless a tab of Chrome, the home screen or nothing is in front, the sheet is a skip
+  (`the phone is in use (<app> is in front)`). Otherwise Chrome comes to the front.
+* Playwright drives Chrome through its DevTools socket (`adb forward`), behind a filter: it sees the tabs the sheet opens
+  and the workers of its app's origin, and every other tab of the person is let go at once, never changed. Input goes
+  to the sheet's tab over DevTools, never to the screen. The tab is closed at the end; Chrome and the person's tabs
+  stay.
+* The ports of the sheet's app (its links, `ready.as`, on `127.0.0.1` or `localhost`) are reachable on the phone at the
+  same port (`adb reverse`); a rule that was there before stays as it is, and only the rules the run added go.
+* The page has the phone's screen: `sizes` names the run, it does not size the page. `extension`, `native_host`,
+  `media`, `pick_dir` and the real clipboard need this machine's Chromium and do not go with it. The run goes step by
+  step, as one with the real clipboard. The WebSocket server of the filter is the one playwright-core brings
+  (`playwright-core/lib/utilsBundle`).
+* Stays by hand: an iPhone or Safari, the camera scanning a QR code, and a tap on the screen itself (a gesture of the
+  system such as the back swipe; `history.back()` in the page does what it does in the tab).
