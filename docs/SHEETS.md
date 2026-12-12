@@ -37,6 +37,11 @@ return {
 }
 ```
 
+The file is data, loaded **without globals** (an empty environment): `ipairs`, `pairs`, `table`, `string`, `vim` and
+`require` are not there (`attempt to call global 'ipairs' (a nil value)` when it loads). What works: local tables and
+functions, counting loops (`for i = 1, #steps do`), `#`, `..`, and the methods of a string (`("%dx%d"):format(c, r)`,
+`s:rep(3)`), which go through the string's metatable. Code that needs more runs in the child, in a `lua` step.
+
 | Step | Does | Fails when |
 |---|---|---|
 | `keys = s` | typed through `child.feed` (mappings apply, returns when the typeahead is empty; the RPC limit of the keys is 60 s or `timeout` ms) | the keys left an error message (`v:errmsg`, e.g. `E492`); `ignore_errmsg = true` for keys that run `silent! cmd` on purpose (it still sets `v:errmsg`) |
