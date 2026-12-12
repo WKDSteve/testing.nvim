@@ -1828,20 +1828,33 @@ end
 ---Keep the clean, whole runs a check in WSL2 brought back as proofs on this side, marked `from_wsl`: the proof of the
 ---commit's tree (`testing.ci.snapshot_run.keep`, which `ci --snapshot` and the pre-push hook ask), and for the commit
 ---that is HEAD the documents `ci verify` reads. They count only for a profile without a Windows-specific step
----(`snapshot_run.wsl_can_prove`); decided 2026-11-21. A quick run proves nothing and is not kept.
+---(`snapshot_run.wsl_can_prove`, asked of the checkout's pipeline as `ci verify` and the hook ask it); decided
+---2026-11-21. For any other profile nothing is kept: the proof would be refused when read, and the line that said it
+---was kept "for ci verify, the pre-push hook" promised a proof there was not (wkd's `browser`, 2026-12-08); such a run
+---is returned in `refused` with the reason. A quick run proves nothing and is not kept.
 ---@param root string
 ---@param state_dir string|nil
 ---@param commits table[] The `commits` of the `testing-ci-commit/1` document from WSL2.
 ---@param head_sha string|nil The full id of HEAD here.
 ---@return integer kept
+---@return { sha: string, profile: string|nil, why: string }[] refused
 function M.keep_wsl_proofs(root, state_dir, commits, head_sha)
-  local kept = 0
+  local snapshot_run = require("testing.ci.snapshot_run")
+  local kept, refused = 0, {}
+  local pipeline
   for _, r in ipairs(commits or {}) do
     if r.verdict == "clean" and not r.quick and not r.reused and type(r.head) == "table" then
       local doc = vim.deepcopy(r.head)
       doc.from_wsl = true
       doc.snapshot = true
-      if require("testing.ci.snapshot_run").keep(root, state_dir, doc) then
+      local profile = type(doc.profile) == "string" and doc.profile or r.profile
+      if pipeline == nil then
+        pipeline = require("testing.ci.schema").load(root) or false
+      end
+      local why = snapshot_run.wsl_cannot_prove(pipeline or nil, profile)
+      if why then
+        refused[#refused + 1] = { sha = r.sha, profile = profile, why = why }
+      elseif snapshot_run.keep(root, state_dir, doc) then
         kept = kept + 1
         if head_sha and r.sha == head_sha then
           pcall(require("testing.ci").write_proof, doc, root, nil, state_dir)
@@ -1849,7 +1862,29 @@ function M.keep_wsl_proofs(root, state_dir, commits, head_sha)
       end
     end
   end
-  return kept
+  return kept, refused
+end
+
+---What `--wsl` says about the proofs it kept here (`keep_wsl_proofs`): how many, and per clean run that proves nothing
+---on Windows, why.
+---@param kept integer
+---@param refused { sha: string, profile: string|nil, why: string }[]
+---@return string[]
+function M.wsl_proof_lines(kept, refused)
+  local lines = {}
+  if kept > 0 then
+    lines[1] = ("ci commit: %d proof(s) from WSL2 kept here (ci verify, the pre-push hook)"):format(
+      kept
+    )
+  end
+  for _, x in ipairs(refused or {}) do
+    lines[#lines + 1] = ("ci commit: no proof from WSL2 kept for %s (profile %s): %s, so ci verify and the pre-push hook need a run on Windows"):format(
+      tostring(x.sha):sub(1, 7),
+      tostring(x.profile),
+      x.why
+    )
+  end
+  return lines
 end
 
 ---Replaced by a spec: is this Windows, and is `wsl.exe` there?
@@ -2020,13 +2055,12 @@ function M.main_wsl(argv, args, sv)
   end
   -- a clean, whole run in WSL2 is the proof here too (for a profile without a Windows-specific step)
   local _, head_out = git({ "rev-parse", "--verify", "--quiet", "HEAD^{commit}" }, root)
-  local wsl_kept = M.keep_wsl_proofs(root, args.state_dir, commits, vim.trim(head_out or ""))
+  local wsl_kept, wsl_refused =
+    M.keep_wsl_proofs(root, args.state_dir, commits, vim.trim(head_out or ""))
   -- every result, for `--recall` (ai-desktop's review asks it per commit)
   pcall(M.keep_wsl_results, root, args.state_dir, commits)
-  if wsl_kept > 0 then
-    out(
-      ("ci commit: %d proof(s) from WSL2 kept here (ci verify, the pre-push hook)"):format(wsl_kept)
-    )
+  for _, line in ipairs(M.wsl_proof_lines(wsl_kept, wsl_refused)) do
+    out(line)
   end
   out("ran in WSL2: what is Windows-specific is checked by the windows leg of the hosted CI")
   if args.json then

@@ -379,7 +379,8 @@ also as `ci-<profile>.json`. `ci verify` then answers `verified (profile <p>, ..
 `--snapshot` pre-push hook takes it as a kept proof. The system, the Neovim and the tool versions of such a proof are
 WSL2's and are not compared; what is Windows-specific is checked by the windows leg of the hosted CI (rule `CI-06`).
 On Linux and macOS a proof from WSL2 is never taken. A profile with a Windows-specific step still needs a run on
-Windows.
+Windows: for it nothing is kept, and the line says why instead (`ci commit: no proof from WSL2 kept for <sha> (profile
+full): step browser runs on Windows only, so ci verify and the pre-push hook need a run on Windows`).
 
 **What is kept about a commit, without a run: `--recall`.** `testing ci commit <rev>... --recall [--json=<file>]`
 runs nothing and takes no turn in the queue: it reads every kept result of the commits (quick and full, any base, also

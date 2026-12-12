@@ -556,6 +556,49 @@ return function(H)
       false,
       "wsl proof: not for an unknown profile"
     )
+    eq(
+      snapshot_run.wsl_cannot_prove(pipe({ windows = true }), "full"),
+      "step b runs on Windows only",
+      "wsl proof: the reason names the Windows-only step"
+    )
+    -- a profile with a Windows-only step keeps no proof from WSL2, and the line says why instead of promising one to
+    -- ci verify and the pre-push hook (wkd's `browser`, 2026-12-08)
+    do
+      local schema = require("testing.ci.schema")
+      local saved_load = schema.load
+      local function windows_pipeline()
+        return pipe({ windows = true })
+      end
+      schema.load = windows_pipeline
+      vim.fn.delete(wstate .. "/ci-proofs", "rf")
+      local kept, refused = commit.keep_wsl_proofs(
+        wroot,
+        S.state_dir,
+        { { sha = whead, verdict = "clean", profile = "full", head = wdoc } },
+        nil
+      )
+      schema.load = saved_load
+      eq(kept, 0, "wsl proof: nothing kept for a profile with a Windows-only step")
+      eq(
+        refused,
+        { { sha = whead, profile = "full", why = "step b runs on Windows only" } },
+        "wsl proof: ... the run is refused with the step"
+      )
+      local lines = commit.wsl_proof_lines(kept, refused)
+      eq(#lines, 1, "wsl proof: one line for the refused run, no 'kept here'")
+      has(
+        lines[1],
+        "no proof from WSL2 kept for "
+          .. whead:sub(1, 7)
+          .. " (profile full): step b runs on Windows only",
+        "wsl proof: ... which names the step"
+      )
+      has(
+        commit.wsl_proof_lines(2, {})[1],
+        "2 proof(s) from WSL2 kept here",
+        "wsl proof: kept proofs are still counted"
+      )
+    end
   end
 
   -- the pre-push hook runs the profile that way by default

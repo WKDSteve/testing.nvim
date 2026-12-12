@@ -85,18 +85,27 @@ end
 ---@param profile string|nil
 ---@return boolean
 function M.wsl_can_prove(pipeline, profile)
+  return M.wsl_cannot_prove(pipeline, profile) == nil
+end
+
+---Why a run in WSL2 cannot prove this profile for Windows (`wsl_can_prove`): the first Windows-specific step, named
+---(`step browser runs on Windows only`), or that the profile is not in the pipeline; nil when it can.
+---@param pipeline Testing.Ci.Pipeline|nil
+---@param profile string|nil
+---@return string|nil why
+function M.wsl_cannot_prove(pipeline, profile)
   local names = pipeline and pipeline.profiles and profile and pipeline.profiles[profile]
   if type(names) ~= "table" or not pipeline then
-    return false
+    return ("profile %s is not in the pipeline of the checkout"):format(tostring(profile))
   end
   for _, name in ipairs(names) do
     local step = pipeline.steps and pipeline.steps[name]
     local only = step and step.os
     if type(only) == "table" and only.windows and not only.linux then
-      return false
+      return ("step %s runs on Windows only"):format(name)
     end
   end
-  return true
+  return nil
 end
 
 ---Is this a proof `testing ci commit --wsl` brought from WSL2 (`from_wsl`, made on Linux), read on Windows?
