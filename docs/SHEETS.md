@@ -1112,6 +1112,11 @@ return {
   reported skip. Attach mode polls every 10 ms: a child that starts and ends between two scans is not seen; what the
   app opens through the shell (Explorer, a player) is not its descendant and does not count.
 * The driver is `$TESTING_DESKTOP_DRIVER`, else `sheet-driver` on the PATH (`cargo install --path crates/sheet-driver` in appkit). Without one, the sheet is a reported skip.
+* The driver names what it can as one number (`{ "cmd": "version" }` answers `level`). Below the level this testing.nvim
+  expects (`require("testing.sheet.desktop").LEVEL`, 1: shots of the client area from appkit `8e32a85`, `scan`, `fill`),
+  the start of a desktop sheet warns once per driver file (`vim.notify`, stderr in a headless run) and runs on: an
+  old driver installed with `cargo install` stays on the PATH and its shots show a frame without anything going red.
+  A driver from before the command counts as level 0.
 * `ended_early` in the app's entry is the text of a skip for a program that ends at once with success, like a second
   instance that hands over to a running one. Without it that is a failure. "At once" is 1.5 s after the start on a
   machine without load; behind the starter of `start = "link"` the watch grows with the load (the starter's own time to

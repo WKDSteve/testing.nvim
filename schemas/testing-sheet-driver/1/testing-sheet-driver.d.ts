@@ -10,7 +10,9 @@ export type TestingSheetDriverCommand =
   | { cmd: "step"; n: number; step: Record<string, unknown> }
   | { cmd: "close" }
   /** After `open`: the tree of the target for `testing sheets scan` (desktop, webview); at most `max` elements. */
-  | { cmd: "scan"; max?: number };
+  | { cmd: "scan"; max?: number }
+  /** Before `open`, optional: what the driver can (`level`); a driver from before the command answers `ok: false`. */
+  | { cmd: "version" };
 
 /** One JSON line on stdout per command. A reader ignores unknown fields. */
 export interface TestingSheetDriverAnswer {
@@ -36,4 +38,8 @@ export interface TestingSheetDriverAnswer {
   url?: string;
   elements?: Record<string, unknown>[];
   problems?: string[];
+  /** `version`: what the driver can, as one number it raises with every change a sheet can see. */
+  level?: number;
+  driver?: string;
+  version?: string;
 }

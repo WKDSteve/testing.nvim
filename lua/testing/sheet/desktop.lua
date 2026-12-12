@@ -5,9 +5,76 @@
 --- The steps go by accessible name to `sheet-driver` (appkit), a process that speaks `testing-sheet-driver/1`; on
 --- Windows it uses UI Automation. The driver is `$TESTING_DESKTOP_DRIVER`, else `sheet-driver` on the PATH; without one
 --- the sheet is a reported skip, never green. The program comes from `sheets.apps` of `.testing.lua`, the driver gets
---- its process and `window` (a part of the title).
+--- its process and `window` (a part of the title). A driver whose `level` (command `version`) is below `M.LEVEL` is
+--- older than what testing.nvim expects (shots with a frame, missing steps): the run warns once per driver file and
+--- goes on.
 
 local M = {}
+
+---The level of `sheet-driver` this engine expects (appkit `crates/sheet-driver/src/protocol.rs`, `LEVEL`). 1: a shot
+---of the client area to its bottom edge (appkit@8e32a85), `scan`, `fill`, `contains`, `close`.
+M.LEVEL = 1
+
+---What a driver can: its `level`, 0 for one from before the command `version`; nil and why when it gave no answer.
+---@param argv string[]
+---@param ms? integer
+---@return integer|nil level, string|nil why
+function M.level(argv, ms)
+  local ok, obj =
+    pcall(vim.system, argv, { stdin = '{"cmd":"version"}\n{"cmd":"close"}\n', text = true })
+  if not ok then
+    return nil, tostring(obj)
+  end
+  ---@cast obj vim.SystemObj
+  local done = obj:wait(ms or 10000)
+  local first = (done.stdout or ""):match("[^\r\n]+")
+  local dok, answer = pcall(vim.json.decode, first or "")
+  if not dok or type(answer) ~= "table" then
+    return nil, "no answer to the command version"
+  end
+  if answer.ok ~= true then
+    return 0
+  end
+  return math.floor(tonumber(answer.level) or 0)
+end
+
+---The warning for a driver below `M.LEVEL`, nil for a current one (or one that does not answer: the run says why).
+---@param argv string[]
+---@param label? string What the warning calls the driver (its path).
+---@return string|nil
+function M.stale(argv, label)
+  local level = M.level(argv)
+  if not level or level >= M.LEVEL then
+    return nil
+  end
+  return (
+    "warning: the desktop driver %s is older than this testing.nvim expects (level %d, needs %d): shots may show a "
+    .. "frame and steps may be missing; install it anew (cargo install --path crates/sheet-driver in appkit on "
+    .. "origin/main) or point $TESTING_DESKTOP_DRIVER at a new build"
+  ):format(label or argv[1], level, M.LEVEL)
+end
+
+---The drivers already looked at in this editor, by argv and the time of change of the program: one warning each.
+---@type table<string, boolean>
+local looked = {}
+
+---Warn once about a driver below `M.LEVEL` (`vim.notify`, on stderr in a headless run).
+---@param argv string[]
+---@param notify? fun(msg: string, level: integer)
+---@return string|nil warning
+function M.warn_if_stale(argv, notify)
+  local stat = vim.uv.fs_stat(argv[1])
+  local key = table.concat(argv, "\0") .. "|" .. tostring(stat and stat.mtime.sec or "")
+  if looked[key] then
+    return nil
+  end
+  looked[key] = true
+  local warning = M.stale(argv, argv[#argv])
+  if warning then
+    (notify or vim.notify)(warning, vim.log.levels.WARN)
+  end
+  return warning
+end
 
 ---@param s Testing.Sheet
 ---@param opts table As `testing.sheet.driver_proc`, and `desktop_driver` (a path, for specs).
@@ -28,6 +95,7 @@ function M.driver(s, opts, ctx)
       if vim.fn.executable(exe) ~= 1 then
         return nil, ("$TESTING_DESKTOP_DRIVER %s cannot be run"):format(exe)
       end
+      M.warn_if_stale({ exe })
       return { exe }, nil
     end,
     options = function(app)
