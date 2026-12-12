@@ -103,9 +103,33 @@ return function(H)
     )
     refused(base({ steps = { { shot = "x" } } }), "takes no shot", "a shot")
     refused(
-      base({ engine = "browser", steps = { { open = "x" } } }),
-      "live belongs to an rpc sheet",
+      base({ engine = "pty", steps = { { keys = "x" } } }),
+      "live belongs to an rpc, browser, webview or multi sheet",
       "another engine"
+    )
+    ok(
+      sheet.validate(base({ engine = "browser", steps = { { open = "x" } } })) ~= nil,
+      "a browser sheet takes live"
+    )
+    ok(sheet.validate(base({
+      engine = "multi",
+      targets = {
+        editor = { engine = "rpc", size = { rows = 20, cols = 80 } },
+        page = { engine = "browser", size = { rows = 600, cols = 800 } },
+      },
+      steps = { { on = "editor", expect = "true" }, { on = "page", open = "x" } },
+    })) ~= nil, "a multi sheet of rpc and browser targets takes live")
+    refused(
+      base({
+        engine = "multi",
+        targets = {
+          editor = { engine = "rpc", size = { rows = 20, cols = 80 } },
+          win = { engine = "desktop", app = "x", size = { rows = 600, cols = 800 } },
+        },
+        steps = { { on = "editor", expect = "true" }, { on = "win", wait = "x" } },
+      }),
+      "the target win is a desktop target",
+      "a multi sheet with a desktop target"
     )
   end
 
@@ -422,6 +446,115 @@ return function(H)
       "... the notice before it"
     )
     has(table.concat(errs, "\n"), "cost: nothing", "... with the cost")
+    vim.fn.delete(root, "rf")
+  end
+
+  -- 6. browser, webview and multi: the hosts of a page ------------------------------------------------------------------
+  do
+    ok(live.host_allowed({ "API.example.org" }, "api.example.org"), "a named host, any case")
+    ok(
+      live.host_allowed({}, "127.0.0.1") and live.host_allowed({}, "localhost"),
+      "this machine always"
+    )
+    ok(not live.host_allowed({ "example.org" }, "api.example.org"), "not a host below a named one")
+    eq(
+      live.resolver_rules({ "api.deepl.com" }),
+      '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE api.deepl.com"',
+      "the switch of a webview, quoted for WebView2"
+    )
+    local multi_sheet = assert(sheet.validate(base({
+      engine = "multi",
+      targets = {
+        editor = { engine = "rpc", size = { rows = 20, cols = 80 } },
+        page = { engine = "browser", size = { rows = 600, cols = 800 } },
+      },
+      steps = { { on = "editor", expect = "true" }, { on = "page", open = "x" } },
+    })))
+    local multi = require("testing.sheet.multi")
+    eq(
+      multi.target_sheet(multi_sheet, "page").live,
+      multi_sheet.live,
+      "every target of a multi sheet gets its live"
+    )
+    eq(multi.target_sheet(multi_sheet, "editor").live, multi_sheet.live, "... the rpc one too")
+  end
+
+  -- 7. a real page, where node, playwright-core and chromium exist ------------------------------------------------------
+  do
+    local here = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
+    local pw_dir = require("testing.sheet.browser").playwright_dir(
+      vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(here)))
+    )
+    local root = vim.fs.normalize(vim.fn.tempname()) .. "-live-browser"
+    vim.fn.mkdir(root, "p")
+    local f = assert(io.open(root .. "/page.html", "wb"))
+    f:write("<!doctype html><title>live</title><p id='p'>page</p>")
+    f:close()
+    local function page_sheet(id, steps)
+      return assert(sheet.validate(base({ id = id, engine = "browser", steps = steps })))
+    end
+    local function getenv(name)
+      return name == "TESTING_LIVE_PROBE" and SECRET or nil
+    end
+    -- the closed port 9 of this machine: a request that is let through and fails there, not at the guard
+    local let_through = "fetch('http://127.0.0.1:9/x').then(() => true, () => true)"
+    local unnamed = "fetch('http://not-named.invalid/x').then(() => true, () => true)"
+
+    local gated = sheet.run(
+      page_sheet("l.page.gate", { { open = "page.html" } }),
+      { root = root, playwright_dir = pw_dir, getenv = getenv }
+    )
+    eq(gated.status, "skip", "a live page without --live is a skip")
+    has(tostring(gated.skipped), "runs only with `testing sheets run --live`", "... that says why")
+
+    local green = sheet.run(
+      page_sheet("l.page.green", {
+        { open = "page.html" },
+        { expect = let_through, note = "this machine is let through" },
+        { expect = "document.getElementById('p').textContent === 'page'" },
+      }),
+      { root = root, playwright_dir = pw_dir, live = true, getenv = getenv }
+    )
+    if green.status == "skip" then
+      print("n/a  " .. tostring(green.skipped) .. ": the live page is skipped")
+    else
+      ok(
+        green.ok,
+        "a live page that reaches this machine only: " .. table.concat(green.failures or {}, "; ")
+      )
+
+      local blocked = sheet.run(
+        page_sheet("l.page.blocked", {
+          { open = "page.html" },
+          { expect = unnamed, note = "a host the sheet does not name" },
+          { expect = "true", note = "not reached" },
+        }),
+        { root = root, playwright_dir = pw_dir, live = true, getenv = getenv }
+      )
+      local why = table.concat(blocked.failures or {}, "; ")
+      ok(not blocked.ok, "a request to a host the sheet does not name fails the step")
+      has(
+        why,
+        "the page reached not-named.invalid, which the live sheet does not name",
+        "... naming the host"
+      )
+      has(why, "step 2", "... at the step that made it")
+
+      local masked = sheet.run(
+        page_sheet("l.page.masked", {
+          { open = "page.html" },
+          {
+            expect = "document.title === '" .. SECRET .. "'",
+            note = "wrong on purpose, with the value in it",
+          },
+        }),
+        { root = root, playwright_dir = pw_dir, live = true, getenv = getenv }
+      )
+      local said = table.concat(masked.failures or {}, "; ")
+      ok(not masked.ok, "a wrong expectation is red")
+      ok(not said:find(SECRET, 1, true), "the value is in no failure line (got " .. said .. ")")
+      has(said, "<TESTING_LIVE_PROBE>", "... it is masked")
+    end
     vim.fn.delete(root, "rf")
   end
 end

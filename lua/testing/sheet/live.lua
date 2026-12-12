@@ -1,6 +1,6 @@
 ---@module 'testing.sheet.live'
 -- @cache-env CI
----@brief Live sheets: an rpc sheet with real keys and network, run only on purpose (`testing sheets run --live`).
+---@brief Live sheets: a sheet with real keys and network, run only on purpose (`testing sheets run --live`).
 ---@description
 --- A sheet is no live check by default: its child editor gets no secret (the allowlisted environment of
 --- `testing.child.env`) and no sheet reaches a real service. Some live checks only make sense against one (the
@@ -25,6 +25,18 @@
 ---   masked (`<NAME>` padded to the length of the value), so they reach no task block, no note and no snapshot file.
 ---   A live sheet takes no `shot` (a picture cannot be masked).
 --- * `cost` is said before the sheet runs.
+---
+--- In a browser, webview or multi sheet `live` is the same field, said once for the whole sheet (in a multi sheet it
+--- holds for every target):
+---
+--- * The gate and the masks are the same: only with `--live`, every failure line and reason masked, and no picture of a
+---   failed step is kept (`evidence`).
+--- * The page reaches the named hosts and this machine (`localhost`, `127.0.0.1`, `[::1]`: the app of the sheet) only.
+---   In a browser a request to any other host is aborted, and the next step fails naming the host. In a webview
+---   (WebView2, Windows) every other host does not resolve (`--host-resolver-rules`), so the page sees the request
+---   fail; elsewhere a webview cannot be limited this way and the sheet is a reported skip.
+--- * The app of the sheet runs as it always does: it inherits the environment of the run (so it has the named
+---   variables) and its own requests are not watched. The guard of an rpc target is the one above.
 
 local M = {}
 
@@ -98,7 +110,17 @@ end
 ---@param engine string
 ---@param steps table[]
 ---@return string|nil
-function M.check(live, engine, steps)
+---The engines a sheet with `live` may have (a multi sheet: every target).
+M.ENGINES = { rpc = true, browser = true, webview = true }
+---What a page may always reach: the machine it runs on (the app of the sheet).
+M.LOOPBACK = { "localhost", "127.0.0.1", "[::1]", "::1" }
+
+---@param live any
+---@param engine string|nil
+---@param steps table|nil
+---@param targets? table<string, { engine: string }> The targets of a multi sheet.
+---@return string|nil err
+function M.check(live, engine, steps, targets)
   if type(live) ~= "table" then
     return "live must be a table { env, hosts, cost }"
   end
@@ -139,8 +161,17 @@ function M.check(live, engine, steps)
   if type(live.cost) ~= "string" or vim.trim(live.cost) == "" or #live.cost > M.MAX_COST then
     return ("live.cost: what a run costs, a text of 1 to %d bytes"):format(M.MAX_COST)
   end
-  if engine ~= "rpc" then
-    return "live belongs to an rpc sheet"
+  if engine == "multi" then
+    for name, t in pairs(targets or {}) do
+      if type(t) == "table" and not M.ENGINES[t.engine] then
+        return ("live: the target %s is a %s target; live belongs to rpc, browser and webview"):format(
+          name,
+          tostring(t.engine)
+        )
+      end
+    end
+  elseif not M.ENGINES[engine] then
+    return "live belongs to an rpc, browser, webview or multi sheet"
   end
   for i, step in ipairs(steps or {}) do
     if step.shot then
@@ -284,6 +315,37 @@ function M.guard_config(s)
     allow_url_exec = vim.deepcopy(s.live.programs or {}),
   }
   return { guards = off }
+end
+
+---Whether a page may reach `host`: a named host or this machine. Names compare without case.
+---@param hosts string[]
+---@param host string
+---@return boolean
+function M.host_allowed(hosts, host)
+  host = host:lower()
+  for _, h in ipairs(M.LOOPBACK) do
+    if host == h then
+      return true
+    end
+  end
+  for _, h in ipairs(hosts) do
+    if host == h:lower() then
+      return true
+    end
+  end
+  return false
+end
+
+---The Chromium switch that lets a page resolve the named hosts and this machine only (WebView2 of a webview sheet).
+---@param hosts string[]
+---@return string
+function M.resolver_rules(hosts)
+  local rules = { "MAP * ~NOTFOUND" }
+  for _, h in ipairs(vim.list_extend({ "localhost" }, vim.deepcopy(hosts))) do
+    rules[#rules + 1] = "EXCLUDE " .. h
+  end
+  -- quoted: WebView2 splits the variable it reads its switches from like a command line
+  return '--host-resolver-rules="' .. table.concat(rules, ", ") .. '"'
 end
 
 ---What is said before a live sheet runs.

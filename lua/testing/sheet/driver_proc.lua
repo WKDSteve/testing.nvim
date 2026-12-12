@@ -4,6 +4,9 @@
 --- One JSON line per command on stdin, one per answer on stdout (schema under `schemas/`), so a driver can be written in
 --- any language. `testing.sheet.session` steps through what `new` returns, like `testing.sheet.driver_rpc`. A sheet's app
 --- (`testing.sheet.app`) starts here, with the first size, after what a skip depends on, and ends with the driver.
+--- A live sheet (`testing.sheet.live`) is gated here as in `testing.sheet.driver_rpc`: only with `--live` and every
+--- variable it names; its hosts go to the driver (`options.live_hosts`), every failure and reason is masked, and no
+--- picture of a step is kept.
 
 local M = {}
 
@@ -16,7 +19,7 @@ local M = {}
 ---@field driver_starts_app? boolean The driver starts the app itself (webview): it is built and filled in, not started.
 
 ---@param s Testing.Sheet
----@param opts table `driver_argv`, `driver_margin_ms`, `driver_stop_ms`, `out_dir`.
+---@param opts table `driver_argv`, `driver_margin_ms`, `driver_stop_ms`, `out_dir`, `live`, `getenv`.
 ---@param ctx Testing.Sheet.DriverContext
 ---@param how Testing.Sheet.DriverHow
 ---@return table driver See `testing.sheet.driver_rpc`.
@@ -28,6 +31,11 @@ function M.new(s, opts, ctx, how)
   ---@type Testing.Sheet.ProcWatch|nil
   local watch
   local answers, partial, stderr = {}, "", {}
+  local live = s.live and require("testing.sheet.live") or nil
+  ---@type fun(text: any): any
+  local mask = function(text)
+    return text
+  end
 
   ---Fast context: only tables.
   local function on_stdout(_, data)
@@ -149,11 +157,36 @@ function M.new(s, opts, ctx, how)
   end
 
   local D = {}
+  ---What a failure line of a live sheet shows: the values of its variables masked (a sheet that is not live: as is).
+  ---@param text any
+  ---@return any
+  function D.mask(text)
+    return mask(text)
+  end
 
   ---@param size { rows: integer, cols: integer }
   ---@return { failure?: string, skip?: string }|nil
   function D.open_size(size)
     local tag = ("%dx%d"):format(size.cols, size.rows)
+    if live then
+      local getenv = opts.getenv or vim.uv.os_getenv
+      local why = live.gate(s, opts, getenv)
+      if why then
+        return { skip = why }
+      end
+      mask = live.masker(live.values(s, getenv))
+    end
+    local failed = D.open_target(size, tag)
+    if failed and failed.failure then
+      failed.failure = mask(failed.failure)
+    end
+    return failed
+  end
+
+  ---@param size { rows: integer, cols: integer }
+  ---@param tag string
+  ---@return { failure?: string, skip?: string }|nil
+  function D.open_target(size, tag)
     if not proc then
       local skip_why, fail_why = start()
       if skip_why then
@@ -188,6 +221,10 @@ function M.new(s, opts, ctx, how)
         end
       end
     end
+    local options = how.options(app)
+    if live then
+      options.live_hosts = vim.deepcopy(s.live.hosts)
+    end
     local answer, why = request({
       cmd = "open",
       sheet = {
@@ -196,7 +233,7 @@ function M.new(s, opts, ctx, how)
         out_dir = opts.out_dir or (ctx.root .. "/TESTS/sheets/out"),
       },
       size = size,
-      options = how.options(app),
+      options = options,
     }, margin + (app and app.window_ms or 0))
     if not answer then
       return { failure = ("%s: %s"):format(tag, why) }
@@ -214,6 +251,15 @@ function M.new(s, opts, ctx, how)
   ---@param n integer
   ---@return { reason?: string, shot?: string, ms?: number, after_ms?: number, after_n?: integer, measure?: Testing.Sheet.Measure }
   function D.run(step, n)
+    local out = D.run_step(step, n)
+    out.reason = mask(out.reason)
+    return out
+  end
+
+  ---@param step Testing.Sheet.Step
+  ---@param n integer
+  ---@return table
+  function D.run_step(step, n)
     if step.procs then
       if not watch then
         return { reason = "no watch of the app's processes runs" }
@@ -280,6 +326,10 @@ function M.new(s, opts, ctx, how)
   ---@param dir string
   ---@return string|nil
   function D.evidence(n, tag, dir)
+    -- a picture cannot be masked
+    if live then
+      return nil
+    end
     local name = ("step-%03d"):format(n)
     local answer = request({ cmd = "step", n = n, step = { shot = name } }, margin)
     if not answer or not answer.ok or type(answer.shot) ~= "string" then

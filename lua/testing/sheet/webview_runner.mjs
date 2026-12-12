@@ -40,6 +40,14 @@ function edgeCapabilities(options) {
   };
 }
 
+// A live sheet (testing.sheet.live): the switch that keeps the page to its hosts, for WebView2 through the variable it
+// reads its switches from (beside what msedgedriver puts there).
+function resolverEnv(options) {
+  if (!options.resolver_rules) return {};
+  const had = process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+  return { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: had ? `${had} ${options.resolver_rules}` : options.resolver_rules };
+}
+
 // A program, or a list of a program and its first arguments (a spec's stand-in).
 function programOf(value) {
   return Array.isArray(value) ? value : [value];
@@ -340,7 +348,7 @@ function driver() {
     }
     tauri = spawn(exe, argv, {
       cwd: options.cwd,
-      env: { ...process.env, ...(options.env ?? {}) },
+      env: { ...process.env, ...(options.env ?? {}), ...resolverEnv(options) },
       stdio: 'ignore',
       detached: !DIRECT,
       windowsHide: true,

@@ -1246,8 +1246,9 @@ return {
   start ends the run, and its failure line names it (`editor2: 80x24: the child did not start`). At the end they close
   in reverse. A sheet has no `sizes`: the run has one, the first target's, which names it in the report.
 * The rpc fields of the sheet (`minit`, `requires`, `fakes`, `args`, `files`, `setup`, `config`, `prompts`, `ui`) hold
-  for each rpc target; a sheet without an rpc target has none of them. `app` is per target; `live`, `extension`, `media` and
-  `pick_dir` do not belong to a multi sheet.
+  for each rpc target; a sheet without an rpc target has none of them. `app` is per target; `extension`, `media` and
+  `pick_dir` do not belong to a multi sheet. `live` is said once and holds for every target (see
+  [live sheets](#live-sheets-live)); its targets are rpc, browser or webview ones.
 * A question (`ask`), the clipboard steps (`copy`, `clipboard`) and `window` need no `on`: they belong to the machine;
   nor does a `close` of a window of another program (a `close` with `on` is that desktop target's). The picture of a stepped run is the one of the step's target.
 * `testing sheets run --all --engine <name>` leaves a multi sheet out unless the name is `multi`.
@@ -1382,8 +1383,20 @@ return {
   a piece of a value cut by the end of a row too). So they reach no task block, no note, no snapshot file. A value
   shorter than 6 bytes is not masked (it would mask ordinary text). A live sheet takes no `shot`: a picture cannot be
   masked.
-* `live` belongs to an rpc sheet. `env` names (letters, digits, `_`, never `NVIM*`) are a list of 0 to 10, `hosts` a
-  list of 1 to 10, `cost` a text of up to 300 bytes.
+* `live` belongs to an rpc, browser, webview or multi sheet. `env` names (letters, digits, `_`, never `NVIM*`) are a
+  list of 0 to 10, `hosts` a list of 1 to 10, `cost` a text of up to 300 bytes.
+* In a browser, webview or multi sheet the gate and the masks are the same, every failure line masked whole (the text
+  of the step with it), and no picture of a failed step is kept. The page reaches the named hosts and this machine
+  (`localhost`, `127.0.0.1`, `[::1]`: the app of the sheet) only:
+  * browser: a request to any other host (http, https, ws, wss; a page it opens too) is aborted, and the step that made
+    it fails: `the page reached <host>, which the live sheet does not name (blocked)`. Such a sheet runs step by step
+    (as one with the real clipboard), not as one plan;
+  * webview: WebView2 gets `--host-resolver-rules` through `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so any other host
+    does not resolve and the page sees its request fail (no step names it). Only on Windows: elsewhere the page cannot
+    be held to its hosts this way, and the sheet is a reported skip. An app whose CSP allows no other host
+    (`connect-src`) reaches none anyway;
+  * the app of the sheet runs as it always does: it inherits the environment of the run (the named variables with it),
+    and what it reaches on its own is not watched. In a multi sheet an rpc target gets the guard above.
 * `programs = { "gh", "git" }` (1 to 10 names) lets those programs start; every `http://` / `https://` URL of their
   arguments has to name a host of `hosts` (a command without one, `git commit`, goes through). Where the program goes
   on its own (`gh` to `api.github.com`, `git push` to the remote of the repository) is not seen: name those hosts all

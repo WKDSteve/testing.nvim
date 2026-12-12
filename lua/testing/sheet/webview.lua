@@ -60,6 +60,11 @@ function M.driver(s, opts, ctx)
     label = "webview driver",
     driver_starts_app = true,
     prepare = function()
+      -- the hosts of a page are limited in WebView2 only (`testing.sheet.live`)
+      if s.live and vim.fn.has("win32") == 0 then
+        return nil,
+          "a live webview sheet runs on Windows only: elsewhere the hosts of its page cannot be limited"
+      end
       local why
       found, why = M.prerequisites(opts.tools)
       if not found then
@@ -79,6 +84,9 @@ function M.driver(s, opts, ctx)
         application = app and app.argv and app.argv[1],
         args = app and app.argv and vim.list_slice(app.argv, 2) or {},
         env = app and app.env or vim.empty_dict(),
+        -- a live sheet: the Chromium switch that keeps the page to its hosts (`options.live_hosts` is set beside)
+        resolver_rules = s.live and require("testing.sheet.live").resolver_rules(s.live.hosts)
+          or nil,
       }
     end,
   })

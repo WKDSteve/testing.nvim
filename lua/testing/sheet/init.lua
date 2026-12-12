@@ -1318,8 +1318,8 @@ function M.validate(s)
       return nil, 'config = "user" runs the user\'s init: no minit'
     end
   end
-  if multi and (s.app or s.live or s.extension) then
-    return nil, "a multi sheet names an app per target, and has no live and no extension"
+  if multi and (s.app or s.extension) then
+    return nil, "a multi sheet names an app per target, and has no extension"
   end
   if s.app then
     if not M.PIXEL_ENGINES[s.engine] and not M.CHILD_ENGINES[s.engine] then
@@ -1333,7 +1333,7 @@ function M.validate(s)
     return nil, ("a %s sheet names its app"):format(s.engine)
   end
   if s.live ~= nil then
-    local lerr = require("testing.sheet.live").check(s.live, s.engine, s.steps)
+    local lerr = require("testing.sheet.live").check(s.live, s.engine, s.steps, s.targets)
     if lerr then
       return nil, lerr
     end
@@ -1695,8 +1695,9 @@ end
 function M.run(s, opts)
   opts = opts or {}
   -- (a question has no answer here: the plan and the loop pass over it, `judge` keeps it)
-  -- a browser sheet with the real clipboard goes step by step: the clipboard is read and set in this process
-  if s.engine == "browser" and not require("testing.sheet.clipboard").uses(s) then
+  -- a browser sheet with the real clipboard goes step by step: the clipboard is read and set in this process; a live
+  -- one too: its gate, its masks and its hosts are the driver's (`testing.sheet.driver_proc`)
+  if s.engine == "browser" and not s.live and not require("testing.sheet.clipboard").uses(s) then
     return require("testing.sheet.browser").run(s, opts)
   end
   local session = require("testing.sheet.session").open(s, opts)

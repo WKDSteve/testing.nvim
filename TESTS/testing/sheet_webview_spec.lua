@@ -182,6 +182,7 @@ log({
   alive,
   cwd: process.cwd().replace(/\\/g, '/'),
   probe: process.env.SHEET_PROBE ?? null,
+  wv2: process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS ?? null,
 });
 if (process.env.FAKE_EXIT) process.exit(3);
 // deaf: runs, but nothing answers on its port (a tauri-driver that is slow to come up)
@@ -316,6 +317,58 @@ createServer((req, res) => {
       and not start.probe:find("${", 1, true),
     "... with the app's env, filled in (" .. tostring(start.probe) .. ")"
   )
+  eq(start.wv2, vim.NIL, "... and no host rules for a sheet that is not live")
+
+  -- a live sheet: its page keeps to its hosts through the switch WebView2 reads from its environment
+  do
+    vim.fn.writefile({}, log)
+    local live_sheet = assert(sheet.validate({
+      id = "w.live",
+      title = "T",
+      engine = "webview",
+      app = "window",
+      sizes = { { cols = 900, rows = 600 } },
+      live = { hosts = { "api.deepl.com" }, cost = "nothing, a stand-in" },
+      steps = { { wait = "document.title !== ''", timeout = 2000 } },
+    }))
+    local live_res = sheet.run(live_sheet, {
+      root = root,
+      out_dir = root .. "/out",
+      live = true,
+      getenv = function()
+        return nil
+      end,
+      tools = {
+        { name = "node", path = node },
+        { name = "tauri-driver", path = "unused" },
+        { name = "msedgedriver", path = "msedge-fake" },
+      },
+      tauri_driver_argv = { node, fake },
+      msedgedriver_argv = WIN and { node, fake } or nil,
+      driver_stop_ms = 4000,
+    })
+    if WIN then
+      local first = vim.fn.filereadable(log) == 1 and vim.fn.readfile(log)[1]
+      local got = first and vim.json.decode(first) or {}
+      eq(
+        got.wv2,
+        '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE api.deepl.com"',
+        "a live webview sheet: the host rules reach the driver, and through it WebView2"
+      )
+      eq(
+        live_res.status,
+        "pass",
+        "... and the sheet runs (" .. table.concat(live_res.failures or {}, "; ") .. ")"
+      )
+    else
+      eq(live_res.status, "skip", "a live webview sheet off Windows is a skip")
+      ok(
+        tostring(live_res.skipped):find("runs on Windows only", 1, true) ~= nil,
+        "... that says why (" .. tostring(live_res.skipped) .. ")"
+      )
+    end
+  end
+
   local session = calls[2] or {}
   eq(session.path, "/session", "then a session")
   local always = session.body and session.body.capabilities.alwaysMatch or {}

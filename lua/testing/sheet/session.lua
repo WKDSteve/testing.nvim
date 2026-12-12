@@ -299,6 +299,11 @@ function Session:step(answer)
     line = ("%s step %d, %s: %s"):format(self.tag, next_step.n, sheet._describe(step), out.reason)
     next_step.reason = out.reason
   end
+  if line and self.driver.mask then
+    -- a live sheet: the whole line, the text of the step with it (`testing.sheet.live`)
+    line = self.driver.mask(line)
+    next_step.reason = self.driver.mask(next_step.reason)
+  end
   if line then
     next_step.status, next_step.failure = "fail", line
     self.failures[#self.failures + 1] = line

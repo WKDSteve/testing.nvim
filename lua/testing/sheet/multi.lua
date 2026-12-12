@@ -55,6 +55,8 @@ function M.target_sheet(s, name)
     engine = t.engine,
     sizes = { t.size },
     app = t.app,
+    -- one `live` for the whole sheet: every target gets its gate, its masks and its hosts
+    live = s.live,
     steps = {},
     judge = {},
     manual = {},
@@ -151,6 +153,18 @@ function M.driver(s, opts, ctx)
   local last
 
   local D = {}
+
+  ---A failure line of a live sheet with the values masked by every target (each knows the same variables).
+  ---@param text any
+  ---@return any
+  function D.mask(text)
+    for _, name in ipairs(names) do
+      if drivers[name].mask then
+        text = drivers[name].mask(text)
+      end
+    end
+    return text
+  end
 
   ---Every target with its own size, in the order of the names; the first skip or failure is the run's.
   ---@return { failure?: string, skip?: string, unstarted?: boolean }|nil

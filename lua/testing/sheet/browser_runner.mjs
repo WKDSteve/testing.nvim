@@ -478,8 +478,40 @@ async function wholePlan(planPath) {
   console.log(JSON.stringify({ failures, shots, steps }));
 }
 
+// The hosts a page of a live sheet may reach (testing.sheet.live): the named ones and this machine. Any other request is
+// aborted and its host noted in `blocked`; data:, blob:, file: and extension pages are not network.
+const LOOPBACK = ['localhost', '127.0.0.1', '[::1]', '::1'];
+async function limitHosts(page, hosts, blocked) {
+  const allowed = new Set([...LOOPBACK, ...hosts.map((h) => String(h).toLowerCase())]);
+  const judge = (url) => {
+    let u;
+    try {
+      u = new URL(url);
+    } catch {
+      return true;
+    }
+    if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return true;
+    if (allowed.has(u.hostname.toLowerCase())) return true;
+    blocked.push(u.hostname);
+    return false;
+  };
+  // the whole context: a page the page opens (window.open, target=_blank) is held to the same hosts
+  await page.context().route('**/*', (route) =>
+    judge(route.request().url()) ? route.continue() : route.abort('blockedbyclient'),
+  );
+  if (typeof page.context().routeWebSocket === 'function') {
+    await page.context().routeWebSocket(/.*/, (ws) => {
+      if (judge(ws.url())) ws.connectToServer();
+      else ws.close({ code: 1008, reason: 'not a host of the live sheet' });
+    });
+  }
+}
+
 function driver() {
   let browser;
+  // the hosts a live page reached that the sheet does not name, and how many of them a step has reported
+  let blocked = [];
+  let reported = 0;
   let page;
   let where;
   let dropPick = () => {};
@@ -538,6 +570,11 @@ function driver() {
       const { cols, rows } = cmd.size;
       page = await browser.newPage({ viewport: { width: cols, height: rows } });
       if (cmd.options.pick_dir) dropPick = await installPickDir(page, cmd.options.pick_dir);
+      if (Array.isArray(cmd.options.live_hosts)) {
+        blocked = [];
+        reported = 0;
+        await limitHosts(page, cmd.options.live_hosts, blocked);
+      }
       where = { root: cmd.sheet.root, out_dir: cmd.sheet.out_dir, id: cmd.sheet.id, tag: `${cols}x${rows}` };
       answer({ ok: true });
     } else if (cmd.cmd === 'step') {
@@ -548,6 +585,12 @@ function driver() {
       try {
         // a broken bound is judged by testing.sheet.measure_of on the other side, from `values`
         const { broke, ...out } = await timedStep(page, cmd.step, where, cmd.n);
+        if (blocked.length > reported) {
+          const hosts = [...new Set(blocked.slice(reported))];
+          reported = blocked.length;
+          answer({ ok: false, reason: `the page reached ${hosts.join(', ')}, which the live sheet does not name (blocked)` });
+          return;
+        }
         answer({ ok: true, ...out });
       } catch (e) {
         answer({ ok: false, reason: String(e.message).split('\n')[0] });

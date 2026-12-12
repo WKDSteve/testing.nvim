@@ -448,6 +448,12 @@ function M.new(s, opts, ctx)
     return text
   end
   local blocked_seen = 0
+  ---What a failure line of a live sheet shows: the values of its variables masked (a sheet that is not live: as is).
+  ---@param text any
+  ---@return any
+  function D.mask(text)
+    return mask(text)
+  end
   -- the app of `sheets.apps` the sheet names: one for all sizes, started before the first child, stopped by `close`
   ---@type Testing.Sheet.App|nil
   local app
