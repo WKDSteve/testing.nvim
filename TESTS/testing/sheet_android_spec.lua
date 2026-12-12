@@ -171,10 +171,17 @@ if (a[0] === 'devices') {
 }
 ]])
   f:close()
-  local saved =
-    { ADB = vim.env.ADB, FAKE_ADB = vim.env.FAKE_ADB, ANDROID_SERIAL = vim.env.ANDROID_SERIAL }
+  local saved = {
+    ADB = vim.env.ADB,
+    FAKE_ADB = vim.env.FAKE_ADB,
+    ANDROID_SERIAL = vim.env.ANDROID_SERIAL,
+    CI = vim.env.CI,
+    GITHUB_ACTIONS = vim.env.GITHUB_ACTIONS,
+  }
   vim.env.ADB = vim.json.encode({ node, fake })
   vim.env.ANDROID_SERIAL = nil
+  -- the runs without a phone are the ones of a machine; a workflow sets CI (the case under CI comes below)
+  vim.env.CI, vim.env.GITHUB_ACTIONS = nil, nil
   local function run(mode)
     vim.env.FAKE_ADB = mode
     return sheet.run(
@@ -197,13 +204,12 @@ if (a[0] === 'devices') {
       "two phones: a skip that says why"
     )
     -- under CI no phone is there by design: a skip of the machine, never the failure of a feature sheet
-    local saved_ci = vim.env.CI
     vim.env.CI = "true"
     local ci = sheet.run(
       assert(sheet.validate(base({ id = "a.ci", feature = "testing.sheets" }))),
       { root = root, playwright_dir = pw_dir }
     )
-    vim.env.CI = saved_ci
+    vim.env.CI = nil
     eq(ci.status, "skip", "under CI: a skip, not a failure")
     eq(
       ci.skipped,

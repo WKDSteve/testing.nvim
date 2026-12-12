@@ -11,6 +11,11 @@
 --- variable it names; its hosts go to the driver (`options.live_hosts`), every failure and reason is masked, and no
 --- picture of a step is kept.
 
+---What opening a size gives when it did not open: a failure, or a skip that says why.
+---@class Testing.Sheet.OpenResult
+---@field failure? string
+---@field skip? string
+
 local M = {}
 
 ---@class Testing.Sheet.DriverHow
@@ -168,7 +173,7 @@ function M.new(s, opts, ctx, how)
   end
 
   ---@param size { rows: integer, cols: integer }
-  ---@return { failure?: string, skip?: string }|nil
+  ---@return Testing.Sheet.OpenResult|nil
   function D.open_size(size)
     local tag = ("%dx%d"):format(size.cols, size.rows)
     if live then
@@ -188,7 +193,7 @@ function M.new(s, opts, ctx, how)
 
   ---@param size { rows: integer, cols: integer }
   ---@param tag string
-  ---@return { failure?: string, skip?: string }|nil
+  ---@return Testing.Sheet.OpenResult|nil
   function D.open_target(size, tag)
     if not proc then
       local skip_why, fail_why = start()
