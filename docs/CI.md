@@ -984,12 +984,14 @@ deletes it. The hook computes no verdict of its own:
    workflow at the pushed commit runs on `ci/**`, `ci.workflow.land = true`), a direct push of `main` is refused (exit
    `1`) with the `testing ci land` line to run instead: such a push would put unchecked commits on `main`, and every
    later `land` of the repository stays red until they are fixed. `testing ci land` says that its own pushes are
-   one, with a proof: before each push it writes a mark into the git directory of the checkout
+   one, with a proof: before each push it writes a mark into the git directory of the checkout (of a linked
+   worktree its own, `<common>/worktrees/<name>`; land and the hook read it from `<root>/.git`, the folder or the
+   `gitdir:` line of the file, without a `git rev-parse` a busy machine may not answer in time)
    (`testing-land-push-<nonce>.json`, one per push: a random nonce, the ref, the commit, whether it is `main` after green, valid for 10
    minutes) and pushes with `TESTING_LAND_PUSH=<nonce>`; after the push the mark goes. The guard lets a push with the
    variable through only when the push is exactly the one the mark names, and a push of `main` only with the mark
    after green. Any other push with the variable is refused: `TESTING_LAND_PUSH=1 git push` is no way around the hook.
-   The refusal says which check failed (`why: no mark <file>`, `the mark ... expired <n> s ago`, `git handed the hook
+   The refusal says which check failed (`why: no mark <file>`, `<root> has no git directory to look for the mark in (<git's reason>)`, `the mark ... expired <n> s ago`, `git handed the hook
    no refs on stdin`, `the push names <refs>, the mark <ref> <commit>`). `land` tries a push the hook refused this way
    once more with a new mark and says so (`land: the pre-push hook refused the mark of this push (<why>); once more
    with a new mark`); refused twice, it ends as a failed push. `TESTING_DIRECT_PUSH=1 git push ...` lets a direct push through on purpose. Other branches, the check branches of

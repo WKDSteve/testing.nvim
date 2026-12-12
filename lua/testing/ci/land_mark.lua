@@ -23,32 +23,96 @@ M.TTL_S = 600
 ---two lands in one checkout never clear each other's mark.
 M.PREFIX = "testing-land-push-"
 
----The git directory of a checkout (absolute), nil when there is none.
+---An absolute, normalized path without a trailing slash.
+---@param p string
+---@return string
+local function absolute(p)
+  return (vim.fs.normalize(vim.fn.fnamemodify(p, ":p")):gsub("(.)/$", "%1"))
+end
+
+---The git directory `<root>/.git` names, read as git reads it: the folder itself, or the `gitdir: <path>` line of the
+---file a linked worktree (or a submodule) has there. No process: land and the hook resolve the same folder without a
+---`git rev-parse` that a busy machine may not answer within its limit.
 ---@param root string
 ---@return string|nil
+local function dot_git(root)
+  local dot = root .. "/.git"
+  local st = vim.uv.fs_stat(dot)
+  if not st then
+    return nil
+  end
+  if st.type == "directory" then
+    return absolute(dot)
+  end
+  if st.type ~= "file" then
+    return nil
+  end
+  local f = io.open(dot, "rb")
+  if not f then
+    return nil
+  end
+  local text = f:read("*a") or ""
+  f:close()
+  local target = vim.trim(text:match("^gitdir:%s*([^\r\n]+)") or "")
+  if target == "" then
+    return nil
+  end
+  if not (target:match("^%a:[/\\]") or target:match("^[/\\]")) then
+    target = root .. "/" .. target
+  end
+  local dir = absolute(target)
+  return vim.fn.isdirectory(dir) == 1 and dir or nil
+end
+
+---The git directory of a checkout (absolute; of the worktree in a linked worktree: each has its own), nil when there
+---is none, with the reason. From `<root>/.git` first; `git rev-parse --absolute-git-dir` only for a checkout whose
+---`.git` names nothing readable (the hook refused land's mark with "has no git directory" when that call failed under
+---load, 2026-12-07/08, and said no more).
+---@param root string
+---@return string|nil dir
+---@return string|nil err
 function M.git_dir(root)
+  local dir = dot_git(root)
+  if dir then
+    return dir
+  end
   local ok, res = pcall(function()
     return vim
       .system({ "git", "-C", root, "rev-parse", "--absolute-git-dir" }, { text = true })
       :wait(15000)
   end)
-  if not ok or not res or res.code ~= 0 then
-    return nil
+  if not ok or not res then
+    return nil, "git rev-parse --absolute-git-dir did not start: " .. tostring(res)
   end
-  local dir = vim.trim(res.stdout or "")
-  return dir ~= "" and dir or nil
+  if res.code ~= 0 then
+    local said = vim.trim((res.stderr or ""):gsub("%s+", " "))
+    return nil,
+      ("git rev-parse --absolute-git-dir: exit %s%s"):format(
+        tostring(res.code),
+        res.code == 124 and " (no answer within 15 s)" or (said ~= "" and (": " .. said) or "")
+      )
+  end
+  dir = vim.trim(res.stdout or "")
+  if dir == "" then
+    return nil, "git rev-parse --absolute-git-dir answered nothing"
+  end
+  return dir
 end
 
 ---The file of the mark a nonce names; nil for anything but 32 hex digits (no path comes in from the variable).
 ---@param root string
 ---@param nonce string
----@return string|nil
+---@return string|nil path
+---@return string|nil err Why there is no git directory (a nonce that is none has no reason).
 function M.path(root, nonce)
   if type(nonce) ~= "string" or not nonce:match("^%x+$") or #nonce ~= 32 then
     return nil
   end
-  local dir = M.git_dir(root)
-  return dir and (dir .. "/" .. M.PREFIX .. nonce .. ".json") or nil
+  local dir, err = M.git_dir(root)
+  if not dir then
+    return nil, err
+  end
+  return dir .. "/" .. M.PREFIX .. nonce .. ".json"
 end
 
 ---Write the mark of one push of land; the nonce its push carries in `TESTING_LAND_PUSH`.
@@ -65,9 +129,9 @@ function M.write(root, mark, now)
   local nonce = bytes:gsub(".", function(c)
     return ("%02x"):format(c:byte())
   end)
-  local path = M.path(root, nonce)
+  local path, gerr = M.path(root, nonce)
   if not path then
-    return nil, "no git directory in " .. root
+    return nil, ("no git directory in %s (%s)"):format(root, tostring(gerr))
   end
   local doc = {
     nonce = nonce,
@@ -159,12 +223,12 @@ end
 ---@return string
 function M.why_not(root, value, refs, now)
   now = now or os.time()
-  local path = M.path(root, value --[[@as string]])
+  local path, gerr = M.path(root, value --[[@as string]])
   if not path then
     if type(value) ~= "string" or not value:match("^%x+$") or #value ~= 32 then
       return ("the value %q is no nonce of land (32 hex digits)"):format(tostring(value))
     end
-    return ("%s has no git directory to look for the mark in"):format(root)
+    return ("%s has no git directory to look for the mark in (%s)"):format(root, tostring(gerr))
   end
   local f = io.open(path, "rb")
   if not f then

@@ -767,6 +767,75 @@ return function(H)
       lm.clear(repo, other)
       vim.fn.delete(repo, "rf")
     end
+    -- the mark in a linked worktree (`.git` is a file) and in the main checkout, found without `git rev-parse`: the
+    -- hook refused land's mark with "has no git directory to look for the mark in" when that call failed under load
+    -- (lsp.nvim, 2026-12-07/08), in a worktree on every try
+    do
+      local lm = require("testing.ci.land_mark")
+      local base = vim.fs.normalize(vim.fn.tempname()) .. "-land-wt"
+      local main_dir, wt_dir = base .. "/main", base .. "/wt"
+      vim.fn.mkdir(main_dir, "p")
+      local function g(dir, ...)
+        return vim.trim(vim.fn.system(vim.list_extend({ "git", "-C", dir }, { ... })))
+      end
+      g(main_dir, "init", "-q")
+      g(
+        main_dir,
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@t",
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "a"
+      )
+      g(main_dir, "worktree", "add", "-q", wt_dir, "-b", "feat")
+      local want_main = g(main_dir, "rev-parse", "--absolute-git-dir")
+      local want_wt = g(wt_dir, "rev-parse", "--absolute-git-dir")
+      ok(
+        want_wt:find("/worktrees/", 1, true) ~= nil,
+        "worktree: git names its own git directory: " .. want_wt
+      )
+      -- a machine on which `git rev-parse` does not answer (the 15 s limit, a spawn that fails)
+      local real_system = vim.system
+      vim.system = function()
+        error("no process in this spec")
+      end
+      local fine, err = pcall(function()
+        eq(lm.git_dir(main_dir), want_main, "git dir: the main checkout's .git folder, without git")
+        eq(
+          lm.git_dir(wt_dir),
+          want_wt,
+          "git dir: the worktree's from the gitdir line of .git, without git"
+        )
+        local nonce = lm.write(wt_dir, { ref = "refs/heads/ci/x", sha = sha })
+        ok(nonce ~= nil, "worktree: land writes its mark")
+        eq(
+          lm.read(wt_dir, nonce) and lm.read(wt_dir, nonce).ref,
+          "refs/heads/ci/x",
+          "worktree: the hook reads it"
+        )
+        ok(
+          vim.uv.fs_stat(want_wt .. "/" .. lm.PREFIX .. nonce .. ".json") ~= nil,
+          "worktree: the mark is in the worktree's git directory"
+        )
+        lm.clear(wt_dir, nonce)
+        -- no .git at all: the reason of git is in the refusal, not only "has no git directory"
+        local lone = base .. "/lone"
+        vim.fn.mkdir(lone, "p")
+        has(
+          lm.why_not(lone, ("a"):rep(32), refs("refs/heads/ci/x")),
+          "has no git directory to look for the mark in (git rev-parse --absolute-git-dir did not start: ",
+          "why: names why git found no git directory"
+        )
+      end)
+      vim.system = real_system
+      ok(fine, "worktree: " .. tostring(err))
+      vim.fn.system({ "git", "-C", main_dir, "worktree", "remove", "--force", wt_dir })
+      vim.fn.delete(base, "rf")
+    end
 
     -- a push of land: only with its mark, only the push the mark names, main only after green
     local marks = {
