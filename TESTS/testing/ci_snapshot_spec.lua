@@ -44,6 +44,12 @@ return function(H)
       }
     end
     snapshot.system = fake_system
+    -- decided 2026-12-12: 300 s for worktree add (a large checkout under load took longer than 120 s), 120 s for the rest
+    eq(
+      { snapshot.WORKTREE_ADD_LIMIT_MS, snapshot.GIT_LIMIT_MS },
+      { 300000, 120000 },
+      "limits: worktree add gets more time than the other git calls"
+    )
     answer = { code = 124, stdout = "", stderr = "" }
     local snap, why = snapshot.create(tmp .. "/repo", sha, opts)
     eq(snap, nil, "create: a timed-out worktree add gives no snapshot")

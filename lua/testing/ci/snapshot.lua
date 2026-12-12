@@ -36,7 +36,7 @@ M.GIT_LIMIT_MS = 120000
 
 ---How long `git worktree add` may take: it writes every file of the commit, and a large checkout (tasks-vault, over
 ---5000 files) on a loaded machine took longer than the limit of the other calls, which ended it with an empty message.
-M.WORKTREE_ADD_LIMIT_MS = 120000
+M.WORKTREE_ADD_LIMIT_MS = 300000
 
 ---@param argv string[]
 ---@param cwd string
