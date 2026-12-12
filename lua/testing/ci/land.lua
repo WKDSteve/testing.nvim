@@ -11,8 +11,11 @@
 --- fast-forward push. `<branch>` is therefore never red. On main the workflow's `already-verified` job sees the green run
 --- and skips the legs: `publish-ci-verified` runs alone.
 ---
---- 1. `<remote>/<branch>` (fetched) must be an ancestor of the commit: one that moved meanwhile (another session landed)
----    is not merged here, the commit is rebased and landed again (a new run: the rebased state is unchecked).
+--- 1. `<remote>/<branch>` (fetched) must be an ancestor of the commit. One that moved meanwhile (another session landed)
+---    is not merged: the commits of `<merge-base>..<sha>` are rebased onto it in a detached worktree of their own (the
+---    checkout and its branch stay as they are), signed as git signs any commit here, and the new tip lands (a new
+---    run: the rebased state is unchecked). A conflict, a merge in the range or a signed commit whose rebased one is
+---    not `G` stops it (exit 1) and changes nothing; `--no-rebase` stops at a moved `<branch>` as before.
 --- 1a. The local `ci commit` verdicts of `<remote>/<branch>..<sha>` (the newest of each commit, kept below every project
 ---    of the state directory, WSL2 checks included) must not leave the tip red (`M.still_red`: oldest first, a
 ---    `regression` or `unclassified` commit makes it red, a later `clean` one green again): the quick run of each commit
@@ -44,8 +47,9 @@ M.TIMEOUT_MIN = 90
 M.NO_RUN_S = 300
 
 M.USAGE = table.concat({
-  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local]",
-  "  <rev>             the commit to land (default HEAD); <remote>/<branch> must be its ancestor",
+  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase]",
+  "  <rev>             the commit to land (default HEAD); a <remote>/<branch> that moved meanwhile is",
+  "                    rebased onto (in a worktree of its own; a conflict stops it, nothing changes)",
   "  --branch=<name>   the branch that moves to it when the hosted CI is green (default main)",
   "  --remote=<name>   default origin",
   "  --timeout=<min>   how long to wait for the run (default 90)",
@@ -54,6 +58,7 @@ M.USAGE = table.concat({
   "                    ci.workflow.land = { also = { ... } } of .testing.lua",
   "  --ignore-local    land although the newest local `ci commit` verdict of a commit is regression",
   "                    or unclassified (by default that holds the land before anything is pushed)",
+  "  --no-rebase       stop when <remote>/<branch> moved meanwhile instead of rebasing (the SHA stays)",
   "needs ci.workflow.land = true in .testing.lua and the regenerated workflow (docs/WORKFLOW-CI.md)",
   "exit: 0 landed, 1 red or the branch moved, 2 usage, 3 no verdict (git/GitHub/timeout, a job without a runner)",
 }, "\n")
@@ -157,6 +162,13 @@ M.deps = {
     end
     return cfg.land_also
   end,
+  ---Rebase the commits of a land onto a `<remote>/<branch>` that moved (`M.rebase`, with the git of these deps).
+  ---@param root string
+  ---@param onto string
+  ---@param sha string
+  rebase = function(root, onto, sha)
+    return M.rebase(root, onto, sha, M.deps.git)
+  end,
   ---@param s integer
   sleep = function(s)
     vim.wait(s * 1000)
@@ -205,6 +217,83 @@ M.deps = {
   end,
 }
 
+---Rebase the commits of `<merge-base>..<sha>` onto `onto`, in a detached worktree of their own: the checkout land
+---runs in (its working tree, its branch, another session's edits) is never touched, and a conflict leaves nothing
+---behind. git signs the new commits as it signs any commit here (`commit.gpgsign`, the device key); when one of the
+---old commits carries a signature, every new one must be `G` (`%G?`), else the rebase counts as failed.
+---@param root string
+---@param onto string The fetched `<remote>/<branch>`.
+---@param sha string
+---@param git fun(dir: string, args: string[]): integer, string, string
+---@return { sha: string, fork: string, count: integer }|nil done The new tip, the old merge-base, how many commits.
+---@return { conflict?: string[], problem?: string }|nil failed The files of a conflict, or what else stopped it.
+function M.rebase(root, onto, sha, git)
+  local function trim(x)
+    return vim.trim(x or "")
+  end
+  local oc, onto_sha = git(root, { "rev-parse", "--verify", "--quiet", onto .. "^{commit}" })
+  onto_sha = trim(onto_sha)
+  local fc, fork = git(root, { "merge-base", onto_sha, sha })
+  fork = trim(fork)
+  if oc ~= 0 or onto_sha == "" or fc ~= 0 or fork == "" then
+    return nil, { problem = ("no common ancestor of %s and %s"):format(onto, sha:sub(1, 7)) }
+  end
+  -- one format, not `fork .. ".." .. sha`: the cache scanner reads a bare ".." as a path out of the project
+  local range = ("%s..%s"):format(fork, sha)
+  local mc, merges = git(root, { "rev-list", "--merges", range })
+  if mc ~= 0 or trim(merges) ~= "" then
+    return nil, { problem = "the commits to land contain a merge; rebase them by hand" }
+  end
+  local sc, signs = git(root, { "log", "--format=%G?", range })
+  local signed = sc == 0 and trim(signs):find("[^N%s]") ~= nil
+  local lc, list = git(root, { "rev-list", range })
+  local count = lc == 0 and #vim.split(trim(list), "%s+", { trimempty = true }) or 0
+  local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-land-rebase"
+  local ac, _, ae = git(root, { "worktree", "add", "--detach", "--quiet", tmp, sha })
+  if ac ~= 0 then
+    return nil, { problem = "git worktree add: " .. trim(ae) }
+  end
+  local function drop()
+    git(root, { "worktree", "remove", "--force", tmp })
+    if vim.fn.isdirectory(tmp) == 1 then
+      vim.fn.delete(tmp, "rf")
+    end
+    git(root, { "worktree", "prune" })
+  end
+  local rc, ro, re = git(tmp, { "rebase", "--no-autostash", onto_sha })
+  if rc ~= 0 then
+    local _, unmerged = git(tmp, { "diff", "--name-only", "--diff-filter=U" })
+    local files = vim.split(trim(unmerged), "%s*\n%s*", { trimempty = true })
+    git(tmp, { "rebase", "--abort" })
+    drop()
+    if #files > 0 then
+      return nil, { conflict = files }
+    end
+    local said = trim(re) ~= "" and trim(re) or trim(ro)
+    return nil, { problem = ("git rebase: %s"):format(said ~= "" and said or ("exit " .. rc)) }
+  end
+  local hc, new = git(tmp, { "rev-parse", "HEAD" })
+  new = trim(new)
+  if hc ~= 0 or not new:match("^%x+$") then
+    drop()
+    return nil, { problem = "no HEAD after the rebase" }
+  end
+  if signed then
+    local nc, now = git(tmp, { "log", "--format=%G?", ("%s..%s"):format(onto_sha, new) })
+    if nc ~= 0 or trim(now):find("[^G%s]") then
+      drop()
+      return nil,
+        {
+          problem = ("the rebased commits are not all signed with a good signature (%%G?: %s)"):format(
+            (trim(now):gsub("%s+", " "))
+          ),
+        }
+    end
+  end
+  drop()
+  return { sha = new, fork = fork, count = count }
+end
+
 ---Local verdicts that make the state red: what `ci commit` found new or could not compare (exit 1 there).
 M.HOLDING = { regression = true, unclassified = true }
 
@@ -235,6 +324,7 @@ end
 ---@field keep boolean
 ---@field also string[] More workflows (`--also=<name>`) besides `ci.workflow.land.also`.
 ---@field ignore_local boolean Land although a local `ci commit` verdict of a commit is red (`--ignore-local`).
+---@field no_rebase boolean Stop at a `<remote>/<branch>` that moved instead of rebasing onto it (`--no-rebase`).
 ---@field state_dir? string
 ---@field help boolean
 
@@ -255,6 +345,7 @@ function M.parse(argv)
     keep = false,
     also = {},
     ignore_local = false,
+    no_rebase = false,
     help = false,
   }
   local revs = {}
@@ -269,6 +360,8 @@ function M.parse(argv)
       args.keep = true
     elseif key == "ignore-local" and value == nil then
       args.ignore_local = true
+    elseif key == "no-rebase" and value == nil then
+      args.no_rebase = true
     elseif key and VALUED[key] then
       if value == nil then
         i = i + 1
@@ -437,6 +530,55 @@ function M.run(args, say, state_dir)
     say("land: " .. tostring(base))
     return M.EXIT_INFRA
   end
+  -- the commits whose local verdicts hold the land (1a): of the commit as given, also after a rebase (the rebased
+  -- ones were never checked here; a commit rewritten with the same tree keeps its verdict, `CI-11`)
+  local verdict_range, verdict_sha = ("%s..%s"):format(tostring(base), sha), sha
+
+  -- another session landed meanwhile: rebase onto it (in a worktree of its own) and land the new tip
+  if pos == "moved" and not args.no_rebase then
+    local done, failed = d.rebase(root, upstream, sha)
+    if not done then
+      failed = failed or {}
+      if failed.conflict then
+        say(
+          ("land: %s moved meanwhile (%s), and rebasing %s onto it conflicts in %s; nothing changed here. Rebase onto %s by hand and land again"):format(
+            upstream,
+            tostring(base):sub(1, 7),
+            short,
+            table.concat(failed.conflict, ", "),
+            upstream
+          )
+        )
+      else
+        say(
+          ("land: %s moved meanwhile (%s), and %s could not be rebased onto it: %s. Rebase onto %s and land again"):format(
+            upstream,
+            tostring(base):sub(1, 7),
+            short,
+            tostring(failed.problem),
+            upstream
+          )
+        )
+      end
+      return M.EXIT_RED
+    end
+    say(
+      ("land: %s moved meanwhile (%s): rebased %d commit(s) onto it, %s -> %s; landing %s (the branch here still points at %s: git rebase %s)"):format(
+        upstream,
+        tostring(base):sub(1, 7),
+        done.count,
+        short,
+        done.sha:sub(1, 7),
+        done.sha:sub(1, 7),
+        short,
+        upstream
+      )
+    )
+    verdict_range = ("%s..%s"):format(done.fork, sha)
+    sha = done.sha
+    short = sha:sub(1, 7)
+    pos = "ancestor"
+  end
 
   -- the repository's name, also from a linked worktree of it (`testing.metrics.repo_name`), not the folder's
   local repo = require("testing.metrics").repo_name(root):gsub("[^%w._-]", "-")
@@ -478,7 +620,7 @@ function M.run(args, say, state_dir)
     return M.EXIT_OK
   elseif pos == "moved" then
     say(
-      ("land: %s (%s) is not an ancestor of %s: it moved meanwhile. Rebase onto %s and land again"):format(
+      ("land: %s (%s) is not an ancestor of %s: it moved meanwhile (--no-rebase). Rebase onto %s and land again"):format(
         upstream,
         tostring(base):sub(1, 7),
         short,
@@ -494,8 +636,9 @@ function M.run(args, say, state_dir)
   -- red one, a later known-red one is not. Only the newest verdict of each commit counts.
   if not args.ignore_local then
     -- one format, not `base .. ".." .. sha`: the cache scanner reads a bare ".." as a path out of the project
-    local rc, list = git("rev-list", "--reverse", ("%s..%s"):format(tostring(base), sha))
-    local shas = rc == 0 and vim.split(vim.trim(list), "%s+", { trimempty = true }) or { sha }
+    local rc, list = git("rev-list", "--reverse", verdict_range)
+    local shas = rc == 0 and vim.split(vim.trim(list), "%s+", { trimempty = true })
+      or { verdict_sha }
     local verdicts = {}
     for i, c in ipairs(shas) do
       verdicts[i] = { sha = c, kept = d.local_verdict(state_dir, c) }

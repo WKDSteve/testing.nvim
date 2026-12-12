@@ -360,6 +360,8 @@ A profile without a suite step (process steps only) has nothing to select:
 `ci land [{rev}]` pushes a commit to a check branch `ci/<repo>-<sha>`, waits
 for the hosted CI and moves main to it only when that is green (needs
 `ci.workflow.land = true`; docs/CI.md, "Land through the hosted CI").
+A main that moved meanwhile is rebased onto in a worktree of its own (the
+checkout stays as it is; a conflict stops it), `--no-rebase` stops instead.
 `ci reuse --job={key}={pathspecs}...` (in a GitHub workflow) says which jobs a
 push run of an ancestor already had green with those paths unchanged
 (`{key}=reuse|run`, in doubt `run`); `ci superseded` whether a newer commit on

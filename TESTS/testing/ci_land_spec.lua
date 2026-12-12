@@ -1,6 +1,6 @@
 -- TESTS/testing/ci_land_spec.lua -- `testing ci land`: the commit goes to a check branch ci/<repo>-<sha>, the hosted CI
 -- checks it, and main moves to it (a plain fast-forward push) only when the run is green; red leaves main alone, a
--- main that moved is never merged, a workflow without land is refused, a run that never appears or never ends gives up.
+-- main that moved is rebased onto (never merged), a workflow without land is refused, a run that never appears or never ends gives up.
 -- git, GitHub and the clock are fakes.
 
 ---@diagnostic disable: need-check-nil, missing-fields
@@ -65,6 +65,10 @@ return function(H)
         end
         return 0, "", ""
       elseif cmd == "merge-base" then
+        -- the rebased tip has the main it was rebased onto in its history
+        if o.rebase and o.rebase[1] and args[3] == w.base and args[4] == o.rebase[1].sha then
+          return 0, "", ""
+        end
         -- `o.contains`: a tip on the remote that has the commit in its history (a branch moved on after our push)
         if o.contains and args[3] == SHA and args[4] == o.contains then
           return 0, "", ""
@@ -147,6 +151,15 @@ return function(H)
     land.deps.now = function()
       clock = clock + 31
       return clock
+    end
+    -- `o.rebase`: what the rebase onto a main that moved gives ({ done } or { nil, failed }); default it fails
+    w.rebased = {}
+    land.deps.rebase = function(_, onto, sha)
+      w.rebased[#w.rebased + 1] = onto .. " " .. sha
+      if o.rebase then
+        return o.rebase[1], o.rebase[2]
+      end
+      return nil, { problem = "no rebase in this scenario" }
     end
     -- `o.verdicts[sha]`: the newest local `ci commit` verdict of a commit (default none)
     w.verdicts_asked = {}
@@ -641,7 +654,66 @@ return function(H)
   w = scenario({ base = OTHER, states = { { overall = "success" } } })
   eq(w.code, 1, "moved before: exit 1")
   eq(w.pushes, {}, "moved before: nothing pushed")
+  has(
+    w.text,
+    "could not be rebased onto it: no rebase in this scenario",
+    "moved before: the rebase failed"
+  )
   has(w.text, "Rebase onto origin/main", "moved before: says what to do")
+
+  -- main moved before, the rebase onto it is clean: the rebased tip lands, old and new SHA named; the local verdicts
+  -- that hold a land are those of the commits as given (the rebased ones were never checked here)
+  local NEW = ("d"):rep(40)
+  local NEW_CHECK = CHECK:sub(1, -13) .. NEW:sub(1, 12)
+  w = scenario({
+    base = OTHER,
+    rebase = { { sha = NEW, fork = BASE, count = 2 } },
+    states = { { overall = "success" } },
+  })
+  eq(w.code, 0, "rebased: landed")
+  eq(w.rebased, { "origin/main " .. SHA }, "rebased: the commit onto the fetched main")
+  eq(w.asked, NEW, "rebased: the hosted CI is asked about the new tip")
+  eq(w.pushes, {
+    "push --quiet origin " .. NEW .. ":refs/heads/" .. NEW_CHECK,
+    "push --quiet origin " .. NEW .. ":refs/heads/main",
+    "push --quiet origin --delete refs/heads/" .. NEW_CHECK,
+  }, "rebased: the new tip goes to its check branch, then to main")
+  has(w.text, "rebased 2 commit(s) onto it, aaaaaaa -> ddddddd", "rebased: names old and new SHA")
+  has(
+    w.text,
+    "git rebase origin/main",
+    "rebased: ... and that the branch here is still the old one"
+  )
+  w = scenario({
+    base = OTHER,
+    rebase = { { sha = NEW, fork = BASE, count = 1 } },
+    verdicts = { [SHA] = { verdict = "regression" } },
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, w.pushes }, { 1, {} }, "rebased: a red local verdict of the old commit holds it")
+  eq(w.verdicts_asked, { SHA }, "rebased: ... the verdict of the commit as given")
+
+  -- the rebase conflicts: nothing is pushed, the files are named
+  w = scenario({
+    base = OTHER,
+    rebase = { nil, { conflict = { "lua/a.lua", "README.md" } } },
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, w.pushes }, { 1, {} }, "conflict: exit 1, nothing pushed")
+  has(
+    w.text,
+    "conflicts in lua/a.lua, README.md; nothing changed here",
+    "conflict: names the files"
+  )
+
+  -- --no-rebase: stops at a main that moved, as before
+  w = scenario({ base = OTHER, states = { { overall = "success" } } }, { "--no-rebase" })
+  eq(
+    { w.code, w.pushes, w.rebased },
+    { 1, {}, {} },
+    "--no-rebase: exit 1, no rebase, nothing pushed"
+  )
+  has(w.text, "it moved meanwhile (--no-rebase)", "--no-rebase: says so")
 
   -- main moved while the run went: green, but no push to main
   w = scenario({ moved_after = OTHER, states = { { overall = "success" } } })

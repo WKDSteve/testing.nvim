@@ -630,7 +630,7 @@ stylua, luacheck or node): `testing ci --on=darwin-like --step=suite,conformance
 ## Land through the hosted CI: `testing ci land`
 
 ```
-testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local]
+testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase]
 ```
 
 For a public repository the hosted runners are free and check all three systems; the machine then need not run the
@@ -675,8 +675,18 @@ the wait (exit 3) only when after 300 s there is no run of the commit at all (`d
 ci/**?`) or only the older red one (`GitHub started no run ... the only run of the commit is an older one ...: rerun it
 (gh run rerun <id>) or land again`); a queued or running run is waited for until `--timeout`.
 
-- `<remote>/<branch>` (fetched) must be an ancestor of the commit. When another session landed meanwhile, the commit is
-  rebased and landed again (a new run: the rebased state was not checked); `land` never merges.
+- `<remote>/<branch>` (fetched) must be an ancestor of the commit. When another session landed meanwhile, `land`
+  rebases the commits of `<merge-base>..<sha>` onto it itself, in a detached worktree of their own (the checkout, its
+  branch and its working tree stay as they are; another session's edits never come into it), and lands the new tip (a
+  new run: the rebased state was not checked): `land: origin/main moved meanwhile (<new main>): rebased <n> commit(s)
+  onto it, <old> -> <new>; landing <new> (the branch here still points at <old>: git rebase origin/main)`. git signs the
+  new commits as it signs any commit here (`commit.gpgsign`, the device key); when the commits as given are signed,
+  every rebased one must be `G` (`%G?`). The local verdicts (below) are those of the commits as given. A conflict stops
+  it with the files (`... conflicts in <files>; nothing changed here. Rebase onto origin/main by hand and land
+  again`, exit 1), and so does a merge in the range or a rebased commit without a good signature; the worktree of the
+  rebase is gone either way. `--no-rebase` stops at a moved `<branch>` as before (`it moved meanwhile (--no-rebase)`),
+  for a caller that must keep the SHA. `land` never merges. A `<branch>` that moves while the hosted CI runs still
+  stops the land after green (`rebase and land again`).
 - The local verdicts come first. The commits of `<remote>/<branch>..<sha>` are read oldest first, each with the newest
   kept `ci commit` result it has (the quick run after each commit, a full run; below every project of the state
   directory, so a check from a worktree or in WSL2 counts too): `regression` or `unclassified` makes the state red,
