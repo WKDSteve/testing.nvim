@@ -512,6 +512,13 @@ function driver() {
   // the hosts a live page reached that the sheet does not name, and how many of them a step has reported
   let blocked = [];
   let reported = 0;
+  // the hosts the last step reached that the sheet does not name, as the reason of its failure; undefined when none
+  const blockedReason = () => {
+    if (blocked.length <= reported) return undefined;
+    const hosts = [...new Set(blocked.slice(reported))];
+    reported = blocked.length;
+    return `the page reached ${hosts.join(', ')}, which the live sheet does not name (blocked)`;
+  };
   let page;
   let where;
   let dropPick = () => {};
@@ -585,15 +592,11 @@ function driver() {
       try {
         // a broken bound is judged by testing.sheet.measure_of on the other side, from `values`
         const { broke, ...out } = await timedStep(page, cmd.step, where, cmd.n);
-        if (blocked.length > reported) {
-          const hosts = [...new Set(blocked.slice(reported))];
-          reported = blocked.length;
-          answer({ ok: false, reason: `the page reached ${hosts.join(', ')}, which the live sheet does not name (blocked)` });
-          return;
-        }
-        answer({ ok: true, ...out });
+        const why = blockedReason();
+        answer(why ? { ok: false, reason: why } : { ok: true, ...out });
       } catch (e) {
-        answer({ ok: false, reason: String(e.message).split('\n')[0] });
+        // a step that failed on a blocked request (an `open` of such a host) says why
+        answer({ ok: false, reason: blockedReason() ?? String(e.message).split('\n')[0] });
       }
     } else if (cmd.cmd === 'close') {
       await shutdown();
