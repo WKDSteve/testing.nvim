@@ -1962,14 +1962,13 @@ end
 ---@return string[]
 function M.wsl_tools(root, profile)
   local set = { nvim = true, git = true }
-  local ok, pipeline = pcall(require("testing.ci.schema").load, root)
-  pipeline = ok and pipeline or nil
-  local names = pipeline
-      and pipeline.profiles
-      and pipeline.profiles[profile or pipeline.default or ""]
-    or {}
+  local ok, loaded = pcall(require("testing.ci.schema").load, root)
+  local pipeline = ok and type(loaded) == "table" and loaded or {}
+  local profiles = type(pipeline.profiles) == "table" and pipeline.profiles or {}
+  local steps = type(pipeline.steps) == "table" and pipeline.steps or {}
+  local names = profiles[profile or pipeline.default or ""]
   for _, name in ipairs(type(names) == "table" and names or {}) do
-    local step = pipeline.steps and pipeline.steps[name]
+    local step = steps[name]
     if type(step) == "table" and not (step.os and not step.os.linux) and not step.inprocess then
       for _, t in ipairs(type(step.needs) == "table" and step.needs or {}) do
         set[t] = true
