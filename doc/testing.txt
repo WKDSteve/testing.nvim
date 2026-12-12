@@ -362,6 +362,8 @@ for the hosted CI and moves main to it only when that is green (needs
 `ci.workflow.land = true`; docs/CI.md, "Land through the hosted CI").
 A main that moved meanwhile is rebased onto in a worktree of its own (the
 checkout stays as it is; a conflict stops it), `--no-rebase` stops instead.
+With a luals stage in the hosted CI it runs the LuaLS step on the commit
+before the push; findings stop it (`--no-luals` skips that).
 `ci reuse --job={key}={pathspecs}...` (in a GitHub workflow) says which jobs a
 push run of an ancestor already had green with those paths unchanged
 (`{key}=reuse|run`, in doubt `run`); `ci superseded` whether a newer commit on

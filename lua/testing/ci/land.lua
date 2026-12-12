@@ -47,7 +47,7 @@ M.TIMEOUT_MIN = 90
 M.NO_RUN_S = 300
 
 M.USAGE = table.concat({
-  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase]",
+  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals]",
   "  <rev>             the commit to land (default HEAD); a <remote>/<branch> that moved meanwhile is",
   "                    rebased onto (in a worktree of its own; a conflict stops it, nothing changes)",
   "  --branch=<name>   the branch that moves to it when the hosted CI is green (default main)",
@@ -59,6 +59,8 @@ M.USAGE = table.concat({
   "  --ignore-local    land although the newest local `ci commit` verdict of a commit is regression",
   "                    or unclassified (by default that holds the land before anything is pushed)",
   "  --no-rebase       stop when <remote>/<branch> moved meanwhile instead of rebasing (the SHA stays)",
+  "  --no-luals        push the check branch without running the pipeline's LuaLS step on the commit first",
+  "                    (it runs when the hosted CI has a luals stage: ci.workflow.luals)",
   "needs ci.workflow.land = true in .testing.lua and the regenerated workflow (docs/WORKFLOW-CI.md)",
   "exit: 0 landed, 1 red or the branch moved, 2 usage, 3 no verdict (git/GitHub/timeout, a job without a runner)",
 }, "\n")
@@ -168,6 +170,74 @@ M.deps = {
   ---@param sha string
   rebase = function(root, onto, sha)
     return M.rebase(root, onto, sha, M.deps.git)
+  end,
+  ---The step of the pipeline that runs LuaLS here (preset `luals`), when the hosted CI has a luals stage
+  ---(`ci.workflow.luals`) and lua-language-server is on PATH; nil and why not (nil, nil: no luals stage, nothing to say).
+  ---@param root string
+  ---@return string|nil step
+  ---@return string|nil why
+  luals_step = function(root)
+    local loaded = require("testing.config.project").load(root)
+    local ci = not loaded.error and loaded.config.ci or nil
+    local wf = type(ci) == "table" and ci.workflow or nil
+    local cfg = type(wf) == "table" and require("testing.ci.workflow").validate(wf) or nil
+    if not (cfg and cfg.luals) then
+      return nil
+    end
+    local pipeline = require("testing.ci.schema").load(root)
+    local names = vim.tbl_keys(pipeline and pipeline.steps or {})
+    table.sort(names)
+    local step
+    for _, name in ipairs(names) do
+      if pipeline.steps[name].preset == "luals" then
+        step = name
+        break
+      end
+    end
+    if not step then
+      return nil, "the pipeline has no step with the luals preset"
+    end
+    if vim.fn.executable("lua-language-server") ~= 1 then
+      return nil, "lua-language-server is not on PATH"
+    end
+    return step
+  end,
+  ---Run one step of the pipeline on a snapshot of the commit (`testing ci --snapshot --rev --step`): 0 clean,
+  ---1 findings, anything else no verdict.
+  ---@param root string
+  ---@param sha string
+  ---@param step string
+  ---@return integer code
+  ---@return string output
+  luals_run = function(root, sha, step)
+    local driver = vim.fs.normalize(
+      vim.fn.fnamemodify(debug.getinfo(1, "S").source:gsub("^@", ""), ":p:h:h:h:h")
+    ) .. "/scripts/testing.lua"
+    local ok, res = pcall(function()
+      return vim
+        .system({
+          vim.v.progpath,
+          "-n",
+          "-i",
+          "NONE",
+          "--headless",
+          "-u",
+          "NONE",
+          "-l",
+          driver,
+          "ci",
+          "--snapshot",
+          "--rev=" .. sha,
+          "--step=" .. step,
+          "--no-agent",
+          "--root=" .. root,
+        }, { text = true })
+        :wait(M.GIT_TIMEOUT_MS)
+    end)
+    if not ok or not res then
+      return 127, tostring(res)
+    end
+    return res.code or 3, (res.stdout or "") .. (res.stderr or "")
   end,
   ---@param s integer
   sleep = function(s)
@@ -325,6 +395,7 @@ end
 ---@field also string[] More workflows (`--also=<name>`) besides `ci.workflow.land.also`.
 ---@field ignore_local boolean Land although a local `ci commit` verdict of a commit is red (`--ignore-local`).
 ---@field no_rebase boolean Stop at a `<remote>/<branch>` that moved instead of rebasing onto it (`--no-rebase`).
+---@field no_luals boolean Push the check branch without the local LuaLS check (`--no-luals`).
 ---@field state_dir? string
 ---@field help boolean
 
@@ -346,6 +417,7 @@ function M.parse(argv)
     also = {},
     ignore_local = false,
     no_rebase = false,
+    no_luals = false,
     help = false,
   }
   local revs = {}
@@ -362,6 +434,8 @@ function M.parse(argv)
       args.ignore_local = true
     elseif key == "no-rebase" and value == nil then
       args.no_rebase = true
+    elseif key == "no-luals" and value == nil then
+      args.no_luals = true
     elseif key and VALUED[key] then
       if value == nil then
         i = i + 1
@@ -745,6 +819,47 @@ function M.run(args, say, state_dir)
     )
   end
   local red_wf
+  -- LuaLS before the check branch goes out: the hosted luals stage of a land once found what no local quick run had
+  -- looked at (2026-12-07, two `duplicate-set-field` and a type warning outside the diff), and each round cost ~15 min
+  -- of hosted CI. The commit itself, on a snapshot, the whole workspace (LuaLS finds things outside the diff).
+  if not all_green_before and not args.no_luals then
+    local step, why = d.luals_step(root)
+    if not step then
+      if why then
+        say("land: LuaLS not checked here (" .. why .. "); the hosted CI checks it")
+      end
+    else
+      say(("land: LuaLS on %s before the push (step %s; --no-luals skips it)"):format(short, step))
+      local lc, lout = d.luals_run(root, sha, step)
+      if lc == 1 then
+        say(
+          ("land: LuaLS finds what the hosted luals stage would refuse in %s; nothing pushed:"):format(
+            short
+          )
+        )
+        local lines = vim.split(vim.trim(lout or ""), "\n", { plain = true })
+        for i = math.max(1, #lines - 29), #lines do
+          say("  " .. lines[i])
+        end
+        say(
+          ("land: fix them and land again (testing ci --snapshot --rev=%s --step=%s shows them); --no-luals lands anyway"):format(
+            short,
+            step
+          )
+        )
+        return M.EXIT_RED
+      elseif lc == 0 then
+        say(("land: LuaLS clean on %s"):format(short))
+      else
+        say(
+          ("land: LuaLS could not check %s here (exit %s); the hosted CI checks it"):format(
+            short,
+            tostring(lc)
+          )
+        )
+      end
+    end
+  end
   if not all_green_before then
     -- the check branch of an earlier land of this commit (killed, red, or given up on a job without a runner) is still
     -- there at the commit: a push of it changes nothing, git hands the pre-push hook no refs, the hook refuses, and no

@@ -630,7 +630,7 @@ stylua, luacheck or node): `testing ci --on=darwin-like --step=suite,conformance
 ## Land through the hosted CI: `testing ci land`
 
 ```
-testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase]
+testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals]
 ```
 
 For a public repository the hosted runners are free and check all three systems; the machine then need not run the
@@ -695,6 +695,14 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
   not move`, one line per red commit with the verdict and its file (exit 1). This holds whatever the shell made of the
   exit code of that check (a `| tail` once hid a red quick run, and it landed). Fix it in a commit that checks `clean`,
   or check again (`testing ci commit <sha> --force`: the newest result counts); `--ignore-local` lands anyway.
+- LuaLS before the check branch goes out: when the hosted CI has a luals stage (`ci.workflow.luals`), the pipeline has
+  a step with the `luals` preset and `lua-language-server` is on PATH, `land` runs that step on the commit itself
+  (`testing ci --snapshot --rev=<sha> --step=<it>`: the whole workspace, since LuaLS finds things outside the diff too;
+  locally about a minute). Findings stop the land before anything is pushed (`land: LuaLS finds what the hosted luals
+  stage would refuse in <sha>; nothing pushed:`, the last lines of the run, exit 1): each such round once cost ~15 min
+  of hosted CI (2026-12-07). Clean says `land: LuaLS clean on <sha>`; a run without a verdict, a missing tool or a
+  pipeline without such a step says so in one line and the hosted CI decides. Not run for a commit that is green on
+  the hosted CI already, nor with `--no-luals`.
 - The workflow of the commit must run on `ci/**`: `ci.workflow.land = true` in `.testing.lua`, regenerated with
   `testing init --workflow=public --force` (docs/WORKFLOW-CI.md). On main its job `already-verified` sees the green run
   of the same commit and skips the legs; only `publish-ci-verified` runs, when the workflow has one.

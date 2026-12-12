@@ -152,6 +152,15 @@ return function(H)
       clock = clock + 31
       return clock
     end
+    -- `o.luals_step` (`o.luals_why`): the pipeline's LuaLS step here; `o.luals`: what its run on the commit gives
+    w.luals_runs = {}
+    land.deps.luals_step = function()
+      return o.luals_step, o.luals_why
+    end
+    land.deps.luals_run = function(_, sha, step)
+      w.luals_runs[#w.luals_runs + 1] = step .. " " .. sha
+      return (o.luals or { 0, "" })[1], (o.luals or { 0, "" })[2]
+    end
     -- `o.rebase`: what the rebase onto a main that moved gives ({ done } or { nil, failed }); default it fails
     w.rebased = {}
     land.deps.rebase = function(_, onto, sha)
@@ -714,6 +723,57 @@ return function(H)
     "--no-rebase: exit 1, no rebase, nothing pushed"
   )
   has(w.text, "it moved meanwhile (--no-rebase)", "--no-rebase: says so")
+
+  -- LuaLS before the check branch: findings stop the land with nothing pushed and show them
+  local FINDING = "lua/x.lua:3:7 [Warning] Duplicate field `f`. (duplicate-set-field)"
+  w = scenario({
+    luals_step = "luals",
+    luals = { 1, "ci: running luals\n" .. FINDING .. "\nRED" },
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, w.pushes }, { 1, {} }, "luals findings: exit 1, nothing pushed")
+  eq(w.luals_runs, { "luals " .. SHA }, "luals findings: the step on exactly that commit")
+  has(w.text, FINDING, "luals findings: shown")
+  has(w.text, "--no-luals lands anyway", "luals findings: ... with the way past it")
+  -- clean: the land goes on
+  w = scenario({ luals_step = "luals", luals = { 0, "" }, states = { { overall = "success" } } })
+  eq({ w.code, #w.pushes }, { 0, 3 }, "luals clean: landed")
+  has(w.text, "LuaLS clean on aaaaaaa", "luals clean: says so")
+  -- no verdict (a run that could not start): the hosted CI decides, the land goes on
+  w = scenario({ luals_step = "luals", luals = { 3, "" }, states = { { overall = "success" } } })
+  eq(w.code, 0, "luals no verdict: landed")
+  has(w.text, "LuaLS could not check aaaaaaa here (exit 3)", "luals no verdict: says so")
+  -- --no-luals: not run
+  w = scenario(
+    { luals_step = "luals", luals = { 1, FINDING }, states = { { overall = "success" } } },
+    {
+      "--no-luals",
+    }
+  )
+  eq({ w.code, w.luals_runs }, { 0, {} }, "--no-luals: not run, landed")
+  -- a luals stage, but nothing to run it with here: one line, the land goes on
+  w = scenario({
+    luals_why = "lua-language-server is not on PATH",
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, w.luals_runs }, { 0, {} }, "luals not here: landed without a run")
+  has(
+    w.text,
+    "LuaLS not checked here (lua-language-server is not on PATH)",
+    "luals not here: says so"
+  )
+  -- green on the hosted CI already: nothing to check before
+  w = scenario({
+    luals_step = "luals",
+    luals = { 1, FINDING },
+    before = { overall = "success", run = { status = "completed" } },
+    states = { { overall = "success" } },
+  })
+  eq(w.luals_runs, {}, "luals: not run for a commit green on the hosted CI already")
+  -- the step of this repository: it has a luals stage and a step with the luals preset
+  if vim.fn.executable("lua-language-server") == 1 then
+    eq(saved.luals_step(vim.fn.getcwd()), "luals", "luals step: found in this pipeline")
+  end
 
   -- main moved while the run went: green, but no push to main
   w = scenario({ moved_after = OTHER, states = { { overall = "success" } } })
