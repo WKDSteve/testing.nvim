@@ -24,6 +24,7 @@ return {
   ui = "before-enter",                   -- optional (rpc): the UI is there at VimEnter (default "after-start", below)
   perf = "cli",                          -- optional: it measures a headless way, its waiting is meant (docs/PERF.md)
   clipboard = "real",                    -- optional: copy/clipboard steps use this machine's clipboard (below)
+  limits = { wait = 15000 },             -- optional (rpc): the default limits of the steps, ms (below)
   steps = {
     { lua = 'require("ui").setup({ usrcmds = true })' },
     { keys = ":UI<CR>", note = "open the float" },
@@ -47,10 +48,10 @@ functions, counting loops (`for i = 1, #steps do`), `#`, `..`, and the methods o
 | `keys = s` | typed through `child.feed` (mappings apply, returns when the typeahead is empty; the RPC limit of the keys is 60 s or `timeout` ms) | the keys left an error message (`v:errmsg`, e.g. `E492`); `ignore_errmsg = true` for keys that run `silent! cmd` on purpose (it still sets `v:errmsg`) |
 | `input = s` | queued through `child.input` (returns at once); the way into insert mode (`input = "A"`, then a `wait` for the mode): `keys` feeds with `x`, which ends insert mode again | never |
 | `lua = s` (`timeout` ms, default the RPC limit of 10 s) | runs in the child; `timeout` is the limit of this one call, for a command that computes before it returns (`:checkhealth`) or starts programs and waits for them: each `git` call takes 50 ms alone but up to seconds on a busy machine, so a step with ten of them needs a `timeout` of its own. A call that times out while the child waits on a program names it (`it was waiting on git.exe`): a slow program, not a hang of the child | it raises, or does not return in time |
-| `settle = ms` | waits until the child is idle | it is not idle in time |
+| `settle = ms` | waits until the child is idle (at least the sheet's `limits.settle`) | it is not idle in time |
 | `steady = ms` (`timeout` ms, default `ms` + 2000) | waits until the screen the attached UI was told has not changed for `ms` (no cell, no colour, no cursor): what a `screen` needs when parts of the UI draw debounced after the lines (decorators), or a file watcher keeps `settle` from ever being idle. Read from the redraw events, no call into the child | the screen still changes (the line says how long ago it last did), or the UI drew nothing |
 | `wait = expr` (`timeout` ms, default 2000) | polls a Lua expression in the child; one poll may wait as long as the step (a child still busy with the command before answers it only then) | it is not truthy in time |
-| `expect = expr` | evaluates a Lua expression in the child now | it is not truthy |
+| `expect = expr` (`timeout` ms, default the RPC limit of 10 s) | evaluates a Lua expression in the child now; `timeout` is the RPC limit of the call, as of a `lua` step | it is not truthy, it raises, or it does not return in time |
 | `screen = name` (`masks`, `cursor`, `mode`, `groups`) | compares the screen with a snapshot ([CHILD.md](CHILD.md#screen-snapshots-testingscreen)); the name gets the size: `float.80x24`; `groups = true` keeps the highlight group of every attribute letter in it | the snapshot differs (or is missing on CI) |
 | `hl = { ... }` | how a place is drawn: `text = "..."` (its first appearance on the screen, every cell of it) or `row`, `col` (`cols` wide), and what must hold: `group` (by its name, or the group a link ends in: `group = "FileopsConflict"` holds for a cell drawn with `DiffText` when it links there), `fg`, `bg`, `sp` (`#rrggbb` as drawn), `bold`, `italic`, `underline`, `undercurl`, `strikethrough`, `reverse` (`false` = must not be) | a cell is drawn otherwise (the line names it, what it has and what was expected), the text is not on the screen, or the group is not defined |
 | `prompt = name` (`timeout` ms, default 2000) | waits until the child shows a prompt: `"hit-enter"` (a message longer than the command line), `"more"` (a long one with `'more'` set; it is off in a child), `"confirm"` (`confirm()`; one called from Lua (`vim.fn.confirm`, also `input`, `inputlist`) answers "cancelled" at once unless the sheet sets `prompts = "real"`: by default a `lua` step that calls `input()` would wait for an answer until the RPC timeout). Asked through `nvim_get_mode`, which the editor answers while the prompt holds every other call back. Answer it with `input`: `"<CR>"`, `"q"` or `" "` for more, the letter of a choice for confirm | no such prompt in time (the line names one the child shows instead) |
@@ -268,6 +269,16 @@ the entry and the field named (`[2].title is required`). `perf` (optional) says 
 functionality through its own sheets: `"user"`, `"manual:<why>"` or `"skip:<why>"` ([PERF.md](PERF.md)). A repository without the file has no catalog and nothing is said
 about features. What uses it: the section "Features" of the report (below), `testing sheets new --feature`, and K16 (a
 `feature` the catalog does not know is a warning).
+
+### Limits of a whole sheet (`limits`)
+
+`limits = { wait = ms, lua = ms, settle = ms, expect = ms }` (rpc sheets and the rpc targets of a multi sheet) sets the
+default limits of the sheet's steps, for a sheet that runs under load as a whole: `wait` is the timeout of a `wait`
+(default 2000), `lua` the RPC limit of a `lua` step, `expect` that of an `expect` and of each reading of a `measure`
+(both default 10 s), and `settle` the least a `settle` waits for the child to go idle (`settle = 200` in such a sheet
+waits up to `limits.settle`). A `timeout` of the step goes first; any other key, and a value that is no whole number from
+1 to the longest wait, is refused. A step that raises (an RPC limit that ran out) names its number and kind in the
+line like a failed one: `80x24 step 12, expect vim.g.ready: RPC call nvim_exec_lua timed out after 10000 ms`.
 
 ### Stubs in sheets
 

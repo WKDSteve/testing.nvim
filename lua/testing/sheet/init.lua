@@ -31,10 +31,10 @@
 ---                 `timeout` ms raises the RPC limit of the keys (a command that computes, `:checkhealth`)
 ---   input = s     queued through `child.input` (returns at once)
 ---   lua = s       run in the child (`child.lua`; `timeout` ms raises the RPC limit of this call)
----   settle = ms   wait until the child is idle (`child.settle`; not idle is a failure)
+---   settle = ms   wait until the child is idle (`child.settle`; not idle is a failure; at least `limits.settle`)
 ---   steady = ms   wait until the screen the UI was told has not changed for `ms` (`timeout` ms, default ms + 2000)
 ---   wait = expr   poll a Lua expression in the child until it is truthy (`timeout` ms, default 2000)
----   expect = expr a Lua expression in the child must be truthy now
+---   expect = expr a Lua expression in the child must be truthy now (`timeout` ms raises the RPC limit of the call)
 ---   screen = name compare the screen with a snapshot (`testing.screen`; `masks`, `cursor`, `mode`
 ---                 pass through, `groups = true` adds the highlight group of each attribute letter);
 ---                 the name gets the size: `float.80x24`
@@ -194,6 +194,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field prompts? "cancel"|"real" rpc: `confirm()`, `input()`, `inputlist()` from Lua answer "cancelled" at once (default) or show their prompt (`"real"`, for a `prompt` step).
 ---@field fakes? string[] Programs the child finds first on its `PATH` as recording stand-ins (`testing.fake_programs`): rpc only.
 ---@field args? string[] The child's command line after its own (`+cmd`, `-c cmd`, `--cmd cmd`, a file): rpc only.
+---@field limits? { wait?: integer, lua?: integer, settle?: integer, expect?: integer } rpc: the default limits of the steps (ms); a step's `timeout` goes first, `settle` waits at least this long.
 ---@field perf? "cli" the sheet measures a headless way (a CLI in the editor) whose waiting is meant (`testing perf`)
 ---@field ui? "after-start"|"before-enter" rpc: when the child gets its UI: after its start (default, `nvim_list_uis()` is
 ---empty at `VimEnter`) or before it sources its startup files, as a start in a terminal has it (`testing.rpc` `ui`).
@@ -338,7 +339,12 @@ local SHEET_KEYS = {
   setup = "table",
   perf = "string",
   targets = "table",
+  limits = "table",
 }
+
+---The steps whose default limit a sheet's `limits` sets (rpc): `wait` its timeout, `lua` and `expect` (and `measure`)
+---the RPC limit of the call, `settle` the least it waits for the child to go idle.
+M.LIMIT_KEYS = { "wait", "lua", "settle", "expect" }
 
 ---The `files` of a sheet: a path below a fresh folder of the child (`/` only, no `..`) to its content, a string or a
 ---list of lines; a path ending in `/` is an empty folder (its value `true`).
@@ -740,6 +746,7 @@ local function check_step(step, i, engine)
     and action ~= "keys"
     and action ~= "steady"
     and action ~= "measure"
+    and action ~= "expect"
     and action ~= "control"
     and action ~= "see"
     and action ~= "cell"
@@ -747,7 +754,7 @@ local function check_step(step, i, engine)
     and action ~= "window"
   then
     return at
-      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, control, clipboard or window step"
+      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, expect, control, clipboard or window step"
       .. " (in a pty sheet also see or cell)"
   end
   if (step.row ~= nil or step.col ~= nil) and action ~= "cell" then
@@ -1157,6 +1164,24 @@ function M.validate(s)
   end
   if s.ui ~= nil and ((s.ui ~= "after-start" and s.ui ~= "before-enter") or not rpc) then
     return nil, 'ui is "after-start" or "before-enter", for an rpc sheet'
+  end
+  if s.limits ~= nil then
+    if not rpc then
+      return nil, "limits belongs to an rpc sheet (or a multi sheet with an rpc target)"
+    end
+    for k, v in pairs(s.limits) do
+      if not vim.tbl_contains(M.LIMIT_KEYS, k) then
+        return nil,
+          ("limits.%s: not a limit (one of %s)"):format(
+            tostring(k),
+            table.concat(M.LIMIT_KEYS, ", ")
+          )
+      end
+      if not pos_int(v, M.MAX_MS) then
+        return nil,
+          ("limits.%s: milliseconds must be a whole number from 1 to %d"):format(k, M.MAX_MS)
+      end
+    end
   end
   -- `perf = "cli"`: the sheet drives a headless way (a CLI) in the editor, whose waiting is meant (`testing perf`)
   if s.perf ~= nil and s.perf ~= "cli" then

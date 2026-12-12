@@ -161,6 +161,7 @@ M.STEPS = {
         by_engine = { browser = "js", webview = "js", desktop = "want" },
         summary = "the condition",
       },
+      ms("timeout", "rpc: the RPC limit of the call"),
     },
   },
   {
