@@ -105,16 +105,12 @@ local function names(v, pattern, what, min)
   return nil
 end
 
----Why `live` is not a live block, nil when it is.
----@param live any
----@param engine string
----@param steps table[]
----@return string|nil
 ---The engines a sheet with `live` may have (a multi sheet: every target).
 M.ENGINES = { rpc = true, browser = true, webview = true }
 ---What a page may always reach: the machine it runs on (the app of the sheet).
 M.LOOPBACK = { "localhost", "127.0.0.1", "[::1]", "::1" }
 
+---Why `live` is not a live block, nil when it is.
 ---@param live any
 ---@param engine string|nil
 ---@param steps table|nil

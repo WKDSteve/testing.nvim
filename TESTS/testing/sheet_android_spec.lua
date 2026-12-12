@@ -196,6 +196,20 @@ if (a[0] === 'devices') {
       "2 devices are connected: set ANDROID_SERIAL to the one to use",
       "two phones: a skip that says why"
     )
+    -- under CI no phone is there by design: a skip of the machine, never the failure of a feature sheet
+    local saved_ci = vim.env.CI
+    vim.env.CI = "true"
+    local ci = sheet.run(
+      assert(sheet.validate(base({ id = "a.ci", feature = "testing.sheets" }))),
+      { root = root, playwright_dir = pw_dir }
+    )
+    vim.env.CI = saved_ci
+    eq(ci.status, "skip", "under CI: a skip, not a failure")
+    eq(
+      ci.skipped,
+      "a sheet on a phone (device) does not run under CI: no phone is attached there",
+      "... that says why"
+    )
     local busy = run("busy")
     eq(busy.status, "skip", "a phone in use: a skip, nothing is started on it")
     eq(

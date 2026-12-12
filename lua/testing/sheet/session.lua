@@ -57,7 +57,7 @@ end
 ---@field skipped? string
 ---@field clipboard? Testing.Sheet.Clipboard The real clipboard, saved before the first size, put back by `close`.
 ---@field windows? Testing.Sheet.Windows The windows of other programs, with those open when the run began.
----@field machine_skip? true The skip is the gate of the clipboard or of the windows (not here by design: no CI failure
+---@field machine_skip? true The skip is the gate of the clipboard, of the windows or of a phone (not here by design: no CI failure
 ---of a feature sheet).
 ---@field aborted boolean
 ---@field closed boolean
@@ -124,6 +124,12 @@ function M.open(s, opts)
       self.failures[#self.failures + 1] = "the clipboard could not be saved, nothing ran: " .. serr
       return self
     end
+  end
+  -- a phone (`device`): no runner of a workflow has one, so under CI the sheet is a reported skip of the machine
+  if s.device and M.under_ci(opts.getenv) then
+    self.skipped, self.machine_skip =
+      "a sheet on a phone (device) does not run under CI: no phone is attached there", true
+    return self
   end
   -- the windows of other programs (`testing.sheet.windows`): not here (CI, another system) a reported skip; else the
   -- windows open now are the ones that do not count

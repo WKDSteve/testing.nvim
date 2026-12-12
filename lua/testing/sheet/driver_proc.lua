@@ -1,4 +1,7 @@
 ---@module 'testing.sheet.driver_proc'
+-- @cache-env CI
+-- (a live sheet reads `CI` and the variables it names, through `testing.sheet.live`; it runs only with
+-- `testing sheets run --live`, never in a suite, so no spec result depends on their values)
 ---@brief An engine of a test sheet as a process of its own: `testing-sheet-driver/1` over stdin and stdout.
 ---@description
 --- One JSON line per command on stdin, one per answer on stdout (schema under `schemas/`), so a driver can be written in
@@ -178,7 +181,7 @@ function M.new(s, opts, ctx, how)
     end
     local failed = D.open_target(size, tag)
     if failed and failed.failure then
-      failed.failure = mask(failed.failure)
+      return { failure = mask(failed.failure), skip = failed.skip }
     end
     return failed
   end

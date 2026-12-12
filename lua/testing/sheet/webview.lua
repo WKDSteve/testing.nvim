@@ -61,7 +61,7 @@ function M.driver(s, opts, ctx)
     driver_starts_app = true,
     prepare = function()
       -- the hosts of a page are limited in WebView2 only (`testing.sheet.live`)
-      if s.live and vim.fn.has("win32") == 0 then
+      if s.live and not require("testing.platform").is_windows() then
         return nil,
           "a live webview sheet runs on Windows only: elsewhere the hosts of its page cannot be limited"
       end
