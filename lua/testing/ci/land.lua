@@ -202,8 +202,9 @@ M.deps = {
     end
     return step
   end,
-  ---Run one step of the pipeline on a snapshot of the commit (`testing ci --snapshot --rev --step`): 0 clean,
-  ---1 findings, anything else no verdict.
+  ---Run the LuaLS check of the pipeline on the commit (`testing lint <step> --all` in a detached worktree of it; not
+  ---`testing ci --snapshot --step`, which refuses a partial run): 0 clean, 1 findings, anything else no verdict (3: a
+  ---dependency of the library that the worktree in the temp directory does not find).
   ---@param root string
   ---@param sha string
   ---@param step string
@@ -213,6 +214,21 @@ M.deps = {
     local driver = vim.fs.normalize(
       vim.fn.fnamemodify(debug.getinfo(1, "S").source:gsub("^@", ""), ":p:h:h:h:h")
     ) .. "/scripts/testing.lua"
+    -- the worktree is trusted as `ci commit` trusts its snapshots: only when the repository itself passed the gate
+    -- and the commit's `.testing.lua` is the one it was trusted with; then the child gets `TESTING_TRUST=1` and the
+    -- dependencies of the real repository (`testing.ci.commit.child_env`)
+    local trust = require("testing.trust")
+    local commit = require("testing.ci.commit")
+    local refusal = trust.check(root)
+      or trust.check_commit_file(root, commit.testing_lua_at(root, sha))
+    if refusal then
+      return 2, refusal
+    end
+    local tmp, problem = M.worktree(root, sha, M.deps.git)
+    if not tmp then
+      return 3, tostring(problem)
+    end
+    local env = commit.child_env(root, tmp)
     local ok, res = pcall(function()
       return vim
         .system({
@@ -225,15 +241,15 @@ M.deps = {
           "NONE",
           "-l",
           driver,
-          "ci",
-          "--snapshot",
-          "--rev=" .. sha,
-          "--step=" .. step,
+          "lint",
+          step,
+          "--all",
           "--no-agent",
-          "--root=" .. root,
-        }, { text = true })
+          "--root=" .. tmp,
+        }, { text = true, env = env })
         :wait(M.GIT_TIMEOUT_MS)
     end)
+    M.drop_worktree(root, tmp, M.deps.git)
     if not ok or not res then
       return 127, tostring(res)
     end
@@ -287,6 +303,33 @@ M.deps = {
   end,
 }
 
+---A detached worktree of a commit in the temp directory, for work on the commit that must not touch the checkout.
+---@param root string
+---@param sha string
+---@param git fun(dir: string, args: string[]): integer, string, string
+---@return string|nil dir
+---@return string|nil problem
+function M.worktree(root, sha, git)
+  local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-land-wt"
+  local c, _, e = git(root, { "worktree", "add", "--detach", "--quiet", tmp, sha })
+  if c ~= 0 then
+    return nil, "git worktree add: " .. vim.trim(e or "")
+  end
+  return tmp
+end
+
+---Remove a worktree of `M.worktree`, and what git keeps of it.
+---@param root string
+---@param tmp string
+---@param git fun(dir: string, args: string[]): integer, string, string
+function M.drop_worktree(root, tmp, git)
+  git(root, { "worktree", "remove", "--force", tmp })
+  if vim.fn.isdirectory(tmp) == 1 then
+    vim.fn.delete(tmp, "rf")
+  end
+  git(root, { "worktree", "prune" })
+end
+
 ---Rebase the commits of `<merge-base>..<sha>` onto `onto`, in a detached worktree of their own: the checkout land
 ---runs in (its working tree, its branch, another session's edits) is never touched, and a conflict leaves nothing
 ---behind. git signs the new commits as it signs any commit here (`commit.gpgsign`, the device key); when one of the
@@ -318,17 +361,12 @@ function M.rebase(root, onto, sha, git)
   local signed = sc == 0 and trim(signs):find("[^N%s]") ~= nil
   local lc, list = git(root, { "rev-list", range })
   local count = lc == 0 and #vim.split(trim(list), "%s+", { trimempty = true }) or 0
-  local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-land-rebase"
-  local ac, _, ae = git(root, { "worktree", "add", "--detach", "--quiet", tmp, sha })
-  if ac ~= 0 then
-    return nil, { problem = "git worktree add: " .. trim(ae) }
+  local tmp, werr = M.worktree(root, sha, git)
+  if not tmp then
+    return nil, { problem = werr }
   end
   local function drop()
-    git(root, { "worktree", "remove", "--force", tmp })
-    if vim.fn.isdirectory(tmp) == 1 then
-      vim.fn.delete(tmp, "rf")
-    end
-    git(root, { "worktree", "prune" })
+    M.drop_worktree(root, tmp, git)
   end
   local rc, ro, re = git(tmp, { "rebase", "--no-autostash", onto_sha })
   if rc ~= 0 then
@@ -831,23 +869,59 @@ function M.run(args, say, state_dir)
     else
       say(("land: LuaLS on %s before the push (step %s; --no-luals skips it)"):format(short, step))
       local lc, lout = d.luals_run(root, sha, step)
+      local own, other = {}, 0
       if lc == 1 then
+        -- only the files this land changes hold it: findings elsewhere are on <branch> already (a red origin/main
+        -- would otherwise hold every land), the hosted stage sees them either way
+        local dc, dout = git("diff", "--name-only", tostring(base), sha)
+        local changed = {}
+        for name in (dc == 0 and dout or ""):gmatch("[^\r\n]+") do
+          changed[vim.trim(name)] = true
+        end
+        local findings = 0
+        for line in (lout or ""):gmatch("[^\r\n]+") do
+          local file = line:match("^%s*(%S-%.lua):%d+:%d+:? %[")
+          if file then
+            findings = findings + 1
+            if changed[(file:gsub("\\", "/"))] then
+              own[#own + 1] = vim.trim(line)
+            else
+              other = other + 1
+            end
+          end
+        end
+        if findings == 0 then
+          -- red without a finding this can read: hold it, with the end of the run
+          own = vim.split(vim.trim(lout or ""), "\n", { plain = true })
+          own = vim.list_slice(own, math.max(1, #own - 29))
+        end
+      end
+      if #own > 0 then
         say(
-          ("land: LuaLS finds what the hosted luals stage would refuse in %s; nothing pushed:"):format(
+          ("land: LuaLS finds what the hosted luals stage would refuse in the files of %s; nothing pushed:"):format(
             short
           )
         )
-        local lines = vim.split(vim.trim(lout or ""), "\n", { plain = true })
-        for i = math.max(1, #lines - 29), #lines do
-          say("  " .. lines[i])
+        for i = 1, math.min(#own, 30) do
+          say("  " .. own[i])
+        end
+        if #own > 30 then
+          say(("  ... and %d more"):format(#own - 30))
         end
         say(
-          ("land: fix them and land again (testing ci --snapshot --rev=%s --step=%s shows them); --no-luals lands anyway"):format(
-            short,
+          ("land: fix them and land again (testing lint %s --all on it shows them); --no-luals lands anyway"):format(
             step
           )
         )
         return M.EXIT_RED
+      elseif lc == 1 then
+        say(
+          ("land: LuaLS: no finding in the files of %s; %d elsewhere, on %s already (the hosted luals stage sees them too)"):format(
+            short,
+            other,
+            upstream
+          )
+        )
       elseif lc == 0 then
         say(("land: LuaLS clean on %s"):format(short))
       else

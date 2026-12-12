@@ -735,6 +735,22 @@ return function(H)
   eq(w.luals_runs, { "luals " .. SHA }, "luals findings: the step on exactly that commit")
   has(w.text, FINDING, "luals findings: shown")
   has(w.text, "--no-luals lands anyway", "luals findings: ... with the way past it")
+  -- findings only outside the files of the land are on main already (a red origin/main must not hold every land)
+  w = scenario({
+    luals_step = "luals",
+    luals = { 1, "  lua/other.lua:9:1: [Warning] Undefined field `x`. (undefined-field)\nRED" },
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, #w.pushes }, { 0, 3 }, "luals elsewhere: landed")
+  has(w.text, "no finding in the files of aaaaaaa; 1 elsewhere", "luals elsewhere: says so")
+  -- red without a finding it can read: held, with the end of the run
+  w = scenario({
+    luals_step = "luals",
+    luals = { 1, "luals: something went wrong" },
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, w.pushes }, { 1, {} }, "luals unreadable red: held")
+  has(w.text, "luals: something went wrong", "luals unreadable red: the end of the run shown")
   -- clean: the land goes on
   w = scenario({ luals_step = "luals", luals = { 0, "" }, states = { { overall = "success" } } })
   eq({ w.code, #w.pushes }, { 0, 3 }, "luals clean: landed")

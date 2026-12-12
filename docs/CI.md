@@ -697,10 +697,12 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
   or check again (`testing ci commit <sha> --force`: the newest result counts); `--ignore-local` lands anyway.
 - LuaLS before the check branch goes out: when the hosted CI has a luals stage (`ci.workflow.luals`), the pipeline has
   a step with the `luals` preset and `lua-language-server` is on PATH, `land` runs that step on the commit itself
-  (`testing ci --snapshot --rev=<sha> --step=<it>`: the whole workspace, since LuaLS finds things outside the diff too;
-  locally about a minute). Findings stop the land before anything is pushed (`land: LuaLS finds what the hosted luals
-  stage would refuse in <sha>; nothing pushed:`, the last lines of the run, exit 1): each such round once cost ~15 min
-  of hosted CI (2026-12-07). Clean says `land: LuaLS clean on <sha>`; a run without a verdict, a missing tool or a
+  (`testing lint <it> --all` in a detached worktree of the commit in the temp directory: the whole workspace; a minute or more locally, several under load; a dependency of the library that worktree does not
+  find is a run without a verdict). Findings in the files the land changes stop it before anything is pushed (`land:
+  LuaLS finds what the hosted luals stage would refuse in the files of <sha>; nothing pushed:`, the findings, exit 1):
+  each such round once cost ~15 min of hosted CI (2026-12-07). Findings only in other files are on `<branch>` already
+  (one line, `<n> elsewhere`; a red `origin/main` must not hold every land) and the land goes on; a red run without a
+  finding it can read holds it with the end of the run. Clean says `land: LuaLS clean on <sha>`; a run without a verdict, a missing tool or a
   pipeline without such a step says so in one line and the hosted CI decides. Not run for a commit that is green on
   the hosted CI already, nor with `--no-luals`.
 - The workflow of the commit must run on `ci/**`: `ci.workflow.land = true` in `.testing.lua`, regenerated with
