@@ -1389,6 +1389,13 @@ return {
   on its own (`gh` to `api.github.com`, `git push` to the remote of the repository) is not seen: name those hosts all
   the same, the notice says them. A shell or an interpreter (`bash`, `pwsh`, `cmd`, `nvim`, `python`, `node`, ...) is
   refused: it runs whatever it is told. The notice names the programs.
+* Real CI runs: the public throw-away repository
+  [WKDSteve/testing-sandbox](https://github.com/WKDSteve/testing-sandbox) is there for them (hosted runners, free on a
+  public repository). `TESTS/sheets/ci-sandbox-live.sheet.lua` pushes a red and a green commit on a branch `sheet-*`
+  and checks the conclusion of each run (through `gh`, branches of an earlier run removed first);
+  `ci-land-also-live.sheet.lua` lands through `testing ci land` with `land.also` there (red holds main, green moves
+  it). A child's git reads a global config of its own: a sheet that pushes sets `credential.helper` to
+  `!gh auth git-credential` in its clone, so the push uses the `GITHUB_TOKEN` it names.
 * A sheet that needs the network alone (a page of a public host, no key) leaves `env` out or writes `env = {}`: it still
   runs only with `--live`, its child gets no variable of the environment, and the notice says `no keys`.
 
