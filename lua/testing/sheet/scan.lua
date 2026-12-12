@@ -46,13 +46,88 @@ M.DEFAULT_SIZE = { cols = 1280, rows = 800 }
 ---The engines whose driver process reads the tree (`testing-sheet-driver/1` command `scan`).
 M.DRIVER_ENGINES = { desktop = true, webview = true }
 
----A name for a target in a module: lower case letters, digits and `_`, at most 40 characters.
+---Letters outside ASCII that a name writes out (UTF-8), so a word stays whole: "Größe" is `groesse`, not `gr_e`.
+local LATIN = {
+  ["ä"] = "ae",
+  ["ö"] = "oe",
+  ["ü"] = "ue",
+  ["Ä"] = "ae",
+  ["Ö"] = "oe",
+  ["Ü"] = "ue",
+  ["ß"] = "ss",
+  ["à"] = "a",
+  ["á"] = "a",
+  ["â"] = "a",
+  ["ã"] = "a",
+  ["å"] = "a",
+  ["À"] = "a",
+  ["Á"] = "a",
+  ["Â"] = "a",
+  ["è"] = "e",
+  ["é"] = "e",
+  ["ê"] = "e",
+  ["ë"] = "e",
+  ["È"] = "e",
+  ["É"] = "e",
+  ["Ê"] = "e",
+  ["ì"] = "i",
+  ["í"] = "i",
+  ["î"] = "i",
+  ["ï"] = "i",
+  ["Í"] = "i",
+  ["Î"] = "i",
+  ["ò"] = "o",
+  ["ó"] = "o",
+  ["ô"] = "o",
+  ["õ"] = "o",
+  ["ø"] = "o",
+  ["Ó"] = "o",
+  ["Ô"] = "o",
+  ["ù"] = "u",
+  ["ú"] = "u",
+  ["û"] = "u",
+  ["Ú"] = "u",
+  ["Û"] = "u",
+  ["ç"] = "c",
+  ["Ç"] = "c",
+  ["ñ"] = "n",
+  ["Ñ"] = "n",
+  ["ý"] = "y",
+  ["ÿ"] = "y",
+}
+
+---The longest name, in characters.
+M.SLUG_MAX = 40
+---How many words of a name or text a suggestion keeps: enough to tell the elements apart, short enough to read.
+M.SLUG_WORDS = 4
+
+---A name for a target in a module: lower case letters, digits and `_`, at most `M.SLUG_MAX` characters, cut at a
+---word, never inside one (a single word longer than that is the one exception). `words` keeps at most that many words.
 ---@param s string
+---@param words? integer
 ---@return string
-function M.slug(s)
-  local out = tostring(s):lower():gsub("[^%w]+", "_"):gsub("^_+", ""):gsub("_+$", "")
-  out = out:sub(1, 40):gsub("_+$", "")
-  return out
+function M.slug(s, words)
+  local text = tostring(s):gsub("[\195\197][\128-\191]", function(ch)
+    return LATIN[ch]
+  end)
+  local out = {}
+  local len = 0
+  -- not %w: in a locale such as Windows-1252 it takes bytes above 127 too
+  for word in text:lower():gmatch("[a-z0-9]+") do
+    if words and #out >= words then
+      break
+    end
+    local add = #word + (#out > 0 and 1 or 0)
+    if len + add > M.SLUG_MAX then
+      if #out == 0 then
+        out[1] = word:sub(1, M.SLUG_MAX)
+      end
+      break
+    end
+    out[#out + 1] = word
+    len = len + add
+  end
+  return table.concat(out, "_")
 end
 
 ---Give each element a `suggested` name, unique within the document: from its test id, its name, its text, else its role.
@@ -66,7 +141,8 @@ function M.suggest(elements)
     for k = 1, 4 do
       local from = froms[k]
       if type(from) == "string" and from ~= "" then
-        base = M.slug(from)
+        -- a test id is a name already: all its words; a name or a text may be a sentence
+        base = M.slug(from, k > 1 and M.SLUG_WORDS or nil)
         if base ~= "" then
           break
         end

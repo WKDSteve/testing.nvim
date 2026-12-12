@@ -69,9 +69,34 @@ return function(H)
     vim.tbl_map(function(e)
       return e.suggested
     end, els),
-    { "save", "save_2", "user_name", "list", "n_code_more", "button" },
+    { "save", "save_2", "user_name", "list", "uenicode_more", "button" },
     "suggest: from test id, name, text, role; unique; only [a-z0-9_]"
   )
+  local long = {
+    { role = "text", text = "Dieser Tab ist nicht mit dem Hub gekoppelt, bitte neu verbinden" },
+    { role = "text", text = "Dieser Tab ist nicht mehr da" },
+    { role = "text", text = ("x"):rep(45) .. " und mehr" },
+    { role = "button", name = "Größe ändern für Übersicht" },
+    { role = "button", testid = "the-very-long-test-id-of-the-save-button-in-the-dialog" },
+  }
+  scan.suggest(long)
+  local names = vim.tbl_map(function(e)
+    return e.suggested
+  end, long)
+  eq(
+    names,
+    {
+      "dieser_tab_ist_nicht",
+      "dieser_tab_ist_nicht_2",
+      ("x"):rep(40),
+      "groesse_aendern_fuer_uebersicht",
+      "the_very_long_test_id_of_the_save_button",
+    },
+    "suggest: a sentence gives its first words, whole; umlauts written out; a test id cut at a word"
+  )
+  for _, n in ipairs(names) do
+    ok(n:match("^[a-z0-9_]+$") ~= nil and #n <= 42, "testing-scan/1: " .. n)
+  end
 
   -- 3. the command with stand-ins -------------------------------------------------------------------------------------
   local function main(argv, deps)

@@ -780,7 +780,9 @@ own text, test id (`data-testid`), parent and depth, and `target`: the first of 
 CSS selector of the test id (`[data-testid="save"]`) and `{ text }` that finds exactly this element (checked against
 the element itself: a text that finds the span inside a list item is no target of the item). When none does,
 `target` is the first there is, `unique` is false and `matches` says how many it finds (two buttons "Save" without a
-test id). `suggested` is a name for the target in a module, unique within the document. Elements without a role of
+test id). `suggested` is a name for the target in a module, unique within the document: the whole test id, else the
+first four words of the name or text (a sentence gives `dieser_tab_ist_nicht`), at most 40 characters and cut only
+between words; umlauts and accents are written out (`Größe` is `groesse`). Elements without a role of
 their own (`generic`, `none`) are kept only with a test id; the others hang on their nearest kept ancestor.
 
 Without `--out` the document is one line on stdout; with it, the file, and one line on stderr. Exit `0` written, `1`
