@@ -319,9 +319,30 @@ M.STEPS = {
     },
   },
   {
+    action = "window",
+    engines = { "rpc", "desktop" },
+    summary = "wait until a window of another program comes up with this in its title (one open before the run does not count)",
+    fields = {
+      { name = "window", type = "string", required = true, summary = "a part of its title" },
+      {
+        name = "process",
+        type = "table",
+        required = true,
+        summary = 'the programs it may belong to, by process name ({ "PDFelement", "msedge" })',
+      },
+      {
+        name = "state",
+        type = "enum",
+        values = { "visible", "front", "minimized" },
+        summary = "how it must be (default visible)",
+      },
+      ms("timeout", "how long to wait (default 15000)"),
+    },
+  },
+  {
     action = "close",
-    engines = { "desktop" },
-    summary = "close the one window of another program (never a kill)",
+    engines = { "rpc", "desktop" },
+    summary = "close the one window of another program (never a kill; outside a desktop sheet only one that came up in the run)",
     fields = {
       { name = "close", type = "string", required = true, summary = "a part of its title" },
       ms("timeout", "how long to wait for the window"),

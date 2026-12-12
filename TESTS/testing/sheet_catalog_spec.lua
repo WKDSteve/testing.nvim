@@ -67,6 +67,7 @@ return function(H)
     hl = { text = "x", group = "Normal" },
     args = { "+q" },
     masks = { "x" },
+    process = { "x" },
   }
   local function value(f, engine)
     local t = (f.by_engine and f.by_engine[engine]) or f.type

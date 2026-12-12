@@ -56,7 +56,9 @@ end
 ---@field snapshots string[]
 ---@field skipped? string
 ---@field clipboard? Testing.Sheet.Clipboard The real clipboard, saved before the first size, put back by `close`.
----@field clipboard_skip? true The skip is the clipboard's gate (not here by design: no CI failure of a feature sheet).
+---@field windows? Testing.Sheet.Windows The windows of other programs, with those open when the run began.
+---@field machine_skip? true The skip is the gate of the clipboard or of the windows (not here by design: no CI failure
+---of a feature sheet).
 ---@field aborted boolean
 ---@field closed boolean
 ---@field tag? string The size that is running.
@@ -112,7 +114,7 @@ function M.open(s, opts)
     local clipboard = require("testing.sheet.clipboard")
     local why = clipboard.gate(s, { getenv = opts.getenv, backend = opts.clipboard_backend })
     if why then
-      self.skipped, self.clipboard_skip = why, true
+      self.skipped, self.machine_skip = why, true
       return self
     end
     self.clipboard = clipboard.new({ backend = opts.clipboard_backend })
@@ -120,6 +122,22 @@ function M.open(s, opts)
     if serr then
       self.clipboard = nil
       self.failures[#self.failures + 1] = "the clipboard could not be saved, nothing ran: " .. serr
+      return self
+    end
+  end
+  -- the windows of other programs (`testing.sheet.windows`): not here (CI, another system) a reported skip; else the
+  -- windows open now are the ones that do not count
+  if require("testing.sheet.windows").uses(s) then
+    local windows = require("testing.sheet.windows")
+    local why = windows.gate({ getenv = opts.getenv, backend = opts.windows_backend })
+    if why then
+      self.skipped, self.machine_skip = why, true
+      return self
+    end
+    self.windows = windows.new({ backend = opts.windows_backend })
+    local berr = self.windows:baseline()
+    if berr then
+      self.failures[#self.failures + 1] = "the windows could not be listed, nothing ran: " .. berr
       return self
     end
   end
@@ -230,6 +248,9 @@ function Session:step(answer)
     if answer and not answer.yes then
       out.reason = "answered no" .. (answer.note and (": " .. answer.note) or "")
     end
+  elseif self.windows and require("testing.sheet.windows").owns(step, self.sheet.engine) then
+    -- the windows of other programs belong to the machine: looked at and closed here
+    out = self.windows:run(step)
   elseif step.clipboard or step.copy then
     -- the clipboard belongs to the machine, not to a target: read and set here for every engine
     out = self.clipboard:run(step, self.root)
@@ -342,7 +363,7 @@ function Session:result()
   elseif
     self.skipped
     and self.sheet.feature
-    and not self.clipboard_skip
+    and not self.machine_skip
     and not self.sheet.live
     and self.sheet.config ~= "user"
     and M.under_ci(self.opts.getenv)

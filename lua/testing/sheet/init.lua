@@ -278,6 +278,9 @@ local STEP_KEYS = {
   col = "number",
   copy = "string",
   clipboard = "string",
+  window = "string",
+  process = "table",
+  state = "string",
   html = "string",
   image = "string",
   match = "string",
@@ -719,9 +722,10 @@ local function check_step(step, i, engine)
     and action ~= "see"
     and action ~= "cell"
     and action ~= "clipboard"
+    and action ~= "window"
   then
     return at
-      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, control or clipboard step"
+      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, control, clipboard or window step"
       .. " (in a pty sheet also see or cell)"
   end
   if (step.row ~= nil or step.col ~= nil) and action ~= "cell" then
@@ -807,6 +811,27 @@ local function check_step(step, i, engine)
   local cerr = M.check_clipboard_step(step, action, at)
   if cerr then
     return cerr
+  end
+  if (step.process ~= nil or step.state ~= nil) and action ~= "window" then
+    return at .. ": process and state belong to a window step"
+  end
+  if action == "window" then
+    local p = step.process
+    local good = type(p) == "table" and #p > 0 and vim.tbl_count(p) == #p
+    for _, name in ipairs(good and p or {}) do
+      good = good and type(name) == "string" and name:match("^[%w._ -]+$") ~= nil
+    end
+    if not good then
+      return at .. '.process: a list of process names ({ "PDFelement", "msedge" })'
+    end
+    if
+      step.state ~= nil
+      and step.state ~= "visible"
+      and step.state ~= "front"
+      and step.state ~= "minimized"
+    then
+      return at .. '.state: "visible", "front" or "minimized"'
+    end
   end
   if action == "procs" and step.procs ~= "clean" then
     return at .. '.procs: "clean" (no shell, no console window of the app up to here)'
@@ -998,7 +1023,13 @@ local function check_multi_step(step, i, targets)
   local engine
   if step.on == nil then
     -- a question and the clipboard belong to the run, not to a target
-    if step.ask == nil and step.clipboard == nil and step.copy == nil then
+    if
+      step.ask == nil
+      and step.clipboard == nil
+      and step.copy == nil
+      and step.window == nil
+      and step.close == nil
+    then
       return ("%s names its target: on = one of %s"):format(at, names)
     end
     engine = "rpc"

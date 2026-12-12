@@ -152,7 +152,7 @@ end
       { { close = { window = "a" } }, "close must be a string" },
       {
         { click = "a", timeout = 10 },
-        "timeout belongs to a wait, prompt, close, lua, keys, steady, measure, control or clipboard step",
+        "timeout belongs to a wait, prompt, close, lua, keys, steady, measure, control, clipboard or window step",
       },
     }) do
       local none, why = sheet.validate({
@@ -198,9 +198,13 @@ end
       "close clip.mkv",
       "a close names the part of the title"
     )
-    local _, e_rpc_close =
+    -- an rpc sheet closes a window that came up in the run (testing.sheet.windows); a pty sheet has none
+    local rpc_close, e_rpc_close =
       sheet.validate({ id = "x", title = "T", steps = { { close = "Player" } } })
-    has(e_rpc_close, "close is not a step of a rpc sheet", "close is for a desktop sheet only")
+    ok(rpc_close ~= nil, "close in an rpc sheet (" .. tostring(e_rpc_close) .. ")")
+    local _, e_pty_close =
+      sheet.validate({ id = "x", title = "T", engine = "pty", steps = { { close = "Player" } } })
+    has(e_pty_close, "close is not a step of a pty sheet", "close is not for a pty sheet")
   end
 
   -- 2. the driver --------------------------------------------------------------------------------------------------------

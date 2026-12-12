@@ -12,16 +12,13 @@
 --- harness cannot).
 ---
 --- Windows only so far: one `powershell.exe` per operation, with the constant text of `clipboard.ps1` as its command
---- (no `-File`: no execution policy; no user text on the command line, rule SEC-34). What varies goes through the
---- environment and through files in a folder of the run. On Linux and macOS the step is a reported skip.
+--- (`testing.sheet.powershell`). What varies goes through the environment and through files in a folder of the run. On Linux and macOS the step is a reported skip.
 
 local M = {}
 
 M.FORMATS = { "text", "html", "image" }
 ---How long a `read` waits for its format by default (ms).
 M.DEFAULT_WAIT_MS = 5000
----How long one call of the backend may take (ms): PowerShell starts in about a second.
-M.CALL_MS = 30000
 
 ---@class Testing.Sheet.ClipboardBackend
 ---@field save fun(dir: string): string|nil Everything the clipboard holds into `dir`; an error or nil.
@@ -58,17 +55,8 @@ function M.gate(s, opts)
   if opts.backend then
     return nil
   end
-  local windows = opts.windows
-  if windows == nil then
-    windows = require("testing.platform").is_windows()
-  end
-  if not windows then
-    return "the real clipboard is built for Windows only so far"
-  end
-  if vim.fn.executable("powershell.exe") ~= 1 then
-    return "powershell.exe is not on the PATH"
-  end
-  return nil
+  local missing = require("testing.sheet.powershell").missing(opts.windows)
+  return missing and ("the real clipboard: " .. missing) or nil
 end
 
 ---The whole CF_HTML of a fragment: the header counts bytes of the UTF-8 text (the format of Windows, also what
@@ -104,64 +92,16 @@ function M.fragment(cf)
   return cf
 end
 
-local SCRIPT
-
----The text of `clipboard.ps1`, read once.
----@return string|nil script, string|nil err
-local function script()
-  if SCRIPT then
-    return SCRIPT
-  end
-  local here = debug.getinfo(1, "S").source:sub(2)
-  local path = vim.fs.dirname(here) .. "/clipboard.ps1"
-  local f = io.open(path, "rb")
-  if not f then
-    return nil, "cannot read " .. path
-  end
-  SCRIPT = f:read("*a")
-  f:close()
-  return SCRIPT
-end
-
 ---@param op string
 ---@param dir string
 ---@param format? string
 ---@return integer|nil code, string|nil err
 local function ps(op, dir, format)
-  local text, serr = script()
-  if not text then
-    return nil, serr
-  end
-  local native = (dir:gsub("/", "\\"))
-  local ok, obj = pcall(vim.system, {
-    "powershell.exe",
-    "-NoProfile",
-    "-NonInteractive",
-    "-NoLogo",
-    "-STA",
-    "-Command",
-    text,
-  }, {
-    text = true,
-    env = { TESTING_CLIP_OP = op, TESTING_CLIP_DIR = native, TESTING_CLIP_FORMAT = format or "" },
-  })
-  if not ok then
-    return nil, "powershell.exe did not start: " .. tostring(obj)
-  end
-  local done = obj:wait(M.CALL_MS)
-  if done.signal and done.signal ~= 0 then
-    return nil,
-      ("powershell.exe ended by signal %d (%s took longer than %d ms?)"):format(
-        done.signal,
-        op,
-        M.CALL_MS
-      )
-  end
-  if done.code ~= 0 and done.code ~= 3 then
-    local why = vim.trim((done.stderr or "") .. " " .. (done.stdout or ""))
-    return nil, ("%s: powershell.exe exit %d: %s"):format(op, done.code, why:sub(1, 300))
-  end
-  return done.code
+  return require("testing.sheet.powershell").run("clipboard", {
+    TESTING_CLIP_OP = op,
+    TESTING_CLIP_DIR = (dir:gsub("/", "\\")),
+    TESTING_CLIP_FORMAT = format or "",
+  }, op)
 end
 
 ---@param path string

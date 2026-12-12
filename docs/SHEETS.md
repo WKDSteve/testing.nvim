@@ -55,6 +55,8 @@ return {
 | `shot = name` | a picture of the screen, `TESTS/sheets/out/<id>.<name>.<cols>x<rows>.png`: the screen (every cell with its colours and styles, the cursor as a block) is drawn as a page and photographed by the browser engine (node and playwright-core, as for a browser sheet); the font is the browser's, not a terminal's; a cell whose attribute the screen could not name (more than 52 attributes) is outlined dashed. The input of the AI judge and of README images. Without node, playwright-core or a browser the step is **skipped**: the other steps go on and the sheet ends as `skip` (never a green run without its picture) | the browser fails |
 | `copy = s` (`html`, `image`) | puts `s` on the **real** clipboard of the machine as another program copies it, with `html` (a fragment: the header of the format is made here) and `image` (a PNG below the project root) besides; `copy = ""` puts no plain text. Every engine; it needs `clipboard = "real"` ([The real clipboard](#the-real-clipboard-copy-clipboard)) | the clipboard cannot be written, the image is not there |
 | `clipboard = format` (`match`, `timeout` ms, default 5000) | reads `"text"`, `"html"` (the fragment) or `"image"` (its size, `<width>x<height>`) from the real clipboard, again and again until `match` (a Lua pattern) holds or, without one, the format is there. Every engine; it needs `clipboard = "real"` | the format is not there or does not match in time (the line shows what came) |
+| `window = part` (`process`, `state`, `timeout` ms, default 15000) | waits until a window of one of the programs in `process` (process names, `{ "PDFelement", "msedge" }`) shows `part` in its title, `state` `"visible"` (default), `"front"` or `"minimized"`: what "opens in the default program" really does. A window open before the run does not count unless its title changed. rpc, desktop, multi ([Windows of other programs](#windows-of-other-programs-window-close)) | no such window in time (the line names one in another state) |
+| `close = part` (`timeout` ms, default 5000) in an rpc or multi sheet | asks the one window with `part` in its title that came up in the run to close, as its close button does (never a kill), and waits until it is gone. A desktop sheet's `close` is its driver's ([Desktop sheets](#desktop-sheets-engine--desktop)) | none or two came up, the window was open before the run, or it stays (it asks something) |
 
 Milliseconds are whole numbers up to 600000 (10 minutes), sizes up to 1000 rows or columns (4000 pixels for a browser, desktop or webview sheet): an endless wait
 is a mistake, not a check. Every step may carry a `note`; a failure names the size, the step number and the
@@ -1246,7 +1248,8 @@ return {
 * The rpc fields of the sheet (`minit`, `requires`, `fakes`, `args`, `files`, `setup`, `config`, `prompts`, `ui`) hold
   for each rpc target; a sheet without an rpc target has none of them. `app` is per target; `live`, `extension`, `media` and
   `pick_dir` do not belong to a multi sheet.
-* A question (`ask`) and the clipboard steps (`copy`, `clipboard`) need no `on`: they belong to the machine. The picture of a stepped run is the one of the step's target.
+* A question (`ask`), the clipboard steps (`copy`, `clipboard`) and `window` need no `on`: they belong to the machine;
+  nor does a `close` of a window of another program (a `close` with `on` is that desktop target's). The picture of a stepped run is the one of the step's target.
 * `testing sheets run --all --engine <name>` leaves a multi sheet out unless the name is `multi`.
 
 ## The real clipboard (`copy`, `clipboard`)
@@ -1286,6 +1289,33 @@ return {
 * Windows only so far: one `powershell.exe` per operation (about a second), with the constant text of
   `lua/testing/sheet/clipboard.ps1` as its command; what varies goes through the environment and files. On Linux and
   macOS the sheet is a skip that says so.
+
+## Windows of other programs (`window`, `close`)
+
+What "opens in the default program" really does: a step opens something (`gF` on a PDF, a URL), `window` waits for
+the window of the program the machine opens it in, `close` closes it again.
+
+```lua
+local BROWSERS = { "chrome", "msedge", "firefox" }
+steps = {
+  { lua = [[_G.on("read https://gopath-sheet.example.test/a?b=1 please", 8)]] },
+  { keys = "gF" },
+  { window = "gopath-sheet.example.test", process = BROWSERS, timeout = 30000 },
+  { close = "gopath-sheet.example.test" },
+}
+```
+
+* Which program is the default depends on the machine: `process` names the ones the sheet accepts (process names,
+  case and `.exe` do not matter; the Photos app of Windows draws its window in `ApplicationFrameHost`).
+* The windows open when the run begins are taken first and do not count, unless their title changes (a browser that
+  opens a page in a tab of a window it had). `close` closes only a window that came up during the run, one alone (two
+  of that title are not guessed between), through UI Automation as its close button does; it never kills.
+* The steps open real programs on the screen of the person at the machine: never on CI (a reported skip, no failure
+  of a feature sheet) and Windows only so far: `powershell.exe` with UI Automation (`lua/testing/sheet/windows.ps1`,
+  about a quarter of a second per look), no sheet-driver needed. In a desktop sheet `window` works the same, `close`
+  stays the driver's.
+* A program that is not there or broken shows as what it is: no window comes (a `.pdf` bound to a program that is not
+  installed opens nothing, by hand either).
 
 ## Pitfalls when writing a sheet
 
