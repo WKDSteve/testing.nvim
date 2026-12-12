@@ -3,7 +3,7 @@
   "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-sheet-driver/1/testing-sheet-driver.schema.json",
   "title": "testing-sheet-driver/1",
   "description": "What testing.nvim says to an engine's driver process and what it answers: one JSON line per command on stdin, one per answer on stdout, a command is finished before the next one is sent. The end of stdin means close. A driver may be written in any language; a reader ignores unknown fields.",
-  "oneOf": [{ "$ref": "#/$defs/open" }, { "$ref": "#/$defs/step" }, { "$ref": "#/$defs/close" }, { "$ref": "#/$defs/scan" }, { "$ref": "#/$defs/answer" }],
+  "oneOf": [{ "$ref": "#/$defs/open" }, { "$ref": "#/$defs/step" }, { "$ref": "#/$defs/close" }, { "$ref": "#/$defs/scan" }, { "$ref": "#/$defs/version" }, { "$ref": "#/$defs/answer" }],
   "$defs": {
     "open": {
       "description": "Start the target for one size. Another `open` replaces the target of the size before.",
@@ -57,6 +57,12 @@
         "max": { "description": "At most this many elements (default 500).", "type": "integer", "minimum": 1 }
       }
     },
+    "version": {
+      "description": "Before `open`, optional: what the driver can. The answer carries `level` (a number the driver raises with every change a sheet can see) and `driver`; a driver from before the command answers `ok: false`, which counts as level 0.",
+      "type": "object",
+      "required": ["cmd"],
+      "properties": { "cmd": { "const": "version" } }
+    },
     "answer": {
       "type": "object",
       "required": ["schema", "ok"],
@@ -74,7 +80,10 @@
         "title": { "description": "`scan`: the title of the page or window.", "type": "string" },
         "url": { "description": "`scan`: the address of the page (none for a window).", "type": "string" },
         "elements": { "description": "`scan`: the elements of testing-scan/1 without `suggested` (testing.nvim names them).", "type": "array", "items": { "type": "object" } },
-        "problems": { "description": "`scan`: what was left out or could not be read.", "type": "array", "items": { "type": "string" } }
+        "problems": { "description": "`scan`: what was left out or could not be read.", "type": "array", "items": { "type": "string" } },
+        "level": { "description": "`version`: what the driver can, as one number.", "type": "integer", "minimum": 0 },
+        "driver": { "description": "`version`: the name of the driver.", "type": "string" },
+        "version": { "description": "`version`: the version of the driver's package.", "type": "string" }
       }
     }
   }

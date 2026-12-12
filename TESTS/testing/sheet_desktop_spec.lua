@@ -423,5 +423,54 @@ end
     )
   end
 
+  -- 6. the level of the driver: an old one is a warning, once, and the run goes on -----------------------------------
+  do
+    local desk = require("testing.sheet.desktop")
+    local function versioned(name, reply)
+      write(
+        name,
+        ([[
+while true do
+  local line = io.stdin:read("*l")
+  if not line then break end
+  local cmd = vim.json.decode(line)
+  if cmd.cmd == "version" then io.stdout:write(%q, "\n")
+  else io.stdout:write('{"schema":"testing-sheet-driver/1","ok":true}', "\n"); break end
+  io.stdout:flush()
+end
+]]):format(reply)
+      )
+      return { nvim, "--headless", "-u", "NONE", "-l", root .. "/" .. name }
+    end
+    local old = versioned(
+      "old_driver.lua",
+      '{"schema":"testing-sheet-driver/1","ok":false,"error":"unknown command Some(\\"version\\")"}'
+    )
+    local new = versioned(
+      "new_driver.lua",
+      ('{"schema":"testing-sheet-driver/1","ok":true,"driver":"sheet-driver","level":%d}'):format(
+        desk.LEVEL
+      )
+    )
+    eq(desk.level(old), 0, "a driver from before the command version is level 0")
+    eq(desk.level(new), desk.LEVEL, "a current one names its level")
+    eq(desk.stale(new), nil, "a current driver: no warning")
+    has(
+      desk.stale(old, "C:/x/sheet-driver.exe"),
+      "C:/x/sheet-driver.exe is older",
+      "an old one: a warning with its path"
+    )
+    local said = {}
+    local function notify(msg, level)
+      said[#said + 1] = { msg, level }
+    end
+    ok(desk.warn_if_stale(old, notify) ~= nil, "the start of a sheet warns about an old driver")
+    eq(#said, 1, "... once on the notify channel")
+    eq(said[1][2], vim.log.levels.WARN, "... as a warning")
+    eq(desk.warn_if_stale(old, notify), nil, "the same driver again: no second warning")
+    eq(desk.warn_if_stale(new, notify), nil, "a current driver is quiet")
+    eq(#said, 1, "... nothing more said")
+  end
+
   vim.fn.delete(root, "rf")
 end
