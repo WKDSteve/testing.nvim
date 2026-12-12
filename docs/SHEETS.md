@@ -333,7 +333,8 @@ return {
   steps = {
     { wait = "package.loaded['lazy'] ~= nil", timeout = 10000 },
     { expect = "#require('lazy').plugins() > 10" },
-    { expect = "not vim.fn.execute('messages'):find('E%d+:')" },
+    -- no error: an E-numbered one, and a Lua error of a callback (no E number, but a traceback)
+    { expect = "not vim.fn.execute('messages'):find('E%d+:') and not vim.fn.execute('messages'):find('stack traceback:')" },
   },
 }
 ```
@@ -367,6 +368,11 @@ return {
   names of `vim.loader` (the encoded full path of a module) longer than a path component may be.
 * A real config starts and draws slower: one call may take 30 s, the start 60 s. `settle` rarely fits (a config
   keeps timers running); `wait` for what the step needs. `v:errmsg` is set by a `silent!` too: look at `:messages`.
+* **What `:messages` holds, and what not.** E-numbered errors (`E492`, `echoerr`, `nvim_echo` with `err`) are there,
+  under noice too. A Lua error of a callback (`vim.schedule callback: ...`, `Lua callback: ...` of an autocmd) is there
+  without an E number: `E%d+:` misses it, `stack traceback:` finds it. `vim.notify(..., ERROR)` under noice goes only
+  into noice's history, never into `:messages`: read it there in a step of its own, through `package.loaded['noice']`
+  (a `require` would load noice). Load such a helper in the first step, while the cwd is still the project root.
 * **A start that runs out of time is marked, not hidden.** When the child of an rpc sheet does not start in time (the
   boot call or its first draw; on a busy machine, all the more with this run at its low CPU priority, `testing.priority`)
   the sheet is red, but its line says `fail (did not start, no finding)` with the load and the way out
