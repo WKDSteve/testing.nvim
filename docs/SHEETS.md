@@ -1246,7 +1246,8 @@ return {
 
 * `as = name` on a `lua` step of an rpc target keeps what the chunk returns (a text or a number; anything else fails the
   step): later steps of every target find it as `${name}` in their texts. Any other `${...}` stays for the target (the
-  `${link}` of its app).
+  `${link}` of its app). The failure line of such a step shows it as the sheet wrote it and appends the values it ran
+  with: `... (expect ... === '${first_bg}'): got false (with first_bg=rgb(30, 30, 46))`.
 * The targets start in the order of their names, each with its own size; the first one that is skipped or does not
   start ends the run, and its failure line names it (`editor2: 80x24: the child did not start`). At the end they close
   in reverse. A sheet has no `sizes`: the run has one, the first target's, which names it in the report.

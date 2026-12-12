@@ -284,6 +284,28 @@ return function(H)
   s4:close()
   eq(s4:result().status, "skip", "a skipped target skips the run")
 
+  -- the failure line of a step with ${name} names the value the target saw
+  local s5 = session_mod.open(two, {
+    root = vim.fn.getcwd(),
+    drivers = {
+      editor = stand_in("editor"),
+      editor2 = stand_in("editor2"),
+      page = stand_in("page", { reason = "got false" }),
+    },
+  })
+  while s5:peek() do
+    s5:step()
+  end
+  s5:close()
+  local line = s5:result().failures[1]
+  has(line, "${link}", "the line shows the step as the sheet wrote it")
+  has(line, "got false (with link=file:///doc.html)", "... and the value of ${link} it ran with")
+  eq(
+    multi.used({ lua = "${b} ${a} ${a} ${none}", x = { "${c}" } }, { a = "1", b = "2", c = "3" }),
+    { "a=1", "b=2", "c=3" },
+    "each kept value once, by name; one never kept is not named"
+  )
+
   -- 3. a real run: two editor children and a real page ---------------------------------------------------------------
   local here = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
   local pw_dir = require("testing.sheet.browser").playwright_dir(
