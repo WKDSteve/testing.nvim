@@ -301,7 +301,10 @@ child process (`testing ci --keep-going`, a throwaway state directory). Why not 
 lies below `AppData`, and a packaged app (MSIX, such as the Claude desktop app) writes there into a private copy that
 WSL and a container engine cannot see, so a container spec of the snapshot failed with "no such file or directory"
 while it was green in the working tree; the temp directory is not redirected. The working tree, the index and the branches are never touched, so another session may keep editing,
-committing and rebasing in the same checkout: its uncommitted work cannot turn the result red.
+committing and rebasing in the same checkout: its uncommitted work cannot turn the result red. A snapshot that cannot
+be checked out says why: `git worktree add <sha>: timed out after <n> s (exit 124)`, or `exit <code>` with git's
+stderr (its stdout when stderr is empty); `git worktree add` has its own limit (`snapshot.WORKTREE_ADD_LIMIT_MS`, a
+large checkout writes every file), the other git calls keep theirs (`snapshot.GIT_LIMIT_MS`, 120 s).
 
 A red run is not the end: the red steps (only those) run again on the snapshot of the base (`--base`, default the
 first parent), and every finding is sorted:

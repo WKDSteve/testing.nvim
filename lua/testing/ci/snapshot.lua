@@ -31,19 +31,51 @@ M.MAX_AGE = 12 * 3600
 ---@type function
 M.system = vim.system
 
+---How long a git call may take, in milliseconds; `vim.system` ends it after that with code 124.
+M.GIT_LIMIT_MS = 120000
+
+---How long `git worktree add` may take: it writes every file of the commit, and a large checkout (tasks-vault, over
+---5000 files) on a loaded machine took longer than the limit of the other calls, which ended it with an empty message.
+M.WORKTREE_ADD_LIMIT_MS = 120000
+
 ---@param argv string[]
 ---@param cwd string
+---@param limit_ms? integer Default `M.GIT_LIMIT_MS`.
 ---@return integer code
 ---@return string stdout
 ---@return string stderr
-local function git(argv, cwd)
+local function git(argv, cwd, limit_ms)
   local ok, res = pcall(function()
-    return M.system(vim.list_extend({ "git" }, argv), { cwd = cwd, text = true }):wait(120000)
+    return M.system(vim.list_extend({ "git" }, argv), { cwd = cwd, text = true })
+      :wait(limit_ms or M.GIT_LIMIT_MS)
   end)
   if not ok or not res then
     return 127, "", tostring(res)
   end
   return res.code or 1, res.stdout or "", res.stderr or ""
+end
+
+---What a failed `git worktree add` says: the exit code, a timeout as such (`vim.system` gives 124 with nothing on
+---stderr, which read as an empty message: "git worktree add a3b0cb0bbf10:", UNCLASSIFIED, 2026-12-07), and stdout
+---when stderr is empty.
+---@param sha string
+---@param code integer
+---@param out string
+---@param err string
+---@return string
+local function add_failed(sha, code, out, err)
+  local why = vim.trim(err)
+  if why == "" then
+    why = vim.trim(out)
+  end
+  local head = code == 124
+      and ("timed out after %d s (exit 124)"):format(math.floor(M.WORKTREE_ADD_LIMIT_MS / 1000))
+    or ("exit %d"):format(code)
+  return ("git worktree add %s: %s%s"):format(
+    sha:sub(1, 12),
+    head,
+    why ~= "" and (": " .. why) or ""
+  )
 end
 
 ---Replaced by a spec: whether snapshots go below the temp directory instead of the state directory (Windows). The
@@ -184,7 +216,7 @@ function M.create(root, sha, opts)
   if vim.fn.mkdir(state, "p") ~= 1 or vim.fn.mkdir(hooks, "p") ~= 1 then
     return nil, "cannot create " .. dir
   end
-  local code, _, err = git({
+  local code, out, err = git({
     "-c",
     "core.hooksPath=" .. hooks,
     "worktree",
@@ -193,10 +225,10 @@ function M.create(root, sha, opts)
     "--quiet",
     tree,
     sha,
-  }, root)
+  }, root, M.WORKTREE_ADD_LIMIT_MS)
   if code ~= 0 then
     vim.fn.delete(dir, "rf")
-    return nil, ("git worktree add %s: %s"):format(sha:sub(1, 12), vim.trim(err))
+    return nil, add_failed(sha, code, out, err)
   end
   return { root = root, sha = sha, dir = dir, tree = tree, state = state }
 end
@@ -320,7 +352,7 @@ function M.warm(root, sha, opts)
     end
   end
   if not moved then
-    local code, _, err = git({
+    local code, out, err = git({
       "-c",
       "core.hooksPath=" .. hooks,
       "worktree",
@@ -330,10 +362,10 @@ function M.warm(root, sha, opts)
       "--force",
       tree,
       sha,
-    }, root)
+    }, root, M.WORKTREE_ADD_LIMIT_MS)
     if code ~= 0 then
       vim.fn.delete(tree, "rf")
-      return fail(("git worktree add %s: %s"):format(sha:sub(1, 12), vim.trim(err)))
+      return fail(add_failed(sha, code, out, err))
     end
   end
   vim.fn.delete(state, "rf")
