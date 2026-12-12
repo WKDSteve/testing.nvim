@@ -40,6 +40,8 @@ export interface TestingCase {
   native_host?: Record<string, unknown>;
   media?: ("camera" | "microphone" | "screen")[];
   pick_dir?: string;
+  /** Its clipboard steps write and read the clipboard of this machine; without it they are a reported skip. */
+  clipboard?: "real";
   requires?: { lua: string; reason: string }[];
   files?: Record<string, string | string[] | true>;
   setup?: { module: string; opts?: Record<string, unknown> };

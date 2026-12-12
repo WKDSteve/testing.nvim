@@ -11,6 +11,7 @@
 ---   preload             `{ { module, opts } }`: `require(module).install(opts)` before the minit (`testing perf`: the
 ---                       spawn trace must see the starts of a plugin's setup); a failure ends the child like a minit's
 ---   error_file          where the reason of a failed start is written (stderr does not reach the parent)
+---   real_clipboard      `+`/`*` reach the clipboard of the machine (a sheet's `clipboard = "real"`), no fake
 ---
 --- `--clean` alone would leave a project's `-u TESTS/minimal_init.lua` without the checkout on the
 --- runtimepath; the minit of this repo and of the fleet expects to find `testing`/`lib.nvim` through
@@ -76,8 +77,9 @@ for _, dir in ipairs(job.rtp or {}) do
   vim.opt.rtp:append(dir)
 end
 
--- a throwaway editor never writes the user's clipboard: `+`/`*` stay in this process (the minit may replace it)
-do
+-- a throwaway editor never writes the user's clipboard: `+`/`*` stay in this process (the minit may replace it);
+-- only a sheet that says `clipboard = "real"` gets the machine's (`job.real_clipboard`)
+if not job.real_clipboard then
   local cok, clip = pcall(require, "testing.child.clipboard")
   if cok then
     local installed, why = clip.install()

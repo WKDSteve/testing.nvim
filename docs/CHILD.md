@@ -78,7 +78,9 @@ pipe on Windows, a socket in the private `XDG_RUNTIME_DIR` elsewhere), nothing h
   spec's `setreg("+", ...)` overwrites the developer's system clipboard. The headless CLI host gets the
   same stores before the `minit` of an in-process run; `:Testing` starts such a headless runner too,
   specs never run in your editor's process. Where the fake cannot go in (the provider already ran),
-  the run says so on stderr (`the fake clipboard is not in place`).
+  the run says so on stderr (`the fake clipboard is not in place`). The one exception is the child of a
+  test sheet with `clipboard = "real"` (`real_clipboard` of `testing.rpc.spawn`): it gets the machine's
+  clipboard on purpose, and the sheet puts it back ([SHEETS.md](SHEETS.md#the-real-clipboard-copy-clipboard)).
 * **Isolated home** (opt-in: `isolate_home = true`, `--isolate-home`): the sandbox gets a `home`
   directory; `HOME`, `USERPROFILE` point there, `APPDATA`/`LOCALAPPDATA` below it, `HOMEDRIVE`/`HOMEPATH`
   name it too (Windows; libuv would otherwise copy the parent's into the child) or are removed. `~` and

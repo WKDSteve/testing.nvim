@@ -43,6 +43,7 @@ M.ORDER = {
     "native_host",
     "media",
     "pick_dir",
+    "clipboard",
     "requires",
     "files",
     "setup",

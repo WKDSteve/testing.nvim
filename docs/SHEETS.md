@@ -23,6 +23,7 @@ return {
   prompts = "real",                      -- optional (rpc): confirm()/input() from Lua show their prompt (default "cancel")
   ui = "before-enter",                   -- optional (rpc): the UI is there at VimEnter (default "after-start", below)
   perf = "cli",                          -- optional: it measures a headless way, its waiting is meant (docs/PERF.md)
+  clipboard = "real",                    -- optional: copy/clipboard steps use this machine's clipboard (below)
   steps = {
     { lua = 'require("ui").setup({ usrcmds = true })' },
     { keys = ":UI<CR>", note = "open the float" },
@@ -52,6 +53,8 @@ return {
 | `restart = true` (`args`) | quits the child as a person does (`:qall!`: `VimLeavePre` and `VimLeave` run, a session plugin writes its files) and starts it again **in the same sandbox** (its `stdpath` and temp directories stay), the UI attached again at the sheet's size; `args = { ... }` on the step is the command line of this start, without it the sheet's `args` | the editor does not quit within 10 s (it is killed), or the new one does not start |
 | `rebaseline = true` | takes what keeps the child busy right now (active timers, jobs, pipes) as the new quiet of `settle`: for a plugin that keeps a timer that repeats for ever, after the step that set it up (see Pitfalls) | never |
 | `shot = name` | a picture of the screen, `TESTS/sheets/out/<id>.<name>.<cols>x<rows>.png`: the screen (every cell with its colours and styles, the cursor as a block) is drawn as a page and photographed by the browser engine (node and playwright-core, as for a browser sheet); the font is the browser's, not a terminal's; a cell whose attribute the screen could not name (more than 52 attributes) is outlined dashed. The input of the AI judge and of README images. Without node, playwright-core or a browser the step is **skipped**: the other steps go on and the sheet ends as `skip` (never a green run without its picture) | the browser fails |
+| `copy = s` (`html`, `image`) | puts `s` on the **real** clipboard of the machine as another program copies it, with `html` (a fragment: the header of the format is made here) and `image` (a PNG below the project root) besides; `copy = ""` puts no plain text. Every engine; it needs `clipboard = "real"` ([The real clipboard](#the-real-clipboard-copy-clipboard)) | the clipboard cannot be written, the image is not there |
+| `clipboard = format` (`match`, `timeout` ms, default 5000) | reads `"text"`, `"html"` (the fragment) or `"image"` (its size, `<width>x<height>`) from the real clipboard, again and again until `match` (a Lua pattern) holds or, without one, the format is there. Every engine; it needs `clipboard = "real"` | the format is not there or does not match in time (the line shows what came) |
 
 Milliseconds are whole numbers up to 600000 (10 minutes), sizes up to 1000 rows or columns (4000 pixels for a browser, desktop or webview sheet): an endless wait
 is a mistake, not a check. Every step may carry a `note`; a failure names the size, the step number and the
@@ -218,7 +221,7 @@ with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
 - The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
   example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
-  `ui`, `fakes`, `extension`, `native_host`, `media`, `pick_dir`, `requires`, `files`, `setup`, `live`, `perf`), `steps`, `judge`, `manual`,
+  `ui`, `fakes`, `extension`, `native_host`, `media`, `pick_dir`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`), `steps`, `judge`, `manual`,
   `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
   `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
 - `steps`, `cases` and `targets` have one item per line, indented by four (`[]` or `{}` when empty). Every other value
@@ -1243,8 +1246,46 @@ return {
 * The rpc fields of the sheet (`minit`, `requires`, `fakes`, `args`, `files`, `setup`, `config`, `prompts`, `ui`) hold
   for each rpc target; a sheet without an rpc target has none of them. `app` is per target; `live`, `extension`, `media` and
   `pick_dir` do not belong to a multi sheet.
-* A question (`ask`) needs no `on`. The picture of a stepped run is the one of the step's target.
+* A question (`ask`) and the clipboard steps (`copy`, `clipboard`) need no `on`: they belong to the machine. The picture of a stepped run is the one of the step's target.
 * `testing sheets run --all --engine <name>` leaves a multi sheet out unless the name is `multi`.
+
+## The real clipboard (`copy`, `clipboard`)
+
+Copy and paste with another program: `copy` puts something on the clipboard of the machine the way another program
+copies it, `clipboard` reads a format back as another program would paste it. Both run in every engine (rpc, pty,
+browser, webview, desktop, multi), in this process and not in the target, between the target's steps:
+
+```lua
+return {
+  id = "hover.copy-real",
+  engine = "rpc",
+  clipboard = "real",
+  steps = {
+    { copy = "before", note = "another program copied something" },
+    { keys = "Y", note = "the plugin copies" },
+    { clipboard = "text", match = "^line 01 of the target\n", timeout = 5000 },
+    { copy = "", html = "<b>bold</b>", image = "TESTS/fixtures/a.png" },
+    { keys = '"+p', note = "paste what the other program copied" },
+  },
+}
+```
+
+* The steps write the clipboard of the person at the machine, so they run only where the sheet says
+  `clipboard = "real"`. Without it, on CI (`CI=true`: a shared machine whose runs go in parallel) and on a system the
+  clipboard is not built for, the sheet is a reported **skip** before anything starts, never green; a feature sheet
+  skipped this way is no failure of the CI's provision.
+* Before the first size the run keeps what the clipboard holds (every format that is data: texts, streams, lists of
+  files) and puts it back when it ends: after a green run, a red one and an abort. A harness that is killed cannot.
+* The child editor of an rpc or pty sheet with `clipboard = "real"` has no fake clipboard
+  ([CHILD.md](CHILD.md#environment-determinism-sandbox)): its `+` and `*` reach the machine's (win32yank on Windows).
+* A browser sheet with these steps runs step by step through the driver, not as one plan, and with a window:
+  headless Chromium keeps a clipboard of its own (measured: `navigator.clipboard.write` of a headless page never
+  reached the machine's, the same page in a window did).
+* `text` is read with LF line ends (Windows keeps CR LF); `html` is the fragment of CF_HTML (the header counts bytes
+  of UTF-8: `ä` arrives as `ä`); `image` is a PNG, set as PNG and as a bitmap, read back as its size.
+* Windows only so far: one `powershell.exe` per operation (about a second), with the constant text of
+  `lua/testing/sheet/clipboard.ps1` as its command; what varies goes through the environment and files. On Linux and
+  macOS the sheet is a skip that says so.
 
 ## Pitfalls when writing a sheet
 

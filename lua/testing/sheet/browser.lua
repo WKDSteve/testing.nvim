@@ -456,7 +456,9 @@ function M.driver(s, opts, ctx)
         with_env = filled or vim.tbl_extend("force", host, { env_error = eerr })
       end
       return {
-        headed = opts.headed == true,
+        -- headless Chromium keeps a clipboard of its own: only a window writes and reads the machine's
+        headed = opts.headed == true
+          or (s.clipboard == "real" and require("testing.sheet.clipboard").uses(s)),
         playwright_dir = pw,
         channel = M.channel_for(s, opts),
         extension = M.extension_dir(ctx.root, s),

@@ -551,6 +551,8 @@ function M.new(s, opts, ctx)
       -- confirm(), input() and inputlist() from Lua answer "cancelled" at once (a lua step that calls input() would
       -- otherwise hang to the RPC timeout); `prompts = "real"` lets them show their prompt for a `prompt` step
       prompts = s.prompts == "real" and "real" or "cancel",
+      -- `clipboard = "real"`: `+` and `*` of the child reach the clipboard of the machine (not the fake of a spec)
+      real_clipboard = s.clipboard == "real" or nil,
       args = M.command_line(s.args, size),
       -- `before-enter`: the UI is there at `VimEnter` (what a plugin does at startup "only with a UI")
       ui = s.ui,

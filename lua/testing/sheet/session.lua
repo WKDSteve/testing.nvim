@@ -55,6 +55,8 @@ end
 ---@field failures string[]
 ---@field snapshots string[]
 ---@field skipped? string
+---@field clipboard? Testing.Sheet.Clipboard The real clipboard, saved before the first size, put back by `close`.
+---@field clipboard_skip? true The skip is the clipboard's gate (not here by design: no CI failure of a feature sheet).
 ---@field aborted boolean
 ---@field closed boolean
 ---@field tag? string The size that is running.
@@ -103,6 +105,23 @@ function M.open(s, opts)
   local main = perf_run.main_checkout(self.root)
   if main then
     self.provided = perf_run.provide_deps(self.root, main, vim.fs.basename(main))
+  end
+  -- the real clipboard (`testing.sheet.clipboard`): not here (no `clipboard = "real"`, CI, another system) the sheet
+  -- is a reported skip before anything starts; else what it holds now is kept for `close` to put back
+  if require("testing.sheet.clipboard").uses(s) then
+    local clipboard = require("testing.sheet.clipboard")
+    local why = clipboard.gate(s, { getenv = opts.getenv, backend = opts.clipboard_backend })
+    if why then
+      self.skipped, self.clipboard_skip = why, true
+      return self
+    end
+    self.clipboard = clipboard.new({ backend = opts.clipboard_backend })
+    local serr = self.clipboard:save()
+    if serr then
+      self.clipboard = nil
+      self.failures[#self.failures + 1] = "the clipboard could not be saved, nothing ran: " .. serr
+      return self
+    end
   end
   local ctx = {
     root = self.root,
@@ -211,6 +230,9 @@ function Session:step(answer)
     if answer and not answer.yes then
       out.reason = "answered no" .. (answer.note and (": " .. answer.note) or "")
     end
+  elseif step.clipboard or step.copy then
+    -- the clipboard belongs to the machine, not to a target: read and set here for every engine
+    out = self.clipboard:run(step, self.root)
   else
     out = self.driver.run(step, next_step.n)
   end
@@ -285,6 +307,14 @@ function Session:close()
     pcall(self.driver.close_size)
     pcall(self.driver.close)
   end
+  -- after the target is gone: nothing of the run copies any more
+  if self.clipboard then
+    local ok, rerr = pcall(self.clipboard.restore, self.clipboard)
+    self.clipboard = nil
+    if not ok or rerr then
+      self.failures[#self.failures + 1] = "the clipboard could not be put back: " .. tostring(rerr)
+    end
+  end
   if self.provided then
     require("testing.perf.run").restore_deps(self.provided)
     self.provided = nil
@@ -312,6 +342,7 @@ function Session:result()
   elseif
     self.skipped
     and self.sheet.feature
+    and not self.clipboard_skip
     and not self.sheet.live
     and self.sheet.config ~= "user"
     and M.under_ci(self.opts.getenv)

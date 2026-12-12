@@ -167,6 +167,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field extension? string An unpacked browser extension (folder with `manifest.json`, relative to the root) Chromium loads: browser only.
 ---@field media? string[] Fake camera, microphone and screen for getUserMedia/getDisplayMedia, no prompt: browser only.
 ---@field pick_dir? string The folder (relative to the root) window.showDirectoryPicker answers with, as a throwaway copy: browser only.
+---@field clipboard? "real" Its `clipboard` steps write and read the clipboard of this machine (`testing.sheet.clipboard`); without it they are a reported skip.
 ---@field native_host? { name: string, path: string } The extension's native messaging host for the run: a program of
 ---the project, registered before Chromium starts and removed after (`testing.sheet.native_host`).
 ---@field prompts? "cancel"|"real" rpc: `confirm()`, `input()`, `inputlist()` from Lua answer "cancelled" at once (default) or show their prompt (`"real"`, for a `prompt` step).
@@ -275,6 +276,11 @@ local STEP_KEYS = {
   cell = "string",
   row = "number",
   col = "number",
+  copy = "string",
+  clipboard = "string",
+  html = "string",
+  image = "string",
+  match = "string",
 }
 ---The fields a step may have and their Lua type (the catalog's fields are checked against it: `sheet_catalog_spec`).
 M.STEP_KEYS = STEP_KEYS
@@ -300,6 +306,7 @@ local SHEET_KEYS = {
   native_host = "table",
   media = "table",
   pick_dir = "string",
+  clipboard = "string",
   prompts = "string",
   ui = "string",
   files = "table",
@@ -598,6 +605,48 @@ function M.check_target(v, at)
   return nil
 end
 
+---A path below the project root: not empty, not absolute, no `..`, no control characters.
+---@param p string
+---@return boolean
+function M.relative_path(p)
+  return not (p == "" or p:find("^[/\\]") or p:find("^%a:") or p:find("%.%.") or p:find("%c"))
+end
+
+---The fields of a `copy` and a `clipboard` step (`testing.sheet.clipboard`), and that only they have them.
+---@param step table
+---@param action string
+---@param at string
+---@return string|nil err
+function M.check_clipboard_step(step, action, at)
+  if (step.html ~= nil or step.image ~= nil) and action ~= "copy" then
+    return at .. ": html and image belong to a copy step"
+  end
+  if step.match ~= nil and action ~= "clipboard" then
+    return at .. ": match belongs to a clipboard step"
+  end
+  if action == "copy" and step.image ~= nil and not M.relative_path(step.image) then
+    return at .. ".image: a PNG relative to the project root (no '..', not absolute)"
+  end
+  if action == "copy" and step.copy == "" and step.html == nil and step.image == nil then
+    return at .. ': a copy step puts something: a text, or "" and html or image'
+  end
+  if
+    action == "clipboard"
+    and step.clipboard ~= "text"
+    and step.clipboard ~= "html"
+    and step.clipboard ~= "image"
+  then
+    return at .. '.clipboard: "text", "html" or "image" (the format to read)'
+  end
+  if action == "clipboard" and step.match ~= nil then
+    local ok = pcall(string.find, "", step.match)
+    if not ok or step.match == "" then
+      return at .. ".match: a Lua pattern"
+    end
+  end
+  return nil
+end
+
 ---@param step any
 ---@param i integer
 ---@param engine string
@@ -669,9 +718,10 @@ local function check_step(step, i, engine)
     and action ~= "control"
     and action ~= "see"
     and action ~= "cell"
+    and action ~= "clipboard"
   then
     return at
-      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure or control step"
+      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, control or clipboard step"
       .. " (in a pty sheet also see or cell)"
   end
   if (step.row ~= nil or step.col ~= nil) and action ~= "cell" then
@@ -753,6 +803,10 @@ local function check_step(step, i, engine)
     if not control.valid_at(step.at) then
       return at .. ".at: keys and list positions (from 1) joined by . (inputs.1.peak_db)"
     end
+  end
+  local cerr = M.check_clipboard_step(step, action, at)
+  if cerr then
+    return cerr
   end
   if action == "procs" and step.procs ~= "clean" then
     return at .. '.procs: "clean" (no shell, no console window of the app up to here)'
@@ -943,7 +997,8 @@ local function check_multi_step(step, i, targets)
   local names = table.concat(M.target_names(targets), ", ")
   local engine
   if step.on == nil then
-    if step.ask == nil then
+    -- a question and the clipboard belong to the run, not to a target
+    if step.ask == nil and step.clipboard == nil and step.copy == nil then
       return ("%s names its target: on = one of %s"):format(at, names)
     end
     engine = "rpc"
@@ -1191,6 +1246,9 @@ function M.validate(s)
     if d == "" or d:find("^[/\\]") or d:find("^%a:") or d:find("%.%.") or d:find("%c") then
       return nil, "pick_dir: a folder relative to the project root (no '..', not absolute)"
     end
+  end
+  if s.clipboard ~= nil and s.clipboard ~= "real" then
+    return nil, 'clipboard: "real" (its steps write the clipboard of this machine)'
   end
   if s.fakes ~= nil then
     local ferr = M.check_fakes(s.fakes, rpc and "rpc" or s.engine)
@@ -1586,7 +1644,8 @@ end
 function M.run(s, opts)
   opts = opts or {}
   -- (a question has no answer here: the plan and the loop pass over it, `judge` keeps it)
-  if s.engine == "browser" then
+  -- a browser sheet with the real clipboard goes step by step: the clipboard is read and set in this process
+  if s.engine == "browser" and not require("testing.sheet.clipboard").uses(s) then
     return require("testing.sheet.browser").run(s, opts)
   end
   local session = require("testing.sheet.session").open(s, opts)

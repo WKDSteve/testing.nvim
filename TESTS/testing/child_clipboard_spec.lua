@@ -88,6 +88,15 @@ return function(H)
     f:close()
     local own = S.spawn({ minit = minit })
     eq(own.lua_get("vim.g.clipboard.name"), "project-own", "a minit that sets g:clipboard wins")
+
+    -- a sheet with `clipboard = "real"`: no fake, the editor finds the machine's provider itself (not touched here:
+    -- `+` of this child would be the user's clipboard)
+    local real = S.spawn({ real_clipboard = true })
+    eq(
+      real.lua_get("vim.g.clipboard == nil"),
+      true,
+      "real_clipboard: no fake clipboard in the child"
+    )
   end)
 
   -- ===================================================================

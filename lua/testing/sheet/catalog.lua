@@ -358,6 +358,45 @@ M.STEPS = {
     },
   },
   {
+    action = "copy",
+    engines = { "rpc", "pty", "browser", "webview", "desktop" },
+    summary = 'put something on the real clipboard, as another program copies it (the sheet says clipboard = "real"; what it held comes back after the run)',
+    fields = {
+      {
+        name = "copy",
+        type = "string",
+        required = true,
+        summary = 'the plain text ("" for none)',
+      },
+      {
+        name = "html",
+        type = "string",
+        summary = "the HTML besides, a fragment (the header of the format is made here)",
+      },
+      { name = "image", type = "string", summary = "a PNG besides, a path below the project root" },
+    },
+  },
+  {
+    action = "clipboard",
+    engines = { "rpc", "pty", "browser", "webview", "desktop" },
+    summary = 'read a format of the real clipboard and check it (the sheet says clipboard = "real")',
+    fields = {
+      {
+        name = "clipboard",
+        type = "enum",
+        required = true,
+        values = { "text", "html", "image" },
+        summary = "the format",
+      },
+      {
+        name = "match",
+        type = "string",
+        summary = "a Lua pattern the text, the HTML fragment or the image's <width>x<height> holds (default: the format is there)",
+      },
+      ms("timeout", "how long it may take to hold (read again and again)"),
+    },
+  },
+  {
     action = "ask",
     engines = { "rpc", "pty", "browser", "webview", "desktop" },
     summary = "a question to a person (a judge criterion when nobody steps)",

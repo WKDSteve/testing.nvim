@@ -164,6 +164,8 @@ end
 ---@field size? { rows: integer, cols: integer } Screen size for `screen()` (default 24x80).
 ---@field ui? "after-start"|"before-enter" When the UI is attached: at the first `screen()` (default `after-start`: the editor starts headless, `nvim_list_uis()` is empty at `VimEnter`), or before the editor sources its startup files (`before-enter`: `--embed` without `--headless` waits for `nvim_ui_attach`, so the UI is there at `VimEnter`, as in a start in a terminal or a GUI).
 ---@field prompts? "cancel"|"real" `input()`/`confirm()` answer "cancelled" (default) or are left alone.
+---@field real_clipboard? boolean `+`/`*` reach the clipboard of the machine (a sheet's `clipboard = "real"`); default:
+---an in-memory one (`testing.child.clipboard`), a child never writes the user's clipboard.
 ---@field notify_passthrough? boolean Also run the original `vim.notify` (default true).
 ---@field track_schedule? boolean Count scheduled callbacks for `settle` (default true).
 ---@field ts_sync? boolean Treesitter parses synchronously in the child (`vim.g._ts_force_sync_parsing`; default true, but false with `user_config`: a real config behaves as in a real editor).
@@ -829,6 +831,7 @@ local function start(S, async_cb)
     preload = opts.preload,
     disable_first_run = opts.disable_first_run ~= false,
     defer_plugins = opts.defer_plugins == true,
+    real_clipboard = opts.real_clipboard == true,
     error_file = e.sandbox .. "/boot-error.txt",
   })
   if not text then
