@@ -859,7 +859,8 @@ function M.run(args, say, state_dir)
   local red_wf
   -- LuaLS before the check branch goes out: the hosted luals stage of a land once found what no local quick run had
   -- looked at (2026-12-07, two `duplicate-set-field` and a type warning outside the diff), and each round cost ~15 min
-  -- of hosted CI. The commit itself, on a snapshot, the whole workspace (LuaLS finds things outside the diff).
+  -- of hosted CI. The commit itself, in a worktree of it, the whole workspace; held only by findings in the files the
+  -- land changes (`luals_run`, below).
   if not all_green_before and not args.no_luals then
     local step, why = d.luals_step(root)
     if not step then
