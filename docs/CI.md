@@ -377,6 +377,8 @@ and says so (`ci commit INFRA --wsl: the run in WSL left no document (exit 124):
 such a leftover: ending that pid (`kill -CONT <pid>; kill -9 <pid>`) frees the lock. The export folder
 (`TESTING_EXPORT_DIR`) is not written from inside WSL either (the variables are unset there, also when `WSLENV` hands them
 down): it would see only the WSL state and replace the full export of Windows; the Windows process writes it afterwards.
+What such a check brought back is in the export: the row's `ci_commit` (the youngest kept result, `origin: "wsl"`)
+and `ci_proof` (the youngest proof of a tree) ([OUTPUT-FORMATS.md](OUTPUT-FORMATS.md)), with the system and the time.
 
 **A clean result in WSL2 is the proof here too** (decided 2026-11-21), for a profile without a Windows-specific step
 (a step whose `os` names `windows` and not `linux`): a clean, whole run (not `--quick`) is kept on this side as the
@@ -1143,7 +1145,8 @@ the time) and a verdict line `ci repos: GREEN 3/3 (2 proven, not run)`. The exit
 `testing export --out <dir>` does ([OUTPUT-FORMATS.md](OUTPUT-FORMATS.md#the-export-folder-testing-export---out):
 manifest last, only `public` and `internal` repositories, no absolute path), and prints its summary line before the
 verdict line. A folder the export would refuse (not empty and without `testing-export.json`, a manifest that is
-none, a `fleet.json` or `repos/*.json` the manifest does not list) is exit `2` before anything runs, and so is a typo in
+none, a `fleet.json` the manifest does not list) is exit `2` before anything runs (a `repos/*.json` it does not list
+only leaves its own repository out, with a warning), and so is a typo in
 `NVIM_MACHINE_ROLE`; an export that cannot be written makes the run `3` (no sentinel). On the workstation the export
 reads no local result (`local_read: false`), as `testing export` there.
 

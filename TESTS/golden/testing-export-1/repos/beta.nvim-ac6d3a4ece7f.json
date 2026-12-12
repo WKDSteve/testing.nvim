@@ -1,5 +1,6 @@
 {
   "capabilities": [
+    "ci_commit",
     "data_classes",
     "fleet",
     "fleet_metrics",
@@ -50,7 +51,7 @@
   ],
   "cases_omitted": 0,
   "cases_red": 2,
-  "digest": "sha256:3a93dfff6c2c2a22",
+  "digest": "sha256:6fd8ad6dfe8d2581",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -249,6 +250,7 @@
     "error": null
   },
   "repo": {
+    "ci_commit": null,
     "ci_local": {
       "commit": "cccccccccccccccccccccccccccccccccccccccc",
       "dirty": true,
@@ -259,6 +261,7 @@
       "tree": "dddddddddddddddddddddddddddddddddddddddd",
       "verdict": "red"
     },
+    "ci_proof": null,
     "ci_remote": {
       "branch": "main",
       "note": null,
@@ -323,6 +326,6 @@
     },
     "name": "beta.nvim"
   },
-  "rev": "rev:0abd02",
+  "rev": "rev:19b0ff",
   "schema": "testing-export/1"
 }

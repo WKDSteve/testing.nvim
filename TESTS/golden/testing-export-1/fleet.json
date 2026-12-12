@@ -1,5 +1,6 @@
 {
   "capabilities": [
+    "ci_commit",
     "data_classes",
     "fleet",
     "fleet_metrics",
@@ -11,7 +12,7 @@
     "checked": true,
     "problem": null
   },
-  "digest": "sha256:71143838d83baae4",
+  "digest": "sha256:d419a92da1dcccff",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -144,6 +145,16 @@
   },
   "repos": [
     {
+      "ci_commit": {
+        "base": "9999999999999999999999999999999999999999",
+        "origin": "wsl",
+        "profile": "full",
+        "quick": true,
+        "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "system": "linux",
+        "time": "2026-10-31T09:50:00Z",
+        "verdict": "clean"
+      },
       "ci_local": {
         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "dirty": false,
@@ -153,6 +164,14 @@
         "time": "2026-10-31T10:00:00Z",
         "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "verdict": "green"
+      },
+      "ci_proof": {
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "origin": "snapshot",
+        "profile": "full",
+        "system": "windows",
+        "time": "2026-10-31T09:55:00Z",
+        "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
       },
       "ci_remote": {
         "branch": "main",
@@ -227,6 +246,7 @@
       "name": "alpha.nvim"
     },
     {
+      "ci_commit": null,
       "ci_local": {
         "commit": "cccccccccccccccccccccccccccccccccccccccc",
         "dirty": true,
@@ -237,6 +257,7 @@
         "tree": "dddddddddddddddddddddddddddddddddddddddd",
         "verdict": "red"
       },
+      "ci_proof": null,
       "ci_remote": {
         "branch": "main",
         "note": null,
@@ -302,7 +323,9 @@
       "name": "beta.nvim"
     },
     {
+      "ci_commit": null,
       "ci_local": null,
+      "ci_proof": null,
       "ci_remote": {
         "branch": "main",
         "note": "no origin remote",
@@ -325,6 +348,6 @@
       "name": "gamma.nvim"
     }
   ],
-  "rev": "rev:bf3404",
+  "rev": "rev:e20973",
   "schema": "testing-export/1"
 }

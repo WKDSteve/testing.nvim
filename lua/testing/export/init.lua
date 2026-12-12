@@ -51,7 +51,8 @@ M.ENGINE_VERSION = "0.1.0-dev"
 
 ---What this engine writes; sorted.
 ---@type string[]
-M.CAPABILITIES = { "data_classes", "fleet", "fleet_metrics", "manifest", "metrics", "repo" }
+M.CAPABILITIES =
+  { "ci_commit", "data_classes", "fleet", "fleet_metrics", "manifest", "metrics", "repo" }
 
 ---What `testing call hello` says this engine answers: the capabilities of its documents, the findings
 ---(`testing-finding/1`), the files of `TESTS/cases` not committed yet (`cases`), `hello` itself and the request on
@@ -59,6 +60,7 @@ M.CAPABILITIES = { "data_classes", "fleet", "fleet_metrics", "manifest", "metric
 ---@type string[]
 M.HELLO_CAPABILITIES = {
   "cases",
+  "ci_commit",
   "data_classes",
   "finding",
   "fleet",
@@ -98,6 +100,23 @@ M.STATUSES = { "pass", "fail", "error", "skip", "xfail", "xpass", "timeout", "cr
 
 local CI_VERDICTS =
   { green = true, ["green-partial"] = true, red = true, error = true, infra = true }
+
+---The verdicts of `testing ci commit` that are kept (`testing.ci.commit`): the only ones in `ci_commit`.
+local COMMIT_VERDICTS = {
+  clean = true,
+  flaky = true,
+  ["known-red"] = true,
+  regression = true,
+  unclassified = true,
+  ["docs-only"] = true,
+  empty = true,
+  ["nothing-affected"] = true,
+}
+
+local SYSTEMS = { windows = true, linux = true, macos = true }
+
+---How many files of `ci-commit/` and `ci-proofs/` are read at most, the youngest first, to find one that can be used.
+M.MAX_KEPT_READS = 8
 
 local NIL = vim.NIL
 
@@ -594,8 +613,67 @@ end
 ---@field st Testing.State
 ---@field green Testing.Green.Record|nil
 ---@field ci table|nil
+---@field commit table|nil The youngest kept result of `testing ci commit` (`ci-commit/`), decoded.
+---@field proof table|nil The youngest proof of a tree (`ci-proofs/`), decoded.
 ---@field notes string[]
 ---@field rev string The rev line of this repository.
+
+---The youngest usable file of `<sdir>/<sub>/` (by the time it was written, then by name): its decoded document and its
+---text. At most `M.MAX_KEPT_READS` files are read; `usable` decides.
+---@param sdir string
+---@param sub string
+---@param usable fun(name: string, doc: table): boolean
+---@return table|nil doc
+---@return string|nil text
+local function youngest(sdir, sub, usable)
+  local dir = sdir .. "/" .. sub
+  local ok_dir, iter = pcall(vim.fs.dir, dir)
+  if not ok_dir then
+    return nil
+  end
+  local found = {}
+  for name, kind in iter do
+    if kind == "file" and name:match("%.json$") then
+      local st = vim.uv.fs_stat(dir .. "/" .. name)
+      if st then
+        found[#found + 1] = { name = name, mtime = st.mtime.sec * 1e9 + st.mtime.nsec }
+      end
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.mtime ~= b.mtime then
+      return a.mtime > b.mtime
+    end
+    return a.name > b.name
+  end)
+  for i = 1, math.min(#found, M.MAX_KEPT_READS) do
+    local text = read_text(dir .. "/" .. found[i].name)
+    local okd, doc =
+      pcall(vim.json.decode, text or "", { luanil = { object = true, array = true } })
+    if okd and type(doc) == "table" and usable(found[i].name, doc) then
+      return doc, text
+    end
+  end
+  return nil
+end
+
+---A kept result of `testing ci commit` that goes into `ci_commit`.
+---@param doc table
+---@return boolean
+local function usable_commit(_, doc)
+  return COMMIT_VERDICTS[doc.verdict] == true and hex(doc.sha) ~= nil
+end
+
+---A proof of a tree (`ci-proofs/<tree>-<profile>.json`, green and complete; never a red record `.red.json`).
+---@param name string
+---@param doc table
+---@return boolean
+local function usable_proof(name, doc)
+  return not name:match("%.red%.json$")
+    and doc.verdict == "green"
+    and doc.partial ~= true
+    and hex(doc.tree) ~= nil
+end
 
 ---@param dir string
 ---@param state_dir? string
@@ -636,15 +714,27 @@ local function sources(dir, state_dir, remote_rec, key, no_local)
       notes[#notes + 1] = sdir .. "/ci.json is not valid JSON: ignored"
     end
   end
+  local commit, commit_text = youngest(sdir, "ci-commit", usable_commit)
+  local proof, proof_text = youngest(sdir, "ci-proofs", usable_proof)
   local rev = table.concat({
     key,
     "last:" .. sha_or_dash(read_text(state.path(dir, sopts)), dir, state_dir),
     "green:"
       .. sha_or_dash(read_text(require("testing.run.green").path(dir, sopts)), dir, state_dir),
     "ci:" .. sha_or_dash(ci_text, dir, state_dir),
+    "commit:" .. sha_or_dash(commit_text, dir, state_dir),
+    "proof:" .. sha_or_dash(proof_text, dir, state_dir),
     remote_line,
   }, "\t")
-  return { st = st, green = green, ci = ci, notes = notes, rev = rev }
+  return {
+    st = st,
+    green = green,
+    ci = ci,
+    commit = commit,
+    proof = proof,
+    notes = notes,
+    rev = rev,
+  }
 end
 
 ---@param st Testing.State
@@ -708,6 +798,61 @@ local function ci_local_part(doc, dir, state_dir)
     tree = nn(hex(doc.tree)),
     dirty = bool(doc.dirty),
     first_red = nn(M.clean(str(doc.first_red), dir, state_dir)),
+    time = nn(time_text(doc.time)),
+  }
+end
+
+---Where a kept result was checked: `wsl` (`ci commit --wsl`, brought back from WSL2), else `snapshot` (a worktree of
+---the commit on this system; `ci commit` and `ci --snapshot` never run in the working tree).
+---@param doc table
+---@return "snapshot"|"wsl"
+local function origin_of(doc)
+  return doc.from_wsl == true and "wsl" or "snapshot"
+end
+
+---@param v any
+---@return string|vim.NIL
+local function system_of(v)
+  return type(v) == "string" and SYSTEMS[v] and v or NIL
+end
+
+---The youngest kept result of `testing ci commit` (`ci-commit/`, quick or full, any base, also from WSL2).
+---@param doc table|nil
+---@param dir string
+---@param state_dir? string
+---@return table|vim.NIL
+local function ci_commit_part(doc, dir, state_dir)
+  if not doc then
+    return NIL
+  end
+  local run = type(doc.head) == "table" and doc.head or {}
+  return {
+    verdict = doc.verdict,
+    sha = hex(doc.sha),
+    base = nn(hex(doc.base)),
+    quick = doc.quick == true,
+    profile = nn(M.clean(str(doc.profile), dir, state_dir)),
+    origin = origin_of(doc),
+    system = system_of(doc.system or (doc.from_wsl == true and "linux" or run.os)),
+    time = nn(time_text(run.time)),
+  }
+end
+
+---The youngest proof of a tree (`ci-proofs/`: a green, complete run of `ci --snapshot`, a clean `ci commit`, WSL2).
+---@param doc table|nil
+---@param dir string
+---@param state_dir? string
+---@return table|vim.NIL
+local function ci_proof_part(doc, dir, state_dir)
+  if not doc then
+    return NIL
+  end
+  return {
+    tree = hex(doc.tree),
+    commit = nn(hex(doc.commit)),
+    profile = nn(M.clean(str(doc.profile), dir, state_dir)),
+    origin = origin_of(doc),
+    system = system_of(doc.os),
     time = nn(time_text(doc.time)),
   }
 end
@@ -843,6 +988,8 @@ local function row_of(dir, ctx)
     ["local"] = loc,
     last_green = green,
     ci_local = ci_local_part(src.ci, dir, ctx.state_dir),
+    ci_commit = ci_commit_part(src.commit, dir, ctx.state_dir),
+    ci_proof = ci_proof_part(src.proof, dir, ctx.state_dir),
     ci_remote = ctx.remote and ci_remote_part(rec or NIL, dir, ctx.state_dir) or NIL,
     counts = counts,
   }

@@ -247,6 +247,52 @@ function M.build(base)
     })
   )
 
+  -- alpha: what `ci commit` kept (`ci-commit/`) and the proofs of its trees (`ci-proofs/`). The youngest by the time
+  -- the file was written wins (set here, so the choice is the same on every run): a quick check brought back from
+  -- WSL2 is younger than a full clean one; a red record of a tree (`.red.json`) is younger still but no proof
+  local function kept(path, doc, mtime)
+    M.write(path, json.encode(doc))
+    vim.uv.fs_utime(path, mtime, mtime)
+  end
+  local alpha_sha, alpha_base = string.rep("a", 40), string.rep("9", 40)
+  kept(sdir(alpha) .. "/ci-commit/" .. alpha_base .. "-000000000001.json", {
+    sha = alpha_base,
+    verdict = "regression",
+    profile = "full",
+    head = { os = "windows", time = "2026-10-30T09:00:00Z" },
+  }, M.TS - 90000)
+  kept(sdir(alpha) .. "/ci-commit/" .. alpha_sha .. "-000000000002.json", {
+    sha = alpha_sha,
+    base = alpha_base,
+    verdict = "clean",
+    quick = true,
+    profile = "full",
+    from_wsl = true,
+    head = { os = "linux", time = "2026-10-31T09:50:00Z" },
+  }, M.TS - 4000)
+  kept(sdir(alpha) .. "/ci-commit/" .. alpha_sha .. "-000000000003.json", {
+    sha = alpha_sha,
+    verdict = "error",
+  }, M.TS - 100)
+  kept(sdir(alpha) .. "/ci-proofs/" .. string.rep("b", 20) .. "-full.json", {
+    schema = "testing-ci/1",
+    commit = alpha_sha,
+    tree = string.rep("b", 40),
+    profile = "full",
+    os = "windows",
+    snapshot = true,
+    partial = false,
+    verdict = "green",
+    time = "2026-10-31T09:55:00Z",
+  }, M.TS - 3700)
+  kept(sdir(alpha) .. "/ci-proofs/" .. string.rep("e", 20) .. "-full.red.json", {
+    schema = "testing-ci/1",
+    tree = string.rep("e", 40),
+    profile = "full",
+    verdict = "red",
+    time = "2026-10-31T10:30:00Z",
+  }, M.TS - 200)
+
   -- beta: red; the messages name the repository and a file below the home directory; a flaky pass; one file of
   -- the result is gone (stale)
   local run_b = "2026-10-31T11:30:00Z-bbbb"

@@ -72,6 +72,38 @@ export type CiLocal = null | {
   time: TimeOrNull;
 };
 /**
+ * The youngest kept result of `testing ci commit` (ci-commit/ of the state directory: quick or full, any base, also from WSL2), by the time it was written. null: none kept, or not read (local_read false). Capability ci_commit; an engine before it writes no such field (unknown).
+ */
+export type CiCommit = null | {
+  verdict: "clean" | "flaky" | "known-red" | "regression" | "unclassified" | "docs-only" | "empty" | "nothing-affected";
+  sha: string;
+  base: TextOrNull;
+  quick: boolean;
+  profile: TextOrNull;
+  origin: CiOrigin;
+  system: CiSystem;
+  time: TimeOrNull;
+};
+/**
+ * Where a kept result was checked: snapshot (a worktree of the commit on this system; ci commit and ci --snapshot never run in the working tree), wsl (ci commit --wsl, brought back from WSL2).
+ */
+export type CiOrigin = "snapshot" | "wsl";
+/**
+ * The system a kept result speaks for. null: unknown.
+ */
+export type CiSystem = ("windows" | "linux" | "macos") | null;
+/**
+ * The youngest proof of a tree (ci-proofs/ of the state directory: a green, complete run of ci --snapshot, a clean ci commit, or one from WSL2), by the time it was written. null: none kept, or not read (local_read false). Capability ci_commit.
+ */
+export type CiProof = null | {
+  tree: string;
+  commit: TextOrNull;
+  profile: TextOrNull;
+  origin: CiOrigin;
+  system: CiSystem;
+  time: TimeOrNull;
+};
+/**
  * The latest GitHub Actions run of the CI workflow for the head of origin (testing ci remote), as of the document's generated_at. null: not asked; asked without a record of the adapter: state unknown with a note.
  */
 export type CiRemote = null | {
@@ -177,6 +209,8 @@ export interface Row {
   local: Local;
   last_green: LastGreen;
   ci_local: CiLocal;
+  ci_commit?: CiCommit;
+  ci_proof?: CiProof;
   ci_remote: CiRemote;
   counts: Counts;
 }

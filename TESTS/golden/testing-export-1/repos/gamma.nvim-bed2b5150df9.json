@@ -1,5 +1,6 @@
 {
   "capabilities": [
+    "ci_commit",
     "data_classes",
     "fleet",
     "fleet_metrics",
@@ -10,7 +11,7 @@
   "cases": [],
   "cases_omitted": 0,
   "cases_red": 0,
-  "digest": "sha256:aca77ab7cf5e0466",
+  "digest": "sha256:3631ed3d5f6244b0",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -88,7 +89,9 @@
     "error": null
   },
   "repo": {
+    "ci_commit": null,
     "ci_local": null,
+    "ci_proof": null,
     "ci_remote": {
       "branch": "main",
       "note": "no origin remote",
@@ -110,6 +113,6 @@
     "local": null,
     "name": "gamma.nvim"
   },
-  "rev": "rev:291ac7",
+  "rev": "rev:09fb39",
   "schema": "testing-export/1"
 }

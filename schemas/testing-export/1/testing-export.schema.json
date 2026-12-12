@@ -155,6 +155,56 @@
         }
       ]
     },
+    "ci_origin": {
+      "description": "Where a kept result was checked: snapshot (a worktree of the commit on this system; ci commit and ci --snapshot never run in the working tree), wsl (ci commit --wsl, brought back from WSL2).",
+      "enum": ["snapshot", "wsl"]
+    },
+    "ci_system": {
+      "description": "The system a kept result speaks for. null: unknown.",
+      "anyOf": [{ "enum": ["windows", "linux", "macos"] }, { "type": "null" }]
+    },
+    "ci_commit": {
+      "description": "The youngest kept result of `testing ci commit` (ci-commit/ of the state directory: quick or full, any base, also from WSL2), by the time it was written. null: none kept, or not read (local_read false). Capability ci_commit; an engine before it writes no such field (unknown).",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["verdict", "sha", "base", "quick", "profile", "origin", "system", "time"],
+          "properties": {
+            "verdict": {
+              "enum": ["clean", "flaky", "known-red", "regression", "unclassified", "docs-only", "empty", "nothing-affected"]
+            },
+            "sha": { "type": "string", "pattern": "^[0-9a-f]+$" },
+            "base": { "$ref": "#/$defs/text_or_null" },
+            "quick": { "type": "boolean" },
+            "profile": { "$ref": "#/$defs/text_or_null" },
+            "origin": { "$ref": "#/$defs/ci_origin" },
+            "system": { "$ref": "#/$defs/ci_system" },
+            "time": { "$ref": "#/$defs/time_or_null" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ci_proof": {
+      "description": "The youngest proof of a tree (ci-proofs/ of the state directory: a green, complete run of ci --snapshot, a clean ci commit, or one from WSL2), by the time it was written. null: none kept, or not read (local_read false). Capability ci_commit.",
+      "anyOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["tree", "commit", "profile", "origin", "system", "time"],
+          "properties": {
+            "tree": { "type": "string", "pattern": "^[0-9a-f]+$" },
+            "commit": { "$ref": "#/$defs/text_or_null" },
+            "profile": { "$ref": "#/$defs/text_or_null" },
+            "origin": { "$ref": "#/$defs/ci_origin" },
+            "system": { "$ref": "#/$defs/ci_system" },
+            "time": { "$ref": "#/$defs/time_or_null" }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
     "github_url": {
       "type": ["string", "null"],
       "pattern": "^https://github\\.com/"
@@ -264,6 +314,8 @@
         "local": { "$ref": "#/$defs/local" },
         "last_green": { "$ref": "#/$defs/last_green" },
         "ci_local": { "$ref": "#/$defs/ci_local" },
+        "ci_commit": { "$ref": "#/$defs/ci_commit" },
+        "ci_proof": { "$ref": "#/$defs/ci_proof" },
         "ci_remote": { "$ref": "#/$defs/ci_remote" },
         "counts": { "$ref": "#/$defs/counts" }
       },

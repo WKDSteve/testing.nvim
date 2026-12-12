@@ -1,6 +1,7 @@
 {
   "capabilities": [
     "cases",
+    "ci_commit",
     "data_classes",
     "finding",
     "fleet",

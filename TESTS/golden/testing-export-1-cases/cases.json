@@ -1,5 +1,6 @@
 {
   "capabilities": [
+    "ci_commit",
     "data_classes",
     "fleet",
     "fleet_metrics",
@@ -7,7 +8,7 @@
     "metrics",
     "repo"
   ],
-  "digest": "sha256:3d9e96bed17c2e3b",
+  "digest": "sha256:5e3c39732d5a9fa4",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
