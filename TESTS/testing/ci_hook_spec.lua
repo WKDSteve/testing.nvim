@@ -804,10 +804,18 @@ return function(H)
         error("no process in this spec")
       end
       local fine, err = pcall(function()
-        eq(lm.git_dir(main_dir), want_main, "git dir: the main checkout's .git folder, without git")
+        -- the same folder, not the same spelling: git resolves links (macOS: /var is /private/var), the file does not
+        local function real(p)
+          return p and vim.fs.normalize(vim.uv.fs_realpath(p) or p) or nil
+        end
         eq(
-          lm.git_dir(wt_dir),
-          want_wt,
+          real(lm.git_dir(main_dir)),
+          real(want_main),
+          "git dir: the main checkout's .git folder, without git"
+        )
+        eq(
+          real(lm.git_dir(wt_dir)),
+          real(want_wt),
           "git dir: the worktree's from the gitdir line of .git, without git"
         )
         local nonce = lm.write(wt_dir, { ref = "refs/heads/ci/x", sha = sha })
