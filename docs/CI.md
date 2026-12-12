@@ -698,11 +698,15 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
 - LuaLS before the check branch goes out: when the hosted CI has a luals stage (`ci.workflow.luals`), the pipeline has
   a step with the `luals` preset and `lua-language-server` is on PATH, `land` runs that step on the commit itself
   (`testing lint <it> --all` in a detached worktree of the commit in the temp directory: the whole workspace; a minute or more locally, several under load; a dependency of the library that worktree does not
-  find is a run without a verdict). Findings in the files the land changes stop it before anything is pushed (`land:
-  LuaLS finds what the hosted luals stage would refuse in the files of <sha>; nothing pushed:`, the findings, exit 1):
-  each such round once cost ~15 min of hosted CI (2026-12-07). Findings only in other files are on `<branch>` already
-  (one line, `<n> elsewhere`; a red `origin/main` must not hold every land) and the land goes on; a red run without a
-  finding it can read holds it with the end of the run. Clean says `land: LuaLS clean on <sha>`; a run without a verdict, a missing tool or a
+  find is a run without a verdict). A finding holds the land when the base (`<remote>/<branch>`) does not have it
+  already, in whatever file: a change can make LuaLS report in a file it does not touch (2026-12-07,
+  `runlog.lua`), and each such round once cost ~15 min of hosted CI. Findings are compared without their position
+  (file, message, code), so a finding whose line moved is not new; nothing is pushed (`land: LuaLS finds <n> new
+  finding(s) in <sha> that origin/main does not have; nothing pushed:`, the findings, exit 1). Findings the base has
+  already are one line (`<n> on origin/main already`) and the land goes on: a red `origin/main` holds no land. The
+  check of the base is kept per base commit below the state directory (`testing/land-luals/`), so lands on the same
+  base run LuaLS once; it is only asked when the commit has findings. A base that cannot be checked makes every finding
+  count. A red run without a finding it can read holds the land with the end of the run. Clean says `land: LuaLS clean on <sha>`; a run without a verdict, a missing tool or a
   pipeline without such a step says so in one line and the hosted CI decides. Not run for a commit that is green on
   the hosted CI already, nor with `--no-luals`.
 - The workflow of the commit must run on `ci/**`: `ci.workflow.land = true` in `.testing.lua`, regenerated with

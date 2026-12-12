@@ -256,6 +256,41 @@ M.deps = {
     end
     return res.code or 3, (res.stdout or "") .. (res.stderr or "")
   end,
+  ---The LuaLS check of the base of a land (`luals_run` on it), kept per base commit and step below the state directory:
+  ---the base is the same for every land until <branch> moves, so most lands run LuaLS once. Only a verdict (0, 1) is
+  ---kept.
+  ---@param root string
+  ---@param base string
+  ---@param step string
+  ---@param state_dir string
+  ---@return integer code
+  ---@return string output
+  luals_base = function(root, base, step, state_dir)
+    local file = ("%s/testing/land-luals/%s-%s.json"):format(
+      state_dir,
+      base,
+      step:gsub("[^%w_-]", "_")
+    )
+    local f = io.open(file, "rb")
+    if f then
+      local ok, doc = pcall(vim.json.decode, f:read("*a") or "")
+      f:close()
+      if
+        ok
+        and type(doc) == "table"
+        and (doc.code == 0 or doc.code == 1)
+        and type(doc.out) == "string"
+      then
+        return doc.code, doc.out
+      end
+    end
+    local code, out = M.deps.luals_run(root, base, step)
+    if code == 0 or code == 1 then
+      vim.fn.mkdir(vim.fs.dirname(file), "p")
+      pcall(require("lib.nvim.fs.write.atomic"), file, vim.json.encode({ code = code, out = out }))
+    end
+    return code, out
+  end,
   ---@param s integer
   sleep = function(s)
     vim.wait(s * 1000)
@@ -401,6 +436,45 @@ function M.rebase(root, onto, sha, git)
   end
   drop()
   return { sha = new, fork = fork, count = count }
+end
+
+---The findings in the output of a LuaLS check (`testing lint luals`): each with its line as printed and a key without
+---the position (file, message, code), so a finding whose line moved is the same finding.
+---@param out string|nil
+---@return { line: string, key: string }[]
+function M.luals_findings(out)
+  local list = {}
+  for line in (out or ""):gmatch("[^\r\n]+") do
+    local file, rest = line:match("^%s*(%S-%.lua):%d+:%d+:?%s+(%[.*)$")
+    if file then
+      list[#list + 1] =
+        { line = vim.trim(line), key = file:gsub("\\", "/") .. " " .. vim.trim(rest) }
+    end
+  end
+  return list
+end
+
+---The findings of a land that its base does not have, counted by key (a second equal finding in the same file is new
+---when the base has only one).
+---@param mine { line: string, key: string }[]
+---@param base { line: string, key: string }[]
+---@return string[] new The lines of the new findings.
+---@return integer old How many of the land's findings the base has.
+function M.luals_new(mine, base)
+  local left = {}
+  for _, f in ipairs(base) do
+    left[f.key] = (left[f.key] or 0) + 1
+  end
+  local new, old = {}, 0
+  for _, f in ipairs(mine) do
+    if (left[f.key] or 0) > 0 then
+      left[f.key] = left[f.key] - 1
+      old = old + 1
+    else
+      new[#new + 1] = f.line
+    end
+  end
+  return new, old
 end
 
 ---Local verdicts that make the state red: what `ci commit` found new or could not compare (exit 1 there).
@@ -860,8 +934,9 @@ function M.run(args, say, state_dir)
   local red_wf
   -- LuaLS before the check branch goes out: the hosted luals stage of a land once found what no local quick run had
   -- looked at (2026-12-07, two `duplicate-set-field` and a type warning outside the diff), and each round cost ~15 min
-  -- of hosted CI. The commit itself, in a worktree of it, the whole workspace; held only by findings in the files the
-  -- land changes (`luals_run`, below).
+  -- of hosted CI. The commit itself, in a worktree of it, the whole workspace. A finding holds the land when the base
+  -- (<remote>/<branch>) does not have it already, in whatever file (decided 2026-12-12): a change can make LuaLS
+  -- report in a file it does not touch, and a main that is red already must not hold every land.
   if not all_green_before and not args.no_luals then
     local step, why = d.luals_step(root)
     if not step then
@@ -871,66 +946,64 @@ function M.run(args, say, state_dir)
     else
       say(("land: LuaLS on %s before the push (step %s; --no-luals skips it)"):format(short, step))
       local lc, lout = d.luals_run(root, sha, step)
-      local own, other = {}, 0
-      if lc == 1 then
-        -- only the files this land changes hold it: findings elsewhere are on <branch> already (a red origin/main
-        -- would otherwise hold every land), the hosted stage sees them either way
-        local dc, dout = git("diff", "--name-only", tostring(base), sha)
-        local changed = {}
-        for name in (dc == 0 and dout or ""):gmatch("[^\r\n]+") do
-          changed[vim.trim(name)] = true
-        end
-        local findings = 0
-        for line in (lout or ""):gmatch("[^\r\n]+") do
-          local file = line:match("^%s*(%S-%.lua):%d+:%d+:? %[")
-          if file then
-            findings = findings + 1
-            if changed[(file:gsub("\\", "/"))] then
-              own[#own + 1] = vim.trim(line)
-            else
-              other = other + 1
-            end
-          end
-        end
-        if findings == 0 then
-          -- red without a finding this can read: hold it, with the end of the run
-          own = vim.split(vim.trim(lout or ""), "\n", { plain = true })
-          own = vim.list_slice(own, math.max(1, #own - 29))
-        end
-      end
-      if #own > 0 then
-        say(
-          ("land: LuaLS finds what the hosted luals stage would refuse in the files of %s; nothing pushed:"):format(
-            short
-          )
-        )
-        for i = 1, math.min(#own, 30) do
-          say("  " .. own[i])
-        end
-        if #own > 30 then
-          say(("  ... and %d more"):format(#own - 30))
-        end
-        say(
-          ("land: fix them and land again (testing lint %s --all on it shows them); --no-luals lands anyway"):format(
-            step
-          )
-        )
-        return M.EXIT_RED
-      elseif lc == 1 then
-        say(
-          ("land: LuaLS: no finding in the files of %s; %d elsewhere, on %s already (the hosted luals stage sees them too)"):format(
-            short,
-            other,
-            upstream
-          )
-        )
-      elseif lc == 0 then
+      if lc == 0 then
         say(("land: LuaLS clean on %s"):format(short))
-      else
+      elseif lc ~= 1 then
         say(
           ("land: LuaLS could not check %s here (exit %s); the hosted CI checks it"):format(
             short,
             tostring(lc)
+          )
+        )
+      else
+        local mine = M.luals_findings(lout)
+        local base_sha = tostring(base)
+        local bc, bout = d.luals_base(root, base_sha, step, state_dir)
+        local held, old = {}, 0
+        if #mine == 0 then
+          -- red without a finding this can read: hold it, with the end of the run
+          held = vim.split(vim.trim(lout or ""), "\n", { plain = true })
+          held = vim.list_slice(held, math.max(1, #held - 29))
+        elseif bc ~= 0 and bc ~= 1 then
+          -- the base could not be checked: nothing to compare with, every finding holds
+          say(
+            ("land: LuaLS could not check the base %s (exit %s): every finding counts"):format(
+              base_sha:sub(1, 7),
+              tostring(bc)
+            )
+          )
+          for _, f in ipairs(mine) do
+            held[#held + 1] = f.line
+          end
+        else
+          held, old = M.luals_new(mine, bc == 1 and M.luals_findings(bout) or {})
+        end
+        if #held > 0 then
+          say(
+            ("land: LuaLS finds %d new finding(s) in %s that %s does not have; nothing pushed:"):format(
+              #held,
+              short,
+              upstream
+            )
+          )
+          for i = 1, math.min(#held, 30) do
+            say("  " .. held[i])
+          end
+          if #held > 30 then
+            say(("  ... and %d more"):format(#held - 30))
+          end
+          say(
+            ("land: fix them and land again (testing lint %s --all on it shows them); --no-luals lands anyway"):format(
+              step
+            )
+          )
+          return M.EXIT_RED
+        end
+        say(
+          ("land: LuaLS: no new finding in %s; %d on %s already (the hosted luals stage sees them too)"):format(
+            short,
+            old,
+            upstream
           )
         )
       end

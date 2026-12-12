@@ -161,6 +161,12 @@ return function(H)
       w.luals_runs[#w.luals_runs + 1] = step .. " " .. sha
       return (o.luals or { 0, "" })[1], (o.luals or { 0, "" })[2]
     end
+    -- `o.luals_base`: what the check of the base gives (default clean)
+    w.luals_bases = {}
+    land.deps.luals_base = function(_, base, step)
+      w.luals_bases[#w.luals_bases + 1] = step .. " " .. base
+      return (o.luals_base or { 0, "" })[1], (o.luals_base or { 0, "" })[2]
+    end
     -- `o.rebase`: what the rebase onto a main that moved gives ({ done } or { nil, failed }); default it fails
     w.rebased = {}
     land.deps.rebase = function(_, onto, sha)
@@ -724,25 +730,58 @@ return function(H)
   )
   has(w.text, "it moved meanwhile (--no-rebase)", "--no-rebase: says so")
 
-  -- LuaLS before the check branch: findings stop the land with nothing pushed and show them
-  local FINDING = "lua/x.lua:3:7 [Warning] Duplicate field `f`. (duplicate-set-field)"
+  -- LuaLS before the check branch: a finding the base does not have stops the land, in any file, with nothing pushed
+  local FINDING = "lua/x.lua:3:7: [Warning] Duplicate field `f`. (duplicate-set-field)"
+  local ELSEWHERE =
+    "lua/runlog.lua:309:5: [Warning] Cannot assign `string` to `integer`. (assign-type-mismatch)"
   w = scenario({
     luals_step = "luals",
-    luals = { 1, "ci: running luals\n" .. FINDING .. "\nRED" },
+    luals = { 1, "ci: running luals\n  " .. FINDING .. "\nRED" },
     states = { { overall = "success" } },
   })
-  eq({ w.code, w.pushes }, { 1, {} }, "luals findings: exit 1, nothing pushed")
-  eq(w.luals_runs, { "luals " .. SHA }, "luals findings: the step on exactly that commit")
-  has(w.text, FINDING, "luals findings: shown")
-  has(w.text, "--no-luals lands anyway", "luals findings: ... with the way past it")
-  -- findings only outside the files of the land are on main already (a red origin/main must not hold every land)
+  eq({ w.code, w.pushes }, { 1, {} }, "luals new: exit 1, nothing pushed")
+  eq(w.luals_runs, { "luals " .. SHA }, "luals new: the step on exactly that commit")
+  eq(w.luals_bases, { "luals " .. BASE }, "luals new: ... compared with the base")
+  has(w.text, FINDING, "luals new: shown")
+  has(w.text, "--no-luals lands anyway", "luals new: ... with the way past it")
+  -- a new finding outside the files of the land holds it too (runlog.lua, 2026-12-07)
   w = scenario({
     luals_step = "luals",
-    luals = { 1, "  lua/other.lua:9:1: [Warning] Undefined field `x`. (undefined-field)\nRED" },
+    luals = { 1, "  " .. ELSEWHERE },
     states = { { overall = "success" } },
   })
-  eq({ w.code, #w.pushes }, { 0, 3 }, "luals elsewhere: landed")
-  has(w.text, "no finding in the files of aaaaaaa; 1 elsewhere", "luals elsewhere: says so")
+  eq({ w.code, w.pushes }, { 1, {} }, "luals new elsewhere: held")
+  has(w.text, ELSEWHERE, "luals new elsewhere: shown")
+  -- a finding the base has already, also at another line: not new, the land goes on (a red main holds no land)
+  w = scenario({
+    luals_step = "luals",
+    luals = { 1, "  " .. ELSEWHERE },
+    luals_base = { 1, "  " .. ELSEWHERE:gsub(":309:5:", ":301:5:") },
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, #w.pushes }, { 0, 3 }, "luals old: landed")
+  has(w.text, "no new finding in aaaaaaa; 1 on origin/main already", "luals old: counted")
+  -- twice the same finding, once in the base: the second one is new
+  w = scenario({
+    luals_step = "luals",
+    luals = { 1, "  " .. FINDING .. "\n  " .. FINDING:gsub(":3:7:", ":9:7:") },
+    luals_base = { 1, "  " .. FINDING },
+    states = { { overall = "success" } },
+  })
+  eq(w.code, 1, "luals twice: the second equal finding is new")
+  -- the base could not be checked: every finding holds
+  w = scenario({
+    luals_step = "luals",
+    luals = { 1, "  " .. ELSEWHERE },
+    luals_base = { 3, "" },
+    states = { { overall = "success" } },
+  })
+  eq(w.code, 1, "luals no base: held")
+  has(
+    w.text,
+    "could not check the base bbbbbbb (exit 3): every finding counts",
+    "luals no base: says so"
+  )
   -- red without a finding it can read: held, with the end of the run
   w = scenario({
     luals_step = "luals",
@@ -751,9 +790,9 @@ return function(H)
   })
   eq({ w.code, w.pushes }, { 1, {} }, "luals unreadable red: held")
   has(w.text, "luals: something went wrong", "luals unreadable red: the end of the run shown")
-  -- clean: the land goes on
+  -- clean: the land goes on, the base is not asked
   w = scenario({ luals_step = "luals", luals = { 0, "" }, states = { { overall = "success" } } })
-  eq({ w.code, #w.pushes }, { 0, 3 }, "luals clean: landed")
+  eq({ w.code, #w.pushes, w.luals_bases }, { 0, 3, {} }, "luals clean: landed, no look at the base")
   has(w.text, "LuaLS clean on aaaaaaa", "luals clean: says so")
   -- no verdict (a run that could not start): the hosted CI decides, the land goes on
   w = scenario({ luals_step = "luals", luals = { 3, "" }, states = { { overall = "success" } } })
@@ -762,9 +801,7 @@ return function(H)
   -- --no-luals: not run
   w = scenario(
     { luals_step = "luals", luals = { 1, FINDING }, states = { { overall = "success" } } },
-    {
-      "--no-luals",
-    }
+    { "--no-luals" }
   )
   eq({ w.code, w.luals_runs }, { 0, {} }, "--no-luals: not run, landed")
   -- a luals stage, but nothing to run it with here: one line, the land goes on
@@ -786,6 +823,26 @@ return function(H)
     states = { { overall = "success" } },
   })
   eq(w.luals_runs, {}, "luals: not run for a commit green on the hosted CI already")
+  -- the base's check is kept per base commit: the second land on the same base runs LuaLS once, not twice
+  do
+    local state = vim.fn.tempname() .. "-land-luals"
+    local runs = 0
+    land.deps.luals_run = function()
+      runs = runs + 1
+      return 1, "  " .. ELSEWHERE
+    end
+    eq({ saved.luals_base("/r", BASE, "luals", state) }, { 1, "  " .. ELSEWHERE }, "base: checked")
+    eq({ saved.luals_base("/r", BASE, "luals", state) }, { 1, "  " .. ELSEWHERE }, "base: kept")
+    eq(runs, 1, "base: LuaLS ran once")
+    land.deps.luals_run = function()
+      runs = runs + 1
+      return 3, ""
+    end
+    saved.luals_base("/r", OTHER, "luals", state)
+    saved.luals_base("/r", OTHER, "luals", state)
+    eq(runs, 3, "base: a run without a verdict is not kept")
+    vim.fn.delete(state, "rf")
+  end
   -- the step of this repository: it has a luals stage and a step with the luals preset
   if vim.fn.executable("lua-language-server") == 1 then
     eq(saved.luals_step(vim.fn.getcwd()), "luals", "luals step: found in this pipeline")
