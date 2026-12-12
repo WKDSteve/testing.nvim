@@ -407,7 +407,9 @@ one in WSL2. A full check goes to WSL2 only with `--wsl`, as before. Linux and m
 WSL needs `nvim`, `git` and the tools of the pipeline (`stylua`, `luacheck`, at the versions of
 `testing.ci.workflow.TOOLS`) on its PATH; `~/.local/bin` is added (a shell started by `wsl.exe` reads no profile), so
 the release binaries can live there without `sudo`: `wsl.exe -e bash scripts/wsl-tools.sh` installs stylua and
-luacheck at those versions and Node 22 (for testing.nvim's contract step), checksums checked. A missing one ends the check as `infra`, as on Windows. What is
+luacheck at those versions, Node 22 (for testing.nvim's contract step) and pnpm (`PNPM_VERSION`, as `packageManager`
+of the Node repositories such as wkd; by that Node's npm, into `~/.local/bin`), checksums checked. Without a Linux pnpm,
+WSL2 finds only the Windows shim below `/mnt/c`, which counts as missing (a quick check then stays on Windows). A missing one ends the check as `infra`, as on Windows. What is
 Windows-specific is checked by the windows leg of the hosted CI. Not with `--repos-root`.
 Green in the mirror says nothing about timing on a slow file system: the mirror is on ext4, and a spec that holds
 a few hundred milliseconds can pass there and fail when the same checkout runs from `/mnt/<drive>` (the 9p mount, much

@@ -38,6 +38,13 @@ return function(H)
       tools.luacheck,
       "wsl-tools.sh: luacheck as in TOOLS"
     )
+    -- pnpm for the Node repositories (wkd): without it WSL2 found only the Windows shim below /mnt/c
+    ok(text:match('PNPM_VERSION="%d+%.%d+%.%d+"') ~= nil, "wsl-tools.sh: pnpm at a pinned version")
+    ok(
+      text:find('"$BIN/npm" install --global', 1, true) ~= nil
+        and text:find('--prefix "$HOME/.local" "pnpm@$PNPM_VERSION"', 1, true) ~= nil,
+      "wsl-tools.sh: pnpm by the Linux npm into ~/.local (its command in ~/.local/bin), no sudo"
+    )
   end
   eq(wsl.wsl_path("C:\\Users\\a b\\t"), "/mnt/c/Users/a b/t", "backslashes and a blank")
 
