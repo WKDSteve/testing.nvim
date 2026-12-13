@@ -902,6 +902,16 @@ snapshots, and it stops before the first one when less than `snapshot.MIN_FREE_B
 each commit is `INFRA` with `only <n> MB free below <base> (needs 2048 MB): ...`, instead of failing in rustc or the
 linker (os error 112).
 
+**Memory is asked before every commit, too** (`lua/testing/ci/memory.lua`). Below `MIN_FREE_PHYSICAL` free physical
+memory, or on Windows below `MIN_FREE_VIRTUAL` free virtual memory (the commit limit minus what is committed, Task
+Manager's "committed"), the commit is `INFRA` with `not enough memory: only <n> MB physical memory free of <total> MB
+(needs <m> MB) ...` and what helps (fewer runs at once, `--profile=fast`, later), and nothing runs. A run that dies of
+memory all the same (its child editors print `not enough memory`, `E41`, `E342`) names that first: `INFRA the run ran
+out of memory ("E41" in its output) (free now: ...)`, the raw lines after it as notes. Before, such a run ended INFRA
+with `E484 ... state` and `E41` and no word of the cause (OHANA, 2026-12-12: 2.1 GB of 15.8 GB physical and 1.9 GB
+virtual free while other sessions ran). A suite's child editors commit little (5 to 20 MB each, the run itself about
+180 MB); what runs short is the machine around them, so the number of children does not follow the free memory.
+
 **A red run answers for its tree a while.** A red, complete run leaves `<tree>-<profile>.red.json` beside the proofs
 for 15 minutes (`RED_KEEP_S`), with what it printed: the same tree again (the pre-push hooks of several sessions in a
 shared checkout try to push the same red state; tasks-vault, 2026-11-16 to 11-19, up to nine times in five minutes, 30

@@ -1078,6 +1078,9 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     end
     if tail ~= "" and #r.problems == 0 then
       r.problems[#r.problems + 1] = tail
+    elseif tail ~= "" then
+      -- not shown, but read for the cause: child editors that ran out of memory say so on stderr only
+      r.memory_tail = tail
     end
   elseif not base then
     r.verdict = "unclassified"
@@ -1553,6 +1556,49 @@ local function plan_repo(dir, args)
   return entry
 end
 
+---Why no check should start for lack of memory (`testing.ci.memory`), nil when there is enough. A full suite starts
+---many child editors; on a machine short of memory they died with `E41` and `not enough memory`, and the check ended
+---INFRA with those lines and no word of the cause (OHANA, 2026-12-12).
+---@return string|nil
+function M.memory_problem()
+  local ok, why = pcall(require("testing.ci.memory").problem)
+  return ok and why or nil
+end
+
+---A check that did not finish (INFRA, ERROR) and whose output says it ran out of memory names that as its first
+---problem (the headline), before the raw lines of the child editors.
+---@param r table A result of `check` (`memory_tail`: what the run said last, when it is not in `problems`; removed)
+function M.name_memory_cause(r)
+  local tail = r.memory_tail
+  r.memory_tail = nil
+  -- only a run that did not finish: the findings of a red one are its specs' own words (a spec about memory, such as
+  -- ci_memory_spec, says "out of memory" in its name), never a sign that the run itself ran short
+  if r.verdict ~= "infra" and r.verdict ~= "error" then
+    return
+  end
+  local texts = {}
+  for _, p in ipairs(r.problems or {}) do
+    texts[#texts + 1] = tostring(p)
+  end
+  if tail then
+    texts[#texts + 1] = tail
+  end
+  local memory = require("testing.ci.memory")
+  -- the check before the start (`memory_problem`) or an earlier call named it already
+  local first = texts[1] or ""
+  if
+    first:find(memory.PROBLEM_PREFIX, 1, true) == 1
+    or first:find(memory.CAUSE_PREFIX, 1, true) == 1
+  then
+    return
+  end
+  local ok, cause = pcall(memory.cause, texts)
+  if ok and cause then
+    r.problems = r.problems or {}
+    table.insert(r.problems, 1, cause)
+  end
+end
+
 ---Check the commits of one repository.
 ---@param root string
 ---@param shas string[]
@@ -1566,13 +1612,16 @@ local function check_shas(root, shas, args, say)
   space = ok_s and space or nil
   local results = {}
   for _, sha in ipairs(shas) do
-    local ok_c, r = true, { sha = sha, verdict = "infra", problems = { space } }
-    if not space then
+    -- memory is asked before every commit: it changes while a range runs, with the runs of other sessions
+    local blocked = space or M.memory_problem()
+    local ok_c, r = true, { sha = sha, verdict = "infra", problems = { blocked } }
+    if not blocked then
       ok_c, r = pcall(M.check, root, sha, args, say)
     end
     if not ok_c then
       r = { sha = sha, verdict = "infra", problems = { "internal error: " .. tostring(r) } }
     end
+    M.name_memory_cause(r)
     r.exit = exit_of(r.verdict)
     r.new, r.known, r.fixed, r.flaky = r.new or {}, r.known or {}, r.fixed or {}, r.flaky or {}
     r.problems = r.problems or {}

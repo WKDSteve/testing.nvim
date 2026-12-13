@@ -26,6 +26,12 @@ function M.new(H, label)
 
   local cli = require("testing.cli")
   S.cli = cli
+  -- the fixture runs are tiny: a machine that is short of memory right now (other sessions' runs) would end them INFRA
+  -- before they start (testing.ci.memory); ci_memory_spec checks that refusal with a stand-in of its own
+  ---@diagnostic disable-next-line: duplicate-set-field
+  require("testing.ci.memory").query = function()
+    return { physical = 64 * 1024 ^ 3, virtual = 64 * 1024 ^ 3 }
+  end
 
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-" .. label
   vim.fn.mkdir(tmp, "p")
