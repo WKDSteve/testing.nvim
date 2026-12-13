@@ -619,12 +619,25 @@ function Term:quiet(timeout_ms, quiet_ms)
   end, 20)
 end
 
+---Whether `jobstart(pty)` forks this editor (forkpty on Linux and macOS); ConPTY on Windows starts the program itself.
+M.FORKS = not require("testing.platform").is_windows()
+
 ---End the program and the terminal; a second call does nothing.
 function Term:close()
   if self.closed then
     return
   end
   self.closed = true
+  if self.job and not self.exited and M.FORKS and self.bytes == 0 and self.pid then
+    -- A program that has written nothing may still be this editor's fork before its exec, with this editor's
+    -- signal handlers: `jobstop` closes the pty master, the hangup sends that fork SIGHUP, and libuv's handler in the
+    -- fork writes it into this editor's signal pipe, so this editor dies of "Caught deadly signal 'SIGHUP'". SIGKILL
+    -- runs no handler; only the program itself writes to the terminal, so once a byte came it has its own handlers.
+    pcall(vim.uv.kill, self.pid, "sigkill")
+    vim.wait(2000, function()
+      return self.exited ~= nil
+    end, 20)
+  end
   if self.job and not self.exited then
     pcall(vim.fn.jobstop, self.job)
     vim.wait(2000, function()

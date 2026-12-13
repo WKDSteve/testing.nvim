@@ -1074,7 +1074,11 @@ Every other step of an rpc sheet (`lua`, `wait`, `expect`, `settle`, `steady`, `
   never green. On the workstation (`NVIM_MACHINE_ROLE=workstation`) a pty sheet is a skip even with
   `TESTING_ALLOW_WORKSTATION=1`: it starts a terminal and, on Windows, sets the standard handles of its own process
   for the moment of that start (through LuaJIT's FFI).
-* The terminal UI ends with its size, after a failure or a timeout too: no process of a sheet outlives it.
+* The terminal UI ends with its size, after a failure or a timeout too: no process of a sheet outlives it. On Linux and
+  macOS a program that has written nothing to its terminal yet is ended with SIGKILL, not by closing the terminal:
+  until its exec it is a fork of the running editor, with its signal handlers, and the hangup would end the editor.
+  A program that writes nothing even after its exec (`cat`) gets SIGKILL too, not SIGHUP; what it started still gets
+  the hangup, because the terminal closes when the program ends.
 * **A program the sheet needs** (fzf, lazygit, tmux) is named in `requires`: without it the sheet is a skip with the
   reason. Such a sheet has no `feature`: a skip on a machine without the program must not count against the catalog.
 * **A typed command that fails** (`:NoSuchCommand<CR>`) leaves the TUI at a hit-enter prompt, as in a terminal; the
