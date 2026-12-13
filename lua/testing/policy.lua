@@ -329,13 +329,47 @@ end
 ---@param run fun(capture: Testing.Policy.Capture): Testing.Result.Case Runs the case and returns it finished.
 ---@return Testing.Result.Case case
 function M.guard(opts, run)
+  local timeout = require("testing.run.timeout")
   local capture = M.capture()
-  local ok, case = pcall(run, capture)
-  local printed, own = capture.stop()
+  -- The case is over: putting the writers back and judging it is the runner's work, not the spec's, and must not be
+  -- cut off by a file deadline the spec has passed (it stays armed: a raise before or inside `stop` left `io.write`
+  -- patched). The pause starts INSIDE the protected call (after `run`, or in the handler when it raised), so no
+  -- unprotected instruction lies between the case and the pause; it ends also when `stop` or `apply` raises.
+  local paused = false
+  local function pause()
+    if not paused then
+      paused = true
+      timeout.pause()
+    end
+  end
+  local ok, case = xpcall(function(c)
+    local finished = run(c)
+    pause()
+    return finished
+  end, function(e)
+    pause()
+    return e
+  end, capture)
+  pause()
+  local sok, printed, own = pcall(capture.stop)
+  local aok, aerr = true, nil
+  if ok and sok then
+    aok, aerr = pcall(M.apply, case, {
+      assertions = opts and opts.assertions,
+      printed = printed,
+      own = own,
+    })
+  end
+  timeout.resume()
   if not ok then
     error(case, 0)
   end
-  M.apply(case, { assertions = opts and opts.assertions, printed = printed, own = own })
+  if not sok then
+    error(printed, 0)
+  end
+  if not aok then
+    error(aerr, 0)
+  end
   return case
 end
 

@@ -17,7 +17,9 @@
 --- cannot be interrupted. Only a child process that can be killed (the isolated driver of M2) gives a
 --- hard kill. A spec that catches the raised error with `pcall` keeps running; the FILE deadline is
 --- persistent (it raises again at the next check), the CASE deadline is one-shot (it must not fire
---- again inside the runner's own bookkeeping) and is re-armed by `guard:arm_case()`.
+--- again inside the runner's own bookkeeping) and is re-armed by `guard:arm_case()`. The runner's own work after a
+--- case is kept out of the deadlines' way: the guard layer's checks (`guard:suspend`) and putting back what captured
+--- the case's output and judging it (`testing.policy`, `pause`/`resume`).
 ---
 --- Guards nest (a run of this project inside one of its own specs): the hook checks every active
 --- guard, innermost first, and the machinery (hook, JIT state, `vim.wait`) is restored only when the
@@ -78,6 +80,8 @@ local active = {}
 
 ---@type Testing.Timeout.Saved|nil
 local saved
+---Open `pause` calls: while above 0, no guard raises (`M.pause`).
+local paused = 0
 
 local function hrtime_ms()
   return hrtime() / 1e6
@@ -92,6 +96,9 @@ end
 
 ---Check every active guard; raises when a deadline has passed. Called by the hook and the wait wrapper.
 local function check()
+  if paused > 0 then
+    return
+  end
   for i = #active, 1, -1 do
     local g = active[i]
     local now = g.clock()
@@ -110,6 +117,9 @@ end
 ---Smallest time (ms) left before any deadline; nil when no guard has one.
 ---@return number|nil
 local function remaining()
+  if paused > 0 then
+    return nil
+  end
   local best
   for _, g in ipairs_(active) do
     local now = g.clock()
@@ -268,6 +278,21 @@ function Guard:suspend(fn)
     error(a, 0)
   end
   return a, b
+end
+
+---Pause every active guard until `resume`: no deadline raises in between (pauses nest). For the runner's own work
+---after a case that knows no guard (`testing.policy`: putting `print`/`io.write` back and judging the case): a passed
+---FILE deadline stays armed, and a raise in the middle of that work left the editor patched (a warm-pool member was
+---then thrown away). The caller resumes also when its work raises.
+function M.pause()
+  paused = paused + 1
+end
+
+---End one `pause`.
+function M.resume()
+  if paused > 0 then
+    paused = paused - 1
+  end
 end
 
 ---Stop guarding. Safe to call twice. Returns whether the FILE deadline fired.

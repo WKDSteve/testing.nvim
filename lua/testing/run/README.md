@@ -100,7 +100,9 @@ the guard, and the hook calls nothing through the spec-visible `vim.uv` table.
 
 The file deadline is persistent (a spec that swallows the error with `pcall` is stopped again), the
 case deadline is one-shot and re-armed by the driver after each case. The status is `timeout`
-(exit 1), never `error` or `pass`; a spec that caught the error and finished is still a `timeout`.
+(exit 1), never `error` or `pass`; a spec that caught the error and finished is still a `timeout`. The runner's own
+work after a case (the guard layer's checks, putting back the writers that captured the case's output, judging the
+case) runs with the deadlines paused, so a passed file deadline cannot leave the editor half restored.
 
 `case_ms` applies per `it` of a busted file, from the first case on, a skipped one included: what the file does before that (big `describe` bodies, `setup()`) only counts against `file_ms`. The one-case-per-file dialects have no case boundary
 inside the file, so only `file_ms` applies there.

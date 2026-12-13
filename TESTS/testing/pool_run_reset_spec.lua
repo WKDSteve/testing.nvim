@@ -42,6 +42,43 @@ return function(H)
   end
 
   -- ===================================================================
+  -- 3e. after the soft timeout the file deadline stays armed (a spec that catches it is stopped again): the
+  --     runner's own work after the case must not be cut off by it. The looping file has the guard's own hook
+  --     check every 100 instructions instead of every `HOOK_COUNT` (the guard puts its hook back when it stops;
+  --     100 made the old `policy.guard` leak 10 of 10 times, 10 would also beat the guard's own `stop` retries),
+  --     so a passed deadline lands wherever the runner is unprotected; with 10000 that happened once in a while
+  --     (the member thrown away, as on hosted macOS; reproduced: `io.write was replaced`)
+  do
+    local files = {
+      ["TESTS/a_spec.lua"] = "return function(H) H.ok(true, 'a') end",
+      ["TESTS/b_spec.lua"] = [==[return function(H)
+  local hook, mask = debug.gethook()
+  debug.sethook(hook, mask, 100)
+  while true do end
+end]==],
+      ["TESTS/c_spec.lua"] = "return function(H) H.ok(true, 'c') end",
+    }
+    local rep = run(
+      files,
+      { "TESTS/a_spec.lua", "TESTS/b_spec.lua", "TESTS/c_spec.lua" },
+      { size = 1, extra = { timeouts = { file_ms = 6000 }, grace_ms = 300 } }
+    )
+    eq(
+      statuses(rep),
+      { "TESTS/a_spec.lua:pass", "TESTS/b_spec.lua:timeout", "TESTS/c_spec.lua:pass" },
+      "deadline stays armed: only the looping file is red, once"
+    )
+    local f = findings(rep, "pool")
+    eq(
+      rep.pool.spawned,
+      1,
+      "deadline stays armed: the member went on ("
+        .. tostring(f[1] and f[1].message:sub(1, 300))
+        .. ")"
+    )
+  end
+
+  -- ===================================================================
   -- 3c/3d. a slow runner after a soft timeout, made deterministic: the looping file, once its own guard ended
   --     it, takes `pre` ms to answer (C time, no hook can cut it) and leaves a callback that keeps the reset
   --     busy for `fin` ms (a `SafeState` autocmd: a scheduled callback would run while the member still
