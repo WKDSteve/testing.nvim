@@ -1203,6 +1203,12 @@ actors other than the maintainer, and commits of a public repository that you ha
 close look), then re-run the refused job. Commits SSH-signed by a key of your device registry (`allowed_signers`) are
 released without a review. Details, the way back and the limits: [RUNNER-GUARD.md](RUNNER-GUARD.md).
 
+`ci trust` and `ci release` look the commit up at GitHub (`gh api repos/<o>/<r>/commits/<ref>`), never in a local
+clone: a diverged local `main`, a missing `remote.origin.fetch` or a worktree play no part. A `gh` call that runs out
+of its 30 s wait (a machine at full load) is started once more with a 90 s wait. When GitHub does not confirm the
+commit, the message names where it looked and why (`... has no commit <ref> at GitHub (gh api ...): gh timed out after
+30 s and again after 90 s; nothing recorded`), and nothing is written to the list.
+
 ## The GitHub Actions status: `testing ci remote`
 
 ```

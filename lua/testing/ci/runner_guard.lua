@@ -329,6 +329,23 @@ function M.decide(f)
 end
 
 local GH_TIMEOUT_MS = 30000
+-- a machine at 100 % CPU (several suites at once) lets `gh` run out of its first wait although GitHub answers:
+-- one more start with a longer wait before the caller is told "has no commit"
+local GH_RETRY_TIMEOUT_MS = 90000
+
+---One start of `gh`.
+---@param args string[]
+---@param ms integer
+---@return vim.SystemCompleted|nil r
+---@return string|nil err
+local function gh_once(args, ms)
+  local ok, proc = pcall(vim.system, vim.list_extend({ "gh" }, args), { text = true })
+  if not ok then
+    return nil, "gh cannot be started: " .. tostring(proc)
+  end
+  ---@cast proc vim.SystemObj
+  return proc:wait(ms)
+end
 
 ---@param ctx? Testing.RunnerGuard.Ctx
 ---@param args string[]
@@ -338,22 +355,48 @@ local function gh(ctx, args)
   if ctx and ctx.gh then
     return ctx.gh(args)
   end
-  local ok, proc = pcall(vim.system, vim.list_extend({ "gh" }, args), { text = true })
-  if not ok then
-    return nil, "gh cannot be started: " .. tostring(proc)
+  local r, serr = gh_once(args, GH_TIMEOUT_MS)
+  local timed_out = r ~= nil and r.code == 124 and (r.stderr or ""):match("%S") == nil
+  if timed_out then
+    r, serr = gh_once(args, GH_RETRY_TIMEOUT_MS)
   end
-  ---@cast proc vim.SystemObj
-  local r = proc:wait(GH_TIMEOUT_MS)
+  if not r then
+    return nil, serr
+  end
   if r.code ~= 0 then
     -- a timeout (code 124) or a silent failure has no stderr: the reason is never empty
     local why = (r.stderr or ""):gsub("%s+$", ""):sub(1, 300)
     if why == "" then
-      why = r.code == 124 and ("gh timed out after %d s"):format(GH_TIMEOUT_MS / 1000)
-        or ("gh exited %s without a message"):format(tostring(r.code))
+      if r.code == 124 then
+        why = timed_out
+            and ("gh timed out after %d s and again after %d s"):format(
+              GH_TIMEOUT_MS / 1000,
+              GH_RETRY_TIMEOUT_MS / 1000
+            )
+          or ("gh timed out after %d s"):format(GH_TIMEOUT_MS / 1000)
+      else
+        why = ("gh exited %s without a message"):format(tostring(r.code))
+      end
     end
     return nil, why
   end
   return r.stdout or ""
+end
+
+---Why a `gh` call gave no usable answer: never empty (an empty `err` is what a timeout or a silent exit leaves,
+---an answer that is no commit id is quoted).
+---@param raw string|nil The answer, when there was one.
+---@param err string|nil
+---@return string
+function M.gh_reason(raw, err)
+  local text = M.clean(err, 300)
+  if text ~= "" then
+    return text
+  end
+  if raw ~= nil and raw:gsub("%s+", "") ~= "" then
+    return ("the answer is not what was expected: %s"):format(M.clean(raw, 80))
+  end
+  return raw == nil and "gh gave no answer and no reason" or "gh gave an empty answer"
 end
 
 -- --------------------------------------------------------------------------------------------------- signed commits
@@ -1479,7 +1522,10 @@ function M.trust_main(argv, sv, ctx)
     branch = branch and branch:gsub("%s+", "")
     if not branch or branch == "" then
       sv.err(
-        "testing ci trust: cannot read the default branch of " .. repo .. ": " .. tostring(berr)
+        ("testing ci trust: cannot read the default branch of %s at GitHub: %s"):format(
+          repo,
+          M.gh_reason(branch, berr)
+        )
       )
       return 3
     end
@@ -1488,7 +1534,17 @@ function M.trust_main(argv, sv, ctx)
   local full, ferr = gh(ctx, { "api", ("repos/%s/commits/%s"):format(repo, ref), "--jq", ".sha" })
   full = full and full:gsub("%s+", "")
   if not is_sha(full) then
-    sv.err(("testing ci trust: %s has no commit %s: %s"):format(repo, ref, tostring(ferr)))
+    -- asked at GitHub, never in a local clone: a diverged `main`, a missing fetch refspec or a worktree of the
+    -- checkout play no part; nothing is recorded
+    sv.err(
+      ("testing ci trust: %s has no commit %s at GitHub (gh api repos/%s/commits/%s): %s; nothing recorded"):format(
+        repo,
+        ref,
+        repo,
+        ref,
+        M.gh_reason(full, ferr)
+      )
+    )
     return 3
   end
   ---@cast full string

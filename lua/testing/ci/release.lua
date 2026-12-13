@@ -209,20 +209,12 @@ function M.repos(store, here)
   return list
 end
 
----Why a `gh` call gave no usable answer: never empty (an empty `err` is what a timeout or a silent exit leaves).
----@param raw string|nil The answer, when there was one.
+---Why a `gh` call gave no usable answer: never empty.
+---@param raw string|nil
 ---@param err string|nil
 ---@return string
 local function reason(raw, err)
-  local rg = require("testing.ci.runner_guard")
-  local text = rg.clean(err, 300)
-  if text ~= "" then
-    return text
-  end
-  if raw ~= nil and raw:gsub("%s+", "") ~= "" then
-    return ("the answer is not what was expected: %s"):format(rg.clean(raw, 80))
-  end
-  return raw == nil and "gh gave no answer and no reason" or "gh gave an empty answer"
+  return require("testing.ci.runner_guard").gh_reason(raw, err)
 end
 
 ---@class Testing.Release.Commit
@@ -280,7 +272,14 @@ local function resolve(ctx, repo, ref)
     rg.call_gh(ctx, { "api", ("repos/%s/commits/%s"):format(repo, ref), "--jq", ".sha" })
   full = full and full:gsub("%s+", "")
   if not rg.is_sha(full) then
-    return nil, ("%s has no commit %s: %s"):format(repo, ref, reason(full, err))
+    return nil,
+      ("%s has no commit %s at GitHub (gh api repos/%s/commits/%s): %s; nothing released"):format(
+        repo,
+        ref,
+        repo,
+        ref,
+        reason(full, err)
+      )
   end
   return full
 end

@@ -480,6 +480,23 @@ return function(H)
       "trust: a commit that GitHub does not know in this repository is refused"
     )
     has(joined(o), "Not Found", "trust: ... with the reason")
+    -- gh answers with nothing (exit 0, empty output): the reason is named, never "nil" or an empty tail
+    o = sink()
+    local before = slurp(guard.store_path(root))
+    eq(
+      guard.trust_main({ "o/r", ("c"):rep(40) }, o.sv, {
+        root = root,
+        gh = function()
+          return ""
+        end,
+      }),
+      3,
+      "trust: an empty answer of gh is refused"
+    )
+    has(joined(o), "at GitHub (gh api repos/o/r/commits/", "trust: ... names where it looked")
+    has(joined(o), "gh gave an empty answer; nothing recorded", "trust: ... and why")
+    lacks(joined(o), ": nil", "trust: ... never a bare nil")
+    eq(slurp(guard.store_path(root)), before, "trust: ... and the list is unchanged")
 
     -- a list of another version is never overwritten
     local other = tmp()
