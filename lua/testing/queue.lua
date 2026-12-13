@@ -5,10 +5,14 @@
 ---@brief One heavy run at a time per machine and user: a full suite, `testing ci` with its suite step, `ci commit`.
 ---@description
 --- Two heavy runs at once (two sessions, a review and a fleet roll) make load-sensitive specs time out and cost reruns.
---- The queue is a lock file in the user's temp directory (`<tmp>/testing/heavy-run-<user>.lock`; not
---- `stdpath('state')`, which `scripts/test.sh` points at a throwaway directory), made exclusively
+--- The queue is a lock file in the user's state directory (`<state>/testing/heavy-run-<user>.lock`, `M.state_home`):
+--- `$XDG_STATE_HOME` (set per machine by `setup-claude-code.ps1`), else `~/.local/state`; never the temp directory (two
+--- `TEMP` values were two queues: on 2026-12-13 the sessions ran with `TEMP=D:\testing-tmp` beside runs with the
+--- default one), never `%LOCALAPPDATA%` (the Claude app moves new files of its sessions there into a folder of its
+--- own), never the throwaway state of `scripts/test.sh` (`$TESTING_THROWAWAY_STATE`). Made exclusively
 --- (`lib.nvim.fs.create_exclusive`), holding the pid of its holder, a token, the start time and what runs. A second
---- heavy run waits and says once what it waits for; a lock whose pid is gone is taken over.
+--- heavy run waits and says once what it waits for; a lock whose pid is gone is taken over. A live lock at the old place
+--- (`<tmp>/testing/`, a run of an older version) still holds its slot; it is only read, never removed.
 ---
 --- Fair: a run that has to wait leaves a ticket in `<lock name>.waiting/` (the time it began to wait, its pid). A free
 --- slot goes to the oldest ticket whose process is alive; a run with older live tickets ahead of it does not take a
@@ -71,6 +75,7 @@ M.GARBAGE_TICKET_S = 60
 
 ---@class Testing.Queue
 ---@field path string The lock file of the first slot (slot n: `<name>-<n>.lock` beside it).
+---@field legacy? string The lock file of the old place (`M.legacy_path`): read only, a live holder there holds its slot.
 ---@field token? string `$TESTING_HEAVY_RUN`: this process is a child of the holder.
 ---@field off boolean
 ---@field slots? integer How many heavy runs at the same time (default `M.DEFAULT_SLOTS`).
@@ -96,19 +101,96 @@ M.GARBAGE_TICKET_S = 60
 ---@type { token: string, path: string, depth: integer, env_before?: string }|nil
 local held = nil
 
----The default lock file.
+---`scripts/test.sh` names its throwaway `$XDG_STATE_HOME` here: the queue never lives there.
+M.THROWAWAY_ENV = "TESTING_THROWAWAY_STATE"
+
 ---@return string
-function M.default_path()
+local function user_name()
   local ok, pw = pcall(uv.os_get_passwd)
   local user = ok and type(pw) == "table" and pw.username
     or os.getenv("USERNAME")
     or os.getenv("USER")
     or "user"
-  user = tostring(user):gsub("[^%w_.%-]", "_")
-  return vim.fs.normalize(uv.os_tmpdir() --[[@as string]])
-    .. "/testing/heavy-run-"
-    .. user
-    .. ".lock"
+  return (tostring(user):gsub("[^%w_.%-]", "_"))
+end
+
+---@param path string|nil
+---@return string|nil
+local function norm(path)
+  if not path or path == "" then
+    return nil
+  end
+  return (vim.fs.normalize(path):gsub("/+$", ""))
+end
+
+---Is `path` at or below `dir`? (Case ignored: the places are Windows ones.)
+---@param path string
+---@param dir string|nil
+---@return boolean
+local function below(path, dir)
+  dir = norm(dir)
+  if not dir then
+    return false
+  end
+  local p, d = path:lower(), dir:lower()
+  return p == d or p:sub(1, #d + 1) == d .. "/"
+end
+
+---The state directory the queue lives in: the first of the parent's `$XDG_STATE_HOME` of a sandbox
+---(`$TESTING_OUTER_XDG_STATE_HOME`), `$XDG_STATE_HOME` and `~/.local/state` that is neither the throwaway of
+---`scripts/test.sh` (`$TESTING_THROWAWAY_STATE`), nor below a temp directory (the `scripts/test.sh` of every fleet
+---repository points `$XDG_STATE_HOME` at a `mktemp -d` folder, most of them without the marker), nor below
+---`%LOCALAPPDATA%`; the temp directory only when there is none.
+---@param getenv? fun(name: string): string|nil
+---@param home? string The home directory (default `uv.os_homedir()`).
+---@return string
+function M.state_home(getenv, home)
+  getenv = getenv or os.getenv
+  home = home or uv.os_homedir()
+  local avoid = {
+    getenv(M.THROWAWAY_ENV),
+    getenv("LOCALAPPDATA"),
+    getenv("TEMP"),
+    getenv("TMP"),
+    getenv("TMPDIR"),
+    uv.os_tmpdir(),
+    "/tmp",
+  }
+  ---@param cand string
+  local function avoided(cand)
+    for i = 1, 7 do
+      if below(cand, avoid[i]) then
+        return true
+      end
+    end
+    return false
+  end
+  -- (a list with holes: `ipairs` would stop at the first unset one)
+  local cands = {
+    norm(getenv("TESTING_OUTER_XDG_STATE_HOME")),
+    norm(getenv("XDG_STATE_HOME")),
+    home and norm(home .. "/.local/state") or nil,
+  }
+  for i = 1, 3 do
+    local cand = cands[i]
+    if cand and not avoided(cand) then
+      return cand
+    end
+  end
+  return norm(uv.os_tmpdir() --[[@as string]]) --[[@as string]]
+end
+
+---The default lock file.
+---@param getenv? fun(name: string): string|nil
+---@return string
+function M.default_path(getenv)
+  return M.state_home(getenv) .. "/testing/heavy-run-" .. user_name() .. ".lock"
+end
+
+---The lock file of the old place (the temp directory, up to 2026-12): a run of an older version holds its slot there.
+---@return string
+function M.legacy_path()
+  return norm(uv.os_tmpdir() --[[@as string]]) .. "/testing/heavy-run-" .. user_name() .. ".lock"
 end
 
 ---The queue of the command-line entry.
@@ -131,8 +213,12 @@ function M.from_env(getenv)
   elseif hold_n and hold_n > 0 then
     max_hold = math.floor(hold_n)
   end
+  local explicit = file and file ~= ""
+  local path = explicit and file or M.default_path(getenv)
+  local legacy = not explicit and M.legacy_path() or nil
   local q = {
-    path = (file and file ~= "") and file or M.default_path(),
+    path = path,
+    legacy = legacy ~= path and legacy or nil,
     token = (token and token ~= "") and token or nil,
     off = getenv(M.OFF_ENV) == "off",
     slots = slots,
@@ -160,6 +246,7 @@ function M.lane(q, lane)
   assert(type(lane) == "string" and lane:match("^[%w%-]+$"), "queue.lane: a plain name")
   local copy = vim.deepcopy(q)
   copy.path = (q.path:gsub("%.lock$", "")) .. "-" .. lane .. ".lock"
+  copy.legacy = q.legacy and ((q.legacy:gsub("%.lock$", "")) .. "-" .. lane .. ".lock") or nil
   return copy
 end
 
@@ -229,6 +316,28 @@ local function overheld(doc, max_hold)
   return held_s > max_hold and held_s or nil
 end
 
+---The live holder of slot `n` at the old place (a run of an older version, which knows only the temp directory), or
+---nil. Read only: that lock is its run's, and the run removes it.
+---@param q Testing.Queue
+---@param n integer
+---@return table|nil doc
+local function legacy_holder(q, n)
+  if not q.legacy then
+    return nil
+  end
+  local doc = read_lock(M.slot_path(q.legacy, n))
+  local pid = doc and type(doc.pid) == "number" and math.floor(doc.pid) or nil
+  if
+    pid
+    and pid ~= uv.os_getpid()
+    and M.alive(pid, tonumber((doc or {}).started))
+    and not overheld(doc, q.max_hold_s)
+  then
+    return doc
+  end
+  return nil
+end
+
 ---The folder of the waiting tickets beside the lock `path`.
 ---@param path string
 ---@return string
@@ -241,23 +350,30 @@ end
 ---@param mine string|nil The file name of this run's ticket.
 ---@param pid integer This process.
 ---@param say? fun(s: string) Told of a ticket whose pid went to a later process.
+---@param legacy_dir? string The tickets of the old place (runs of an older version): counted, never removed.
 ---@return integer ahead
 ---@return table|nil first The oldest live ticket.
-local function tickets_ahead(dir, mine, pid, say)
-  local names = {}
-  for name, kind in vim.fs.dir(dir) do
-    if kind == "file" and name:match("%.json$") then
-      names[#names + 1] = name
+local function tickets_ahead(dir, mine, pid, say, legacy_dir)
+  local entries = {}
+  for _, d in ipairs({ dir, legacy_dir or false }) do
+    if d and uv.fs_stat(d) then
+      for name, kind in vim.fs.dir(d) do
+        if kind == "file" and name:match("%.json$") then
+          entries[#entries + 1] = { name = name, path = d .. "/" .. name, legacy = d == legacy_dir }
+        end
+      end
     end
   end
-  -- zero-padded milliseconds first: the order of the names is the order of the waits
-  table.sort(names)
+  -- zero-padded milliseconds first: the order of the names is the order of the waits (in both places)
+  table.sort(entries, function(a, b)
+    return a.name < b.name
+  end)
   local ahead, first = 0, nil
-  for _, name in ipairs(names) do
+  for _, e in ipairs(entries) do
+    local name, path = e.name, e.path
     if mine and name >= mine then
       break
     end
-    local path = dir .. "/" .. name
     local doc = read_lock(path)
     local holder = doc and type(doc.pid) == "number" and math.floor(doc.pid) or nil
     local since = doc and tonumber(doc.since)
@@ -271,7 +387,7 @@ local function tickets_ahead(dir, mine, pid, say)
     if alive then
       ahead = ahead + 1
       first = first or doc
-    elseif holder then
+    elseif holder and not e.legacy then
       -- gone (or a leftover of this very process, which waits for one slot at a time)
       if why == "reused" and say then
         say(
@@ -282,7 +398,8 @@ local function tickets_ahead(dir, mine, pid, say)
         )
       end
       os.remove(path)
-    else
+    elseif not e.legacy then
+      -- (the old place is the older version's: what is left there is its runs' to clean up)
       local st = uv.fs_stat(path)
       if st and os.time() - st.mtime.sec > M.GARBAGE_TICKET_S then
         os.remove(path)
@@ -316,6 +433,9 @@ function M.others(q)
   end
   for n = 1, q.slots or M.DEFAULT_SLOTS do
     add((read_lock(M.slot_path(q.path, n))))
+    if q.legacy then
+      add((read_lock(M.slot_path(q.legacy, n))))
+    end
   end
   local dir = M.waiting_dir(q.path)
   if uv.fs_stat(dir) then
@@ -367,6 +487,10 @@ function M.acquire(q, what, say, opts)
   ---@return "taken"|"busy"|"broken" what
   ---@return table|string|nil detail
   local function try(n)
+    local old = legacy_holder(q, n)
+    if old then
+      return "busy", old
+    end
     local path = M.slot_path(q.path, n)
     for _ = 1, 2 do
       -- `started` is when the run gets the lock, not when it began to wait: a waiter reads it as "running for N s"
@@ -447,9 +571,11 @@ function M.acquire(q, what, say, opts)
       local cur = read_lock(M.slot_path(q.path, n))
       local holder = cur and type(cur.pid) == "number" and math.floor(cur.pid) or nil
       if
-        not uv.fs_stat(M.slot_path(q.path, n))
-        or (holder and not M.alive(holder, tonumber(cur.started)))
-        or overheld(cur, q.max_hold_s)
+        (
+          not uv.fs_stat(M.slot_path(q.path, n))
+          or (holder and not M.alive(holder, tonumber((cur or {}).started)))
+          or overheld(cur, q.max_hold_s)
+        ) and not legacy_holder(q, n)
       then
         free = free + 1
       end
@@ -459,7 +585,8 @@ function M.acquire(q, what, say, opts)
 
   while true do
     local busy = {}
-    local ahead, first = tickets_ahead(dir, ticket, pid, say)
+    local ahead, first =
+      tickets_ahead(dir, ticket, pid, say, q.legacy and M.waiting_dir(q.legacy) or nil)
     if ahead == 0 or ahead < free_slots() then
       for n = 1, slots do
         local state, detail = try(n)

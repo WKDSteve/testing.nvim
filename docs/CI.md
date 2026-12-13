@@ -764,9 +764,16 @@ user on that machine:
   minutes, which made "check each commit at once in the background" a wait.
 
 The waiting run says once what it waits for (`testing: queue: waiting for ci commit of 2 commit(s) in testing.nvim (pid
-4711, for 312 s)`) and again when its turn comes. The lock is `<temp>/testing/heavy-run-<user>.lock` (the user's temp
-directory: `scripts/test.sh` points `stdpath('state')` at a throwaway folder), made exclusively, with the pid, a token,
-the start and what runs. A lock whose process is gone is taken over. Waiting ends after four hours (exit 3).
+4711, for 312 s)`) and again when its turn comes. The lock is `<state>/testing/heavy-run-<user>.lock`, made
+exclusively, with the pid, a token, the start and what runs. `<state>` is `$XDG_STATE_HOME` (set per machine by
+`setup-claude-code.ps1`), else `~/.local/state`: never the temp directory (until 2026-12 it was, and runs with
+different `TEMP` values were different queues that ran heavy at the same time), never a `$XDG_STATE_HOME` below a temp
+directory (the throwaway that `scripts/test.sh` sets, `$TESTING_THROWAWAY_STATE`), never `%LOCALAPPDATA%` (the Claude
+app moves new files of its sessions there into a folder of its own, so they and the terminal would see two queues). A
+live lock at the old place (`<temp>/testing/heavy-run-<user>.lock`, a run of an older version) still holds its slot,
+and a live ticket there waits ahead of later ones; both are only read, never removed, and an older version does not see
+the new place. The old place is looked for under this run's own temp directory only: a run of an older version
+with another `TEMP` (`D:\testing-tmp` beside the default) stays unseen until it is updated, as it was before. A lock whose process is gone is taken over. Waiting ends after four hours (exit 3).
 
 A pid in a lock or ticket counts only while it names the run that wrote it: the process with that pid must have started
 before the lock's `started` or the ticket's `since` (`testing.proc_start`: Windows `GetProcessTimes`, Linux
@@ -783,7 +790,7 @@ over and say so (`... has held the slot for 152 min, longer than the 120 min a r
 this one`); the holder is not ended. `TESTING_QUEUE_MAX_HOLD=<seconds>` sets another limit, `0` or `off` none. A fleet
 run held the one slot from 21:31 to after midnight on 2026-11-28 while every `ci commit` of every session waited.
 
-The line is fair: a run that has to wait leaves a ticket in `<temp>/testing/heavy-run-<user>.waiting/` (when it began to
+The line is fair: a run that has to wait leaves a ticket in `<state>/testing/heavy-run-<user>.waiting/` (when it began to
 wait, its pid), and a free slot goes to the oldest waiting run whose process is alive. A run that finds a slot free but
 older runs waiting does not take it (`..., 1 run(s) waiting before this one`). Every waiter looks every two seconds;
 without the tickets whoever looked first took the slot, and a run once waited an hour behind later ones. Tickets of

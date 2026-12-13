@@ -30,8 +30,15 @@ return function(H)
   -- dates 30 s back); the block on a reused pid below makes one start late
   local proc_start = require("testing.proc_start")
   local saved_started = proc_start.started
-  proc_start.started = function()
+  -- (the field is set once; the blocks below swap what it answers)
+  ---@type fun(pid: integer): number|nil
+  local fake_start = function()
     return 0
+  end
+  -- (a fake of the module's function on purpose, restored at the end)
+  ---@diagnostic disable-next-line: duplicate-set-field
+  proc_start.started = function(pid)
+    return fake_start(pid)
   end
   vim.env[queue.TOKEN_ENV] = nil
 
@@ -85,8 +92,71 @@ return function(H)
   has(
     queue.from_env(function() end).path,
     "/testing/heavy-run-",
-    "from_env: the default file in temp"
+    "from_env: the default file in the state directory"
   )
+
+  -- the place does not hang on TEMP (2026-12-13: sessions with TEMP=D:\testing-tmp and runs with the default TEMP were
+  -- two queues): two runs with different temp directories wait in the same queue; it is $XDG_STATE_HOME/testing, never
+  -- the throwaway state of scripts/test.sh, never %LOCALAPPDATA%; the old place in temp is only read
+  do
+    local env = { XDG_STATE_HOME = "D:/state", LOCALAPPDATA = "C:/Users/u/AppData/Local" }
+    local function getenv(name)
+      return env[name]
+    end
+    local saved_tmp = { TEMP = vim.env.TEMP, TMP = vim.env.TMP, TMPDIR = vim.env.TMPDIR }
+    local paths = {}
+    for i, t in ipairs({ tmp .. "/temp-a", tmp .. "/temp-b" }) do
+      vim.env.TEMP, vim.env.TMP, vim.env.TMPDIR = t, t, t
+      local qq = queue.from_env(getenv)
+      paths[i] = qq.path
+      has(
+        qq.legacy,
+        "/temp-" .. (i == 1 and "a" or "b") .. "/testing/heavy-run-",
+        "place: the old place is in temp"
+      )
+    end
+    vim.env.TEMP, vim.env.TMP, vim.env.TMPDIR = saved_tmp.TEMP, saved_tmp.TMP, saved_tmp.TMPDIR
+    eq(paths[1], paths[2], "place: two TEMP values, one queue")
+    ok(
+      vim.startswith(paths[1], "D:/state/testing/heavy-run-"),
+      "place: below $XDG_STATE_HOME: " .. paths[1]
+    )
+    eq(queue.state_home(getenv, "C:/Users/u"), "D:/state", "place: $XDG_STATE_HOME")
+    env.TESTING_THROWAWAY_STATE = "D:/state"
+    eq(
+      queue.state_home(getenv, "C:/Users/u"),
+      "C:/Users/u/.local/state",
+      "place: not the throwaway of scripts/test.sh"
+    )
+    env.TESTING_OUTER_XDG_STATE_HOME = "E:/real"
+    eq(
+      queue.state_home(getenv, "C:/Users/u"),
+      "E:/real",
+      "place: the parent's $XDG_STATE_HOME of a sandbox first"
+    )
+    env = { XDG_STATE_HOME = "D:/testing-tmp/tmp.Ab12/state", TEMP = "D:/testing-tmp" }
+    eq(
+      queue.state_home(getenv, "C:/Users/u"),
+      "C:/Users/u/.local/state",
+      "place: not a throwaway below temp (the test.sh of a fleet repository, without the marker)"
+    )
+    env = {
+      XDG_STATE_HOME = "c:/users/u/appdata/local/nvim-data",
+      LOCALAPPDATA = "C:/Users/u/AppData/Local",
+    }
+    eq(
+      queue.state_home(getenv, "C:/Users/u"),
+      "C:/Users/u/.local/state",
+      "place: never below %LOCALAPPDATA%"
+    )
+    eq(
+      queue.from_env(function(name)
+        return name == "TESTING_QUEUE_FILE" and "/x.lock" or nil
+      end).legacy,
+      nil,
+      "place: an explicit file has no old place"
+    )
+  end
 
   -- a CI job (`CI=true`) queues in a lane of its own, never behind a local run; an explicit file stays as it is
   local ci_env = function(extra)
@@ -558,12 +628,92 @@ return function(H)
     os.remove(lock)
   end
 
+  -- the old place (a run of an older version locks <tmp>/testing/): a live holder there holds the slot, a dead one is
+  -- ignored, and neither file is touched
+  do
+    local legacy = tmp .. "/legacy.lock"
+    local function write_legacy(doc)
+      local f = assert(io.open(legacy, "wb"))
+      f:write(vim.json.encode(doc))
+      f:close()
+    end
+    write_legacy({
+      pid = parent,
+      token = "old-version",
+      started = os.time(),
+      what = "a run of an older version",
+    })
+    said = {}
+    local tick = 0
+    local waited_h, waited_why = queue.acquire(q({ legacy = legacy }), "suite L", say, {
+      max_wait_ms = 100,
+      poll_ms = 50,
+      now = function()
+        return tick
+      end,
+      sleep = function(ms)
+        tick = tick + ms
+      end,
+    })
+    eq(waited_h, nil, "old place: a live holder there holds the slot")
+    has(waited_why, "a run of an older version", "old place: ... and is named")
+    eq(read(), nil, "old place: no lock at the new place meanwhile")
+    write_legacy({
+      pid = 2147480000,
+      token = "old-dead",
+      started = os.time(),
+      what = "a dead old run",
+    })
+    local legacy_h =
+      queue.acquire(q({ legacy = legacy }), "suite M", say, { max_wait_ms = 100, poll_ms = 50 })
+    ok(legacy_h and legacy_h.held, "old place: a dead holder there holds nothing")
+    ok(io.open(legacy) ~= nil, "old place: ... and its file is left alone")
+    queue.release(legacy_h)
+    os.remove(legacy)
+
+    -- an older run waiting at the old place is ahead of a later one at the new place; a dead one there is not, and is
+    -- left where it is
+    local old_dir = queue.waiting_dir(legacy)
+    vim.fn.mkdir(old_dir, "p")
+    local function old_ticket(name, doc)
+      local f = assert(io.open(old_dir .. "/" .. name, "wb"))
+      f:write(vim.json.encode(doc))
+      f:close()
+    end
+    old_ticket(
+      "000000000000001-old.json",
+      { pid = parent, token = "old-waiter", what = "an older waiter" }
+    )
+    old_ticket(
+      "000000000000000-gone.json",
+      { pid = 2147480000, token = "old-gone", what = "a gone waiter" }
+    )
+    local tick2 = 0
+    local behind, behind_why = queue.acquire(q({ legacy = legacy }), "suite N", say, {
+      max_wait_ms = 100,
+      poll_ms = 50,
+      now = function()
+        return tick2
+      end,
+      sleep = function(ms)
+        tick2 = tick2 + ms
+      end,
+    })
+    eq(behind, nil, "old place: a free slot is left to an older waiter there")
+    has(behind_why, "an older waiter", "old place: ... who is named")
+    ok(
+      io.open(old_dir .. "/000000000000000-gone.json") ~= nil,
+      "old place: a gone waiter there is left alone"
+    )
+    vim.fn.delete(old_dir, "rf")
+  end
+
   -- a pid that went to another process (2026-12-13: a dead run's ticket held the queue 95 min, its pid had become
   -- RuntimeBroker.exe): the process with that pid started after the ticket or lock was written, so it is not their run
   do
     local dir = queue.waiting_dir(lock)
     local late = os.time() - 600
-    proc_start.started = function(pid)
+    fake_start = function(pid)
       return pid == parent and late + 300 or 0
     end
     vim.fn.mkdir(dir, "p")
@@ -609,7 +759,7 @@ return function(H)
     queue.release(reused_h)
 
     -- the same pid, started before the lock: its run, it holds the slot
-    proc_start.started = function()
+    fake_start = function()
       return late - 5
     end
     write_lock({ pid = parent, token = "live", started = late, what = "a live holder" })
@@ -626,7 +776,7 @@ return function(H)
     })
     eq(kept, nil, "reused pid: a holder that started before its lock keeps the slot")
     -- a start that cannot be read: only the pid counts, as before
-    proc_start.started = function()
+    fake_start = function()
       return nil
     end
     eq(queue.others(q())[1], nil, "reused pid: others lists only runs with a meta (none here)")

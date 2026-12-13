@@ -112,6 +112,8 @@ if command -v cygpath >/dev/null 2>&1; then
   done
 fi
 export XDG_STATE_HOME="$scratch/state"
+# the queue of heavy runs lives in the real state directory, never in this throwaway (lua/testing/queue.lua)
+export TESTING_THROWAWAY_STATE="$XDG_STATE_HOME"
 # The specs always get a throwaway cache home (they run the runner themselves and must not write into a shared
 # cache); a shared one is handed to the outer run only, through --cache-dir.
 cache_args=()
