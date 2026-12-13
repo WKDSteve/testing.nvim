@@ -27,7 +27,9 @@ M.TIMEOUT_MS = 120000
 ---The highlight of a file to look at closely.
 M.HL_FLAG = "DiagnosticWarn"
 
----Replaced by a spec: the child processes.
+---Replaced by a spec: the child processes. Typed by hand, so a spec that swaps it for a three-argument
+---function does not change what LuaLS infers for the callers (redundant-parameter).
+---@type fun(cmd: string[], opts?: vim.SystemOpts, on_exit?: fun(out: vim.SystemCompleted)): vim.SystemObj
 M.system = vim.system
 
 ---Replaced by a spec: is there a person who can answer the question?
