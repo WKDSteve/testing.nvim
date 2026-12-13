@@ -1276,7 +1276,7 @@ return function(H)
     usrcmds.ask = function(_, choices, cb)
       questions = questions + 1
       eq(#choices, 2, "ci_repos ask: two answers")
-      cb(answer)
+      cb(answer, false)
     end
     config.setup({ ci = { repos = { roots = { "/r1" } }, export_remote = "ask" } })
     local passed_ask, err_ask = pcall(function()
