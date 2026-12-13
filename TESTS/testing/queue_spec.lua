@@ -26,6 +26,13 @@ return function(H)
   package.loaded["testing.queue"] = nil
   local queue = require("testing.queue")
   local saved_env = { token = vim.env[queue.TOKEN_ENV], off = vim.env[queue.OFF_ENV] }
+  -- every live process here started long ago (the parent of this spec may have started a second before a lock this spec
+  -- dates 30 s back); the block on a reused pid below makes one start late
+  local proc_start = require("testing.proc_start")
+  local saved_started = proc_start.started
+  proc_start.started = function()
+    return 0
+  end
   vim.env[queue.TOKEN_ENV] = nil
 
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-queue"
@@ -551,6 +558,88 @@ return function(H)
     os.remove(lock)
   end
 
+  -- a pid that went to another process (2026-12-13: a dead run's ticket held the queue 95 min, its pid had become
+  -- RuntimeBroker.exe): the process with that pid started after the ticket or lock was written, so it is not their run
+  do
+    local dir = queue.waiting_dir(lock)
+    local late = os.time() - 600
+    proc_start.started = function(pid)
+      return pid == parent and late + 300 or 0
+    end
+    vim.fn.mkdir(dir, "p")
+    local f = assert(io.open(dir .. "/000000000000100-reused.json", "wb"))
+    f:write(vim.json.encode({
+      pid = parent,
+      token = "reused",
+      what = "the suite of beta.nvim",
+      since = late,
+    }))
+    f:close()
+    said = {}
+    local reused_h = queue.acquire(q(), "suite R", say, { max_wait_ms = 100, poll_ms = 50 })
+    ok(
+      reused_h and reused_h.held,
+      "reused pid: a ticket whose pid started later does not hold the line"
+    )
+    has(
+      said[1],
+      ("the ticket of pid %d is left over (the pid now belongs to a process started later): dropped"):format(
+        parent
+      ),
+      "reused pid: the queue line says so"
+    )
+    eq(
+      io.open(dir .. "/000000000000100-reused.json") == nil,
+      true,
+      "reused pid: ... and the ticket is gone"
+    )
+    queue.release(reused_h)
+
+    said = {}
+    write_lock({ pid = parent, token = "reused-lock", started = late, what = "a crashed holder" })
+    reused_h = queue.acquire(q(), "suite S", say, { max_wait_ms = 100, poll_ms = 50 })
+    ok(reused_h and reused_h.held, "reused pid: a lock whose pid started later is taken over")
+    has(
+      said[1],
+      "the lock of pid "
+        .. parent
+        .. " is left over (the pid now belongs to a process started later)",
+      "reused pid: ... and says why"
+    )
+    queue.release(reused_h)
+
+    -- the same pid, started before the lock: its run, it holds the slot
+    proc_start.started = function()
+      return late - 5
+    end
+    write_lock({ pid = parent, token = "live", started = late, what = "a live holder" })
+    local tick = 0
+    local kept = queue.acquire(q(), "suite T", say, {
+      max_wait_ms = 100,
+      poll_ms = 50,
+      now = function()
+        return tick
+      end,
+      sleep = function(ms)
+        tick = tick + ms
+      end,
+    })
+    eq(kept, nil, "reused pid: a holder that started before its lock keeps the slot")
+    -- a start that cannot be read: only the pid counts, as before
+    proc_start.started = function()
+      return nil
+    end
+    eq(queue.others(q())[1], nil, "reused pid: others lists only runs with a meta (none here)")
+    eq(
+      queue.alive(parent, late),
+      true,
+      "reused pid: a start that cannot be read leaves the pid alive"
+    )
+    os.remove(lock)
+    vim.fn.delete(dir, "rf")
+  end
+
+  proc_start.started = saved_started
   vim.env[queue.TOKEN_ENV], vim.env[queue.OFF_ENV] = saved_env.token, saved_env.off
   package.loaded["testing.queue"] = saved_mod
   vim.fn.delete(tmp, "rf")

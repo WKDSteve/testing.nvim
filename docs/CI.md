@@ -768,6 +768,14 @@ The waiting run says once what it waits for (`testing: queue: waiting for ci com
 directory: `scripts/test.sh` points `stdpath('state')` at a throwaway folder), made exclusively, with the pid, a token,
 the start and what runs. A lock whose process is gone is taken over. Waiting ends after four hours (exit 3).
 
+A pid in a lock or ticket counts only while it names the run that wrote it: the process with that pid must have started
+before the lock's `started` or the ticket's `since` (`testing.proc_start`: Windows `GetProcessTimes`, Linux
+`/proc/<pid>/stat`, elsewhere `ps -o etime=`; two seconds of slack). A process that started later got the number after
+the run had ended, and its lock is taken over (`the lock of pid 18536 is left over (the pid now belongs to a process
+started later): taken over`), its ticket dropped (`the ticket of pid 18536 is left over (...): dropped`). Where the start
+cannot be read, the pid alone counts. On 2026-12-13 a dead run's ticket held the queue for 95 minutes because its pid
+had become `RuntimeBroker.exe`.
+
 A waiting run says again every ten minutes how long the holder has held the slot (`still waiting for ...`), and what it
 is at when the holder says so (`testing.queue.note(handle, text)`, e.g. the repository a fleet run checks now: `...,
 now: markdown.nvim`). A holder that keeps its slot for more than two hours loses it to the runs that wait: they take it

@@ -28,6 +28,7 @@
 --- another quick run, never behind a full one.
 
 local create_exclusive = require("lib.nvim.fs.create_exclusive")
+local proc_start = require("testing.proc_start")
 
 local uv = vim.uv or vim.loop
 
@@ -173,15 +174,31 @@ function M.slot_path(path, n)
   return (path:gsub("%.lock$", "")) .. "-" .. n .. ".lock"
 end
 
----Is the process alive? (A process of another user answers EPERM: alive.)
+---Is the process that wrote a lock or ticket at `since` still alive? (A process of another user answers EPERM: alive.)
+---A process with that pid that started after `since` is another one: the pid went to it after the writer ended
+---(`testing.proc_start`; a dead run's ticket held the queue for 95 min on 2026-12-13, its pid had become
+---`RuntimeBroker.exe`). Without `since`, or where the start time cannot be read, only the pid counts.
 ---@param pid integer
----@return boolean
-function M.alive(pid)
+---@param since? number Seconds since the epoch: when the pid was written down.
+---@return boolean alive
+---@return "gone"|"reused"|nil why Why not.
+function M.alive(pid, since)
   local ok, err = uv.kill(pid, 0)
-  if ok == 0 then
-    return true
+  if ok ~= 0 and not (type(err) == "string" and err:find("EPERM", 1, true) ~= nil) then
+    return false, "gone"
   end
-  return type(err) == "string" and err:find("EPERM", 1, true) ~= nil
+  if since and proc_start.later(pid, since) then
+    return false, "reused"
+  end
+  return true
+end
+
+---What a queue line says about a process that is not alive (`M.alive`'s `why`).
+---@param why "gone"|"reused"|nil
+---@return string
+local function left_over(why)
+  return why == "reused" and "the pid now belongs to a process started later"
+    or "the process is gone"
 end
 
 ---@param path string
@@ -223,9 +240,10 @@ end
 ---@param dir string
 ---@param mine string|nil The file name of this run's ticket.
 ---@param pid integer This process.
+---@param say? fun(s: string) Told of a ticket whose pid went to a later process.
 ---@return integer ahead
 ---@return table|nil first The oldest live ticket.
-local function tickets_ahead(dir, mine, pid)
+local function tickets_ahead(dir, mine, pid, say)
   local names = {}
   for name, kind in vim.fs.dir(dir) do
     if kind == "file" and name:match("%.json$") then
@@ -246,11 +264,23 @@ local function tickets_ahead(dir, mine, pid)
     -- older than any wait can be (MAX_WAIT_MS, and an hour of slack): a process whose pid was taken by another one
     -- would else hold the line for good
     local expired = since and M.time() - since > M.MAX_WAIT_MS / 1000 + 3600
-    if holder and holder ~= pid and not expired and M.alive(holder) then
+    local alive, why = false, nil
+    if holder and holder ~= pid and not expired then
+      alive, why = M.alive(holder, since)
+    end
+    if alive then
       ahead = ahead + 1
       first = first or doc
     elseif holder then
       -- gone (or a leftover of this very process, which waits for one slot at a time)
+      if why == "reused" and say then
+        say(
+          ("testing: queue: the ticket of pid %d is left over (%s): dropped"):format(
+            holder,
+            left_over(why)
+          )
+        )
+      end
       os.remove(path)
     else
       local st = uv.fs_stat(path)
@@ -275,7 +305,12 @@ function M.others(q)
   local me = uv.os_getpid()
   local function add(doc)
     local pid = doc and type(doc.pid) == "number" and math.floor(doc.pid) or nil
-    if pid and pid ~= me and type(doc.meta) == "table" and M.alive(pid) then
+    if
+      pid
+      and pid ~= me
+      and type(doc.meta) == "table"
+      and M.alive(pid, tonumber(doc.started or doc.since))
+    then
       out[#out + 1] = doc.meta
     end
   end
@@ -353,7 +388,11 @@ function M.acquire(q, what, say, opts)
       end
       local cur, text = read_lock(path)
       local holder = cur and type(cur.pid) == "number" and math.floor(cur.pid) or nil
-      local gone = text and (not holder or holder == pid or not M.alive(holder))
+      local holder_alive, why = false, nil
+      if holder and holder ~= pid then
+        holder_alive, why = M.alive(holder, cur and tonumber(cur.started))
+      end
+      local gone = text and not holder_alive
       local too_long = text and not gone and overheld(cur, q.max_hold_s)
       if not (gone or too_long) then
         return "busy", cur or {}
@@ -380,8 +419,9 @@ function M.acquire(q, what, say, opts)
         )
       else
         say(
-          ("testing: queue: the lock of pid %s is left over (the process is gone): taken over"):format(
-            tostring(cur and cur.pid or "?")
+          ("testing: queue: the lock of pid %s is left over (%s): taken over"):format(
+            tostring(cur and cur.pid or "?"),
+            left_over(why)
           )
         )
       end
@@ -408,7 +448,7 @@ function M.acquire(q, what, say, opts)
       local holder = cur and type(cur.pid) == "number" and math.floor(cur.pid) or nil
       if
         not uv.fs_stat(M.slot_path(q.path, n))
-        or (holder and not M.alive(holder))
+        or (holder and not M.alive(holder, tonumber(cur.started)))
         or overheld(cur, q.max_hold_s)
       then
         free = free + 1
@@ -419,7 +459,7 @@ function M.acquire(q, what, say, opts)
 
   while true do
     local busy = {}
-    local ahead, first = tickets_ahead(dir, ticket, pid)
+    local ahead, first = tickets_ahead(dir, ticket, pid, say)
     if ahead == 0 or ahead < free_slots() then
       for n = 1, slots do
         local state, detail = try(n)

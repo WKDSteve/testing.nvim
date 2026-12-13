@@ -130,8 +130,10 @@ return function(H)
   -- here the scanner sees a machine on which they exist.
   do
     local real_realpath = vim.uv.fs_realpath
-    -- folders whose tree exists, and the HOME itself (`~/x` names a file below the HOME of THIS machine)
-    local PLACES = { "/repo", "/out", "/deps", "/src", "/tmp/ci" }
+    -- folders whose tree exists, and the HOME itself (`~/x` names a file below the HOME of THIS machine); `/proc` is
+    -- the process table of every Linux (testing.proc_start reads it: without its header every runner spec lost its key
+    -- on the hosted ubuntu leg, 2026-12-13)
+    local PLACES = { "/repo", "/out", "/deps", "/src", "/tmp/ci", "/proc" }
     ---@diagnostic disable-next-line: duplicate-set-field
     vim.uv.fs_realpath = function(path, ...)
       local real = real_realpath(path, ...)
