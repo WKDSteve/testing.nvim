@@ -247,6 +247,60 @@ return function(H)
     has(res.err, "no `ci` section", "no ci section: named")
   end
 
+  -- a git that does not answer (killed at the limit on a full machine, or an end without a word) is no answer about the
+  -- checkout: `ci hook` says so and changes nothing, it never calls a checkout no git checkout (2026-12-08, 2026-12-13)
+  do
+    local function fake(res)
+      return function()
+        return {
+          wait = function()
+            return res
+          end,
+        }
+      end
+    end
+    local hooks, why, detail =
+      hook.hooks_dir(tmp, fake({ code = 124, signal = 9, stdout = "", stderr = "" }))
+    eq({ hooks, why }, { nil, "no_answer" }, "git killed at the limit: no answer, not no checkout")
+    has(detail, "exit 124, signal 9", "git killed at the limit: the detail names it")
+    hooks, why = hook.hooks_dir(tmp, fake({ code = 1, signal = 0, stdout = "", stderr = "" }))
+    eq({ hooks, why }, { nil, "no_answer" }, "git ended without a word: no answer")
+    hooks, why = hook.hooks_dir(
+      tmp,
+      fake({
+        code = 128,
+        signal = 0,
+        stdout = "",
+        stderr = "fatal: not a git repository (or any of the parent directories): .git",
+      })
+    )
+    eq({ hooks, why }, { nil, "not_checkout" }, "git says not a git repository: no checkout")
+
+    local root = project("slow-git", CFG, { ["lua/proj/echo.lua"] = ECHO })
+    local real = hook.hooks_dir
+    hook.hooks_dir = function()
+      return nil, "no_answer", "exit 124, signal 9"
+    end
+    local ok_run, res = pcall(run, "install", "--root=" .. root)
+    local ok_status, st = pcall(run, "status", "--root=" .. root)
+    hook.hooks_dir = real
+    assert(ok_run, res)
+    assert(ok_status, st)
+    eq(res.code, 3, "git did not answer: install ends INFRA (exit 3), not as a usage error")
+    has(res.err, "git did not answer within 10 s", "git did not answer: says so")
+    eq(
+      res.err:find("not a git checkout", 1, true),
+      nil,
+      "git did not answer: never 'not a git checkout'"
+    )
+    eq(
+      read(root .. "/.git/hooks/pre-push"),
+      nil,
+      "git did not answer: nothing written (fail closed)"
+    )
+    eq(st.code, 3, "git did not answer: status ends INFRA too")
+  end
+
   -- the hook run for real: a proven state passes without a run, an unproven one runs the profile, red blocks
   -- Git Bash on Windows: the first `bash` on the PATH can be the WSL launcher, which knows no Windows path
   local bash = require("lib.nvim.cross.bash").find()

@@ -832,7 +832,8 @@ cores: 167 s without a line for a spec of 1.8 s, 64 s at normal priority). So do
 (`testing ci hook install`): a push waits for them, and lowered the gate of a vault got no CPU for as long as the load
 lasted (150.9 s for a gate of 9.6 s under 24 busy editors) and ran into the time limit of its step. So do `ci land`
 and `ci remote`: they wait on GitHub, and lowered, the `gh auth token` they start got no CPU on a full machine, missed
-its 5 s limit round after round, and a land waited for hours on a check run that had long been green.
+its 5 s limit round after round, and a land waited for hours on a check run that had long been green. So does `ci hook`
+(`install`, `remove`, `status`): a few git calls with a 10 s limit each, and lowered on a full machine they ran into it.
 
 Sheets keep the normal priority: a sheet checks a child editor against real time (`wait`, `settle`, the RPC limit),
 and lowered next to normal load everything in it ran 15 to 30 times slower and failed fixed limits on the scheduler,
@@ -1086,7 +1087,11 @@ deletes it. The hook computes no verdict of its own:
 
 `git push --no-verify` skips the hook. It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`,
 `<repo>/.deps/testing.nvim`, `<repo>/../testing.nvim`, then the checkout `install` ran from. Both profiles must exist
-in the `ci` section, or `install` refuses (exit `2`) and writes nothing.
+in the `ci` section, or `install` refuses (exit `2`) and writes nothing. A git that does not answer within 10 s (a full machine: killed
+at the limit, or an end without a word) is not taken for a missing checkout: `ci hook` says `git did not answer within
+10 s (a busy machine? ...); nothing changed, try again`, writes and removes nothing and ends with exit `3`; only a git
+that says `not a git repository` gives `is not a git checkout` (exit `2`). With `--all` such a repository is named the
+same way and the whole call ends with exit `3`.
 
 A hook written by an earlier version has no guard: `testing ci hook status` names it out of date and the `install` line
 that renews it.

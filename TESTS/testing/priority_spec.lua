@@ -53,6 +53,9 @@ return function(H)
     -- they start past its 5 s limit, and `ci land` waited for hours on a run that was long green
     { "ci", "land", "abc1234", "--root=." },
     { "ci", "remote", ".", "--sha=abc1234" },
+    -- a few git calls somebody waits on: lowered on a full machine they hit their 10 s limit (2026-12-08)
+    { "ci", "hook", "status", "--root=." },
+    { "ci", "hook", "install" },
   }) do
     eq(priority.heavy(args), false, "light: " .. table.concat(args, " "))
   end

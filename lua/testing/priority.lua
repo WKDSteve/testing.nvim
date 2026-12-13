@@ -79,7 +79,9 @@ function M.heavy(args)
     -- `ci land` and `ci remote` wait on GitHub, and somebody waits on them. Lowered, the `gh auth token` they start
     -- inherits BelowNormal and gets no CPU on a full machine: it missed its 5 s limit round after round, and a land
     -- waited for hours on a check run that had long been green.
-    return sub ~= "land" and sub ~= "remote"
+    -- `ci hook` (install, remove, status) is a few git calls somebody waits on: lowered on a full machine they ran into
+    -- their 10 s limit and the checkout was called no git checkout (2026-12-08, mdview.nvim)
+    return sub ~= "land" and sub ~= "remote" and sub ~= "hook"
   end
   if cmd == "sheets" then
     return false

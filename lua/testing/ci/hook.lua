@@ -282,19 +282,42 @@ function M.text(o)
   return table.concat(out, "\n")
 end
 
+---How long one git call of `ci hook` may take, in milliseconds.
+M.GIT_WAIT_MS = 10000
+
 ---Hook folder of a checkout, as git sees it (a worktree's `.git` is a file, `core.hooksPath` may move it).
+---A git that does not answer (killed at `M.GIT_WAIT_MS`, or an end without a word) is no answer about the folder: a
+---machine under full load once had `ci hook` call a checkout `not a git checkout` (2026-12-08, 2026-12-13). Only a
+---git that says so is one.
 ---@param dir string
----@return string|nil
-function M.hooks_dir(dir)
+---@param system? fun(cmd: string[], opts: table): table `vim.system` (a fake in the specs)
+---@return string|nil hooks
+---@return "not_checkout"|"no_answer"|nil why
+---@return string|nil detail What git said or did, for the message.
+function M.hooks_dir(dir, system)
   local ok, obj = pcall(
-    vim.system,
+    system or vim.system,
     { "git", "-C", dir, "rev-parse", "--git-path", "hooks" },
     { text = true }
   )
-  local res = ok and obj and obj:wait(10000) or nil
+  local res = ok and obj and obj:wait(M.GIT_WAIT_MS) or nil
   local out = res and vim.trim(res.stdout or "") or ""
-  if not res or res.code ~= 0 or out == "" then
-    return nil
+  if not res then
+    return nil, "no_answer", ok and "no result" or tostring(obj)
+  end
+  local said = vim.trim(res.stderr or "")
+  if res.code ~= 0 and said:lower():find("not a git repository", 1, true) then
+    return nil, "not_checkout", said
+  end
+  if res.code ~= 0 or out == "" then
+    -- killed at the limit (124, a signal), or an end without a word: git did not answer
+    return nil,
+      "no_answer",
+      ("exit %s%s%s"):format(
+        tostring(res.code),
+        (res.signal or 0) ~= 0 and (", signal " .. res.signal) or "",
+        said ~= "" and (": " .. said) or ""
+      )
   end
   if out:match("^%a:[/\\]") or out:sub(1, 1) == "/" then
     return out
@@ -657,6 +680,20 @@ local STATE_WORDS = {
   legacy = "the hook of :MyPlugins ci, out of date",
 }
 
+---What `M.hooks_dir` found instead of a hooks folder, in words.
+---@param why string|nil
+---@param detail string|nil
+---@return string
+function M.no_hooks_words(why, detail)
+  if why == "not_checkout" then
+    return "not a git checkout"
+  end
+  return ("git did not answer within %d s (a busy machine?%s); nothing changed, try again"):format(
+    M.GIT_WAIT_MS / 1000,
+    detail and (" " .. detail) or ""
+  )
+end
+
 ---`status --all`: every repository below the roots that has a `ci` section, one line each.
 ---@param dirs string[]
 ---@param sv { out: fun(s: string), err: fun(s: string) }
@@ -665,15 +702,18 @@ local function status_all(dirs, sv)
   local stale, worst = 0, M.EXIT_OK
   for _, dir in ipairs(dirs) do
     local name = vim.fs.basename(dir)
-    local hooks = M.hooks_dir(dir)
+    local hooks, why, detail = M.hooks_dir(dir)
     if not hooks then
-      sv.out(("%-28s not a git checkout"):format(name))
+      sv.out(("%-28s %s"):format(name, M.no_hooks_words(why, detail)))
+      if why ~= "not_checkout" then
+        worst = M.EXIT_INFRA
+      end
     else
       local _, existing = M.resolve(dir, hooks)
       local state, renew = M.state_of(dir, existing)
       sv.out(("%-28s %s%s"):format(name, STATE_WORDS[state], renew and (": " .. renew) or ""))
       if renew then
-        stale, worst = stale + 1, M.EXIT_REFUSED
+        stale, worst = stale + 1, math.max(worst, M.EXIT_REFUSED)
       end
     end
   end
@@ -712,10 +752,11 @@ local function install_all(args, sv)
   local skipped, worst = 0, M.EXIT_OK
   for _, dir in ipairs(dirs) do
     local name = vim.fs.basename(dir)
-    local hooks = M.hooks_dir(dir)
+    local hooks, why, detail = M.hooks_dir(dir)
     if not hooks then
-      skipped, worst = skipped + 1, math.max(worst, M.EXIT_REFUSED)
-      sv.out(("%-28s skipped: not a git checkout"):format(name))
+      skipped = skipped + 1
+      worst = math.max(worst, why == "not_checkout" and M.EXIT_REFUSED or M.EXIT_INFRA)
+      sv.out(("%-28s skipped: %s"):format(name, M.no_hooks_words(why, detail)))
     else
       local own, existing, chained = M.resolve(dir, hooks)
       local code, msg, state = M.install(dir, own, args, existing)
@@ -808,10 +849,20 @@ function M.main(argv, sv)
     end
     return red.refuse and M.EXIT_REFUSED or code
   end
-  local hooks = vim.fn.isdirectory(root) == 1 and M.hooks_dir(root) or nil
+  local hooks, no_hooks, detail
+  if vim.fn.isdirectory(root) == 1 then
+    hooks, no_hooks, detail = M.hooks_dir(root)
+  else
+    no_hooks = "not_checkout"
+  end
   if not hooks then
-    sv.err(("testing ci hook: %s is not a git checkout"):format(root))
-    return M.EXIT_USAGE
+    if no_hooks == "not_checkout" then
+      sv.err(("testing ci hook: %s is not a git checkout"):format(root))
+      return M.EXIT_USAGE
+    end
+    -- fail closed: no hook is written, removed or judged without the folder git names
+    sv.err(("testing ci hook: %s: %s"):format(root, M.no_hooks_words(no_hooks, detail)))
+    return M.EXIT_INFRA
   end
   local existing, chained
   hooks, existing, chained = M.resolve(root, hooks)
