@@ -4,7 +4,8 @@
 ---@description
 --- `create(root, rev)` checks the commit out with `git worktree add --detach` into a directory of its own below the
 --- state directory (`<state>/testing/snap/<sha8>-<random>/tree`, with a throwaway state directory beside it; on Windows
---- below the temp directory instead, `M.in_temp`). Only
+--- below the temp directory instead, `M.in_temp`; the environment variable `TESTING_SNAPSHOT_DIR` puts the base
+--- elsewhere, `M.base`). Only
 --- objects are read: the working tree, the index and the branches of the checkout stay as they are, so another session
 --- may keep editing, committing and rebasing there while the snapshot is tested. The repository's hooks do not run
 --- (an empty `core.hooksPath`), submodules are not checked out.
@@ -90,10 +91,37 @@ M.in_temp = require("testing.platform").is_windows()
 ---@type fun(): string
 M.temp_dir = vim.uv.os_tmpdir
 
----The base directory of all snapshots: `<temp>/testing/snap` on Windows, else `<state>/testing/snap`.
+---The environment variable that names the base of all snapshots, for a machine whose default lies on a small or full
+---disk (`%TEMP%` on the system drive C:, 2026-12-12). WSL and a container engine must see it: not below `AppData`
+---(`M.in_temp`).
+M.ENV = "TESTING_SNAPSHOT_DIR"
+
+---Replaced by a spec: the value of `M.ENV`. Read by its literal name: the cache key of a spec finds the variables a
+---loaded file reads only by name, and a computed one makes every spec that loads this file uncacheable.
+---@type fun(): string|nil
+M.env_dir = function()
+  return vim.env.TESTING_SNAPSHOT_DIR
+end
+
+---The base set by `M.ENV`, absolute and normalized; nil when it is not set.
+---@return string|nil
+function M.configured()
+  local dir = M.env_dir()
+  if type(dir) ~= "string" or vim.trim(dir) == "" then
+    return nil
+  end
+  return vim.fs.normalize(vim.fn.fnamemodify(vim.trim(dir), ":p"))
+end
+
+---The base directory of all snapshots: the directory `M.ENV` names when it is set, else `<temp>/testing/snap` on
+---Windows and `<state>/testing/snap` elsewhere.
 ---@param opts? { state_dir?: string }
 ---@return string
 function M.base(opts)
+  local set = M.configured()
+  if set then
+    return set
+  end
   local dir = M.in_temp and M.temp_dir() or (opts and opts.state_dir) or vim.fn.stdpath("state")
   return vim.fs.normalize(dir) .. "/testing/snap"
 end
@@ -285,10 +313,18 @@ function M.space_problem(opts)
   if not free or free >= M.MIN_FREE_BYTES then
     return nil
   end
-  return ("only %d MB free below %s (needs %d MB): remove old snapshots there or free the disk"):format(
+  local example = require("testing.platform").is_windows() and "D:/testing-snap"
+    or "/data/testing-snap"
+  return (
+    "only %d MB free below %s (needs %d MB): set %s to a directory on a disk with room (for example %s=%s; WSL "
+    .. "and containers must see it: not below AppData), remove old snapshots there or free the disk"
+  ):format(
     math.floor(free / 1024 / 1024),
     base,
-    math.floor(M.MIN_FREE_BYTES / 1024 / 1024)
+    math.floor(M.MIN_FREE_BYTES / 1024 / 1024),
+    M.ENV,
+    M.ENV,
+    example
   )
 end
 

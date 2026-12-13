@@ -307,6 +307,20 @@ stderr (its stdout when stderr is empty); `git worktree add` has its own limit (
 a large checkout writes every file, and tasks-vault's took longer than 120 s under load), the other git calls keep
 theirs (`snapshot.GIT_LIMIT_MS`, 120 s).
 
+**Where the snapshots lie: `TESTING_SNAPSHOT_DIR`.** The environment variable puts the base of all snapshots (fresh
+ones, the warm snapshot of each repository, and what `sweep` clears) into the directory it names, in place of the
+default above; a blank value counts as unset. The default stays as it is (`%TEMP%\testing\snap` on Windows, the
+state directory elsewhere): nothing falls back to another drive on its own, the variable is the one way to move the
+snapshots (decided 2026-12-13). Set it per machine where the default lies on a small or full disk (the system drive
+C:, where `%TEMP%` is, had 200 MB free on 2026-12-12 while the drives of the checkouts had hundreds of GB), for
+example `setx TESTING_SNAPSHOT_DIR D:\testing-snap`; `setup-claude-code.ps1` of the nvim config sets it like the other
+`TESTING_*` variables. The directory must be one that WSL and a container engine see: not below `AppData` (see
+above). The child editors of the specs get the variable too (`testing.child.env`). Before
+`testing ci commit` and `testing ci --snapshot` (and so the pre-push hook) make a snapshot, they check the free space
+below the base: under `snapshot.MIN_FREE_BYTES` (2 GiB) the check ends INFRA (exit 3) with
+`only <n> MB free below <base> (needs 2048 MB): set TESTING_SNAPSHOT_DIR to a directory on a disk with room (for example TESTING_SNAPSHOT_DIR=D:/testing-snap; ...`,
+not halfway inside a build.
+
 A red run is not the end: the red steps (only those) run again on the snapshot of the base (`--base`, default the
 first parent), and every finding is sorted:
 

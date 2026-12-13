@@ -51,6 +51,11 @@ return function(H)
     "1",
     "--update-snapshots reaches the child (testing.screen reads it there)"
   )
+  eq(
+    env.sanitize({ TESTING_SNAPSHOT_DIR = "D:/testing-snap" }).env.TESTING_SNAPSHOT_DIR,
+    "D:/testing-snap",
+    "the snapshot base reaches the child (a spec that makes real snapshots reads it there)"
+  )
   -- the overrides the live-check engines read reach the child, where those engines run: every name such a module
   -- reads with os_getenv is kept (a new override that is not on the list fails here)
   local src_root =

@@ -23,10 +23,15 @@ return function(H)
     system = snapshot.system,
     in_temp = snapshot.in_temp,
     temp_dir = snapshot.temp_dir,
+    env_dir = snapshot.env_dir,
   }
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-snapshot"
   vim.fn.mkdir(tmp, "p")
   snapshot.in_temp = false
+  -- the machine's own TESTING_SNAPSHOT_DIR does not count here
+  snapshot.env_dir = function()
+    return nil
+  end
   local opts = { state_dir = tmp .. "/state" }
   local sha = ("a"):rep(40)
 
@@ -174,6 +179,47 @@ return function(H)
       not g("worktree", "list"):find("/tree", 1, true),
       "prune: ... and its entry in the repository it came from is pruned"
     )
+
+    -- TESTING_SNAPSHOT_DIR: the base the variable names is taken by create, warm, sweep and the space check (the
+    -- default lay on a full system drive, 2026-12-12)
+    local custom = tmp .. "/custom-base"
+    local env = {}
+    snapshot.env_dir = function()
+      return env.TESTING_SNAPSHOT_DIR
+    end
+    env.TESTING_SNAPSHOT_DIR = custom .. "/"
+    eq(snapshot.ENV, "TESTING_SNAPSHOT_DIR", "base: the name of the variable")
+    eq(snapshot.base(opts), custom, "base: the variable names the base, without a trailing slash")
+    local head = g("rev-parse", "HEAD")
+    local fresh = assert(snapshot.create(owner, head, opts))
+    eq(vim.fs.dirname(fresh.dir), custom, "base: create puts the snapshot below it")
+    snapshot.remove(fresh)
+    local warm = assert(snapshot.warm(owner, head, opts))
+    eq(vim.fs.dirname(warm.dir), custom, "base: warm puts the warm snapshot below it")
+    snapshot.remove(warm)
+    local old = custom .. "/abcdef12-abcdef"
+    vim.fn.mkdir(old, "p")
+    local past = os.time() - snapshot.MAX_AGE - 60
+    vim.uv.fs_utime(old, past, past)
+    snapshot.sweep(owner, opts)
+    eq(vim.fn.isdirectory(old), 0, "base: sweep removes an old snapshot below it")
+    local saved_free = snapshot.free_bytes
+    local asked
+    snapshot.free_bytes = function(path)
+      asked = path
+      return 1
+    end
+    local why = snapshot.space_problem(opts)
+    eq(asked, custom, "base: the space check asks the disk of the set base")
+    has(why, custom, "base: ... names it")
+    has(why, "set TESTING_SNAPSHOT_DIR", "base: ... and says how to put it elsewhere")
+    has(why, "for example TESTING_SNAPSHOT_DIR=", "base: ... with an example")
+    snapshot.free_bytes = saved_free
+    env.TESTING_SNAPSHOT_DIR = "  "
+    eq(snapshot.base(opts), tmp .. "/state/testing/snap", "base: a blank variable is not set")
+    snapshot.env_dir = function()
+      return nil
+    end
   end
 
   -- the free space below the base: a check stops when it is short, and says how much there is
@@ -205,5 +251,6 @@ return function(H)
   end
 
   snapshot.system, snapshot.in_temp, snapshot.temp_dir = saved.system, saved.in_temp, saved.temp_dir
+  snapshot.env_dir = saved.env_dir
   vim.fn.delete(tmp, "rf")
 end

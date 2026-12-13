@@ -416,6 +416,13 @@ function M.main(args, root, sv)
   end
 
   pcall(snapshot.sweep, root, { state_dir = state_dir })
+  -- a full disk below the snapshots ends the run inside a build instead of before it (as in `ci commit`); the pre-push
+  -- hook runs this too
+  local ok_s, space = pcall(snapshot.space_problem, { state_dir = state_dir })
+  if ok_s and space then
+    err(("testing ci --snapshot: %s: %s"):format(sha:sub(1, 12), space))
+    return M.EXIT_INFRA
+  end
   -- the warm snapshot of the repository first (only the changed files are written); a fresh one while another run
   -- holds it
   local snap, why = snapshot.warm(root, sha, { state_dir = state_dir })

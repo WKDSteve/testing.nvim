@@ -92,6 +92,9 @@ M.ALLOW = {
   "TESTING_PROFILE_JIT",
   -- the project's `snapshots.dir`, the default folder of testing.screen in the child
   "TESTING_SNAPSHOTS_DIR",
+  -- the base of the `ci commit`/`ci --snapshot` snapshots (testing.ci.snapshot): a spec that makes real snapshots in the
+  -- child puts them where the machine wants them, not on the full disk the variable moves them away from; a path
+  "TESTING_SNAPSHOT_DIR",
   -- where the live-check engines find their tools and images (tier 2.5/3: testing.tier3, testing.pty,
   -- testing.container, the browser and desktop sheets); they run in the spec's child editor, so an override that
   -- stopped at the parent would never apply. Paths and names, no secrets

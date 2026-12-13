@@ -3,7 +3,7 @@
 -- work is not part of the run and is not touched; a dirty tree, a new commit and a red run are not proven; `--step` and
 -- `--reuse` are refused; the pre-push hook can run the profile that way.
 
----@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields
+---@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields, duplicate-set-field
 
 return function(H)
   local ok = H.ok
@@ -76,6 +76,23 @@ return function(H)
   r = ci(unpack(with("--force")))
   eq(r.code, 2, "--force without --snapshot: usage")
   has(r.err, "--snapshot", "--force without --snapshot: said why")
+
+  -- the space check of `ci commit` holds here too (and so in the pre-push hook): a full disk below the snapshots stops
+  -- the run before a snapshot is made, and the message says where to put them
+  do
+    local snapshot = require("testing.ci.snapshot")
+    local saved_free = snapshot.free_bytes
+    snapshot.free_bytes = function()
+      return 1024
+    end
+    local before = S.worktrees(root)
+    r = ci(unpack(with("--snapshot", "--profile=full", "--force")))
+    snapshot.free_bytes = saved_free
+    eq(r.code, 3, "space: a full disk is INFRA (" .. r.out .. r.err .. ")")
+    has(r.err, "only 0 MB free below", "space: ... said with what is free")
+    has(r.err, "TESTING_SNAPSHOT_DIR", "space: ... and the setting that moves the snapshots")
+    eq(S.worktrees(root), before, "space: no snapshot was made")
+  end
 
   -- --with: the commit plus MY paths. Another session's broken spec lies in the tree and does not count; my own red change does
   do
