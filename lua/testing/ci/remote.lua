@@ -436,6 +436,9 @@ M.RUNS_V = 2
 
 ---The version of a stored jobs list: 1 since jobs carry `refused` (the runner guard refused them, `guard`).
 M.JOBS_V = 1
+---How many runs keep their stored jobs per checkout: the CI and the further workflows `testing ci land` asks about
+---in turn (`land.also`), each with its ETag.
+M.JOBS_KEEP = 4
 
 ---How many of the latest runs the plain (unfiltered) list is asked for, when the list filtered by commit has no run of
 ---the workflow: GitHub leaves a run that waits for a runner out of the filtered lists.
@@ -777,18 +780,60 @@ local function read_cache(path)
       out.all = { etag = doc.all.etag, list = list, v = doc.all.v == M.RUNS_V and M.RUNS_V or nil }
     end
   end
-  local j = doc.jobs
-  if type(j) == "table" and type(j.run_id) == "number" then
-    local list = trim_list(j.list, trim_job)
-    if list then
-      out.jobs = {
-        run_id = j.run_id,
-        run_status = text(j.run_status, 40),
-        run_updated_at = text(j.run_updated_at, 40),
-        etag = type(j.etag) == "string" and j.etag or nil,
-        list = list,
-        v = j.v == M.JOBS_V and M.JOBS_V or nil,
-      }
+  -- the jobs of several runs (one per workflow asked: `testing ci land` with `land.also` asks CI and the further
+  -- workflows of one checkout in turn, and a single entry would always belong to the other run); a file of an older
+  -- version holds one entry
+  local stored = doc.jobs
+  if type(stored) == "table" and type(stored.run_id) == "number" then
+    stored = { stored }
+  end
+  out.jobs = {}
+  for _, j in ipairs(type(stored) == "table" and stored or {}) do
+    if #out.jobs >= M.JOBS_KEEP then
+      break
+    end
+    if type(j) == "table" and type(j.run_id) == "number" then
+      local list = trim_list(j.list, trim_job)
+      if list then
+        out.jobs[#out.jobs + 1] = {
+          run_id = j.run_id,
+          run_status = text(j.run_status, 40),
+          run_updated_at = text(j.run_updated_at, 40),
+          etag = type(j.etag) == "string" and j.etag or nil,
+          list = list,
+          v = j.v == M.JOBS_V and M.JOBS_V or nil,
+        }
+      end
+    end
+  end
+  return out
+end
+
+---The stored jobs of run `id`, or nil.
+---@param cache table
+---@param id integer
+---@return table|nil
+local function stored_jobs(cache, id)
+  for _, j in ipairs(cache.jobs or {}) do
+    if j.run_id == id then
+      return j
+    end
+  end
+  return nil
+end
+
+---The jobs to store: `entry` first, then the stored ones of other runs (at most `M.JOBS_KEEP` in all).
+---@param cache table
+---@param entry table
+---@return table[]
+local function keep_jobs(cache, entry)
+  local out = { entry }
+  for _, j in ipairs(cache.jobs or {}) do
+    if #out >= M.JOBS_KEEP then
+      break
+    end
+    if j.run_id ~= entry.run_id then
+      out[#out + 1] = j
     end
   end
   return out
@@ -844,7 +889,12 @@ local function fetch(rec, ctx, done)
     end
     return github.request(route, ropts, answer)
   end
-  local fresh = { sha = rec.sha, asked_at = reuse and cache.asked_at or ctx.now }
+  -- the stored jobs of the other runs stay when this asking stores none of its own (no run yet)
+  local fresh = {
+    sha = rec.sha,
+    asked_at = reuse and cache.asked_at or ctx.now,
+    jobs = cache.jobs and #cache.jobs > 0 and cache.jobs or nil,
+  }
   local finished = false
   local function finish(err)
     -- past the deadline the record is reported already: a late answer changes nothing, writes nothing
@@ -923,7 +973,7 @@ local function fetch(rec, ctx, done)
   ---Judge the run that decided the commit: its jobs, then the verdict of the repository.
   ---@param run table
   local function with_run(run)
-    local jc = cache.jobs and cache.jobs.run_id == run.id and cache.jobs or nil
+    local jc = stored_jobs(cache, run.id)
     -- a list of an older version lacks a field the classification reads: asked afresh, without its ETag
     if jc and jc.v ~= M.JOBS_V then
       jc = nil
@@ -940,7 +990,7 @@ local function fetch(rec, ctx, done)
       and jc.run_status == "completed"
       and jc.run_updated_at == run.updated_at
     then
-      fresh.jobs = jc
+      fresh.jobs = keep_jobs(cache, jc)
       M.classify(rec, run, vim.deepcopy(jc.list), ctx.non_gating[rec], ctx.now)
       return finish()
     end
@@ -965,7 +1015,7 @@ local function fetch(rec, ctx, done)
               return finish("GitHub answered the jobs without a jobs list")
             end
           end
-          fresh.jobs = {
+          fresh.jobs = keep_jobs(cache, {
             run_id = run.id,
             run_status = run.status,
             run_updated_at = run.updated_at,
@@ -974,7 +1024,7 @@ local function fetch(rec, ctx, done)
             etag = res2.not_modified and (res2.etag or (jc and jc.etag)) or res2.etag,
             list = jobs,
             v = M.JOBS_V,
-          }
+          })
           M.classify(rec, run, vim.deepcopy(jobs), ctx.non_gating[rec], ctx.now)
           finish()
         end)

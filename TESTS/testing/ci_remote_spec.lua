@@ -1233,6 +1233,36 @@ return function(H)
   eq(vim.json.decode(w.out).repos[1].run.id, 80, "--workflow wins over the configuration")
   eq(w.code, remote.EXIT_RED, "--workflow: ... and that run is red")
 
+  -- two workflows of one checkout asked in turn (`testing ci land` with `land.also`): each run keeps its stored jobs,
+  -- so the second round asks neither jobs list again (both runs completed and unchanged)
+  do
+    local function job_asks()
+      local n = {}
+      for _, r in ipairs(requests) do
+        local id = r.path:match("/runs/(%d+)/jobs$")
+        if id then
+          n[#n + 1] = id .. "=" .. (r.etag or "none")
+        end
+      end
+      return n
+    end
+    run({ "--json", cfgd }) -- Build (81)
+    run({ "--json", "--workflow", "CI", cfgd }) -- CI (80)
+    run({ "--json", cfgd })
+    eq(job_asks(), {}, "two workflows in turn: the Build run's jobs come from the cache")
+    run({ "--json", "--workflow", "CI", cfgd })
+    eq(job_asks(), {}, "two workflows in turn: ... and the CI run's too")
+    -- an open run is asked again, conditionally with its own ETag, while the other keeps its entry
+    API[R .. "cfgd/actions/runs"].body.workflow_runs[2].status = "in_progress"
+    API[R .. "cfgd/actions/runs"].etag = '"runs-cfgd-open"'
+    run({ "--json", cfgd })
+    eq(job_asks(), { '81="jobs-cfgd"' }, "an open run: its jobs asked with their own ETag")
+    run({ "--json", "--workflow", "CI", cfgd })
+    eq(job_asks(), {}, "an open run: ... the other workflow's stored jobs stay")
+    API[R .. "cfgd/actions/runs"].body.workflow_runs[2].status = "completed"
+    API[R .. "cfgd/actions/runs"].etag = '"runs-cfgd"'
+  end
+
   -- a folder that is not trusted: its .testing.lua is not read, the row says so in short and names the defaults; the
   -- CI is still asked with the token (an untrusted folder is no token problem)
   do
@@ -1666,9 +1696,9 @@ return function(H)
       local fh = assert(io.open(cf, "rb"))
       local stored = vim.json.decode(fh:read("*a"))
       fh:close()
-      if type(stored.jobs) == "table" then
-        stored.jobs.v = nil
-        for _, j in ipairs(stored.jobs.list or {}) do
+      for _, entry in ipairs(type(stored.jobs) == "table" and stored.jobs or {}) do
+        entry.v = nil
+        for _, j in ipairs(entry.list or {}) do
           j.refused = nil
         end
       end
