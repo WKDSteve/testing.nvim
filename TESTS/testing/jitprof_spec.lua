@@ -79,14 +79,55 @@ return function(H)
     eq(jitprof.stop(sess), nil, "stopping twice gives nothing")
   end
 
-  -- a new session takes the profiler over: the older one ends without a summary, the new one samples
+  -- a new session takes the profiler over: the older one ends without a summary, the new one samples.
+  -- The real engine's first tick can come late (on Windows the sampler is a thread that has to start and
+  -- sleep; 27 ms were measured on an idle machine, more on a busy hosted runner), so the case burns until
+  -- the new session has a sample, up to a cap, instead of a fixed 30 ms.
   do
     local old = assert(jitprof.start())
     local new = assert(jitprof.start())
     eq(jitprof.stop(old), nil, "the session that was taken over has no summary")
-    burn(30)
+    local deadline = vim.uv.hrtime() + 2000 * 1e6
+    repeat
+      burn(10)
+    until new.total > 0 or vim.uv.hrtime() > deadline
     local j = jitprof.stop(new)
     ok(j ~= nil and j.samples > 0, "the new session sampled: " .. vim.inspect(j))
+  end
+
+  -- the takeover never stops the new session's sampler: the engine sees start, stop (the old session),
+  -- start (the new one), and stopping the old session again calls nothing; only stop(new) stops it
+  do
+    local calls, cb = {}, nil
+    local fake = {
+      start = function(_, f)
+        calls[#calls + 1] = "start"
+        cb = f
+      end,
+      stop = function()
+        calls[#calls + 1] = "stop"
+      end,
+      dumpstack = function()
+        return "x.lua:1"
+      end,
+    }
+    local old = assert(jitprof.start(fake))
+    local new = assert(jitprof.start(fake))
+    eq(
+      calls,
+      { "start", "stop", "start" },
+      "the takeover stops the old sampler before the new one starts"
+    )
+    eq(jitprof.stop(old), nil, "the session that was taken over has no summary")
+    eq(
+      calls,
+      { "start", "stop", "start" },
+      "stopping the taken-over session leaves the engine alone"
+    )
+    assert(cb)(nil, 2, "I")
+    local j = jitprof.stop(new)
+    eq(calls, { "start", "stop", "start", "stop" }, "stop(new) stops the engine")
+    eq(j and j.samples, 2, "the new session kept its samples")
   end
 
   -- an engine that refuses (a seam): start gives nil, stop(nil) gives nil
