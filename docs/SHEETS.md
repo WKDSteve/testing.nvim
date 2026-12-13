@@ -460,6 +460,13 @@ end)
 returns `{ ok, status, failures, snapshots, measures, timings }` (`measures`: what the `measure` steps read; `timings`: how long each step that ran took). A project whose process guard is strict lists `nvim` in
 `guard_allow.spawn` (the sheet starts a child editor). A `manual` sheet runs nothing (status `manual`).
 
+The run's report names the sheets that ran: the line of a spec file with sheet cases counts them
+(`ok      TESTS/sheets_spec.lua (8 sheet:)`), and under a green file their ids follow (`sheet: a.b, c.d, ...`, at most
+three lines), so a hosted job log shows that the sheets ran and which. A run that selected every spec file and ran no
+`sheet:` case although `TESTS/sheets/*.sheet.lua` exists ends with a warning (`TESTS/sheets has 8 sheet(s), but no
+sheet: case ran`): the hole of a green run in which no spec runs the sheets. A run of some files only (`--file`,
+`--changed`, a quick run) does not warn. `--json`, `--github` and `testing-export/1` are unchanged.
+
 ## The report
 
 ```

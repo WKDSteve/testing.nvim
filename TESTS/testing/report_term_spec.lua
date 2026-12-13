@@ -590,6 +590,101 @@ return function(H)
   end
 
   -- empty and determinism ----------------------------------------------------------------------------------
+  -- a green run names its sheets: the count on the file's line, the ids under it; a full run without a sheet case in a
+  -- project with sheets warns, a run of some files does not
+  do
+    local r = result.new({ id = "2026-12-13T10:00:00Z-0001" })
+    for i = 1, 30 do
+      F.add(
+        r,
+        { file = "TESTS/sheets_spec.lua", name = ("test sheets sheet:proj.case-%02d"):format(i) }
+      )
+    end
+    F.add(r, { file = "TESTS/sheets_spec.lua", name = "loads every sheet" })
+    F.add(r, { file = "TESTS/other_spec.lua", name = "plain" })
+    local out = term.render(r, { width = 80 })
+    has_line(out, "TESTS/sheets_spec.lua (30 sheet:)", "the file's line counts its sheet cases")
+    has_line(out, "sheet: proj.case-01, proj.case-02", "the ids follow under it")
+    has_line(out, "... and ", "... at most a few lines of them, then how many more")
+    has_no_line(out, "loads every sheet", "a case that is not a sheet is not among them")
+    local other = index_of(out, "TESTS/other_spec.lua")
+    ok(
+      other ~= nil and not out[other]:find("sheet:", 1, true),
+      "a file without sheets has no count"
+    )
+    for _, l in ipairs(out) do
+      ok(#l <= 80 or l:find("^summary") ~= nil, "no line of ids is wider than the width: " .. l)
+    end
+
+    local proj = vim.fs.normalize(vim.fn.tempname()) .. "-sheets-unrun"
+    vim.fn.mkdir(proj .. "/TESTS/sheets", "p")
+    for _, n in ipairs({ "a", "b" }) do
+      local fh = assert(io.open(proj .. "/TESTS/sheets/" .. n .. ".sheet.lua", "wb"))
+      fh:write("return {}")
+      fh:close()
+    end
+    local function run_of(skipped_files, with_sheet, tweak)
+      local rr = result.new({ id = "2026-12-13T10:00:00Z-0002", root = proj })
+      F.add(rr, { file = "TESTS/a_spec.lua", name = "plain" })
+      if with_sheet then
+        local c = F.add(rr, { file = "TESTS/sheets_spec.lua", name = "sheet:a" })
+        c.cached = with_sheet == "cached" or nil
+      end
+      rr.run.verdict = {
+        kind = skipped_files > 0 and "green-partial" or "green",
+        exit_code = 0,
+        files = {
+          total = 3,
+          selected = 3 - skipped_files,
+          cached = 0,
+          ran = 3 - skipped_files,
+          skipped = skipped_files,
+          unrun = 0,
+        },
+        cases = { total = 1, skipped = 0, flaky = 0 },
+      }
+      if tweak then
+        tweak(rr.run.verdict)
+      end
+      return term.render(rr, { width = 100 })
+    end
+    has_line(
+      run_of(0, false),
+      "TESTS/sheets has 2 sheet(s), but no sheet: case ran",
+      "a full run without a sheet warns"
+    )
+    has_no_line(run_of(2, false), "but no sheet: case ran", "a run of some files does not")
+    has_no_line(run_of(0, true), "but no sheet: case ran", "a run with a sheet case does not")
+    has_no_line(
+      run_of(0, "cached"),
+      "but no sheet: case ran",
+      "a sheet case from the cache counts (-- --cached, ci commit)"
+    )
+    has_no_line(
+      run_of(0, false, function(v)
+        v.derived = true
+      end),
+      "but no sheet: case ran",
+      "a verdict from the cases alone cannot know the files left out: no warning"
+    )
+    has_no_line(
+      run_of(0, false, function(v)
+        v.files.unrun = 1
+      end),
+      "but no sheet: case ran",
+      "a stopped run does not warn"
+    )
+    has_no_line(
+      run_of(0, false, function(v)
+        v.kind = "green-partial"
+        v.reasons = { "a case selection (--filter, --tags, --exclude-tags, --lf) applied" }
+      end),
+      "but no sheet: case ran",
+      "a selection of cases does not warn"
+    )
+    vim.fn.delete(proj, "rf")
+  end
+
   local empty = term.render(result.new({ id = "2026-10-05T10:00:00Z-0006" }))
   eq(empty[#empty], "summary: 0 pass (0 case(s)) in 0.00 s", "an empty run renders")
   eq(term.render(F.mixed()), term.render(F.mixed()), "rendering is deterministic")

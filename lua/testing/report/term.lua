@@ -532,6 +532,95 @@ local function durations_block(result, n, paint, width)
   return out
 end
 
+---Most lines the ids of a file's sheet cases take under its line.
+M.SHEET_ID_LINES = 3
+
+---The id of the sheet a case runs (`sheet:<id>`, `testing.sheet.spec_name`), or nil.
+---@param c table
+---@return string|nil
+local function sheet_id(c)
+  return util.short_name(c):match("sheet:(%S+)%s*$")
+end
+
+---The ids of a file's sheet cases as lines under it, comma-separated and wrapped at the width: a green run shows which
+---sheets ran, not only that the file did (a suite that runs none is green as well).
+---@param ids string[]
+---@param width integer
+---@return string[]
+local function sheet_id_lines(ids, width)
+  local W = require("lib.lua.strings.width")
+  local pad, head = (" "):rep(6), "sheet: "
+  local room = math.max(20, width - #pad - #head)
+  local out, cur = {}, ""
+  local i = 1
+  while i <= #ids do
+    local id = fit(ids[i], room)
+    local next_text = cur == "" and id or (cur .. ", " .. id)
+    -- the last line keeps room for " ... and <n> more"
+    local lim = #out == M.SHEET_ID_LINES - 1 and room - #(" ... and %d more"):format(#ids) or room
+    if cur ~= "" and W.display_width(next_text) > lim then
+      out[#out + 1] = cur .. ","
+      cur = ""
+      if #out == M.SHEET_ID_LINES then
+        break
+      end
+    else
+      cur = next_text
+      i = i + 1
+    end
+  end
+  if cur ~= "" then
+    out[#out + 1] = cur
+  end
+  if i <= #ids then
+    out[#out] = out[#out] .. (" ... and %d more"):format(#ids - i + 1)
+  end
+  for n, l in ipairs(out) do
+    out[n] = pad .. (n == 1 and head or (" "):rep(#head)) .. l
+  end
+  return out
+end
+
+---The warning of a run that selected every spec file and ran no sheet although the project has some
+---(`TESTS/sheets/*.sheet.lua`): green, but none of its sheets ran (no spec runs them). nil otherwise; a run that
+---selected only some files (`--file`, `--changed`, a quick run) or cases does not warn. Cases from the cache are in
+---`result.cases` too (`cached = true`), so a cached sheet counts as one that ran.
+---@param result Testing.Result
+---@return string|nil
+function M.sheets_unrun(result)
+  local run = result.run or {}
+  local v = run.verdict
+  -- only a run that looked at everything: not a verdict from the cases alone (it cannot know the files left out), not
+  -- a selection of files, a stop or a deliberate skip of files, not a selection of cases (`--filter`)
+  if type(v) ~= "table" or type(v.files) ~= "table" or v.derived then
+    return nil
+  end
+  if (v.files.skipped or 0) + (v.files.unrun or 0) + (v.files.deliberate or 0) > 0 then
+    return nil
+  end
+  for _, why in ipairs(v.reasons or {}) do
+    if tostring(why):find("^a case selection") then
+      return nil
+    end
+  end
+  for _, c in ipairs(result.cases or {}) do
+    if sheet_id(c) then
+      return nil
+    end
+  end
+  local root = type(run.root) == "string" and run.root or nil
+  if not root or root:sub(1, 1) == "<" then
+    return nil
+  end
+  local n = #vim.fn.glob(root .. "/TESTS/sheets/*.sheet.lua", true, true)
+  if n == 0 then
+    return nil
+  end
+  return ("warning: TESTS/sheets has %d sheet(s), but no sheet: case ran (no spec runs them: docs/SHEETS.md, Running sheets)"):format(
+    n
+  )
+end
+
 ---Render a result as terminal lines.
 ---@param result Testing.Result
 ---@param opts? Testing.Report.TermOpts
@@ -545,7 +634,9 @@ function M.render(result, opts)
 
   for _, g in ipairs(util.group_by_file(result)) do
     local bad, skipped, na, na_skipped, cached = 0, 0, 0, 0, 0
+    local sheets = {}
     for _, c in ipairs(g.cases) do
+      sheets[#sheets + 1] = sheet_id(c)
       if c.cached then
         cached = cached + 1
       end
@@ -576,6 +667,9 @@ function M.render(result, opts)
     if bad == 0 and na > 0 and label ~= "n/a" then
       suffix = suffix .. (" (%d n/a here)"):format(na)
     end
+    if #sheets > 0 then
+      suffix = suffix .. (" (%d sheet:)"):format(#sheets)
+    end
     if cached > 0 and cached == #g.cases then
       -- not executed in this run (`--cached`): never look the same as a file that ran
       suffix = suffix .. " (cached)"
@@ -584,6 +678,9 @@ function M.render(result, opts)
       .. (" "):rep(6 - #label)
       .. fit(g.file, width - 6 - #suffix)
       .. suffix
+    if label == "ok" and #sheets > 0 then
+      vim.list_extend(lines, sheet_id_lines(sheets, width))
+    end
     local multi = #g.cases > 1
     for _, c in ipairs(g.cases) do
       local cls = util.class_of(c.status)
@@ -611,6 +708,12 @@ function M.render(result, opts)
   if failed_files > 0 then
     lines[#lines + 1] = ""
     lines[#lines + 1] = paint("red", ("%d spec(s) failed"):format(failed_files))
+  end
+
+  local unrun = M.sheets_unrun(result)
+  if unrun then
+    lines[#lines + 1] = ""
+    lines[#lines + 1] = paint("yellow", fit(unrun, math.max(width, 200)))
   end
 
   local guard_lines = guards_block(result, paint, width)
