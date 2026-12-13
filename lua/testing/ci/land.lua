@@ -218,7 +218,7 @@ M.deps = {
   ---@return string|nil
   luals_version = function()
     local ok, obj = pcall(vim.system, { "lua-language-server", "--version" }, { text = true })
-    if not ok then
+    if not (ok and obj) then
       return nil
     end
     local res = obj:wait(M.LUALS_VERSION_MS)
