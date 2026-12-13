@@ -479,7 +479,9 @@ function M.install(opts)
           S.in_wait = S.in_wait - 1
         end
         if S then
-          write({ ev = "wait", id = id, us = now_us(), ms = (now_us() - t0) / 1000 })
+          -- one clock reading for both: the wait then ends exactly at `us`, never after it
+          local us = now_us()
+          write({ ev = "wait", id = id, us = us, ms = (us - t0) / 1000 })
         end
         return unpack(r, 1, table.maxn(r))
       end
@@ -658,11 +660,12 @@ function M.install(opts)
     local t0 = now_us()
     local r = { O.wait(...) }
     if S and newest then
+      local us = now_us()
       write({
         ev = "wait",
         id = newest,
-        us = now_us(),
-        ms = (now_us() - t0) / 1000,
+        us = us,
+        ms = (us - t0) / 1000,
         by = "vim.wait",
       })
     end

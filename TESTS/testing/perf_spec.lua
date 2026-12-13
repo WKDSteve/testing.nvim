@@ -258,13 +258,32 @@ return function(H)
       end
     end
     eq(by_vim_wait, 1, "one vim.wait record: not the timer's, not the one inside :wait()")
+    -- wait(): blocked once, not twice. Not against `ms` (spawn to the exit callback): wait() also waits for the
+    -- pipes to reach EOF after the exit, which ran 75 ms past it on a busy hosted Windows runner. One `wait`
+    -- record, the blocked time is that record's, and it fits between the start and the end of the wait (a
+    -- second count would be about twice that span).
+    local start2, waits2 = nil, {}
+    for _, r in ipairs(records) do
+      if r.id == spawns[2].id and r.ev == "start" then
+        start2 = r
+      elseif r.id == spawns[2].id and r.ev == "wait" then
+        waits2[#waits2 + 1] = r
+      end
+    end
+    eq(#waits2, 1, "wait(): one wait record")
+    local span = start2 and waits2[1] and (waits2[1].us - start2.us) / 1000
     ok(
-      (spawns[2].blocked_ms or 0) <= (spawns[2].ms or 0) + 50,
+      span ~= nil
+        and spawns[2].blocked_ms == waits2[1].ms
+        and spawns[2].blocked_ms > 0
+        and spawns[2].blocked_ms <= span,
       "wait(): blocked once, not twice ("
         .. tostring(spawns[2].blocked_ms)
-        .. " of "
+        .. " ms blocked, "
+        .. tostring(span)
+        .. " ms from the start to the end of the wait, "
         .. tostring(spawns[2].ms)
-        .. " ms)"
+        .. " ms to the exit)"
     )
     local f = require("testing.perf.report").findings("p.nvim", {
       id = "w",
