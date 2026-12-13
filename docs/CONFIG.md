@@ -173,10 +173,12 @@ project is loaded, and names the ways to trust it. A root is trusted when, in th
 | `worktree` | The root is a **linked git worktree** whose main checkout is trusted by `root` or `store`. The main checkout is the parent of `git rev-parse --git-common-dir`; the root counts as a linked worktree only when its `.git` is a file `gitdir: <main>/.git/worktrees/<name>`, that directory's `gitdir` file names `<root>/.git` back, its `commondir` names `<main>/.git`, and then git says the same (a `.git` file alone, for example unpacked from an archive, borrows nothing). The files are read first: git starts in the root only once its main checkout is trusted, so nothing of an undecided root runs. Through `store` the worktree's `.testing.lua` must have the hash the main checkout was trusted with: a configuration changed in the worktree is a new question, and `testing ci commit` / `ci land` hold a worktree's commits to that file like those of the main checkout. A plain subdirectory never inherits, and a git that fails or does not answer within 10 s trusts nothing (a note says why). `testing trust check` prints `trusted (worktree of <main>, store)`. |
 
 The store is `stdpath("state")/testing/trust.json`, filled by `testing trust add [<root>]` or by `--trust`
-on any command (store, then go on), emptied entry by entry by `testing trust revoke [<root>]`; `testing trust
+on any command (store **for good**, then go on), emptied entry by entry by `testing trust revoke [<root>]`; `testing trust
 list` shows it ([CLI.md](CLI.md)). Roots are compared after resolving symlinks (and case-insensitively on
 Windows), so a link to a trusted checkout is the same checkout. The store holds only the resolved root, the
-hash and the time it was added; on POSIX it is written with mode `0600`.
+hash and the time it was added; on POSIX it is written with mode `0600`. To trust a root for **one run only**, pass
+`--trust-once` (any command, before a `--`): that run goes on, nothing is stored, and the next run asks again; with both
+flags `--trust-once` wins. The refusal names both.
 
 Reading it back treats it as untrusted data: a file that is not a regular file, larger than 1 MiB, not JSON or
 not `{ "v": 1, "entries": [...] }` counts as **empty** (no trust, a note, never an error that lets a run
@@ -186,7 +188,9 @@ counted, at most 1000 are kept. `add` and `revoke` replace a store that is not J
 object of another version or shape, an unreadable file, a non-file and an oversized file as they are (it may
 hold roots of a newer testing.nvim) and fail with the reason; move it away to start a new store. The store path
 is fixed when the command starts, so `testing ci` (whose suite step runs with a throwaway `XDG_STATE_HOME`)
-sees the same store. A `--state-dir <dir>` on the command line moves the store to `<dir>/testing/trust.json`: `scripts/test.sh`
+sees the same store. A `--state-dir <dir>` on the command line moves the store to `<dir>/testing/trust.json` when a
+store exists there (a state directory for the history only, like that of `testing ci --repos`, keeps the default store);
+with `--trust` it is always that store, created if need be, so `--trust --state-dir <dir>` never writes the default one: `scripts/test.sh`
 runs in a throwaway `XDG_STATE_HOME` and hands the developer's real state directory this way, so a root trusted
 with `testing trust add` also runs there without `CI=true` (the specs themselves still see only the throwaway state).
 

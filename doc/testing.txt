@@ -386,8 +386,9 @@ current `.testing.lua` (a changed file asks again). A linked git worktree
 (its `.git` a `gitdir:` file that git and the back link confirm) inherits the
 trust of its main checkout (`root` or `store`; through the store only with
 the `.testing.lua` that checkout was trusted with); a plain subdirectory never
-does. `--trust` on any command
-stores the root and goes on; `testing trust list|check|add|revoke [{root}]`
+does. `--trust` on any command stores the root for good and goes on (with
+`--state-dir {dir}` in that directory's store); `--trust-once` trusts this
+run only and stores nothing; `testing trust list|check|add|revoke [{root}]`
 manages the store. From the editor, |:Testing| and `:Testing ci` ask once
 (`vim.ui.select`) instead: yes stores the root and runs again, no leaves the
 refusal; a headless nvim is never asked, `:Testing ci repos` never asks.

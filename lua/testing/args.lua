@@ -999,7 +999,8 @@ function M.usage()
     "  trust    workspace trust: trust list | check [<root>] | add [<root>] | revoke [<root>] (docs/CONFIG.md)",
     "",
     "  <root>   project root; further positionals are paths below it",
-    "  --trust                  (every command) trust <root> and store it, then go on: an untrusted root is exit 2",
+    "  --trust                  (every command) trust <root> and store it for good, then go on: an untrusted root is exit 2",
+    "  --trust-once             (every command) trust <root> for this run only, nothing is stored",
   }
   for _, o in ipairs(OPTIONS) do
     local spelled = {}

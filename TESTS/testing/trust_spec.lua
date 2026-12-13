@@ -231,6 +231,24 @@ return function(H)
     has(table.concat(lines, "\n"), "trusted from now on", "cli: --trust says it stored the root")
     eq(cli.main({ "list", proj }, sv), 0, "cli: stored, the next call runs")
 
+    -- `--trust-once`: this run goes on, nothing is stored (decision 2026-12-13), and the refusal names it
+    os.remove(store)
+    lines = {}
+    eq(cli.main({ "list", proj }, sv), 2, "cli: unstored again, refused")
+    has(table.concat(lines, "\n"), "--trust-once", "the refusal names --trust-once")
+    lines = {}
+    eq(cli.main({ "list", proj, "--trust-once" }, sv), 0, "cli: --trust-once runs")
+    has(table.concat(lines, "\n"), "this run only", "cli: --trust-once says it stores nothing")
+    eq(vim.uv.fs_stat(store), nil, "cli: --trust-once wrote no store")
+    eq(cli.main({ "list", proj, "--trust", "--trust-once" }, sv), 0, "cli: once wins over --trust")
+    eq(vim.uv.fs_stat(store), nil, "cli: with both flags nothing is stored")
+    eq(cli.main({ "list", proj }, sv), 2, "cli: the next call without a flag is refused again")
+    eq(
+      cli.main({ "list", proj, "--trust" }, sv),
+      0,
+      "cli: --trust stores it again for what follows"
+    )
+
     -- `testing trust ...`
     lines = {}
     eq(cli.main({ "trust", "list" }, sv), 0, "trust list")
@@ -314,6 +332,48 @@ return function(H)
       nil,
       "store_from_args: no store there, the default one"
     )
+    -- `--trust` writes into the state directory the command line names, even before a store exists there
+    eq(
+      trust.store_from_args({ "run", ".", "--trust", "--state-dir", real_state }),
+      real_state .. "/testing/trust.json",
+      "store_from_args: --trust names the state-dir store before it exists"
+    )
+    eq(
+      trust.store_from_args({ "run", ".", "--state-dir", real_state, "--", "--trust" }),
+      nil,
+      "store_from_args: a --trust after -- is not ours"
+    )
+    -- the entry: `--trust --state-dir <fresh>` stores there and leaves the default store as it was
+    local once_proj = base .. "/once-proj"
+    put(once_proj .. "/.testing.lua", "return {}\n")
+    put(once_proj .. "/TESTS/a_spec.lua", "return function(H) H.ok(true, 'a') end\n")
+    local fresh_state = base .. "/fresh-state"
+    ---@return string
+    local function default_stores()
+      local parts = {}
+      for _, p in
+        ipairs(vim.fs.find("trust.json", { path = child_env.XDG_STATE_HOME, limit = math.huge }))
+      do
+        local f = io.open(p, "rb")
+        parts[#parts + 1] = p .. "=" .. (f and f:read("*a") or "")
+        if f then
+          f:close()
+        end
+      end
+      table.sort(parts)
+      return table.concat(parts, "\n")
+    end
+    local stores_before = default_stores()
+    H.ok(stores_before ~= "", "entry: the default store exists before (it holds ci-proj)")
+    local code_fresh, text_fresh =
+      run_entry({ "list", once_proj, "--trust", "--state-dir", fresh_state })
+    eq(code_fresh, 0, "entry: --trust --state-dir runs (got " .. text_fresh:sub(1, 400) .. ")")
+    eq(
+      trust.decide(once_proj, { env = {}, store = fresh_state .. "/testing/trust.json" }).how,
+      "store",
+      "entry: --trust stored the root in the state-dir store"
+    )
+    eq(default_stores(), stores_before, "entry: the default store is not touched")
     put(real_state .. "/testing/trust.json", ('{"v":%d,"entries":[]}'):format(trust.VERSION))
     eq(
       trust.store_from_args({ "run", ".", "--state-dir", real_state }),

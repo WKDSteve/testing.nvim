@@ -69,6 +69,7 @@ M.REFUSED = "is not trusted"
 ---@class Testing.Trust.Ctx
 ---@field env? table<string, string|nil> `CI`, `TESTING_TRUST`, `TESTING_TRUST_ROOTS` (read by the entry script).
 ---@field save? boolean `--trust`: an untrusted root is stored and the run goes on.
+---@field once? boolean `--trust-once`: an untrusted root goes on for this run, nothing is stored (wins over `save`).
 ---@field store? string Path of the store (default `M.path()`); a seam for specs.
 ---@field note? fun(s: string) Where a stored-trust note goes (stderr of the CLI).
 ---@field is_win? boolean Windows rules (case-insensitive paths, `;` list separator); default: this OS.
@@ -97,15 +98,19 @@ end
 ---when there is none or that directory holds no store (a state directory chosen for the history only, like the one of
 ---`testing ci --repos`, keeps the default store). A launcher that runs the suite in a throwaway `XDG_STATE_HOME` (the fleet's `scripts/test.sh`)
 ---hands the developer's real state directory as this argument, so the store the user filled with `testing trust add`
----is the one read, while the specs keep seeing only the throwaway one (an argument, not the environment).
+---is the one read, while the specs keep seeing only the throwaway one (an argument, not the environment). With `--trust`
+---(before the `--`) the store of `--state-dir` is named even when it does not exist yet: `--trust` writes into the
+---state directory the command line names, never past it into the default store (decision 2026-12-13).
 ---@param argv string[]
 ---@return string|nil store
 function M.store_from_args(argv)
-  local dir
+  local dir, save = nil, false
   for i = 1, #argv do
     local a = argv[i]
     if a == "--" then
       break
+    elseif a == "--trust" then
+      save = true
     elseif a == "--state-dir" and type(argv[i + 1]) == "string" and argv[i + 1] ~= "" then
       dir = argv[i + 1]
     elseif type(a) == "string" and a:match("^%-%-state%-dir=.") then
@@ -116,6 +121,9 @@ function M.store_from_args(argv)
     return nil
   end
   local path = vim.fs.normalize(dir .. "/testing/trust.json")
+  if save then
+    return path
+  end
   local st = uv.fs_stat(path)
   return st and st.type == "file" and path or nil
 end
@@ -584,7 +592,8 @@ function M.refusal(root, d)
   -- one line: the CI document and the conformance report show a message on one line
   return (
     "%s %s: %s; running it would execute its .testing.lua, TESTS/minimal_init.lua and specs. "
-    .. "Trust it with `testing trust add <root>` or --trust (stored), or list your own directories in "
+    .. "Trust it with `testing trust add <root>` or --trust (stored), for this run only with --trust-once "
+    .. "(nothing stored), or list your own directories in "
     .. 'TESTING_TRUST_ROOTS; CI=true trusts every root (docs/CONFIG.md, "Workspace trust")'
   ):format(root, M.REFUSED, cause)
 end
@@ -605,7 +614,7 @@ function M.armed()
 end
 
 ---The gate: nil when `root` may run (the gate is not armed, or the root is trusted), else the refusal. With
----`--trust` an untrusted root is stored first. Never raises.
+---`--trust` an untrusted root is stored first; with `--trust-once` it goes on and nothing is stored. Never raises.
 ---@param root string
 ---@return string|nil refusal
 function M.check(root)
@@ -624,6 +633,17 @@ function M.check(root)
     end
   end
   if d.trusted then
+    return nil
+  end
+  if ctx.once then
+    if ctx.note then
+      pcall(
+        ctx.note,
+        ("testing: note: --trust-once: %s is trusted for this run only, nothing is stored"):format(
+          d.key
+        )
+      )
+    end
     return nil
   end
   if ctx.save then

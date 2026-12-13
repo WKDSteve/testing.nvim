@@ -277,7 +277,7 @@ local function run_init(rest, sv)
     elseif a == "-h" or a == "--help" then
       sv.out(INIT_USAGE)
       return 0
-    elseif a == "--trust" then
+    elseif a == "--trust" or a == "--trust-once" then
       -- accepted like by every command; init runs nothing of the project, so there is nothing to trust
       o.trust = true
     elseif a:sub(1, 1) ~= "-" and root == nil then
@@ -1067,9 +1067,10 @@ function M.main(argv, services)
     end,
   }, services or {})
 
-  -- `--trust` is a flag of every command (before a `--`, after which the arguments belong to someone else): it is
-  -- taken out here, so that the commands with their own parsers (`ci`, `conformance`, `surface`) never see it
-  local cleaned, save = {}, false
+  -- `--trust` and `--trust-once` are flags of every command (before a `--`, after which the arguments belong to someone
+  -- else): they are taken out here, so that the commands with their own parsers (`ci`, `conformance`, `surface`) never
+  -- see them
+  local cleaned, save, once = {}, false, false
   local passthrough = false
   for _, a in ipairs(clean_argv(argv or {})) do
     if a == "--" then
@@ -1077,6 +1078,8 @@ function M.main(argv, services)
     end
     if a == "--trust" and not passthrough then
       save = true
+    elseif a == "--trust-once" and not passthrough then
+      once = true
     else
       cleaned[#cleaned + 1] = a
     end
@@ -1087,6 +1090,7 @@ function M.main(argv, services)
   if sv.trust then
     trust_before = trust.arm(vim.tbl_extend("force", {}, sv.trust, {
       save = save or sv.trust.save or nil,
+      once = once or sv.trust.once or nil,
       note = sv.trust.note or sv.err,
     }))
   end
