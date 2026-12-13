@@ -58,6 +58,15 @@ M.MAX_WAIT_MS = 4 * 60 * 60 * 1000
 M.MAX_HOLD_S = 2 * 60 * 60
 ---`$TESTING_QUEUE_MAX_HOLD`: another limit in seconds (`0` or `off`: no limit).
 M.MAX_HOLD_ENV = "TESTING_QUEUE_MAX_HOLD"
+---How long a holder may do nothing before the runs waiting for it take its slot over (the holder is not ended): no
+---live child process and its CPU time grew by less than `IDLE_CPU_S` (decided by Stefan 2026-12-13: pid 21424, a
+---`ci commit --quick`, held the quick lane for over 75 min with no child and 1 s of CPU). A real heavy run has
+---children (the suite, git, nvim) or burns CPU; on this machine `ci commit --quick` takes up to 64 min.
+M.IDLE_S = 10 * 60
+---CPU seconds a holder may use within `IDLE_S` and still count as doing nothing. Not a limit of its own but how "no
+---CPU growth" is read: at exactly 0 the takeover would never fire, since a process that only waits wakes now and then
+---(pid 21424 used 1 s of CPU in 75 min). Real runs are kept safe by the other condition, a live child process.
+M.IDLE_CPU_S = 1
 ---How often a waiting run says again what it waits for (the holder's time and, when it said so, what it is at).
 M.REMIND_MS = 10 * 60 * 1000
 ---Seconds since the epoch, for `started` in the lock (replaced by specs).
@@ -79,6 +88,8 @@ M.GARBAGE_TICKET_S = 60
 ---@field token? string `$TESTING_HEAVY_RUN`: this process is a child of the holder.
 ---@field off boolean
 ---@field slots? integer How many heavy runs at the same time (default `M.DEFAULT_SLOTS`).
+---@field idle_s? integer|false Seconds a holder without a child and without CPU keeps its slot (default `M.IDLE_S`,
+---false: no limit).
 ---@field max_hold_s? integer|false Seconds a holder keeps its slot before waiters take it over (default
 ---`M.MAX_HOLD_S`, false: no limit).
 
@@ -482,12 +493,55 @@ function M.acquire(q, what, say, opts)
   local waited = false
   local wait_from = now()
   local last_said = wait_from
+  local idle_s = q.idle_s == nil and M.IDLE_S or q.idle_s
+  ---What this run has seen of each holder that does nothing: slot key -> { pid, token, cpu, since }.
+  local watch = {}
+
+  ---Has the holder of `doc` (the lock of slot `key`) done nothing for `idle_s`? Asked at every look; the window starts
+  ---again when the holder has a live child, uses CPU, or is another run. Nil while it may still be working.
+  ---@param key string|integer
+  ---@param doc table|nil
+  ---@return { min: integer, cpu: number }|nil
+  local function stalled(key, doc)
+    local holder = doc and type(doc.pid) == "number" and math.floor(doc.pid) or nil
+    if not doc or not idle_s or not holder or holder == pid then
+      watch[key] = nil
+      return nil
+    end
+    -- the CPU first: where it cannot be read (macOS) nothing else is asked
+    local cpu = proc_start.cpu(holder)
+    local kids = cpu and proc_start.children(holder)
+    if not cpu or not kids or #kids > 0 then
+      watch[key] = nil
+      return nil
+    end
+    local t, w = now(), watch[key]
+    if not w or w.pid ~= holder or w.token ~= doc.token or cpu - w.cpu >= M.IDLE_CPU_S then
+      watch[key] = { pid = holder, token = doc.token, cpu = cpu, since = t }
+      return nil
+    end
+    if t - w.since >= idle_s * 1000 then
+      return { min = math.floor((t - w.since) / 60000), cpu = cpu }
+    end
+    return nil
+  end
+
+  ---The live holder of slot `n` at the old place, unless it does nothing.
+  ---@param n integer
+  ---@return table|nil
+  local function legacy_live(n)
+    local doc = legacy_holder(q, n)
+    if doc and stalled("legacy-" .. n, doc) then
+      return nil
+    end
+    return doc
+  end
 
   ---Try slot `n`: "taken", "busy" (with the holder's lock), or "broken" (no lock file can be made there).
   ---@return "taken"|"busy"|"broken" what
   ---@return table|string|nil detail
   local function try(n)
-    local old = legacy_holder(q, n)
+    local old = legacy_live(n)
     if old then
       return "busy", old
     end
@@ -518,7 +572,8 @@ function M.acquire(q, what, say, opts)
       end
       local gone = text and not holder_alive
       local too_long = text and not gone and overheld(cur, q.max_hold_s)
-      if not (gone or too_long) then
+      local idle = text and not gone and not too_long and stalled(n, cur)
+      if not (gone or too_long or idle) then
         return "busy", cur or {}
       end
       -- a holder that is gone (or a file nobody can read as a lock), or one that held the slot too long: taken over,
@@ -527,7 +582,20 @@ function M.acquire(q, what, say, opts)
       if again ~= text then
         return "busy", cur or {}
       end
-      if too_long then
+      if idle then
+        ---@cast cur -nil
+        say(
+          (
+            "testing: queue: %s (pid %s) has done nothing for %d min (no child process, %.1f s of CPU in all): "
+            .. "taken over, it runs on beside this one"
+          ):format(
+            tostring(cur.what or "a heavy run"),
+            tostring(cur.pid),
+            idle.min,
+            idle.cpu
+          )
+        )
+      elseif too_long then
         ---@cast cur -nil
         say(
           (
@@ -564,23 +632,53 @@ function M.acquire(q, what, say, opts)
     end
   end
 
-  ---How many slots are free (no lock, or the lock of a process that is gone).
+  ---The run that really holds slot `n` (a live holder at the old place first), or nil when the slot is free: no lock,
+  ---the lock of a process that is gone, one held too long, or one of a holder that does nothing.
+  ---@param n integer
+  ---@return table|nil
+  local function holder_of(n)
+    local old = legacy_live(n)
+    if old then
+      return old
+    end
+    local cur = read_lock(M.slot_path(q.path, n))
+    local holder = cur and type(cur.pid) == "number" and math.floor(cur.pid) or nil
+    if not cur or not holder then
+      -- a file nobody can read as a lock still holds the slot until `try` takes it over
+      return uv.fs_stat(M.slot_path(q.path, n)) and (cur or {}) or nil
+    end
+    if
+      holder == pid
+      or not M.alive(holder, tonumber(cur.started))
+      or overheld(cur, q.max_hold_s)
+      or stalled(n, cur)
+    then
+      return nil
+    end
+    return cur
+  end
+
+  ---How many slots are free.
   local function free_slots()
     local free = 0
     for n = 1, slots do
-      local cur = read_lock(M.slot_path(q.path, n))
-      local holder = cur and type(cur.pid) == "number" and math.floor(cur.pid) or nil
-      if
-        (
-          not uv.fs_stat(M.slot_path(q.path, n))
-          or (holder and not M.alive(holder, tonumber((cur or {}).started)))
-          or overheld(cur, q.max_hold_s)
-        ) and not legacy_holder(q, n)
-      then
+      if not holder_of(n) then
         free = free + 1
       end
     end
     return free
+  end
+
+  ---The run this one waits for, for its line: the first slot's real holder, never a lock its run left behind.
+  ---@return table|nil
+  local function shown_holder()
+    for n = 1, slots do
+      local h = holder_of(n)
+      if h and h.pid then
+        return h
+      end
+    end
+    return nil
   end
 
   while true do
@@ -620,7 +718,7 @@ function M.acquire(q, what, say, opts)
         ticket = name
       end
     end
-    local cur = busy[1] or read_lock(q.path) or first or {}
+    local cur = busy[1] or shown_holder() or first or {}
     local overtaken = opts.give_up and opts.give_up()
     if overtaken then
       leave()

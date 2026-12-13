@@ -16,8 +16,14 @@
 ---                 `/proc/<pid>/stat` with the boot time of `/proc/stat`, elsewhere `ps -o etime=`
 ---   later(pid, t) the process started more than `SLACK_S` after `t`: it is not the one of `t`; false when the start
 ---                 cannot be read (the caller keeps its old answer)
+---   cpu(pid)      the CPU seconds the process has used (user and kernel), or nil (Windows and Linux only)
+---   children(pid) the pids of its live children: the parent id is `pid` and the child did not start before it (a
+---                 parent id can name an ended process whose pid went to `pid`); nil when the table cannot be read
 ---
---- `started` is a field: a spec replaces it to fake a process that started late.
+--- The queue asks `cpu` and `children` of a holder that may hang: a live process without a child whose CPU time does
+--- not grow does no work (`testing.queue`).
+---
+--- `started`, `cpu` and `children` are fields: a spec replaces them to fake a process.
 
 local platform = require("testing.platform")
 
@@ -34,10 +40,10 @@ local FILETIME_EPOCH = 116444736000000000
 -- PROCESS_QUERY_LIMITED_INFORMATION: granted for processes of other users and most protected ones
 local QUERY_LIMITED = 0x1000
 
----@type (fun(pid: integer): number|nil)|false|nil
+---@type (fun(pid: integer): number|nil, number|nil)|false|nil
 local windows_impl
 
----@return (fun(pid: integer): number|nil)|nil
+---@return (fun(pid: integer): number|nil, number|nil)|nil The start and the CPU seconds of a process.
 local function build_windows()
   local has_ffi, ffi = pcall(require, "ffi")
   if not has_ffi or ffi.os ~= "Windows" or not ffi.abi("64bit") then
@@ -70,18 +76,22 @@ local function build_windows()
     if not ok_open or h == nil then
       return nil
     end
-    local ok, ticks = pcall(function()
+    local ok, ticks, used = pcall(function()
       local t = ffi.new("struct testing_procstart_filetime[4]")
       if C.GetProcessTimes(h, t, t + 1, t + 2, t + 3) == 0 then
         return nil
       end
-      return tonumber(ffi.cast("uint64_t", t[0].hi) * 4294967296 + t[0].lo - FILETIME_EPOCH)
+      local function n(ft)
+        return ffi.cast("uint64_t", ft.hi) * 4294967296 + ft.lo
+      end
+      -- creation, exit, kernel, user: the CPU is kernel + user (100-ns ticks)
+      return tonumber(n(t[0]) - FILETIME_EPOCH), tonumber(n(t[2]) + n(t[3]))
     end)
     pcall(C.CloseHandle, h)
     if not ok or type(ticks) ~= "number" or ticks <= 0 then
       return nil
     end
-    return ticks / 1e7
+    return ticks / 1e7, type(used) == "number" and used / 1e7 or nil
   end
 end
 
@@ -121,7 +131,8 @@ local function ticks_per_s()
 end
 
 ---@param pid integer
----@return number|nil
+---@return number|nil start
+---@return number|nil cpu
 local function linux(pid)
   local stat = read(("/proc/%d/stat"):format(pid))
   local proc = read("/proc/stat")
@@ -140,7 +151,10 @@ local function linux(pid)
   if not start_ticks then
     return nil
   end
-  return btime + start_ticks / ticks_per_s()
+  -- fields 14 and 15 (utime, stime) are 12 and 13 after the name
+  local utime, stime = tonumber(fields[12] or ""), tonumber(fields[13] or "")
+  local cpu = utime and stime and (utime + stime) / ticks_per_s() or nil
+  return btime + start_ticks / ticks_per_s(), cpu
 end
 
 ---`[[dd-]hh:]mm:ss` in seconds.
@@ -178,24 +192,35 @@ local function ps(pid)
   return elapsed and (os.time() - elapsed) or nil
 end
 
----When the process `pid` started (seconds since the epoch), or nil when that cannot be read.
+---The start and the CPU seconds of `pid` (each nil when it cannot be read).
 ---@param pid integer
----@return number|nil
-function M.started(pid)
+---@return number|nil start
+---@return number|nil cpu
+local function times(pid)
   if type(pid) ~= "number" or pid <= 0 then
-    return nil
+    return nil, nil
   end
   if platform.is_windows() then
     if windows_impl == nil then
       local ok, impl = pcall(build_windows)
       windows_impl = ok and impl or false
     end
-    return windows_impl and windows_impl(pid) or nil
+    if not windows_impl then
+      return nil, nil
+    end
+    return windows_impl(pid)
   end
   if uv.fs_stat("/proc/self/stat") then
     return linux(pid)
   end
-  return ps(pid)
+  return ps(pid), nil
+end
+
+---When the process `pid` started (seconds since the epoch), or nil when that cannot be read.
+---@param pid integer
+---@return number|nil
+function M.started(pid)
+  return (times(pid))
 end
 
 ---Did the process `pid` start clearly after `t` (seconds since the epoch)? Then the pid went to another process after
@@ -210,6 +235,33 @@ function M.later(pid, t)
   end
   local s = M.started(pid)
   return s ~= nil and s > t + M.SLACK_S
+end
+
+---The CPU seconds `pid` has used, user and kernel (nil where that cannot be read: gone, no access, macOS).
+---@param pid integer
+---@return number|nil
+function M.cpu(pid)
+  return select(2, times(pid))
+end
+
+---The live children of `pid`: a process counts when its parent id is `pid` and it did not start before `pid` (a
+---parent id can name an ended process whose number went to `pid`). Nil when the process table cannot be read.
+---@param pid integer
+---@return integer[]|nil
+function M.children(pid)
+  local ok, kids = pcall(vim.api.nvim_get_proc_children, pid)
+  if not ok or type(kids) ~= "table" then
+    return nil
+  end
+  local mine = M.started(pid)
+  local out = {}
+  for _, k in ipairs(kids) do
+    local s = M.started(k)
+    if not (mine and s and s < mine) then
+      out[#out + 1] = k
+    end
+  end
+  return out
 end
 
 return M

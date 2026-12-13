@@ -790,6 +790,19 @@ over and say so (`... has held the slot for 152 min, longer than the 120 min a r
 this one`); the holder is not ended. `TESTING_QUEUE_MAX_HOLD=<seconds>` sets another limit, `0` or `off` none. A fleet
 run held the one slot from 21:31 to after midnight on 2026-11-28 while every `ci commit` of every session waited.
 
+A holder that does nothing loses its slot sooner: when for ten minutes (`testing.queue.IDLE_S`) of looks it has no
+live child process (`testing.proc_start.children`) and its CPU time (`testing.proc_start.cpu`, kernel and user) grew
+by less than a second, a waiting run takes the slot over and says why (`testing: queue: ci commit ... (pid 21424) has
+done nothing for 10 min (no child process, 1.0 s of CPU in all): taken over, it runs on beside this one`). The holder
+is not ended either. The window starts again at any child, any CPU growth, or a new holder; where the CPU time cannot
+be read (macOS, a pid the waiter may not open) the rule never fires. On 2026-12-13 a quick run (pid 21424) held the
+quick lane for more than 75 minutes with no child and one second of CPU in all, while a quick run takes 18 minutes at
+the median.
+
+The waiting line names the run that really holds the slot: a live holder at the old place before a left-over lock at
+the new one, and never a lock that a waiting run would take over (its pid gone or reused, held too long, idle). It
+named the left-over lock of an ended run (pid 22584) while another session's run held the slot.
+
 The line is fair: a run that has to wait leaves a ticket in `<state>/testing/heavy-run-<user>.waiting/` (when it began to
 wait, its pid), and a free slot goes to the oldest waiting run whose process is alive. A run that finds a slot free but
 older runs waiting does not take it (`..., 1 run(s) waiting before this one`). Every waiter looks every two seconds;

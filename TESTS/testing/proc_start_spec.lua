@@ -1,6 +1,7 @@
 -- TESTS/testing/proc_start_spec.lua -- when a process started (testing.proc_start): this process and its parent read a
 -- start in the past, a pid that does not exist reads none, `later` tells a process that started after a moment from
--- one that started before it, and `ps -o etime=` is parsed.
+-- one that started before it, the CPU time grows with work, a started process is a child, and `ps -o etime=` is
+-- parsed.
 
 return function(H)
   local ok = H.ok
@@ -32,6 +33,48 @@ return function(H)
   eq(proc_start.started(0), nil, "nor has pid 0")
   eq(proc_start.later(2147480000, 0), false, "a start that cannot be read is never later")
   eq(proc_start.later(me, nil), false, "nor without a moment")
+
+  -- the CPU time of this process grows while it works (Windows and Linux; nil elsewhere). It works until the time
+  -- grows, at most 20 s: on a loaded machine a fixed 0.3 s of wall time got no CPU at all.
+  local cpu0 = proc_start.cpu(me)
+  if cpu0 then
+    local x = 0
+    ---@type number|nil
+    local cpu1 = cpu0
+    local t0 = vim.uv.hrtime()
+    while cpu1 and cpu1 <= cpu0 and vim.uv.hrtime() - t0 < 2e10 do
+      for _ = 1, 1e6 do
+        x = x + 1
+      end
+      cpu1 = proc_start.cpu(me)
+    end
+    ok(
+      cpu1 and cpu1 > cpu0,
+      ("the CPU time grows with work: %s -> %s"):format(cpu0, tostring(cpu1))
+    )
+  end
+  eq(proc_start.cpu(2147480000), nil, "a pid that does not exist has no CPU time")
+  -- a child this process starts is its child; the children of a pid that does not exist are none
+  local job = vim.system({
+    vim.v.progpath,
+    "--headless",
+    "-u",
+    "NONE",
+    "-i",
+    "NONE",
+    "-n",
+    "--cmd",
+    "sleep 5 | qa!",
+  })
+  local found = false
+  vim.wait(3000, function()
+    found = vim.tbl_contains(proc_start.children(me) or {}, job.pid)
+    return found
+  end, 50)
+  job:kill(9)
+  job:wait()
+  ok(found, "a started process is among the children")
+  eq(proc_start.children(2147480000) or {}, {}, "a pid that does not exist has no children")
 
   eq(proc_start.parse_etime("  05:07\n"), 307, "etime mm:ss")
   eq(proc_start.parse_etime("01:00:00"), 3600, "etime hh:mm:ss")

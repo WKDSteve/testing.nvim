@@ -40,6 +40,24 @@ return function(H)
   proc_start.started = function(pid)
     return fake_start(pid)
   end
+  -- every holder here works (a live child, CPU that grows) unless a block below says it does nothing
+  local saved_cpu, saved_children = proc_start.cpu, proc_start.children
+  ---@type fun(pid: integer): number|nil
+  local fake_cpu = function()
+    return 5
+  end
+  ---@type fun(pid: integer): integer[]|nil
+  local fake_children = function()
+    return { 1 }
+  end
+  ---@diagnostic disable-next-line: duplicate-set-field
+  proc_start.cpu = function(pid)
+    return fake_cpu(pid)
+  end
+  ---@diagnostic disable-next-line: duplicate-set-field
+  proc_start.children = function(pid)
+    return fake_children(pid)
+  end
   vim.env[queue.TOKEN_ENV] = nil
 
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-queue"
@@ -789,7 +807,153 @@ return function(H)
     vim.fn.delete(dir, "rf")
   end
 
+  -- a holder that lives but does nothing (2026-12-13: pid 21424, a `ci commit --quick`, held the quick lane for over
+  -- 75 min with no child and 1 s of CPU): after IDLE_S without a child and without CPU its slot is taken over, the
+  -- holder runs on; a holder with a child, or whose CPU grows, keeps it
+  do
+    local idle_clock = 0
+    local function fake_clock(extra)
+      return vim.tbl_extend("force", {
+        max_wait_ms = 30 * 60 * 1000,
+        poll_ms = 60 * 1000,
+        now = function()
+          return idle_clock
+        end,
+        sleep = function(ms)
+          idle_clock = idle_clock + ms
+        end,
+      }, extra or {})
+    end
+    fake_children = function()
+      return {}
+    end
+    fake_cpu = function()
+      return 1
+    end
+    write_lock({
+      pid = parent,
+      token = "stuck",
+      started = os.time(),
+      what = "ci commit db9aa10 in tn-land2",
+    })
+    said = {}
+    local idle_h = queue.acquire(q(), "suite I", say, fake_clock())
+    ok(idle_h and idle_h.held, "idle: a holder without a child and without CPU loses its slot")
+    eq(idle_clock, queue.IDLE_S * 1000, "idle: ... after IDLE_S, not before")
+    local line = vim.tbl_filter(function(x)
+      return x:find("has done nothing", 1, true) ~= nil
+    end, said)[1]
+    has(
+      line,
+      ("ci commit db9aa10 in tn-land2 (pid %d) has done nothing for 10 min (no child process"):format(
+        parent
+      ),
+      "idle: the queue line says why"
+    )
+    has(line, "it runs on beside this one", "idle: ... and that the holder is not ended")
+    queue.release(idle_h)
+
+    -- a live child: it works, the slot stays
+    fake_children = function()
+      return { 4242 }
+    end
+    write_lock({ pid = parent, token = "busy", started = os.time(), what = "a run with a child" })
+    idle_clock = 0
+    local kept_h = queue.acquire(q(), "suite J", say, fake_clock())
+    eq(kept_h, nil, "idle: a holder with a live child keeps its slot")
+    eq(read().token, "busy", "idle: ... its lock stays")
+
+    -- no child, but CPU that grows: it works too
+    fake_children = function()
+      return {}
+    end
+    local used = 0
+    fake_cpu = function()
+      used = used + 2
+      return used
+    end
+    idle_clock = 0
+    local cpu_h = queue.acquire(q(), "suite K", say, fake_clock())
+    eq(cpu_h, nil, "idle: a holder whose CPU grows keeps its slot")
+    eq(read().token, "busy", "idle: ... its lock stays")
+
+    -- no CPU to read (macOS): nothing is taken over
+    fake_cpu = function()
+      return nil
+    end
+    idle_clock = 0
+    eq(
+      queue.acquire(q(), "suite L", say, fake_clock()),
+      nil,
+      "idle: a CPU that cannot be read changes nothing"
+    )
+    -- idle_s = false: off
+    fake_cpu = function()
+      return 1
+    end
+    idle_clock = 0
+    eq(
+      queue.acquire(q({ idle_s = false }), "suite M", say, fake_clock()),
+      nil,
+      "idle: idle_s = false turns it off"
+    )
+    os.remove(lock)
+    fake_cpu = function()
+      return 5
+    end
+    fake_children = function()
+      return { 1 }
+    end
+  end
+
+  -- the waiting line names the run that really holds the slot, never a lock its run left behind (2026-12-13: a new
+  -- run said for 40 min "still waiting for ci commit 6206c86 (pid 22584)", a run that had been ended, while a run of
+  -- an older version held the slot at the old place)
+  do
+    local legacy = tmp .. "/legacy-line.lock"
+    local f = assert(io.open(legacy, "wb"))
+    f:write(vim.json.encode({
+      pid = parent,
+      token = "old",
+      started = os.time(),
+      what = "ci commit e39c6a8 in tn-sheets2",
+    }))
+    f:close()
+    write_lock({
+      pid = 2147480000,
+      token = "ended",
+      started = os.time(),
+      what = "ci commit 6206c86 in tn-queue",
+    })
+    local dir = queue.waiting_dir(lock)
+    vim.fn.mkdir(dir, "p")
+    local t = assert(io.open(dir .. "/000000000000001-ahead.json", "wb"))
+    t:write(vim.json.encode({ pid = parent, token = "ahead", what = "an earlier waiter" }))
+    t:close()
+    said = {}
+    local tick = 0
+    queue.acquire(q({ legacy = legacy }), "suite N", say, {
+      max_wait_ms = 100,
+      poll_ms = 50,
+      now = function()
+        return tick
+      end,
+      sleep = function(ms)
+        tick = tick + ms
+      end,
+    })
+    has(said[1], "waiting for ci commit e39c6a8 in tn-sheets2", "line: names the real holder")
+    ok(
+      said[1] and not said[1]:find("6206c86", 1, true),
+      "line: ... not the lock of the ended run: " .. tostring(said[1])
+    )
+    os.remove(legacy)
+    os.remove(lock)
+    vim.fn.delete(dir, "rf")
+  end
+
   proc_start.started = saved_started
+  proc_start.cpu, proc_start.children = saved_cpu, saved_children
   vim.env[queue.TOKEN_ENV], vim.env[queue.OFF_ENV] = saved_env.token, saved_env.off
   package.loaded["testing.queue"] = saved_mod
   vim.fn.delete(tmp, "rf")

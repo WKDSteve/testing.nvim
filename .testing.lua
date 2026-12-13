@@ -93,6 +93,8 @@ return {
         "reg",
         -- ci_wsl_lock_spec: holds the mirror lock of a temporary HOME and asks whether it is free (Linux)
         "flock",
+        -- proc_start_spec: nvim_get_proc_children (testing.proc_start.children) asks `pgrep -P <pid>` (Linux)
+        "pgrep",
       },
     },
   },
