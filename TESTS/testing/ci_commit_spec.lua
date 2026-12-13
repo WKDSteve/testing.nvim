@@ -510,6 +510,123 @@ return function(H)
     vim.fn.delete(tmp, "rf")
   end
 
+  -- LuaLS before the suite (fail fast): a finding the base does not have ends the check as a regression and the suite
+  -- never runs; findings the base has too let the suite run, and "nothing new" is kept for the tree and the base, so
+  -- `ci land` does not run LuaLS again; a repository without the luals stage runs as before
+  do
+    local land = require("testing.ci.land")
+    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-commit-luals"
+    vim.fn.mkdir(tmp, "p")
+    local SHA, BASE, TREE = ("a"):rep(40), ("b"):rep(40), ("e"):rep(40)
+    local saved = {
+      create = snapshot.create,
+      remove = snapshot.remove,
+      run_ci = commit.run_ci,
+      parent = snapshot.parent,
+      changed = snapshot.changed_files,
+      step = land.deps.luals_step,
+      base = land.deps.luals_base,
+      git = land.deps.git,
+      lint = land.luals_lint,
+    }
+    snapshot.parent = function()
+      return BASE
+    end
+    snapshot.changed_files = function()
+      return { "lua/x.lua" }
+    end
+    snapshot.create = function(_, sha)
+      return { root = tmp, sha = sha, dir = tmp, tree = tmp .. "/" .. sha:sub(1, 1), state = tmp }
+    end
+    snapshot.remove = function()
+      return true
+    end
+    local runs, linted, said = 0, {}, {}
+    commit.run_ci = function()
+      runs = runs + 1
+      return 0, { profile = "full", steps = { { name = "suite", state = "green" } } }, ""
+    end
+    local FINDING = "lua/x.lua:3:7: [Warning] Duplicate field `f`. (duplicate-set-field)"
+    local OLD = "lua/y.lua:9:1: [Warning] Undefined global `z`. (undefined-global)"
+    local answer = { 1, "  " .. FINDING .. "\n  " .. OLD }
+    land.deps.luals_step = function()
+      return "luals"
+    end
+    land.luals_lint = function(_, tree, which)
+      linted[#linted + 1] = which .. " " .. tree
+      return answer[1], answer[2]
+    end
+    land.deps.luals_base = function()
+      return 1, "  " .. OLD
+    end
+    land.deps.git = function(_, argv)
+      if argv[1] == "rev-parse" then
+        return 0, TREE .. "\n", ""
+      end
+      return 1, "", "unexpected"
+    end
+    local args = commit.parse({ SHA, "--state-dir=" .. tmp, "--force" })
+    args.state_dir = tmp
+    local say = function(line)
+      said[#said + 1] = line
+    end
+    local ok_run, r = pcall(commit.check, tmp, SHA, args, say)
+    local text = table.concat(said, "\n")
+    local runs1 = runs
+    local ok_run2, r2, ok_run3, r3, kept, runs2
+    if ok_run then
+      -- only findings the base has too: the suite runs, and the check is kept for land
+      answer = { 1, "  " .. OLD }
+      ok_run2, r2 = pcall(commit.check, tmp, SHA, args, say)
+      kept = land.luals_kept(tmp, TREE, BASE, "luals")
+      runs2 = runs
+      -- no luals stage: nothing LuaLS, the suite runs
+      land.deps.luals_step = function()
+        return nil
+      end
+      ok_run3, r3 = pcall(commit.check, tmp, SHA, args, say)
+    end
+    snapshot.create, snapshot.remove, commit.run_ci = saved.create, saved.remove, saved.run_ci
+    snapshot.parent, snapshot.changed_files = saved.parent, saved.changed
+    land.deps.luals_step, land.deps.luals_base, land.deps.git = saved.step, saved.base, saved.git
+    land.luals_lint = saved.lint
+    assert(ok_run, r)
+    eq(
+      { r.verdict, r.exit, r.luals },
+      { "regression", 1, true },
+      "luals first: a new finding is a regression"
+    )
+    eq(runs1, 0, "luals first: ... and the suite never runs (fail fast)")
+    eq(linted[1], "luals " .. tmp .. "/a", "luals first: LuaLS ran on the snapshot of the commit")
+    eq(#r.new, 1, "luals first: only the finding the base does not have")
+    eq(
+      { r.new[1].step, r.new[1].file, r.new[1].line, r.new[1].col },
+      { "luals", "lua/x.lua", 3, 7 },
+      "luals first: the finding as an item (step, file, line, col)"
+    )
+    has(
+      text,
+      "LuaLS finds 1 new finding(s) against bbbbbbb; the suite does not run",
+      "luals first: says so"
+    )
+    has(commit.headline(r), "REGRESSION 1 new", "luals first: the headline")
+    assert(ok_run2, r2)
+    eq({ r2.verdict, runs2 }, { "clean", 1 }, "luals old only: the suite runs, clean")
+    eq(kept, 1, "luals old only: kept for the tree and the base (one finding on the base already)")
+    has(
+      table.concat(said, "\n"),
+      "LuaLS: nothing new against bbbbbbb (1 on the base already)",
+      "luals old only: says so"
+    )
+    assert(ok_run3, r3)
+    eq(
+      { r3.verdict, runs, #linted },
+      { "clean", 2, 2 },
+      "no luals stage: the suite runs, LuaLS does not"
+    )
+    vim.fn.delete(tmp, "rf")
+  end
+
   -- a new suite finding is run once more at the commit: green again is flaky, red again a regression;
   -- a kept result belongs to one runner
   do

@@ -1035,6 +1035,25 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     return r
   end
   snaps[#snaps + 1] = head_snap
+  -- LuaLS first (fail fast): a new finding against the base ends the check before the suite, the same rule and the same
+  -- kept check of the base as `ci land`; a full run that waited an hour in the queue is not wasted on it any more
+  local held = M.luals_gate(root, sha, base, head_snap, args, say)
+  if held then
+    r.verdict = "regression"
+    r.new = held
+    r.luals = true
+    cleanup()
+    r.exit = exit_of(r.verdict)
+    local kept = vim.deepcopy(r)
+    kept.snapshots = {}
+    pcall(
+      require("lib.nvim.fs.write.atomic"),
+      mem,
+      require("lib.nvim.json.canonical").encode(kept) .. "\n",
+      { mkdirp = true }
+    )
+    return r
+  end
   local extra = args.profile and { "--profile=" .. args.profile } or {}
   say(("ci commit %s: testing ci at the commit"):format(sha:sub(1, 7)))
   -- `--cached` needs no folder of its own: a snapshot is a worktree of this repository, and the cache folder is that
@@ -1209,6 +1228,108 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     )
   end
   return r
+end
+
+---The LuaLS step before the suite (`ci land`'s rule, `testing.ci.land`): when the hosted CI has a luals stage and
+---lua-language-server is here, `testing lint <step> --all` runs on the snapshot of the commit, and its findings are
+---compared with those of the base (kept per base commit, shared with `ci land`). New findings: the items of a
+---regression (the suite does not run). Nothing new: kept for the tree and the base, so `ci land` does not run it again.
+---A LuaLS that gives no verdict, or a repository without the stage, lets the suite run (with a line saying so).
+---@param root string
+---@param sha string
+---@param base string|nil
+---@param snap { tree: string }
+---@param args Testing.Ci.Commit.Args
+---@param say fun(s: string)
+---@return table[]|nil held The new findings as items (step, file, line, col, text), nil when nothing holds.
+function M.luals_gate(root, sha, base, snap, args, say)
+  local land = require("testing.ci.land")
+  local short = sha:sub(1, 7)
+  local step, why = land.deps.luals_step(root)
+  if not step then
+    if why then
+      say(("ci commit %s: LuaLS not checked here (%s); the hosted CI checks it"):format(short, why))
+    end
+    return nil
+  end
+  if not base then
+    say(
+      ("ci commit %s: LuaLS not checked (a root commit has no base to compare with)"):format(short)
+    )
+    return nil
+  end
+  local state_dir = args.state_dir or vim.fn.stdpath("state") --[[@as string]]
+  say(("ci commit %s: LuaLS first (step %s), before the suite"):format(short, step))
+  local code, out = land.luals_lint(root, snap.tree, step)
+  if code ~= 0 and code ~= 1 then
+    say(
+      ("ci commit %s: LuaLS gave no verdict (exit %s); the suite runs, the hosted CI checks LuaLS"):format(
+        short,
+        tostring(code)
+      )
+    )
+    return nil
+  end
+  local new, old = {}, 0
+  if code == 1 then
+    local mine = land.luals_findings(out)
+    if #mine == 0 then
+      -- red without a finding that can be read: hold it, with the end of the run
+      local tail = vim.split(vim.trim(out or ""), "\n", { plain = true })
+      new = { table.concat(vim.list_slice(tail, math.max(1, #tail - 9)), "\n") }
+    else
+      local bc, bout = land.deps.luals_base(root, base, step, state_dir)
+      if bc ~= 0 and bc ~= 1 then
+        say(
+          ("ci commit %s: LuaLS could not check the base %s (exit %s): every finding counts"):format(
+            short,
+            base:sub(1, 7),
+            tostring(bc)
+          )
+        )
+        for _, f in ipairs(mine) do
+          new[#new + 1] = f.line
+        end
+      else
+        new, old = land.luals_new(mine, bc == 1 and land.luals_findings(bout) or {})
+      end
+    end
+  end
+  if #new == 0 then
+    local tc, tree = land.deps.git(root, { "rev-parse", "--verify", "--quiet", sha .. "^{tree}" })
+    tree = vim.trim(tree or "")
+    if tc == 0 and tree ~= "" then
+      land.luals_keep(state_dir, tree, base, step, old)
+    end
+    say(
+      ("ci commit %s: LuaLS: nothing new against %s%s"):format(
+        short,
+        base:sub(1, 7),
+        old > 0 and (" (%d on the base already)"):format(old) or ""
+      )
+    )
+    return nil
+  end
+  say(
+    ("ci commit %s: LuaLS finds %d new finding(s) against %s; the suite does not run"):format(
+      short,
+      #new,
+      base:sub(1, 7)
+    )
+  )
+  local items = {}
+  for _, line in ipairs(new) do
+    local file, l, c, text = line:match("^%s*(%S-%.lua):(%d+):(%d+):?%s+(.*)$")
+    items[#items + 1] = {
+      step = step,
+      file = file or vim.NIL,
+      line = tonumber(l) or vim.NIL,
+      col = tonumber(c) or vim.NIL,
+      text = text or line,
+      whole = false,
+    }
+  end
+  return items
 end
 
 ---Check one commit.

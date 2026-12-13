@@ -236,32 +236,9 @@ M.deps = {
     if not tmp then
       return 3, tostring(problem)
     end
-    local env = commit.child_env(root, tmp)
-    local ok, res = pcall(function()
-      return vim
-        .system({
-          vim.v.progpath,
-          "-n",
-          "-i",
-          "NONE",
-          "--headless",
-          "-u",
-          "NONE",
-          "-l",
-          driver,
-          "lint",
-          step,
-          "--all",
-          "--no-agent",
-          "--root=" .. tmp,
-        }, { text = true, env = env })
-        :wait(M.GIT_TIMEOUT_MS)
-    end)
+    local code, out = M.luals_lint(root, tmp, step, driver)
     M.drop_worktree(root, tmp, M.deps.git)
-    if not ok or not res then
-      return 127, tostring(res)
-    end
-    return res.code or 3, (res.stdout or "") .. (res.stderr or "")
+    return code, out
   end,
   ---The LuaLS check of the base of a land (`luals_run` on it), kept per base commit and step below the state directory:
   ---the base is the same for every land until <branch> moves, so most lands run LuaLS once. Only a verdict (0, 1) is
@@ -297,6 +274,22 @@ M.deps = {
       pcall(require("lib.nvim.fs.write.atomic"), file, vim.json.encode({ code = code, out = out }))
     end
     return code, out
+  end,
+  ---The number of old findings when a `ci commit` kept "LuaLS: nothing new" for the tree of `sha` against `base`
+  ---(`M.luals_kept`), else nil.
+  ---@param root string
+  ---@param sha string
+  ---@param base string
+  ---@param step string
+  ---@param state_dir string
+  ---@return integer|nil
+  luals_kept = function(root, sha, base, step, state_dir)
+    local code, tree = M.deps.git(root, { "rev-parse", "--verify", "--quiet", sha .. "^{tree}" })
+    tree = vim.trim(tree or "")
+    if code ~= 0 or tree == "" then
+      return nil
+    end
+    return M.luals_kept(state_dir, tree, base, step)
   end,
   ---@param s integer
   sleep = function(s)
@@ -443,6 +436,95 @@ function M.rebase(root, onto, sha, git)
   end
   drop()
   return { sha = new, fork = fork, count = count }
+end
+
+---Run the LuaLS step of the pipeline on a tree that is already there (a worktree of land, a snapshot of `ci commit`):
+---`testing lint <step> --all` in a child with the dependencies of the real repository (`testing.ci.commit.child_env`).
+---The caller has passed the trust gate for it. 0 clean, 1 findings, anything else no verdict.
+---@param root string The repository.
+---@param tree string The checked-out tree.
+---@param step string
+---@param driver? string `scripts/testing.lua` of this checkout (default: found from this file).
+---@return integer code
+---@return string output
+function M.luals_lint(root, tree, step, driver)
+  driver = driver
+    or vim.fs.normalize(
+        vim.fn.fnamemodify(debug.getinfo(1, "S").source:gsub("^@", ""), ":p:h:h:h:h")
+      )
+      .. "/scripts/testing.lua"
+  local env = require("testing.ci.commit").child_env(root, tree)
+  local ok, res = pcall(function()
+    return vim
+      .system({
+        vim.v.progpath,
+        "-n",
+        "-i",
+        "NONE",
+        "--headless",
+        "-u",
+        "NONE",
+        "-l",
+        driver,
+        "lint",
+        step,
+        "--all",
+        "--no-agent",
+        "--root=" .. tree,
+      }, { text = true, env = env })
+      :wait(M.GIT_TIMEOUT_MS)
+  end)
+  if not ok or not res then
+    return 127, tostring(res)
+  end
+  return res.code or 3, (res.stdout or "") .. (res.stderr or "")
+end
+
+---The file that keeps "LuaLS found nothing new in this tree against this base": written by `ci commit` (its LuaLS step
+---before the suite), read by `ci land`, which then skips its own LuaLS run for the same tree and base.
+---@param state_dir string
+---@param tree string The tree object of the commit (`<sha>^{tree}`).
+---@param base string The base commit the findings were compared with.
+---@param step string
+---@return string
+function M.luals_kept_path(state_dir, tree, base, step)
+  return ("%s/testing/land-luals/tree-%s-%s-%s.json"):format(
+    state_dir,
+    tree,
+    base,
+    step:gsub("[^%w_-]", "_")
+  )
+end
+
+---Keep that LuaLS found nothing new in `tree` against `base` (`old`: findings the base has as well).
+---@param state_dir string
+---@param tree string
+---@param base string
+---@param step string
+---@param old integer
+function M.luals_keep(state_dir, tree, base, step, old)
+  local file = M.luals_kept_path(state_dir, tree, base, step)
+  vim.fn.mkdir(vim.fs.dirname(file), "p")
+  pcall(
+    require("lib.nvim.fs.write.atomic"),
+    file,
+    vim.json.encode({ tree = tree, base = base, step = step, old = old })
+  )
+end
+
+---Did a `ci commit` find nothing new by LuaLS in `tree` against `base`? The number of old findings, or nil.
+---@param state_dir string
+---@param tree string
+---@param base string
+---@param step string
+---@return integer|nil old
+function M.luals_kept(state_dir, tree, base, step)
+  local text = require("lib.nvim.fs.read")(M.luals_kept_path(state_dir, tree, base, step))
+  local ok, doc = pcall(vim.json.decode, text or "")
+  if ok and type(doc) == "table" and doc.tree == tree and doc.base == base then
+    return tonumber(doc.old) or 0
+  end
+  return nil
 end
 
 ---The findings in the output of a LuaLS check (`testing lint luals`): each with its line as printed and a key without
@@ -953,6 +1035,12 @@ local function land_once(args, say, state_dir)
       if why then
         say("land: LuaLS not checked here (" .. why .. "); the hosted CI checks it")
       end
+    elseif d.luals_kept(root, sha, tostring(base), step, state_dir) then
+      say(
+        ("land: LuaLS: ci commit found nothing new in this tree against %s (kept), not run again"):format(
+          tostring(base):sub(1, 7)
+        )
+      )
     else
       say(("land: LuaLS on %s before the push (step %s; --no-luals skips it)"):format(short, step))
       local lc, lout = d.luals_run(root, sha, step)

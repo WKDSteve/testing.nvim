@@ -177,6 +177,12 @@ return function(H)
       w.luals_runs[#w.luals_runs + 1] = step .. " " .. sha
       return (o.luals or { 0, "" })[1], (o.luals or { 0, "" })[2]
     end
+    -- `o.luals_kept`: a `ci commit` kept "LuaLS: nothing new" for this tree and base (the number of old findings)
+    w.kept_asked = {}
+    land.deps.luals_kept = function(_, sha, base)
+      w.kept_asked[#w.kept_asked + 1] = sha .. " " .. base
+      return o.luals_kept
+    end
     -- `o.luals_base`: what the check of the base gives (default clean)
     w.luals_bases = {}
     land.deps.luals_base = function(_, base, step)
@@ -750,6 +756,16 @@ return function(H)
     "--no-rebase: exit 1, no rebase, nothing pushed"
   )
   has(w.text, "it moved meanwhile (--no-rebase)", "--no-rebase: says so")
+
+  -- LuaLS kept by `ci commit` for this tree and base: land does not run it again
+  w = scenario({ luals_step = "luals", luals_kept = 2, states = { { overall = "success" } } })
+  eq({ w.code, w.luals_runs }, { 0, {} }, "luals kept: landed without a LuaLS run of its own")
+  eq(w.kept_asked, { SHA .. " " .. BASE }, "luals kept: asked for the commit and the base")
+  has(
+    w.text,
+    "LuaLS: ci commit found nothing new in this tree against bbbbbbb (kept), not run again",
+    "luals kept: says so"
+  )
 
   -- LuaLS before the check branch: a finding the base does not have stops the land, in any file, with nothing pushed
   local FINDING = "lua/x.lua:3:7: [Warning] Duplicate field `f`. (duplicate-set-field)"
