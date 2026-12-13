@@ -107,6 +107,60 @@ return function(H)
     "a runner that crashes is red, never green"
   )
 
+  -- 2a. playwright-core from a linked worktree (an app's D:\ClaudeWorktrees\...): it has no node_modules and no
+  -- mdview.nvim beside it, its main checkout has playwright-core; without one anywhere the skip names where it looked
+  do
+    local saved = vim.env.TESTING_PLAYWRIGHT_DIR
+    vim.env.TESTING_PLAYWRIGHT_DIR = nil
+    local base = vim.fs.normalize(vim.fn.tempname()) .. "-pw-worktree"
+    local main, wt = base .. "/repos/proj", base .. "/worktrees/proj-wt"
+    vim.fn.mkdir(main .. "/.git/worktrees/proj-wt", "p")
+    vim.fn.mkdir(wt, "p")
+    local function put(path, text)
+      local w = assert(io.open(path, "wb"))
+      w:write(text)
+      w:close()
+    end
+    put(wt .. "/.git", "gitdir: " .. main .. "/.git/worktrees/proj-wt\n")
+    put(main .. "/.git/worktrees/proj-wt/commondir", "../..\n")
+    eq(browser.main_checkout(wt), main, "a linked worktree knows its main checkout")
+    eq(browser.main_checkout(main), nil, "a main checkout has none")
+
+    local found, looked = browser.playwright_dir(wt)
+    eq(found, nil, "no playwright-core anywhere: nil")
+    eq(
+      looked,
+      { wt, base .. "/worktrees/mdview.nvim", main, base .. "/repos/mdview.nvim" },
+      "... it looked in the worktree, beside it, in the main checkout and beside that"
+    )
+    local miss = sheet.run(s, {
+      root = wt,
+      node = "node",
+      run = function()
+        error("the runner must not start without playwright-core")
+      end,
+    })
+    ok(miss.status == "skip", "without playwright-core the sheet is a skip")
+    ok(
+      tostring(miss.skipped):find("looked in " .. wt .. ", ", 1, true) ~= nil
+        and tostring(miss.skipped):find(main, 1, true) ~= nil
+        and tostring(miss.skipped):find("TESTING_PLAYWRIGHT_DIR", 1, true) ~= nil,
+      "... whose reason names the folders and the way out: " .. tostring(miss.skipped)
+    )
+
+    vim.fn.mkdir(main .. "/node_modules/playwright-core", "p")
+    put(main .. "/node_modules/playwright-core/package.json", '{"name":"playwright-core"}')
+    eq(browser.playwright_dir(wt), main, "playwright-core of the main checkout serves its worktree")
+
+    vim.fn.delete(main .. "/node_modules", "rf")
+    local beside = base .. "/repos/mdview.nvim"
+    vim.fn.mkdir(beside .. "/node_modules/playwright-core", "p")
+    put(beside .. "/node_modules/playwright-core/package.json", '{"name":"playwright-core"}')
+    eq(browser.playwright_dir(wt), beside, "... else mdview.nvim beside the main checkout")
+    vim.env.TESTING_PLAYWRIGHT_DIR = saved
+    vim.fn.delete(base, "rf")
+  end
+
   -- 2b. a browser slow to close (Chrome on Windows takes half a minute and more): the answer is out at once, and the
   -- runner leaves after its bound instead of waiting for it (it used to run into the plan's limit, exit 124)
   if vim.fn.executable("node") == 1 then

@@ -7,30 +7,106 @@
 --- page (`document.activeElement.id === 'a'`). The runner prints one JSON line `{ failures, shots }`; exit 77
 --- is a prerequisite that is missing (node, `playwright-core`, chromium): the sheet is a reported skip
 --- (`status = "skip"`), never a green run. `playwright-core` is looked up in `$TESTING_PLAYWRIGHT_DIR`, then
---- `<root>`, then `<root>/../mdview.nvim` (the folder whose `node_modules` holds `playwright-core`).
+--- `<root>`, then `<root>/../mdview.nvim`, in a linked worktree then its main checkout and `mdview.nvim` beside that
+--- (`M.playwright_candidates`; the folder whose `node_modules` holds `playwright-core`).
 ---
 --- `driver` is the same runner one step at a time, for `testing.sheet.session`: a process that takes one JSON line per
 --- command on stdin and answers one line on stdout (`testing-sheet-driver/1`, schema under `schemas/`).
 
 local M = {}
 
----The directory whose `node_modules` holds playwright-core.
+---The checkout a linked worktree belongs to (the folder of its common `.git`), read from the files git writes
+---(`<root>/.git` names the worktree's git dir, its `commondir` the shared one); nil in a main checkout or outside git.
 ---@param root string
 ---@return string|nil
-function M.playwright_dir(root)
+function M.main_checkout(root)
   local uv = vim.uv or vim.loop
-  -- a list built with table.insert: a nil first entry (no variable) would end `ipairs` at once
-  local candidates = { root, vim.fs.dirname(root) .. "/mdview.nvim" }
-  local env = uv.os_getenv("TESTING_PLAYWRIGHT_DIR")
-  if env and env ~= "" then
-    table.insert(candidates, 1, env)
+  local st = uv.fs_stat(root .. "/.git")
+  if not st or st.type ~= "file" then
+    return nil
   end
-  for _, dir in ipairs(candidates) do
-    if dir and dir ~= "" and uv.fs_stat(dir .. "/node_modules/playwright-core/package.json") then
-      return dir
+  local f = io.open(root .. "/.git", "r")
+  local line = f and f:read("*l") or ""
+  if f then
+    f:close()
+  end
+  local gitdir = line:match("^gitdir:%s*(.-)%s*$")
+  if not gitdir or gitdir == "" then
+    return nil
+  end
+  if not (gitdir:match("^/") or gitdir:match("^%a:[/\\]")) then
+    gitdir = root .. "/" .. gitdir
+  end
+  local c = io.open(gitdir .. "/commondir", "r")
+  local common = c and c:read("*l")
+  if c then
+    c:close()
+  end
+  if not common or common == "" then
+    return nil
+  end
+  common = common:gsub("%s+$", "")
+  if not (common:match("^/") or common:match("^%a:[/\\]")) then
+    common = gitdir .. "/" .. common
+  end
+  -- `..` taken away by the letters, not through the file system: a temp folder behind a link (macOS `/var` is
+  -- `/private/var`) keeps the spelling the worktree's `.git` gave
+  local parts = {}
+  for part in vim.fs.normalize(common):gmatch("[^/]+") do
+    if part == ".." and #parts > 0 and parts[#parts] ~= ".." then
+      parts[#parts] = nil
+    elseif part ~= "." then
+      parts[#parts + 1] = part
     end
   end
-  return nil
+  common = (common:match("^[/\\]") and "/" or "") .. table.concat(parts, "/")
+  if vim.fs.basename(common) ~= ".git" then
+    return nil -- a bare repository has no checkout of its own
+  end
+  return vim.fs.dirname(common)
+end
+
+---The folders `playwright_dir` looks in, in order: `$TESTING_PLAYWRIGHT_DIR`, `<root>`, `<root>/../mdview.nvim`; in a
+---linked worktree (an app's `D:\ClaudeWorktrees\...`) also its main checkout and `mdview.nvim` beside that. Each folder
+---once.
+---@param root string
+---@return string[]
+function M.playwright_candidates(root)
+  local uv = vim.uv or vim.loop
+  local out, seen = {}, {}
+  local function add(dir)
+    if dir and dir ~= "" then
+      dir = vim.fs.normalize(dir)
+      local key = require("testing.platform").is_case_insensitive() and dir:lower() or dir
+      if not seen[key] then
+        seen[key] = true
+        out[#out + 1] = dir
+      end
+    end
+  end
+  add(uv.os_getenv("TESTING_PLAYWRIGHT_DIR"))
+  add(root)
+  add(vim.fs.dirname(root) .. "/mdview.nvim")
+  local main = M.main_checkout(root)
+  if main then
+    add(main)
+    add(vim.fs.dirname(main) .. "/mdview.nvim")
+  end
+  return out
+end
+
+---The directory whose `node_modules` holds playwright-core; without one nil and the folders it looked in.
+---@param root string
+---@return string|nil dir, string[] looked
+function M.playwright_dir(root)
+  local uv = vim.uv or vim.loop
+  local looked = M.playwright_candidates(root)
+  for _, dir in ipairs(looked) do
+    if uv.fs_stat(dir .. "/node_modules/playwright-core/package.json") then
+      return dir, looked
+    end
+  end
+  return nil, looked
 end
 
 ---The least the runner gets for a whole plan, and what it gets beyond the limits of its steps (the start of the browser).
@@ -91,10 +167,15 @@ local function prerequisites(root, opts)
   if not node then
     return nil, "node is not installed (a browser sheet runs with Playwright)"
   end
-  local pw = opts.playwright_dir or M.playwright_dir(root)
+  local pw, looked = opts.playwright_dir, nil
+  if not pw then
+    pw, looked = M.playwright_dir(root)
+  end
   if not pw then
     return nil,
-      "playwright-core is not installed (npm install in the project, or $TESTING_PLAYWRIGHT_DIR)"
+      ("playwright-core is not installed (looked in %s; npm install in the project, or $TESTING_PLAYWRIGHT_DIR)"):format(
+        table.concat(looked or {}, ", ")
+      )
   end
   return node, pw
 end

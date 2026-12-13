@@ -1531,9 +1531,12 @@ is refused when the sheet loads (`steps[2]: keys is not a step of a browser shee
 size. Each step that ran is timed by the runner next to the page: the result has `timings` (`size`, `n`, `step`, `ms`,
 and for a `wait` `after_ms` since the last acting step `after_n`), a stepped run has them on the step's event
 (`step-after`), and `testing sheets run --repeat <n>` gives their median and spread
-([How long the steps take](#how-long-the-steps-take---repeat-n)). The runner is `lua/testing/sheet/browser_runner.mjs` (node + `playwright-core`, found in
-`$TESTING_PLAYWRIGHT_DIR`, the project or `../mdview.nvim`). Without node, `playwright-core` or chromium the sheet
-is a **reported skip** (`status = "skip"`, the case prints `n/a  <reason>`), never a green run. There is no
+([How long the steps take](#how-long-the-steps-take---repeat-n)). The runner is `lua/testing/sheet/browser_runner.mjs` (node + `playwright-core`). `playwright-core` is looked up in this order:
+`$TESTING_PLAYWRIGHT_DIR`, the project, `../mdview.nvim` beside it; in a linked git worktree (an app's
+`D:\ClaudeWorktrees\<repo>\<name>`, which has no `node_modules` of its own) then its main checkout and `mdview.nvim`
+beside that. Without node, `playwright-core` or chromium the sheet
+is a **reported skip** (`status = "skip"`, the case prints `n/a  <reason>`), never a green run; without
+`playwright-core` the reason lists the folders it looked in. There is no
 `prepare` step on purpose: a sheet is data and must not start programs; a page a sheet needs is a file the project
 produces (a fixture, a build output), or a program it names (`app`, see [Apps](#apps-sheetsapps)).
 
