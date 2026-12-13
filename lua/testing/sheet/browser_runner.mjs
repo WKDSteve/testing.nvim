@@ -389,8 +389,10 @@ async function launchWithExtension(chromium, headless, channel, extension, nativ
       if (opts.viewport) await page.setViewportSize(opts.viewport);
       return page;
     },
+    // the closing is bounded here, so that the host's key and the profile go even when Chrome is slow to shut down
+    boundsItself: true,
     close: async () => {
-      await context.close().catch(() => {});
+      await Promise.race([context.close().catch(() => {}), new Promise((done) => setTimeout(done, CLOSE_MS))]);
       unregister();
       dropProfile(profile);
     },
@@ -437,8 +439,11 @@ async function launch(playwrightDir, headless, channel, extension, nativeHost, m
 // and more to shut down, an empty one too; that time counted against the plan's limit (exit 124 with every step done).
 // Past it the process leaves, and Playwright ends the browser it started on the way out.
 const CLOSE_MS = 5000;
+// A browser that bounds its own closing (an extension's profile, with its clean-up after it) is waited for.
 const closeWithin = (browser, ms = CLOSE_MS) =>
-  Promise.race([browser.close().catch(() => {}), new Promise((done) => setTimeout(done, ms))]);
+  browser.boundsItself
+    ? browser.close().catch(() => {})
+    : Promise.race([browser.close().catch(() => {}), new Promise((done) => setTimeout(done, ms))]);
 // a pipe's write is asynchronous on Windows: the answer has to be out before the exit
 const leaveWith = (code) => process.stdout.write('', () => process.exit(code));
 

@@ -151,6 +151,35 @@ return function(H)
       (done.stdout or ""):find('"failures":[]', 1, true) ~= nil,
       "... with its answer out: " .. tostring(done.stdout)
     )
+
+    -- an extension's profile closes as slowly: the clean-up after it (the profile, a native host's key) still runs
+    put(
+      fake .. "/node_modules/playwright-core/index.js",
+      "exports.chromium = { launchPersistentContext: async () => ({ close: () => new Promise(() => {}) }) };"
+    )
+    vim.fn.mkdir(fake .. "/ext", "p")
+    put(fake .. "/ext/manifest.json", '{"name":"x","version":"1","manifest_version":3}')
+    put(
+      fake .. "/plan-ext.json",
+      ('{"playwright_dir":%s,"extension":%s,"sizes":[],"steps":[],"id":"slow"}'):format(
+        vim.json.encode(fake),
+        vim.json.encode(fake .. "/ext")
+      )
+    )
+    local tmp = fake .. "/tmp"
+    vim.fn.mkdir(tmp, "p")
+    local ext = vim
+      .system(
+        { "node", runner, fake .. "/plan-ext.json" },
+        { text = true, env = { TEMP = tmp, TMP = tmp, TMPDIR = tmp } }
+      )
+      :wait(30000)
+    ok(ext.code == 0, ("the extension's run leaves too (exit %s)"):format(tostring(ext.code)))
+    eq(
+      vim.fn.glob(tmp .. "/testing-sheet-profile-*", false, true),
+      {},
+      "... and its profile is gone"
+    )
   end
 
   -- 3. a real page, where node, playwright-core and chromium exist --------------------------------------------------
