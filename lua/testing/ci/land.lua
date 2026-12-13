@@ -1570,7 +1570,7 @@ function M.run(args, say, state_dir)
     local upstream = args.remote .. "/" .. args.branch
     if round >= M.ROUNDS then
       say(
-        ("land: %s is green, but %s moved meanwhile (%s) again, after %d rounds; %s does not move: rebase and land again"):format(
+        ("land: %s is green, but %s moved meanwhile (%s) again, after %d rounds: %s does not hold still, nothing landed; land again when it does"):format(
           again.sha:sub(1, 7),
           upstream,
           again.base:sub(1, 7),

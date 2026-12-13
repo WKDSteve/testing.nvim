@@ -991,7 +991,7 @@ return function(H)
     end
     has(
       w.text,
-      "moved meanwhile (3333333) again, after 3 rounds; origin/main does not move: rebase and land again",
+      "moved meanwhile (3333333) again, after 3 rounds: origin/main does not hold still, nothing landed; land again when it does",
       "moved every round: says so"
     )
   end
