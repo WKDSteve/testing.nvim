@@ -365,24 +365,51 @@ local function kill_process(S, reason)
   end
 end
 
+---@class Testing.Rpc.ProcTable
+---@field children? fun(pid: integer): integer[] The pids whose parent id is `pid` (default `nvim_get_proc_children`).
+---@field info? fun(pid: integer): table|nil `{ name = ... }` of a process (default `nvim_get_proc`).
+---@field started? fun(pid: integer): number|nil When it started (default `testing.proc_start.started`).
+
 ---Names of the processes below `pid` (children, grandchildren, ...), each name once, in the order found: what a
 ---child that timed out was waiting on (`git.exe`), read in the driver from the system's process list, not from the
 ---busy child. A call that only computes leaves it empty. Never raises.
+---
+---A process counts as a child only when it did not start before its parent (`testing.proc_start`): Windows keeps the
+---parent id of a process after the parent has ended, so a pid that once was `smss.exe` and now is the child made
+---`csrss.exe` and `winlogon.exe` look like its children (hosted windows CI, 2026-12-12: "it was waiting on csrss.exe,
+---winlogon.exe, ..."). Where a start cannot be read the process counts, as before.
 ---@param pid integer
+---@param sys? Testing.Rpc.ProcTable The process table (a spec fakes one).
 ---@return string[]
-function M.descendant_names(pid)
+function M.descendant_names(pid, sys)
+  sys = sys or {}
+  local children = sys.children or vim.api.nvim_get_proc_children
+  local proc_info = sys.info or vim.api.nvim_get_proc
+  local started = sys.started
+    or function(p)
+      return require("testing.proc_start").started(p)
+    end
   local names, seen, visited = {}, {}, {}
   local function walk(p, depth)
     if depth > 4 or visited[p] then
       return
     end
     visited[p] = true
-    local ok, kids = pcall(vim.api.nvim_get_proc_children, p)
+    local ok, kids = pcall(children, p)
     if not ok or type(kids) ~= "table" then
       return
     end
+    local got_parent, parent_start = pcall(started, p)
+    parent_start = got_parent and tonumber(parent_start) or nil
     for _, k in ipairs(kids) do
-      local got, info = pcall(vim.api.nvim_get_proc, k)
+      local got_kid, kid_start = pcall(started, k)
+      kid_start = got_kid and tonumber(kid_start) or nil
+      -- older than its "parent": the parent id names an ended process whose pid went to `p` (a stranger, not a child)
+      local stranger = parent_start and kid_start and kid_start < parent_start
+      local got, info = false, nil
+      if not stranger then
+        got, info = pcall(proc_info, k)
+      end
       local name = got and type(info) == "table" and info.name or nil
       -- the console host Windows attaches to a console program is not what the child waits on
       if
@@ -394,7 +421,9 @@ function M.descendant_names(pid)
         seen[name] = true
         names[#names + 1] = name
       end
-      walk(k, depth + 1)
+      if not stranger then
+        walk(k, depth + 1)
+      end
     end
   end
   walk(pid, 1)

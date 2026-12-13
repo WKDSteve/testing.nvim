@@ -311,6 +311,8 @@ value snapshots (`a.snapshot`) yet.
   killed)`. When the child was waiting on programs it started, the message names them, read from the system's
   process list before the kill (`; it was waiting on git.exe: a program it starts was slow or hung ...`): under load
   each `git` call can take seconds, and a call that starts many of them needs a longer limit, not a fix of the child.
+  A process that started before its parent is not counted (`testing.proc_start`): Windows keeps a parent id after
+  the parent has ended, and a pid that went to the child made `csrss.exe` and `winlogon.exe` look like its children.
   After a timeout the child's state is unknowable and every later call would queue behind the
   stuck one, so it does not stay around. `kill_on_timeout = false` leaves it (and `kill()` is yours).
 * An embedded nvim forwards **no stderr** (measured on Windows and Linux): the driver reads what is
