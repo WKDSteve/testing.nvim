@@ -7,6 +7,9 @@
 --      SHA and lands the new one;
 --   3. main moves while the hosted CI checks the check branch: green, then land rebases the green tip onto the new main
 --      and checks it anew in a second round (task testing.nvim/ci-land-nach-gruen-gewandertes-main-rebasen).
+-- Trust: only the main checkout of the sandbox clone is trusted (`TESTING_TRUST_ROOTS` is that folder alone, no
+-- `TESTING_TRUST`, no `CI`): the worktree, a sibling folder, is trusted only as a worktree of it (`testing trust check`
+-- says so), and the hook install, land and the pre-push hook run there without `--root` and without a refusal.
 -- The commits carry a `.testing.lua` with a profile fast (one `git --version`): the hook needs a profile to install,
 -- and it runs it for a pushed commit that is not HEAD (the rebased ones). Every land moves the sandbox's main: that is
 -- what the repository is for. Runs only with `testing sheets run --live --sheet testing.ci-land-worktree-live` (about
@@ -20,8 +23,11 @@ local SETUP = [==[
   _G.WT = top .. "/worktree"
   _G.OTHER = top .. "/other"
   _G.STATE = top .. "/state"
-  -- the sandbox's .testing.lua is read by land and by the hook: trusted for this run
-  vim.env.TESTING_TRUST = "1"
+  -- the sandbox's .testing.lua is read by land and by the hook: only the main checkout is trusted, the worktree (a
+  -- sibling, not below it) inherits that trust (testing.trust, way "worktree")
+  vim.env.TESTING_TRUST = nil
+  vim.env.CI = nil
+  vim.env.TESTING_TRUST_ROOTS = _G.DIR
   function _G.git(dir, args)
     local r = vim.system(vim.list_extend({ "git", "-C", dir }, args), { text = true }):wait()
     assert(r.code == 0, ("git %s: %s"):format(table.concat(args, " "), r.stderr))
@@ -111,7 +117,12 @@ local SETUP = [==[
       error(("exit %d, the end of its output: %s"):format(L.code, L.out:sub(-900)))
     end
     -- the hook let every push of land through with its mark, the first time
-    for _, s in ipairs({ "refused the mark", "not the one testing ci land announced", "no mark for the pre-push hook" }) do
+    for _, s in ipairs({
+      "refused the mark",
+      "not the one testing ci land announced",
+      "no mark for the pre-push hook",
+      "is not trusted",
+    }) do
       if L.out:find(s, 1, true) then
         error(("%q in the output of land: %s"):format(s, L.out:sub(-900)))
       end
@@ -149,6 +160,18 @@ return {
       expect = [[_G.remote().main ~= nil and _G.check_branches() == 0]],
       note = "main is there, no check branch",
     },
+    -- 0. trust: the worktree is trusted through its main checkout, nothing else
+    {
+      lua = [[_G.TRUST_CODE, _G.TRUST_OUT = _G.testing({ "trust", "check" })]],
+      timeout = 60000,
+      note = "testing trust check in the worktree",
+    },
+    {
+      expect = [[_G.TRUST_CODE == 0 and _G.TRUST_OUT:find("is trusted (worktree of ", 1, true) ~= nil
+        and _G.TRUST_OUT:find("testing-sandbox, root)", 1, true) ~= nil
+        or error(("exit %d: %s"):format(_G.TRUST_CODE, _G.TRUST_OUT))]],
+      note = "trusted as a worktree of the clone (TESTING_TRUST_ROOTS names the clone only)",
+    },
     -- 1. the hook, and a land from the worktree
     {
       lua = [[_G.FIRST = _G.commit(_G.WT, "landed-worktree", tostring(os.time()))
@@ -157,7 +180,8 @@ return {
       note = "a commit in the worktree, testing ci hook install there",
     },
     {
-      expect = [[_G.HOOK_CODE == 0 or error(("exit %d: %s"):format(_G.HOOK_CODE, _G.HOOK_OUT))]],
+      expect = [[_G.HOOK_CODE == 0 and not _G.HOOK_OUT:find("is not trusted", 1, true)
+        or error(("exit %d: %s"):format(_G.HOOK_CODE, _G.HOOK_OUT))]],
       note = "the hook is installed",
     },
     {
