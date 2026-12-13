@@ -756,6 +756,10 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
 - The workflow of the commit must run on `ci/**`: `ci.workflow.land = true` in `.testing.lua`, regenerated with
   `testing init --workflow=public --force` (docs/WORKFLOW-CI.md). On main its job `already-verified` sees the green run
   of the same commit and skips the legs; only `publish-ci-verified` runs, when the workflow has one.
+- The checkout needs the pre-push hook (`testing ci hook install`; `testing ci hook status --all --repos-root=<dir>`
+  shows which checkouts lack it): its guard refuses a direct push of `main`. Without it `land = true` is only a rule, and
+  a `git push HEAD:main` puts unchecked commits on `main` (2026-12-12: five commits of testing.nvim with a LuaLS
+  finding, pushed past land; the hosted CI went red after the fact, it holds nothing back).
 - More workflows of the repository (a hand-written `native.yml` beside the generated `ci.yml`): with
   `ci.workflow.land = { also = { "native" } }` in `.testing.lua` (the workflows' `name:`, compared without case) or
   `--also=<name>` (repeatable, comma-separated), `<branch>` moves only when the run of each of them for the commit is
