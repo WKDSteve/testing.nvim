@@ -175,6 +175,11 @@ vim.wait(120000)
       ended_early = "handed over to another",
     },
     nameless = { run = { "${nope}" } },
+    -- a program installed on the machine (not built here) that this machine lacks, and the project's own one
+    gone = { run = { root .. "/not-installed/app.exe" }, installed = true },
+    -- (named nvim: the process guard lets the spec try to start it; the file does not exist)
+    gone_own = { run = { root .. "/not-installed/nvim" } },
+    gone_name = { run = { "testing-no-such-program-anywhere" }, installed = true },
     bad = { run = "a string" },
   }) .. " } }\n")
   write(
@@ -455,6 +460,30 @@ f:close()
       )
       has(shim, "cmd.exe would read", "an argument with an ampersand for a batch file is refused")
     end
+  end
+
+  -- 2a. an installed program that is missing is a skip with its path; the project's own app that is missing fails
+  do
+    eq(app.check({ run = { "a" }, installed = true }), nil, "installed = true is a field")
+    has(app.check({ run = { "a" }, installed = "yes" }), "installed must be", "... a boolean")
+    local started, err, skip = app.start("gone", root)
+    ok(started == nil and err == nil, "a missing installed program does not start, and is no error")
+    has(
+      skip,
+      root .. "/not-installed/app.exe is not installed",
+      "... but a skip naming the program"
+    )
+    local _, _, skip_name = app.start("gone_name", root)
+    has(
+      skip_name,
+      "testing-no-such-program-anywhere is not installed",
+      "... a name not on PATH too"
+    )
+    local own, own_err, own_skip = app.start("gone_own", root)
+    ok(
+      own == nil and own_skip == nil and own_err ~= nil,
+      "the project's own app that is missing fails: " .. tostring(own_err)
+    )
   end
 
   -- 2b. prepare, and the start as by a link ---------------------------------------------------------------------------

@@ -119,6 +119,14 @@ function freePort() {
   });
 }
 
+// The message of a failed new session: msedgedriver answers "session not created" when it does not match the version
+// of WebView2 (after an update of WebView2 every session fails so), and says nothing of the way out.
+export function sessionError(message) {
+  const text = String(message);
+  if (!/session not created/i.test(text)) return text;
+  return `${text} (msedgedriver must match the WebView2 version: get the matching one and point $TESTING_MSEDGEDRIVER at it)`;
+}
+
 // A target as testing.sheet.value_text names it: a CSS selector, `role=button "Save"`, `text "Save"`.
 export function targetText(t) {
   if (t === null || typeof t !== 'object') return String(t);
@@ -429,7 +437,12 @@ function driver() {
       : DIRECT
         ? edgeCapabilities(options)
         : { 'tauri:options': { application: options.application, args: options.args ?? [] } };
-    const created = await call('POST', `${server}/session`, { capabilities: { alwaysMatch } }, 60000);
+    let created;
+    try {
+      created = await call('POST', `${server}/session`, { capabilities: { alwaysMatch } }, 60000);
+    } catch (e) {
+      throw new Error(sessionError(e && e.message ? e.message : e));
+    }
     base = `${server}/session/${created.sessionId}`;
   };
 

@@ -214,6 +214,8 @@ return {
     apps = {
       ["docmap-installed"] = {
         run = { (os.getenv("LOCALAPPDATA") or "") .. "/docmap-desktop/docmap-desktop.exe" },
+        -- installed on the machine, not built here: a machine without it skips the sheet
+        installed = true,
         env = {
           DOCMAP_DESKTOP_CONFIG_DIR = "${temp}/config",
           WEBVIEW2_USER_DATA_FOLDER = "${temp}/webview",

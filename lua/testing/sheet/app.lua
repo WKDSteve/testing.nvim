@@ -31,6 +31,10 @@
 --- `control` is the folder where the app's hub writes `hub.json` and `control.secret` (the control interface of the
 --- appkit family, usually `${temp}` with `<APP>_CONFIG_DIR = "${temp}"` in `env`): a `control` step reads a number
 --- there (`testing.sheet.control`). The secret stays in that folder and never reaches a sheet.
+---
+--- `installed = true` says the program is not the project's own but one installed on the machine (`run[1]` a path such
+--- as `${LOCALAPPDATA}/...` or a name on PATH): where it is missing the sheet is a reported skip "<program> is not
+--- installed", not a failure. Without it a program that does not start fails the sheet: the project's own app must.
 
 local M = {}
 
@@ -153,6 +157,7 @@ function M.check(spec)
       and k ~= "build_timeout_ms"
       and k ~= "check_start"
       and k ~= "control"
+      and k ~= "installed"
     then
       return "unknown field " .. tostring(k)
     end
@@ -228,6 +233,9 @@ function M.check(spec)
     then
       return "check_start.args must be a list of strings"
     end
+  end
+  if spec.installed ~= nil and type(spec.installed) ~= "boolean" then
+    return "installed must be true or false"
   end
   if spec.control ~= nil and (type(spec.control) ~= "string" or spec.control == "") then
     return "control must be a folder (${temp}): where the app's hub writes hub.json and control.secret"
@@ -313,6 +321,18 @@ local function resolve(program, root)
   end
   return root .. "/" .. program
 end
+
+---Is the program there: a path names a file, a bare name is on the PATH.
+---@param program string Resolved (`resolve`).
+---@return boolean
+function M.present(program)
+  if program:find("[/\\]") then
+    local st = vim.uv.fs_stat(program)
+    return st ~= nil and st.type ~= "directory"
+  end
+  return vim.fn.executable(program) == 1
+end
+
 ---The program a path or a name means, from the root (`testing.check_start` too).
 M.resolve = resolve
 
@@ -479,6 +499,18 @@ function M.start(name, root, opts)
   local bad = M.check(spec)
   if bad then
     return nil, ("sheets.apps[%q]: %s"):format(name, bad)
+  end
+  -- a program installed on the machine, not built here: missing is a skip, not a failure (before a build or a folder)
+  if spec.installed and not spec.run[1]:find("${", 1, true) then
+    local program = resolve(spec.run[1], root)
+    if not M.present(program) then
+      return nil,
+        nil,
+        ("%s is not installed (sheets.apps[%q] is a program installed on the machine)"):format(
+          program,
+          name
+        )
+    end
   end
 
   if spec.build then

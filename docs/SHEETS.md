@@ -912,6 +912,10 @@ return {
   the run as `TESTING_APP_TEMP`, for its `lua`, `wait` and `expect` steps
   (`vim.env.TESTING_APP_LINK .. "repos/x"`). A manual sheet starts no app.
 * An app that does not build, does not start or does not get ready fails the sheet, with what it said.
+* `installed = true` marks a program that is installed on the machine, not built by the project (`run[1]` an absolute
+  path such as `%LOCALAPPDATA%\docmap-desktop\docmap-desktop.exe`, or a name on the PATH): where it is missing the sheet
+  is a **reported skip** `<program> is not installed`, checked before any build or folder. Without it a missing program
+  fails the sheet as above: the project's own app must start.
 * Each step of `build` may take 10 minutes; `build_timeout_ms` (a whole number, at most an hour) gives the app another
   limit, for a release build that takes longer when the machine is busy. A step past it fails the sheet with
   `its build did not finish in N s (sheets.apps["<name>"].build_timeout_ms, default 600000)`, not with an exit code.
@@ -1245,7 +1249,8 @@ return {
   Content-Security-Policy may refuse); a promise is awaited. A selector that matches nothing is waited for 5 s.
 * `press` takes Playwright's key names (`Enter`, `Tab`, `Escape`, `ArrowDown`, `Control+k`, one character).
 * The driver programs are `$TESTING_NODE`, `$TESTING_TAURI_DRIVER` and `$TESTING_MSEDGEDRIVER`, else on the PATH
-  (`testing doctor` lists them); msedgedriver's version must match the installed WebView2. Without one of them, and on
+  (`testing doctor` lists them); msedgedriver's version must match the installed WebView2 (after an update of WebView2 every
+  session fails with "session not created", and the failure says so and names `$TESTING_MSEDGEDRIVER`). Without one of them, and on
   macOS (Tauri has no WebDriver there), the sheet is a reported skip.
 * The app runs with the user's real folders unless its `env` moves them: give it a folder of the run (`${temp}`) for
   everything it writes, and `WEBVIEW2_USER_DATA_FOLDER` for the page's storage.

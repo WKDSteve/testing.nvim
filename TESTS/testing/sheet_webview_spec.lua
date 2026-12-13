@@ -801,6 +801,35 @@ if (port) {
     "killTree waits for the end of the root: " .. tostring(killed.stdout) .. tostring(killed.stderr)
   )
 
+  -- a new session refused for a msedgedriver that does not match WebView2 names the way out; other errors stay as they are
+  local hint_probe = write(
+    "hint_probe.mjs",
+    table.concat({
+      "import { pathToFileURL } from 'node:url';",
+      "const { sessionError } = await import(pathToFileURL(process.argv[2]).href);",
+      "process.stdout.write(JSON.stringify({",
+      "  stale: sessionError('500: session not created: This version of Microsoft Edge WebDriver only supports 157'),",
+      "  other: sessionError('connection refused'),",
+      "}), () => process.exit(0));",
+    }, "\n")
+  )
+  local hinted = vim
+    .system(
+      { node, hint_probe, spec_dir .. "/../../lua/testing/sheet/webview_runner.mjs" },
+      { text = true }
+    )
+    :wait(30000)
+  local okh, hdoc = pcall(vim.json.decode, vim.trim(hinted.stdout or ""))
+  ok(
+    okh
+      and tostring(hdoc.stale):find("TESTING_MSEDGEDRIVER", 1, true) ~= nil
+      and tostring(hdoc.stale):find("session not created", 1, true) ~= nil,
+    "session not created names msedgedriver and WebView2: "
+      .. tostring(hinted.stdout)
+      .. tostring(hinted.stderr)
+  )
+  ok(okh and hdoc.other == "connection refused", "... other errors stay as they are")
+
   -- SCAN_PAGE for real: the script the runner hands WebDriver, run in a headless browser of Playwright on a page, and
   -- its targets checked with the runner's own search (FIND_TARGET), as a webview step would find them
   local pw_dir =
