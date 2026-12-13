@@ -15,56 +15,9 @@
 
 local M = {}
 
----The checkout a linked worktree belongs to (the folder of its common `.git`), read from the files git writes
----(`<root>/.git` names the worktree's git dir, its `commondir` the shared one); nil in a main checkout or outside git.
----@param root string
----@return string|nil
-function M.main_checkout(root)
-  local uv = vim.uv or vim.loop
-  local st = uv.fs_stat(root .. "/.git")
-  if not st or st.type ~= "file" then
-    return nil
-  end
-  local f = io.open(root .. "/.git", "r")
-  local line = f and f:read("*l") or ""
-  if f then
-    f:close()
-  end
-  local gitdir = line:match("^gitdir:%s*(.-)%s*$")
-  if not gitdir or gitdir == "" then
-    return nil
-  end
-  if not (gitdir:match("^/") or gitdir:match("^%a:[/\\]")) then
-    gitdir = root .. "/" .. gitdir
-  end
-  local c = io.open(gitdir .. "/commondir", "r")
-  local common = c and c:read("*l")
-  if c then
-    c:close()
-  end
-  if not common or common == "" then
-    return nil
-  end
-  common = common:gsub("%s+$", "")
-  if not (common:match("^/") or common:match("^%a:[/\\]")) then
-    common = gitdir .. "/" .. common
-  end
-  -- `..` taken away by the letters, not through the file system: a temp folder behind a link (macOS `/var` is
-  -- `/private/var`) keeps the spelling the worktree's `.git` gave
-  local parts = {}
-  for part in vim.fs.normalize(common):gmatch("[^/]+") do
-    if part == ".." and #parts > 0 and parts[#parts] ~= ".." then
-      parts[#parts] = nil
-    elseif part ~= "." then
-      parts[#parts + 1] = part
-    end
-  end
-  common = (common:match("^[/\\]") and "/" or "") .. table.concat(parts, "/")
-  if vim.fs.basename(common) ~= ".git" then
-    return nil -- a bare repository has no checkout of its own
-  end
-  return vim.fs.dirname(common)
-end
+---The checkout a linked worktree belongs to, from the files git writes (`testing.git_worktree.main_checkout`: lexical,
+---so a temp folder behind a link keeps the spelling of the worktree's `.git`); nil in a main checkout or outside git.
+M.main_checkout = require("testing.git_worktree").main_checkout
 
 ---The folders `playwright_dir` looks in, in order: `$TESTING_PLAYWRIGHT_DIR`, `<root>`, `<root>/../mdview.nvim`; in a
 ---linked worktree (an app's `D:\ClaudeWorktrees\...`) also its main checkout and `mdview.nvim` beside that. Each folder
