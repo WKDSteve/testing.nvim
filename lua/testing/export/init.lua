@@ -181,9 +181,10 @@ end
 
 ---The seams of the sources that are no files: git and the CI adapter.
 ---@class Testing.Export.Deps
----@field identity fun(dir: string): string|nil
+---@field identity fun(dir: string): string|nil, string|nil
 ---@field key fun(dir: string): string
 ---@field shallow fun(dir: string): boolean
+---@field unreadable fun(dir: string): boolean, string|nil
 ---@field head fun(dir: string): Testing.Export.Head|nil
 ---@field pushes fun(dir: string): integer[]
 ---@field remote fun(repos: { dir: string, from_root: boolean }[], opts: { state_dir: string }): table[], table
@@ -263,9 +264,12 @@ end
 ---@type Testing.Export.Deps
 M.deps = {
   ---The identity of a repository: its root commit (the smallest one when the history has several), nil outside git
-  ---or without a commit. The same in every clone of the repository, wherever it lives.
+  ---or without a commit. The same in every clone of the repository, wherever it lives. nil and why when git did not
+  ---answer (its limit, 10 s) or failed for a repository that has a commit: the identity is then unknown, and a key
+  ---made of it would be another than the repository's own.
   ---@param dir string
-  ---@return string|nil
+  ---@return string|nil identity
+  ---@return string|nil problem
   identity = function(dir)
     local roots_text, known = fetched(dir, "roots")
     if known then
@@ -278,11 +282,25 @@ M.deps = {
       table.sort(roots)
       return roots[1]
     end
-    local res = require("lib.nvim.git").run(
-      { "rev-list", "--max-parents=0", "HEAD" },
-      { dir = dir, timeout_ms = 10000, read_only = true, no_lazy_fetch = true }
-    )
+    local git = require("lib.nvim.git")
+    local ro = { dir = dir, timeout_ms = 10000, read_only = true, no_lazy_fetch = true }
+    local res = git.run({ "rev-list", "--max-parents=0", "HEAD" }, ro)
+    local function timed_out(r)
+      return r ~= nil and (r.timed_out == true or r.code == 124)
+    end
+    if timed_out(res) then
+      return nil, "git did not answer within 10 s (a loaded machine?)"
+    end
     if not res or res.code ~= 0 or type(res.stdout) ~= "string" then
+      -- no commit yet, or no repository: HEAD does not resolve either, and nil is the answer. A HEAD that does
+      -- resolve means git failed to list the roots: the identity is unknown, not absent
+      local head = git.run({ "rev-parse", "--verify", "--quiet", "HEAD" }, ro)
+      if timed_out(head) then
+        return nil, "git did not answer within 10 s (a loaded machine?)"
+      end
+      if head and head.code == 0 then
+        return nil, "git could not list the root commits"
+      end
       return nil
     end
     local roots = {}
@@ -360,6 +378,34 @@ M.deps = {
       and res.code == 0
       and type(res.stdout) == "string"
       and vim.trim(res.stdout) == "true"
+  end,
+  ---Whether the directory holds a `.git` that git cannot read: git is missing, refuses the repository (WSL2 on
+  ---`/mnt/...`: "dubious ownership", `safe.directory`) or does not answer. Its identity is then nil and its key that
+  ---of a directory without a commit, another key than the repository's own. false outside git and for a repository
+  ---git reads (one without a commit too). The limit is that of the other git questions of the export (10 s, as
+  ---`identity`): a git that does not answer `identity` in it gives the wrong key all the same.
+  ---@param dir string
+  ---@return boolean unreadable
+  ---@return string|nil why What git did, for the warning.
+  unreadable = function(dir)
+    if not vim.uv.fs_stat(dir .. "/.git") then
+      return false
+    end
+    local _, known = fetched(dir, "status")
+    if known then
+      return false
+    end
+    local res = require("lib.nvim.git").run(
+      { "rev-parse", "--git-dir" },
+      { dir = dir, timeout_ms = 10000, read_only = true, no_lazy_fetch = true }
+    )
+    if res and res.code == 0 then
+      return false
+    end
+    if res and (res.timed_out or res.code == 124) then
+      return true, "git did not answer within 10 s (a loaded machine?)"
+    end
+    return true, "git missing, or refusing it: dubious ownership, safe.directory"
   end,
   ---The checkout now, nil outside git.
   ---@param dir string
@@ -1426,6 +1472,68 @@ local function warn_shallow(dirs, opts)
   end
 end
 
+---Leave out of an export form the repositories whose `.git` git cannot read (`M.deps.unreadable`) or whose root
+---commit git did not give (`M.deps.identity` with a problem: a timeout under load): their key would
+---be made without the root commit and differ from their own, and the export would write a second, orphaned file for
+---each beside the real one (ten of them on 2026-12-07, a run whose git answered nothing). Each is said through
+---`opts.warn` and counted in `excluded_by.selection`, never named in a document. When git reads none of them, nothing
+---is exported: an error.
+---@param dirs string[]
+---@param opts Testing.Export.Opts
+---@return string[] kept
+---@return string[] left The directories left out.
+local function drop_unreadable(dirs, opts)
+  local kept, left = {}, {}
+  for _, dir in ipairs(dirs) do
+    local okc, bad, why = pcall(M.deps.unreadable, dir)
+    local what = "has a .git that git cannot read"
+    if not (okc and bad == true) and vim.uv.fs_stat(dir .. "/.git") then
+      -- git reads it, but its root commit did not come (a timeout under load): the same wrong key
+      local oki, id, problem = pcall(M.deps.identity, dir)
+      if oki and id == nil and type(problem) == "string" then
+        bad, why, what = true, problem, "git gave no root commit"
+      end
+    end
+    if bad == true then
+      left[#left + 1] = dir
+      if type(opts.warn) == "function" then
+        opts.warn(
+          ("%s %s (%s): left out of the export, its key would not be the repository's own"):format(
+            vim.fs.basename(dir),
+            what,
+            type(why) == "string" and why or "git missing, not answering, or refusing it"
+          )
+        )
+      end
+    else
+      kept[#kept + 1] = dir
+    end
+  end
+  if #left > 0 and #kept == 0 then
+    error(
+      (
+        "git cannot read any of the %d repositories (git missing, not answering, or refusing them: dubious"
+        .. " ownership, safe.directory): nothing is exported, their keys would not be their own"
+      ):format(#left),
+      0
+    )
+  end
+  return kept, left
+end
+
+---`info` of `M.resolve` with the directories `drop_unreadable` left out counted as not selected.
+---@param info { excluded: string[], missing: string[] }
+---@param left string[]
+---@return { excluded: string[], missing: string[] }
+local function with_left(info, left)
+  if #left == 0 then
+    return info
+  end
+  local copy = vim.tbl_extend("force", {}, info)
+  copy.excluded = vim.list_extend(vim.list_slice(info.excluded or {}), left)
+  return copy
+end
+
 ---The CI adapter's records by directory, and what the document says about asking it.
 ---@param dirs string[]
 ---@param opts Testing.Export.Opts
@@ -1839,6 +1947,9 @@ function M.fleet(opts)
     end
     prefetch_real(released)
     if form == "export" then
+      local left
+      released, left = drop_unreadable(released, opts)
+      info = with_left(info, left)
       warn_shallow(released, opts)
     end
     local remote, remote_info = ask_remote(released, opts)
@@ -1879,6 +1990,7 @@ function M.repo(dir, opts)
           ),
           M.REFUSED
       end
+      drop_unreadable(released, opts)
       warn_shallow(released, opts)
     end
     local remote, remote_info = ask_remote({ dir }, opts)
@@ -2015,6 +2127,9 @@ function M.export(opts)
     ---@cast info { excluded: string[], missing: string[] }
     local released, classed = M.release(dirs, o.classes)
     prefetch_real(released)
+    local left
+    released, left = drop_unreadable(released, o)
+    info = with_left(info, left)
     warn_shallow(released, o)
     local remote, remote_info = ask_remote(released, o)
     local fleet, by_key = build_fleet(released, info, o, remote, remote_info, classed)

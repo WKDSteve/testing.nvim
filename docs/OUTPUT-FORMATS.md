@@ -414,13 +414,22 @@ feed, root commit)>`. The root commit is `git rev-list --max-parents=0 HEAD` (th
 several roots). It needs no path, no remote and no configuration, so the same repository has the same key in every
 full clone, below any folder, on any machine; a reader (testing-web, a results repository) follows a repository across
 exports by it. This is decided and stays so; exports are made from full clones (the private machine, the
-workstation). Two limits come with it:
+workstation). Three limits come with it:
 
 - **A shallow clone has another key.** In a clone made with `--depth` (`git rev-parse --is-shallow-repository` is
   `true`; the default checkout of GitHub Actions is one), the oldest commit is the shallow boundary, not the root
   commit, and it moves with every fetch. `testing export`, `testing call --export` and `testing ci --export` export it
   all the same, and warn on stderr (`warning: <name> is a shallow clone: ...`, with `git fetch --unshallow` as the
   remedy); nothing of this is in a document. The local form does not warn.
+- **A repository git cannot read has no key of its own.** When a directory holds a `.git` but git is missing, does
+  not answer or refuses it (WSL2 on `/mnt/...`: dubious ownership, `safe.directory`), its identity is unknown and its
+  key would be that of a directory without a commit: a second, orphaned file beside the repository's real one. The
+  export form leaves it out (`warning: <name> has a .git that git cannot read (<why>): left out of the export` on
+  stderr; `<why>` says whether git did not answer within 10 s, the limit of the export's other git questions, or
+  refused it; a repository git reads but whose root commit git did not give in time is left out the same way,
+  `warning: <name> git gave no root commit (git did not answer within 10 s ...)`) and counts it in `excluded_by.selection`; when git reads none of the repositories, nothing is exported (an error,
+  `git cannot read any of the <n> repositories ...`). `testing call repo --export` of such a repository gives no
+  document. A repository without a commit (`git init` only) is read and keeps its key. The local form does not ask.
 - **Two clones of the same repository in one export have the same key**, and the documents could not tell them apart
   (two `repos/<key>.json` of one name). This is an error, never a document: `two repositories have the key <key>
   (<dir> and <dir>): two clones of the same repository ...` (one checkout inside the other, or the same repository
