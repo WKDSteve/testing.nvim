@@ -30,6 +30,13 @@ M.ATTACH_TIMEOUT_MS = 30000
 M.ATTACHED = "(function() for _, ui in ipairs(vim.api.nvim_list_uis()) do if ui.stdout_tty then return true end end "
   .. "return false end)()"
 
+---In the child: write a mark through the terminal UI (`nvim_ui_send`, 0.11): it reaches the terminal only after the TUI
+---has handled what the child sent it on attach, among it `ttimeout` and `ttimeoutlen`. Keys the TUI reads before
+---that lose a trailing lone `<Esc>`: without the options it waits for the next byte, and later drops the escape (seen
+---under load, where the TUI was seconds late, and every time with keys written before it attached). `%s` is the mark.
+M.READY = "if vim.api.nvim_ui_send == nil then error('testing-pty-no-ui-send', 0) end "
+  .. "vim.api.nvim_ui_send('\\27]5379;%s\\27\\\\')"
+
 ---In the child: count the keys read from a UI (`typed` is empty for the keys a mapping gives).
 M.COUNT_KEYS = [[
 _G.testing_pty_keys = 0
@@ -239,6 +246,31 @@ function M.driver(s, opts, ctx)
     if counting then
       release()
       return { failure = ("%s: the child does not count its keys: %s"):format(tag, counting) }
+    end
+    -- the TUI has the child's options before the first key (`M.READY`); a child without nvim_ui_send (0.10) goes on
+    -- as before
+    local ready = ("testing-pty-ready-%d-%d"):format(vim.fn.getpid(), vim.uv.hrtime() % 1e9)
+    local sent = child_step({ lua = M.READY:format(ready) })
+    if sent and not sent:find("testing-pty-no-ui-send", 1, true) then
+      release()
+      return { failure = ("%s: the terminal UI could not be reached: %s"):format(tag, sent) }
+    end
+    if not sent then
+      local tt = assert(term)
+      local seen = vim.wait(M.ATTACH_TIMEOUT_MS, function()
+        return tt.stream:find(ready, 1, true) ~= nil or tt.exited ~= nil or ctx.cancelled()
+      end, 10)
+      if not seen or not tt.stream:find(ready, 1, true) then
+        local screen = tt:screen()
+        release()
+        return {
+          failure = ("%s: the terminal UI did not get ready for keys in %d ms%s"):format(
+            tag,
+            M.ATTACH_TIMEOUT_MS,
+            M.screen_text(screen)
+          ),
+        }
+      end
     end
     term:quiet(5000)
     return nil

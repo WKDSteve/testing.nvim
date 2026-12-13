@@ -77,6 +77,12 @@ return function(H)
       opened[#opened + 1] = t
       t.spec_server = o.argv[#o.argv]
       t.spec_cwd = o.cwd
+      -- what the terminal had shown when the first key went in
+      local real_send = t.send
+      t.send = function(self, bytes)
+        self.spec_before_keys = self.spec_before_keys or self.stream
+        return real_send(self, bytes)
+      end
     end
     return t, e
   end
@@ -158,6 +164,15 @@ return function(H)
   end
   has(text, "hello \240\159\152\128x", "the snapshot holds the terminal's screen")
   ok(#opened == 1, "the sheet opened one terminal")
+  -- the TUI is ready for keys before the first one: it has handled what the child sent it on attach (ttimeout,
+  -- ttimeoutlen), else a trailing <Esc> is lost (the child read 9 of 10 keys); the child's mark went through it first
+  if vim.fn.has("nvim-0.11") == 1 then
+    has(
+      opened[1] and opened[1].spec_before_keys,
+      "testing-pty-ready-",
+      "the TUI wrote the child's ready mark before the first key"
+    )
+  end
   none_left("after a green sheet")
 
   -- 3. failures say what the terminal shows ----------------------------------------------------------------------------
