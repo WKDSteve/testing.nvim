@@ -694,6 +694,9 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
   does not move: rebase and land again`). A conflict stops it as above. `--no-rebase` stops at once after green as
   well (`... moved meanwhile (<new main>) (--no-rebase): rebase and land again`). The local verdicts held the first
   round; the later rounds do not ask them again (the rebased commits were never checked here).
+  The live sheet `TESTS/sheets/ci-land-worktree-live.sheet.lua` (`testing sheets run --live --sheet
+  testing.ci-land-worktree-live`) lands in the public sandbox repository from a linked worktree with the pre-push hook
+  installed: once plain, once onto a main that moved before, once onto a main that moved while the hosted CI ran.
 - The local verdicts come first. The commits of `<remote>/<branch>..<sha>` are read oldest first, each with the newest
   kept `ci commit` result it has (the quick run after each commit, a full run; below every project of the state
   directory, so a check from a worktree or in WSL2 counts too): `regression` or `unclassified` makes the state red,
