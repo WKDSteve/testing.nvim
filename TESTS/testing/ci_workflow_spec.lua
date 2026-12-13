@@ -97,6 +97,13 @@ return function(H)
       "group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}",
       "public: a run by hand does not cancel a push"
     )
+    -- a re-run (after `testing ci trust` released a refused commit) has a group of its own: a newer push cancels
+    -- neither it nor is cancelled by it, so the released commit gets its verdict
+    has(
+      text,
+      "-${{ github.ref }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.sha) || '' }}\n",
+      "public: a re-run has a concurrency group of its own"
+    )
     -- the security rule: whatever the push legs are, a pull request only gets hosted runners
     local push, other = text:match("github.event_name == 'push' && '(.-)' || '(.-)'")
     has(push, '"runs-on":["self-hosted","windows"]', "a push runs on the self-hosted runner")

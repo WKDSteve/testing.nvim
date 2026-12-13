@@ -1033,7 +1033,16 @@ local function layout_parts(cfg, words)
     .. "requires approval before a workflow of an outside contributor runs; never approve a pull request that touches "
     .. "`.github/`."
   local push_pr = "  push:\n    branches: [main]\n  pull_request:\n"
-  local group = "  group: ci-${{ github.workflow }}-${{ github.ref }}\n"
+  -- a re-run (`gh run rerun`, also the one `testing ci release` starts after the runner guard refused the commit and
+  -- `testing ci trust` released it) gets a group of its own: a newer push does not cancel it before its verdict, and it
+  -- does not cancel the newer push
+  local rerun = "${{ github.run_attempt != '1' && format('-rerun-{0}', github.sha) || '' }}"
+  local rerun_text =
+    "  # A re-run (after `testing ci trust` released a refused commit) has a group of its own: no push cancels it.\n"
+  local group = rerun_text
+    .. "  group: ci-${{ github.workflow }}-${{ github.ref }}"
+    .. rerun
+    .. "\n"
   local self_tools = "Hosted legs only: the tools the self-hosted runner has on its PATH."
   if cfg.layout == "private" then
     return {
@@ -1055,7 +1064,10 @@ local function layout_parts(cfg, words)
         ),
       TRIGGERS = "  push:\n    branches: [main]\n  workflow_dispatch:\n",
       CONCURRENCY = "  # The event is part of the group: a push must not cancel the paid macOS run, and that run must not cancel a push.\n"
-        .. "  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}\n",
+        .. rerun_text
+        .. "  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"
+        .. rerun
+        .. "\n",
       TIMEOUT_TEXT = "    # On the macOS leg this is also the price limit of one run.\n",
       MATRIX_TEXT = M.wrap(
         ("Only a push to main uses the self-hosted runner (the whole `full` profile); every other event, also one added later, gets the hosted macOS leg with the steps that depend on the platform (%s do not)."):format(
@@ -1127,7 +1139,10 @@ local function layout_parts(cfg, words)
     FORK_TEXT = "#\n" .. M.wrap(fork, "# "),
     TRIGGERS = push_pr .. "  workflow_dispatch:\n",
     CONCURRENCY = "  # The event is part of the group: a run by hand must not cancel a push, and a push must not cancel it.\n"
-      .. "  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}\n",
+      .. rerun_text
+      .. "  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"
+      .. rerun
+      .. "\n",
     TIMEOUT_TEXT = "",
     MATRIX_TEXT = M.wrap(
       ("Only a push to main uses the self-hosted runner (the whole `full` profile); every other event, also one added later (workflow_dispatch, pull_request_target, ...), gets hosted runners: the whole profile on ubuntu, and on windows and macOS the steps that depend on the platform (%s do not)."):format(

@@ -315,14 +315,18 @@ Two pushes in a row must not mean two full runs. The older run is ended as soon 
 and the jobs it already had green count for the newer one when nothing they depend on changed since.
 
 - **Overtaking is GitHub's `concurrency`.** Every generated workflow has `cancel-in-progress: true` in a group of
-  workflow, event and ref; on `main` the newer push is a descendant of the older one. A hand-written workflow (a native
-  app) takes the same lines:
+  workflow, event and ref; on `main` the newer push is a descendant of the older one. A re-run (`gh run rerun`, also
+  the one `testing ci release` starts after `testing ci trust` released a commit the runner guard refused) has a group
+  of its own (`-rerun-<sha>`): a newer push neither cancels it nor is cancelled by it, so the released commit gets its
+  verdict and needs no second release. A hand-written workflow (a native app) takes the same lines:
 
   ```yaml
   concurrency:
-    group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+    group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}${{ github.run_attempt != '1' && format('-rerun-{0}', github.sha) || '' }}
     cancel-in-progress: true
   ```
+
+  A workflow generated before this rule (2026-12-13) gets it when it is written anew (`testing init --workflow`).
 
 - **The generated workflow needs nothing more.** Each leg saves its result cache after a green run, at once, also when
   the run is cancelled later; the leg of the newer commit restores the newest one and runs only the specs whose key

@@ -1279,7 +1279,7 @@ document `testing-ci-remote/1` instead: `schema`, `generated_at`, `token_source`
 never the token) or `token_error`, `workflow` (the `--workflow`), and `repos`, sorted by name, each with `repo`, `owner`,
 `dir`, `branch`, `workflow`, `sha`, `overall`, `run` (`id`, `url`, `status`, `conclusion`, `created_at`, `updated_at`,
 `event`, `attempt`), `os` (per cell `state`, `url` and `job`: the job that decided it), `non_gating`, `note`, `error`,
-`config_error` and, only for a refused run, `guard` (below). Keys are sorted and the same answers give the same bytes.
+`config_error` and, only for a refused run, `guard` and `trust_command` (below). Keys are sorted and the same answers give the same bytes.
 
 **A run of one commit: `--sha=<commit>`.** `testing ci remote --sha=<commit> <root>` asks about this commit (7 to 40 hex
 digits, known in the checkout) instead of the head of `origin/<branch>`: the same document, `repos[0].sha` is the long
@@ -1292,7 +1292,10 @@ own run.
 fails in its setup (`Set up runner` red, every later step skipped): no test ran. A red `Set up job` is not a refusal
 (an outage, an action that cannot be downloaded); the guard never shows there (real refusals, tasks-desktop, 2026-11-22). When every job of the run is like that,
 the repository carries `"guard": "refused"` (the key is absent otherwise) and a note; `overall` stays `failure`, so a
-reader that does not know the key never reads it as green. The commit needs `testing ci release`, not a fix.
+reader that does not know the key never reads it as green. The commit needs `testing ci release`, not a fix: the
+note and `trust_command` give the ready `testing ci trust <owner/repo> <sha>` with the full id, the note also the
+`gh run rerun <id> -R <owner/repo> --failed` that re-runs the refused jobs (the re-run has a concurrency group of its
+own, a newer push does not cancel it: [WORKFLOW-CI.md](WORKFLOW-CI.md)).
 
 **Waiting: `--wait[=<duration>]`.** After a push the runs are still queued or running; `testing ci remote --wait` asks
 again every 30 seconds until no run of the head commits is going any more (a run whose status is not `completed`:

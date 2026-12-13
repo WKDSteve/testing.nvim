@@ -702,8 +702,15 @@ function M.classify(rec, run, jobs, non_gating, now)
     -- every job failed in its setup: the runner guard refused the commit, no test ran. `overall` stays red (an old
     -- reader must not read it as green); `guard` tells it apart from a red test.
     rec.guard = "refused"
-    notes[#notes + 1] =
-      "refused by the runner guard, no test ran (the commit is not released: see the job log)"
+    -- the ready command with the full id: copied as it is, it releases exactly this commit (a short id could match
+    -- another one later, and the reader would have to look the id up first)
+    local slug = rec.owner and (rec.owner .. "/" .. rec.repo) or rec.repo
+    local full = (rec.sha and rec.sha ~= "") and rec.sha or tostring(run.head_sha or "<sha>")
+    rec.trust_command = ("testing ci trust %s %s"):format(slug, full)
+    notes[#notes + 1] = (
+      "refused by the runner guard, no test ran (the commit is not released): review it, then `%s` and "
+      .. "`gh run rerun %s -R %s --failed` (or `testing ci release %s %s` for both)"
+    ):format(rec.trust_command, tostring(run.id), slug, slug, full)
   end
   rec.os = require("lib.nvim.json.canonical").object(cells)
   if #others_red > 0 then

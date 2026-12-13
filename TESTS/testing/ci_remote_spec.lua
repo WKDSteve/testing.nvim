@@ -1641,6 +1641,20 @@ return function(H)
     eq(g.overall, "failure", "guard: overall stays red for an old reader")
     eq(g.guard, "refused", "guard: refused is marked")
     eq(refused.code, remote.EXIT_RED, "guard: exit 1 as for any red")
+    -- the ready command to release it, with the full id of the commit
+    eq(
+      g.trust_command,
+      "testing ci trust WKDSteve/guard " .. sha("6"),
+      "guard: the ready trust command with the full id"
+    )
+    has(g.note, "`testing ci trust WKDSteve/guard " .. sha("6") .. "`", "guard: ... in the note")
+    has(g.note, "--failed", "guard: ... and how to re-run the refused jobs")
+    local refused_table = run({ dirs.guard })
+    has(
+      refused_table.out,
+      "testing ci trust WKDSteve/guard " .. sha("6"),
+      "guard: the table shows the command too"
+    )
     -- a red test is no refusal, and no key then
     local red = vim.json.decode(run({ "--json", dirs.older }).out).repos[1]
     eq(red.guard, nil, "guard: a red test carries no guard key")
