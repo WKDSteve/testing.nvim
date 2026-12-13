@@ -1046,6 +1046,8 @@ return {
 | `see = s` (`timeout` ms, default 2000) | waits until the terminal shows the text on some row | it does not, in time (the line shows the screen) |
 | `cell = s`, `row`, `col` (`timeout` ms, default 2000) | waits until the text at cell `col` of row `row` (both from 1) starts with `s`; a wide character takes two cells, the second of which is no place of its own | the cell shows something else, or it is the second half of a wide character (the line says so, with the screen) |
 | `screen = name` (`masks`) | compares the terminal's screen (its text, without colours or the cursor) with a snapshot, as for rpc | the snapshot differs (or is missing on CI) |
+| `send = s` (`timeout` ms, `ignore_errmsg`) | writes raw bytes into the terminal, in escape notation (`\e`, `\xHH`, `\r`, `\n`, `\t`, `\a`, `\\`): what a terminal's own protocol sends and no Vim notation names, such as `\e[121;6u` (`<C-S-y>` in the kitty keyboard protocol, CSI u) or `\e[27;6;121~` (the same in xterm's modifyOtherKeys). The child's TUI parses them as a terminal's keys. Done as `keys`, without a count: nothing left to read and the terminal quiet | an unknown escape, the child does not read them in time, or they left an error message |
+| `stream = s` (`row`, `col`, `absent`, `timeout` ms, default 2000) | waits for a byte sequence (same notation) in what the TUI wrote since the last `keys` or `send` began: what no screen shows, such as an image (`\e]1337;File=` of iTerm2/WezTerm, `\e_G` of the kitty graphics protocol) or a hyperlink (`\e]8;`). `row`/`col` require the cell it belongs to: a cursor move that follows it before any text (ConPTY writes a hyperlink before the move to its cell), else the last one before it. `absent = true`: the sequence does not come within `timeout` | it does not come in time (the line shows the last bytes), it belongs to another cell (both are named), or with `absent` it comes |
 
 Every other step of an rpc sheet (`lua`, `wait`, `expect`, `settle`, `steady`, `prompt`, `measure`, `rebaseline`,
 `ask`) runs as there, in the same child. `input`, `hl`, `shot` and `restart` are not steps of a pty sheet.
@@ -1067,8 +1069,13 @@ Every other step of an rpc sheet (`lua`, `wait`, `expect`, `settle`, `steady`, `
   own run directory, and the TUI starts in that directory. The socket stays in the sandbox and goes with it, no
   `--listen`: a pty sheet reaches nothing an rpc sheet does not.
 
-**What it does not check:** keys that only a keyboard layout or a terminal's own protocol makes (a dead key, an IME,
-the kitty keyboard protocol): the sheet writes bytes, it presses no key. Colours and the cursor are not part of the
+**What it does not check:** keys that only a keyboard layout makes (a dead key, an IME): the sheet writes bytes, it
+presses no key; what a terminal's protocol sends for a key (CSI u, modifyOtherKeys) it writes with `send`.
+
+**ConPTY (Windows) drops APC and DCS sequences.** It renders what the program writes and passes on text, cursor moves
+and OSC sequences (an OSC 8 hyperlink gets an id, `\e]1337;File=` goes through), but no APC (`\e_`: the kitty graphics
+protocol) and no DCS (`\eP`: sixel, the passthrough envelope of tmux). A `stream` step on such a sequence is a skip
+there, with the reason, never a pass of an absent one; on Linux and macOS the stream carries them as written. Colours and the cursor are not part of the
 screen. The terminal is libvterm, not the terminal a person uses: what another terminal draws differently (a font's
 widths, ligatures) stays a check by hand.
 

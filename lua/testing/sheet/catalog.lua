@@ -445,6 +445,56 @@ M.STEPS = {
     },
   },
   {
+    action = "send",
+    engines = { "pty" },
+    summary = "write raw bytes into the terminal (a terminal protocol's keys: CSI u, modifyOtherKeys)",
+    fields = {
+      {
+        name = "send",
+        type = "string",
+        required = true,
+        summary = "the bytes: \\e, \\xHH, \\r, \\n, \\t, \\a, \\\\ for what is no printable character",
+      },
+      ms("timeout", "how long the child may take to read them"),
+      {
+        name = "ignore_errmsg",
+        type = "boolean",
+        summary = "an error message they leave does not fail the step",
+      },
+    },
+  },
+  {
+    action = "stream",
+    engines = { "pty" },
+    summary = "wait for a byte sequence in what the program wrote since the last keys or send (an image, an OSC)",
+    fields = {
+      {
+        name = "stream",
+        type = "string",
+        required = true,
+        summary = "the bytes, in the notation of send",
+      },
+      {
+        name = "absent",
+        type = "boolean",
+        summary = "the sequence does not come within timeout",
+      },
+      {
+        name = "row",
+        type = "integer",
+        min = 1,
+        summary = "the row of the cell it belongs to (the cursor move around it)",
+      },
+      {
+        name = "col",
+        type = "integer",
+        min = 1,
+        summary = "the col of the cell it belongs to",
+      },
+      ms("timeout", "how long to wait"),
+    },
+  },
+  {
     action = "restart",
     engines = { "rpc" },
     summary = "quit the child and start it again in the same sandbox",

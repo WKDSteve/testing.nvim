@@ -296,6 +296,9 @@ local STEP_KEYS = {
   groups = "boolean",
   see = "string",
   cell = "string",
+  send = "string",
+  stream = "string",
+  absent = "boolean",
   row = "number",
   col = "number",
   copy = "string",
@@ -734,8 +737,20 @@ local function check_step(step, i, engine)
   then
     return at .. ": milliseconds must be a whole number from 1 to " .. M.MAX_MS
   end
-  if step.ignore_errmsg ~= nil and action ~= "keys" then
-    return at .. ": ignore_errmsg belongs to a keys step"
+  if step.ignore_errmsg ~= nil and action ~= "keys" and action ~= "send" then
+    return at .. ": ignore_errmsg belongs to a keys or send step"
+  end
+  if step.absent ~= nil and action ~= "stream" then
+    return at .. ": absent belongs to a stream step"
+  end
+  if action == "send" or action == "stream" then
+    local _, uerr = require("testing.sheet.pty_term").unescape(step[action])
+    if uerr then
+      return ("%s.%s: %s"):format(at, action, uerr)
+    end
+  end
+  if action == "stream" and step.absent and (step.row ~= nil or step.col ~= nil) then
+    return at .. ": an absent stream has no cell (row, col)"
   end
   if
     step.timeout
@@ -750,15 +765,29 @@ local function check_step(step, i, engine)
     and action ~= "control"
     and action ~= "see"
     and action ~= "cell"
+    and action ~= "send"
+    and action ~= "stream"
     and action ~= "clipboard"
     and action ~= "window"
   then
     return at
       .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, expect, control, clipboard or window step"
-      .. " (in a pty sheet also see or cell)"
+      .. " (in a pty sheet also see, cell, send or stream)"
   end
-  if (step.row ~= nil or step.col ~= nil) and action ~= "cell" then
-    return at .. ": row and col belong to a cell step"
+  if (step.row ~= nil or step.col ~= nil) and action ~= "cell" and action ~= "stream" then
+    return at .. ": row and col belong to a cell or stream step"
+  end
+  if
+    action == "stream"
+    and (
+      (step.row ~= nil and not pos_int(step.row, M.MAX_CELLS))
+      or (step.col ~= nil and not pos_int(step.col, M.MAX_CELLS))
+    )
+  then
+    return ("%s: row and col of a stream step are whole numbers from 1 to %d"):format(
+      at,
+      M.MAX_CELLS
+    )
   end
   if
     action == "cell" and not (pos_int(step.row, M.MAX_CELLS) and pos_int(step.col, M.MAX_CELLS))
@@ -808,6 +837,8 @@ local function check_step(step, i, engine)
       or action == "ask"
       or action == "see"
       or action == "cell"
+      or action == "send"
+      or action == "stream"
     ) and step[action] == ""
   then
     return ("%s.%s must not be empty"):format(at, action)

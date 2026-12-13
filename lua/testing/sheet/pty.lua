@@ -12,9 +12,10 @@
 --- allowlist of the environment (`M.TUI_ENV`), as a child does, never the runner's whole environment.
 ---
 --- Steps of their own: `keys` (written into the terminal; done when the child has no input left and the terminal is
---- quiet), `screen` (the snapshot is the terminal's screen), `see` (wait until the terminal shows a text) and `cell`
---- (the text at a cell of a row: a wide character takes two). Every other step (`lua`, `wait`, `expect`, ...) is the
---- rpc driver's, in the same child.
+--- quiet), `screen` (the snapshot is the terminal's screen), `see` (wait until the terminal shows a text), `cell`
+--- (the text at a cell of a row: a wide character takes two), `send` (raw bytes, as a terminal protocol sends them)
+--- and `stream` (a byte sequence in what the program wrote, such as an image of the kitty graphics protocol). Every
+--- other step (`lua`, `wait`, `expect`, ...) is the rpc driver's, in the same child.
 ---
 --- Where this system gives no pseudo-terminal, or the child's Neovim has no `--remote-ui` (before 0.9), the size is a
 --- skip with the reason, never green. On the workstation (`NVIM_MACHINE_ROLE`, also with `TESTING_ALLOW_WORKSTATION`)
@@ -131,6 +132,8 @@ function M.driver(s, opts, ctx)
   local inner = require("testing.sheet.driver_rpc").new(s, opts, ctx)
   local D = {}
   local term ---@type Testing.Sheet.PtyTerm|nil
+  -- where in the terminal's output the last `keys` or `send` step began: a `stream` step searches from there
+  local mark = 0
   local size
 
   -- the child is asked through steps of the rpc driver (its stdio channel): this process opens no socket of its own,
@@ -217,6 +220,7 @@ function M.driver(s, opts, ctx)
       return { failure = ("%s: the terminal did not start: %s"):format(tag, tostring(err)) }
     end
     term = t
+    mark = 0
     -- attached: the child lists a UI on a terminal
     local why = child_step({ wait = M.ATTACHED, timeout = M.ATTACH_TIMEOUT_MS })
     if why then
@@ -240,10 +244,39 @@ function M.driver(s, opts, ctx)
     return nil
   end
 
+  ---Wait until the child has nothing left to read and the terminal is quiet: what was written is drawn.
+  ---@param timeout integer
+  ---@param what string `keys` or `bytes`, for the message.
+  ---@return string|nil reason
+  local function drawn(timeout, what)
+    local t = assert(term)
+    local deadline = vim.uv.hrtime() + timeout * 1e6
+    vim.wait(M.KEYS_SETTLE_MS)
+    while true do
+      local left = child_step({ wait = "vim.fn.getchar(1) == 0", timeout = timeout })
+      if left then
+        return ("the %s were not read: %s"):format(what, left)
+      end
+      if t:quiet(math.max(1, math.floor((deadline - vim.uv.hrtime()) / 1e6))) then
+        -- quiet, and still nothing left (output that went on may have been the input still being read)
+        if not child_step({ expect = "vim.fn.getchar(1) == 0" }) then
+          return nil
+        end
+      end
+      if ctx.cancelled() then
+        return "aborted"
+      end
+      if vim.uv.hrtime() >= deadline then
+        return ("the %s were not read in %d ms"):format(what, timeout)
+      end
+    end
+  end
+
   ---@param step Testing.Sheet.Step
   ---@return string|nil reason
   local function keys(step)
     local t = assert(term)
+    mark = t.bytes
     local timeout = step.timeout or require("testing.sheet.driver_rpc").KEYS_TIMEOUT_MS
     local cleared = child_step({ lua = "vim.v.errmsg = '' _G.testing_pty_keys = 0" })
     if cleared then
@@ -269,31 +302,121 @@ function M.driver(s, opts, ctx)
         read
       )
     end
-    local deadline = vim.uv.hrtime() + timeout * 1e6
-    vim.wait(M.KEYS_SETTLE_MS)
-    -- nothing left to read in the child and the terminal quiet: what the keys did is drawn
-    while true do
-      local left = child_step({ wait = "vim.fn.getchar(1) == 0", timeout = timeout })
-      if left then
-        return ("the keys were not read: %s"):format(left)
-      end
-      if t:quiet(math.max(1, math.floor((deadline - vim.uv.hrtime()) / 1e6))) then
-        -- quiet, and still nothing left (output that went on may have been the keys still being read)
-        if not child_step({ expect = "vim.fn.getchar(1) == 0" }) then
-          break
-        end
-      end
-      if ctx.cancelled() then
-        return "aborted"
-      end
-      if vim.uv.hrtime() >= deadline then
-        return ("the keys were not read in %d ms"):format(timeout)
-      end
+    local unread = drawn(timeout, "keys")
+    if unread then
+      return unread
     end
     if not step.ignore_errmsg then
       return child_step({
         lua = "if vim.v.errmsg ~= '' then error('the keys caused an error: ' .. vim.v.errmsg, 0) end",
       })
+    end
+    return nil
+  end
+
+  ---Raw bytes into the terminal (`send`): what a terminal's own protocol sends (`CSI u` of the kitty keyboard
+  ---protocol, `CSI 27;m;k~` of modifyOtherKeys), which no Vim notation names. Done as `keys` is, without a count:
+  ---nothing left to read in the child and the terminal quiet.
+  ---@param step Testing.Sheet.Step
+  ---@return string|nil reason
+  local function send(step)
+    local t = assert(term)
+    local bytes, err = require("testing.sheet.pty_term").unescape(step.send)
+    if not bytes then
+      return err
+    end
+    local cleared = child_step({ lua = "vim.v.errmsg = ''" })
+    if cleared then
+      return cleared
+    end
+    mark = t.bytes
+    if not t:send(bytes) then
+      return "the program in the terminal has ended"
+    end
+    local unread =
+      drawn(step.timeout or require("testing.sheet.driver_rpc").KEYS_TIMEOUT_MS, "bytes")
+    if unread then
+      return unread
+    end
+    if not step.ignore_errmsg then
+      return child_step({
+        lua = "if vim.v.errmsg ~= '' then error('the bytes caused an error: ' .. vim.v.errmsg, 0) end",
+      })
+    end
+    return nil
+  end
+
+  ---A `stream` step this system cannot see: ConPTY (Windows) renders the output and passes on what it knows (text,
+  ---cursor moves, OSC), but drops APC (`\e_`, the kitty graphics protocol) and DCS (`\eP`: sixel, tmux passthrough)
+  ---sequences. Such a step is a skip there, never a pass of an absent sequence.
+  ---@param needle string
+  ---@return string|nil why
+  local function unseen(needle)
+    if not require("testing.platform").is_windows() then
+      return nil
+    end
+    if needle:find("\27_", 1, true) or needle:find("\27P", 1, true) then
+      return "ConPTY (Windows) drops APC and DCS sequences (images of the kitty graphics protocol, sixel, tmux "
+        .. "passthrough): the stream carries them on Linux and macOS"
+    end
+    return nil
+  end
+
+  ---A byte sequence in what the program wrote since the last `keys` or `send` step began (`stream`): an escape
+  ---sequence a screen does not show (APC `_G` of the kitty graphics protocol, a sixel, an OSC). `row`/`col` require
+  ---the cell it belongs to (`Term:cell_of_sequence`: the cursor move around it). `absent = true`: the sequence does
+  ---not come within `timeout`.
+  ---@param step Testing.Sheet.Step
+  ---@return string|nil reason
+  local function stream(step)
+    local t = assert(term)
+    local pt = require("testing.sheet.pty_term")
+    local needle, err = pt.unescape(step.stream)
+    if not needle then
+      return err
+    end
+    local timeout = step.timeout or sheet.DEFAULT_WAIT_MS
+    local shown = pt.escape(needle)
+    if step.absent then
+      -- the whole time: output of the step before may still be on its way when the terminal looks quiet
+      local at
+      vim.wait(timeout, function()
+        at = t:stream_find(needle, mark)
+        return at ~= nil or ctx.cancelled()
+      end, 20)
+      if at then
+        return ("the stream carries %s at byte %d, though absent"):format(shown, at)
+      end
+      return nil
+    end
+    local at
+    vim.wait(timeout, function()
+      at = t:stream_find(needle, mark)
+      return at ~= nil or ctx.cancelled()
+    end, 20)
+    if ctx.cancelled() then
+      return "aborted"
+    end
+    if not at then
+      local tail = t.stream:sub(-200)
+      return ("the stream did not carry %s in %d ms (%d bytes since the last keys or send; the last of them: %s)"):format(
+        shown,
+        timeout,
+        t.bytes - mark,
+        pt.escape(tail)
+      )
+    end
+    if step.row or step.col then
+      local row, col = t:cell_of_sequence(at, #needle)
+      if row ~= (step.row or row) or col ~= (step.col or col) then
+        return ("the stream carries %s at byte %d, but for the cell at %s, not at row %s, col %s"):format(
+          shown,
+          at,
+          row and ("row %d, col %d"):format(row, col) or "no cell (no cursor move in the stream)",
+          tostring(step.row or "any"),
+          tostring(step.col or "any")
+        )
+      end
     end
     return nil
   end
@@ -327,13 +450,24 @@ function M.driver(s, opts, ctx)
     if not t then
       return { raised = "the terminal of this size is not open" }
     end
-    local own = step.keys or step.see or step.cell or step.screen
+    local own = step.keys or step.send or step.stream or step.see or step.cell or step.screen
     if not own then
       return inner.run(step)
+    end
+    if step.stream then
+      local needle = require("testing.sheet.pty_term").unescape(step.stream)
+      local skip = needle and unseen(needle)
+      if skip then
+        return { skip = skip }
+      end
     end
     local ok, why = pcall(function()
       if step.keys then
         return keys(step)
+      elseif step.send then
+        return send(step)
+      elseif step.stream then
+        return stream(step)
       elseif step.see then
         return until_ok(step.timeout or sheet.DEFAULT_WAIT_MS, function()
           return not t:shows(step.see)

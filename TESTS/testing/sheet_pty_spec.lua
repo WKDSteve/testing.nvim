@@ -41,7 +41,11 @@ return function(H)
   local _, err = load({ steps = { { cell = "x", row = 1 } } })
   has(err, "names its row and col", "a cell step without col is refused")
   _, err = load({ steps = { { see = "x", row = 1 } } })
-  has(err, "row and col belong to a cell step", "row outside a cell step is refused")
+  has(
+    err,
+    "row and col belong to a cell or stream step",
+    "row outside a cell or stream step is refused"
+  )
   _, err = load({ steps = { { see = "" } } })
   has(err, "must not be empty", "an empty see is refused")
   _, err = load({ steps = { { restart = true } } })

@@ -265,6 +265,8 @@ end
 ---@field win integer
 ---@field chan integer The channel of the terminal buffer (libvterm).
 ---@field bytes integer How many bytes the program wrote.
+---@field stream string The last bytes the program wrote (at most `STREAM_MAX` of them), as it wrote them.
+---@field stream_base integer How many bytes of the stream were dropped from its front (`bytes - #stream`).
 ---@field last_ms integer `uv.now()` of its last output.
 ---@field exited? integer Its exit code, once it ended.
 ---@field pid? integer The process id of the program.
@@ -332,10 +334,15 @@ end
 ---@return string|nil err Starts with `no pseudo-terminal:` when this system cannot give one.
 function M.open(opts)
   local cols, rows = opts.cols, opts.rows
-  local t = setmetatable(
-    { cols = cols, rows = rows, bytes = 0, last_ms = vim.uv.now(), closed = false },
-    Term
-  )
+  local t = setmetatable({
+    cols = cols,
+    rows = rows,
+    bytes = 0,
+    stream = "",
+    stream_base = 0,
+    last_ms = vim.uv.now(),
+    closed = false,
+  }, Term)
   t.buf = vim.api.nvim_create_buf(false, true)
   t.chan = vim.api.nvim_open_term(t.buf, {
     -- the terminal's replies (device attributes, cursor position) go back to the program
@@ -372,6 +379,14 @@ function M.open(opts)
         end
         t.bytes = t.bytes + #s
         t.last_ms = vim.uv.now()
+        -- the bytes as written, before libvterm reads them: escape sequences a screen does not show (an image of
+        -- the kitty graphics protocol) are only here
+        t.stream = t.stream .. s
+        if #t.stream > M.STREAM_MAX then
+          local drop = #t.stream - M.STREAM_MAX
+          t.stream = t.stream:sub(drop + 1)
+          t.stream_base = t.stream_base + drop
+        end
         pcall(vim.api.nvim_chan_send, t.chan, s)
       end,
       on_exit = function(_, code)
@@ -390,6 +405,100 @@ function M.open(opts)
   local okp, pid = pcall(vim.fn.jobpid, job)
   t.pid = okp and pid or nil
   return t
+end
+
+---How many bytes of what the program writes the terminal keeps for `stream` steps (the last ones).
+M.STREAM_MAX = 8 * 1024 * 1024
+
+---Bytes in escape notation: `\e` (escape), `\xHH`, `\r`, `\n`, `\t`, `\a`, `\\`; any other byte is itself.
+---@param text string
+---@return string|nil bytes
+---@return string|nil err
+function M.unescape(text)
+  local out, i, n = {}, 1, #text
+  local simple = { e = "\27", r = "\r", n = "\n", t = "\t", a = "\a", ["\\"] = "\\" }
+  while i <= n do
+    local c = text:sub(i, i)
+    if c ~= "\\" then
+      out[#out + 1] = c
+      i = i + 1
+    else
+      local nx = text:sub(i + 1, i + 1)
+      if simple[nx] then
+        out[#out + 1] = simple[nx]
+        i = i + 2
+      elseif nx == "x" then
+        local hex = text:sub(i + 2, i + 3)
+        if not hex:match("^%x%x$") then
+          return nil, ("\\x at byte %d needs two hex digits"):format(i)
+        end
+        out[#out + 1] = string.char(tonumber(hex, 16))
+        i = i + 4
+      else
+        return nil,
+          ("unknown escape \\%s at byte %d (\\e, \\xHH, \\r, \\n, \\t, \\a, \\\\)"):format(nx, i)
+      end
+    end
+  end
+  return table.concat(out)
+end
+
+---Bytes in a readable form for a message: printable ASCII as is, the rest as `\e` or `\xHH`.
+---@param bytes string
+---@return string
+function M.escape(bytes)
+  return (
+    bytes:gsub("[^\32-\126]", function(c)
+      if c == "\27" then
+        return "\\e"
+      end
+      return ("\\x%02x"):format(c:byte())
+    end)
+  )
+end
+
+---Where `needle` first stands in the stream at or after the byte `from` (counted over everything the program wrote,
+---from 0), or nil. A byte dropped from the front of the stream is not searched.
+---@param needle string
+---@param from integer
+---@return integer|nil at
+function Term:stream_find(needle, from)
+  local start = math.max(from - self.stream_base, 0) + 1
+  local at = self.stream:find(needle, start, true)
+  return at and (self.stream_base + at - 1) or nil
+end
+
+---The cell a sequence at byte `at` (of `len` bytes) belongs to, from the absolute cursor moves (`CSI row ; col H`
+---or `f`) around it: one that follows it before any text (ConPTY renders and writes a hyperlink before the move to
+---its cell), else the last one before it (what a program writes itself: the move, then the image). Row and col from
+---1, or nil when the stream has no move before it.
+---@param at integer
+---@param len integer
+---@return integer|nil row
+---@return integer|nil col
+function Term:cell_of_sequence(at, len)
+  local rel = at - self.stream_base
+  -- after it: only CSI sequences up to a move count (`\e[?25l` hides the cursor); text or anything else ends the look
+  local i = rel + len + 1
+  while true do
+    local r, c, final, stop = self.stream:match("^\27%[([%d?]*);?(%d*)([%a])()", i)
+    if not final then
+      break
+    end
+    if final == "H" or final == "f" then
+      return tonumber(r) or 1, tonumber(c) or 1
+    end
+    i = stop
+  end
+  local head = self.stream:sub(1, math.max(rel, 0))
+  local row, col
+  for r, c in head:gmatch("\27%[(%d*);?(%d*)[Hf]") do
+    row, col = r, c
+  end
+  if row == nil then
+    return nil
+  end
+  return tonumber(row) or 1, tonumber(col) or 1
 end
 
 ---Write bytes to the program.
