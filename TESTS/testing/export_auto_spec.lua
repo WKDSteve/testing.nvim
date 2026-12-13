@@ -84,6 +84,7 @@ return function(H)
         end
         sv.out("export: 3 repositories to C:/x (1 written, 2 unchanged, 0 removed)")
       else
+        sv.err("testing export: included but not below any --repos-root: lib.nvim")
         sv.err("another export is writing")
       end
       return result.code
@@ -175,6 +176,18 @@ return function(H)
     { argv = { "--out", "C:/x", "--repos-root=E:/repos" }, state_dir = "S" },
     "after_run: the same export, the run's state"
   )
+  -- a selected run does not write it (`scripts/test.sh --filter` lived 106 s after its verdict, the export of the fleet
+  -- and the wait for the folder's lock, 2026-12-13): one line instead
+  local before = #calls
+  lines = {}
+  eq(
+    auto.after_run(root, nil, sv, { selected = true }),
+    false,
+    "after_run: a selected run does not write"
+  )
+  eq(#calls, before, "after_run: ... no export starts")
+  has(lines[1], "not written after a selected run", "after_run: ... and it says so")
+  eq(auto.after_run(root, nil, sv, { selected = false }), true, "after_run: a whole run writes")
 
   -- the real path: a plain run of a project through `testing.cli` ends with the export, and a red run too
   local proj = vim.fs.normalize(vim.fn.tempname())
@@ -182,6 +195,10 @@ return function(H)
   local spec = assert(io.open(proj .. "/TESTS/x_spec.lua", "wb"))
   spec:write("return function(H)\n  H.ok(true, 'x')\nend\n")
   spec:close()
+  -- a second file: `--file TESTS/x_spec.lua` is then a part of the suite
+  local spec_y = assert(io.open(proj .. "/TESTS/y_spec.lua", "wb"))
+  spec_y:write("return function(H)\n  H.ok(true, 'y')\nend\n")
+  spec_y:close()
   local function run(extra)
     local n = #calls
     local out = {}
@@ -201,6 +218,22 @@ return function(H)
   eq(written, 1, "cli: a plain run writes the export once")
   has(said, "export (TESTING_EXPORT_DIR)", "cli: ... and says so")
   eq(calls[#calls].state_dir, proj .. "/state", "cli: from the state the run was given")
+  local _, filtered, filtered_said = run({ "--filter", "x" })
+  eq(filtered, 0, "cli: a --filter run writes no export")
+  has(filtered_said, "not written after a selected run", "cli: ... and says so")
+  local _, filed = run({ "--file", "TESTS/x_spec.lua" })
+  eq(filed, 0, "cli: nor does a --file run")
+  -- only the writing of the folder is left out: the partial run is recorded as before, and the next export (the one a
+  -- whole run writes) holds it (the hub of testing-desktop shows it from there)
+  local doc = require("testing.export").repo(proj, { form = "local", state_dir = proj .. "/state" })
+  local newest = doc and doc.history and doc.history.runs and doc.history.runs[1] or {}
+  eq(newest.scope, "partial", "recorded: the partial run is in the history the next export holds")
+  eq(newest.verdict, "green-partial", "recorded: ... as a partial verdict")
+  eq(
+    doc and doc.repo["local"].run_id,
+    newest.run,
+    "recorded: ... and is the run the export shows as the last one"
+  )
   vim.fn.delete(proj, "rf")
   package.loaded["testing.export.folder"] = saved
 

@@ -1017,7 +1017,10 @@ local function execute(argv, sv)
   end
   M.record_metrics(sv, plan, handle, (vim.uv.hrtime() - started) / 1e9)
   -- the run recorded its state: the export folder the hubs read follows it (only when the entry armed it, TESTING_EXPORT_DIR)
-  require("testing.export.auto").after_run(plan.root, nil, sv)
+  -- (a selected run writes none: it ends seconds after its verdict, the next whole run writes it)
+  require("testing.export.auto").after_run(plan.root, nil, sv, {
+    selected = require("testing.stamp.write").refuse(plan.args) ~= nil,
+  })
   return code
 end
 

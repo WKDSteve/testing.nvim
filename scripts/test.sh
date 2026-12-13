@@ -76,24 +76,13 @@ scratch="$(mktemp -d)" || {
   exit 3
 }
 # A second full suite in the same checkout only warns (scripts/suite-lock.sh): both runs end up in timeouts. A partial
-# run (--file, --list, --changed), `ci verify` and the other subcommands take no lock.
+# run (--file, --filter, --list, --changed), `ci verify` and the other subcommands take no lock.
 # shellcheck source=scripts/suite-lock.sh
 . "$(dirname "$0")/suite-lock.sh"
 full_suite=0
-case "${1:-}" in
-  conformance | surface | fast) ;;
-  ci)
-    case "${2:-}" in
-      "" | -*) full_suite=1 ;;
-    esac
-    ;;
-  *) full_suite=1 ;;
-esac
-for a in "$@"; do
-  case "$a" in
-    --file | --file=* | --list | --changed | --help | -h) full_suite=0 ;;
-  esac
-done
+if suite_lock_full "$@"; then
+  full_suite=1
+fi
 if [ "$full_suite" = 1 ] && [ -n "$real_state" ]; then
   suite_lock_acquire "$real_state" "$(pwd)"
 fi

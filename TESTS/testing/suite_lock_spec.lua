@@ -84,4 +84,27 @@ kill "$hp" 2>/dev/null
   )
 
   vim.fn.delete(base, "rf")
+  -- which command lines are a full suite: a --filter run is not (2026-12-06 it warned "another full suite is running"
+  -- for a later run while it only filtered)
+  local function full(...)
+    local res = vim
+      .system({
+        bash,
+        "-c",
+        '. "$1"; shift; suite_lock_full "$@" && echo full || echo part',
+        "sh",
+        lib,
+        ...,
+      }, { text = true })
+      :wait(30000)
+    return vim.trim(res.stdout or "")
+  end
+  ok(full() == "full", "full: a plain run")
+  ok(full("ci") == "full", "full: ci")
+  ok(full("ci", "--profile=x") == "full", "full: ci with options")
+  ok(full("--filter", "x") == "part", "full: not a --filter run")
+  ok(full("--filter=x") == "part", "full: nor --filter=x")
+  ok(full("--file", "TESTS/x_spec.lua") == "part", "full: nor --file")
+  ok(full("ci", "commit", "HEAD") == "part", "full: nor ci commit")
+  ok(full("fast") == "part", "full: nor fast")
 end

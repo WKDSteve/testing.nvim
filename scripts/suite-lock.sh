@@ -10,6 +10,8 @@
 #
 #   suite_lock_acquire <state dir> <checkout>   sets SUITE_LOCK_FILE and SUITE_LOCK_OWNED (1: this process holds it)
 #   suite_lock_release                          removes the lock when this process holds it
+#   suite_lock_full <args of scripts/test.sh>   succeeds when the command line runs the whole suite (a selection such
+#                                               as --file or --filter does not, nor does a subcommand)
 
 suite_lock_acquire() {
   SUITE_LOCK_OWNED=0
@@ -34,6 +36,25 @@ suite_lock_acquire() {
   printf '%s %s\n' "$$" "$now" >"$file" 2>/dev/null || return 0
   SUITE_LOCK_FILE="$file"
   SUITE_LOCK_OWNED=1
+}
+
+suite_lock_full() {
+  case "${1:-}" in
+    conformance | surface | fast) return 1 ;;
+    ci)
+      case "${2:-}" in
+        "" | -*) ;;
+        *) return 1 ;;
+      esac
+      ;;
+  esac
+  local a
+  for a in "$@"; do
+    case "$a" in
+      --file | --file=* | --filter | --filter=* | --list | --changed | --help | -h) return 1 ;;
+    esac
+  done
+  return 0
 }
 
 suite_lock_release() {

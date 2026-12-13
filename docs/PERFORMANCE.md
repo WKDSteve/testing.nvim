@@ -273,6 +273,7 @@ What this says:
 - **The export after a run** (`TESTING_EXPORT_DIR`, `testing.export.auto`) is armed on this machine and writes the
   export of the whole fleet (54 repositories) after **every** command-line run, a `--file` run of one spec included:
   that took 27 - 55 s here, so a one-process incremental run costs ten times its own work. The watcher does not pay it.
+  Since 2026-12-13 a selected run (`--file`, `--filter`, ...) writes no export at all; only a whole run does.
 - The numbers of a quiet machine (1.14 - 1.52 s above) are the ones to compare a change with; measure again with the
   same protocol when the machine is quiet.
 

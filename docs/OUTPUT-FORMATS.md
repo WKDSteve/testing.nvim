@@ -529,15 +529,17 @@ nvim -n -i NONE --headless -u NONE -l scripts/testing.lua ci --repos-root=<dir> 
 ```
 
 **Written by itself after a final check.** With `TESTING_EXPORT_DIR` set, `testing ci commit` without `--quick` (the
-final check before a push, `--wsl` too), `testing ci land` and a plain suite run (`scripts/test.sh`, `testing fast`, also a
-partial one with `--file`: the export only reads what the run recorded; not the suite step of `testing ci`, not the
-processes a suite starts) end with `testing export --out $TESTING_EXPORT_DIR
+final check before a push, `--wsl` too), `testing ci land` and a plain suite run of the whole suite (`scripts/test.sh`, `testing fast`; not
+a selected run, not the suite step of `testing ci`, not the processes a suite starts) end with `testing export --out $TESTING_EXPORT_DIR
 --repos-root=<root>` (root: `TESTING_EXPORT_REPOS_ROOT`, else `REPOS_DIR`, else the folder above the repository), about
 3 s for 60 repositories, and one line `export (TESTING_EXPORT_DIR): ...`. The same code and the same data classes as by
 hand, reading the run's state directory: the `--state-dir` of the command line (`scripts/test.sh` names the real one
 there and points `stdpath("state")` at a throwaway folder, which would hold no runs and no cases); a check in WSL2
 exports from the Windows process, never from inside WSL. Nothing is committed or pushed. A failing export (another writer, a refused folder) is that line and nothing else:
-the verdict and the exit code of the run stand. Never under a CI service (`CI` set) and never for a library call of
+the verdict and the exit code of the run stand. A selected run (`--file`, `--filter`, `--changed`, ...) writes no export since 2026-12-13
+(`export (TESTING_EXPORT_DIR): not written after a selected run ...`): the export of the whole fleet took up to a minute
+under load, plus up to a minute for the folder's lock, after every partial run; the hubs get the state with the next
+whole run. A whole run waits for another writer of the folder up to a minute. Never under a CI service (`CI` set) and never for a library call of
 `cli.main` (only the command-line entry arms it). Point hub-desktop's `testing_export` at the same folder and its lights
 follow each push.
 

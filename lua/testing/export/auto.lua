@@ -97,7 +97,9 @@ local function write(auto, root, run_state, sv)
     end
     return true
   end
-  local why = ok and (errs[1] or ("exit " .. tostring(code))) or tostring(code)
+  -- the last line is the reason (a lock held by another run); the lines before it are notes (a repository not below
+  -- the root), which once stood in its place
+  local why = ok and (errs[#errs] or ("exit " .. tostring(code))) or tostring(code)
   sv.out(("export (%s): not written (%s); the verdict above stands"):format(M.DIR_ENV, why))
   return false
 end
@@ -120,19 +122,30 @@ function M.after(kind, argv, sv)
 end
 
 ---Write the export after a plain suite run (`scripts/test.sh`, `testing fast`): the run recorded its state, the hubs
----read it from the export folder, so a run that leaves the export alone leaves them on an old state. A partial run
----(`--file`) writes it too: the export only reads what is recorded. Never raises.
+---read it from the export folder, so a run that leaves the export alone leaves them on an old state. A selected run
+---(`--file`, `--filter`, ...) does not write it, it says so: the export of the whole fleet took up to a minute under
+---load plus up to a minute for the folder's lock, after every partial run (`scripts/test.sh --filter` lived 106 s
+---after its verdict, 2026-12-13); the hubs get the state with the next whole run. Never raises.
 ---@param root string The repository that ran.
 ---@param state_dir? string The `--state-dir` of the command line.
 ---@param sv table The services (`export_after`, `out`, `env`, `state_dir`).
+---@param opts? { selected?: boolean } `selected`: the run chose part of the suite (`--file`, `--filter`, ...).
 ---@return boolean|nil written nil when nothing was armed
-function M.after_run(root, state_dir, sv)
+function M.after_run(root, state_dir, sv, opts)
   local auto = sv.export_after
   if type(auto) ~= "table" or type(auto.dir) ~= "string" then
     return nil
   end
   local state = state_dir and state_dir ~= "" and vim.fs.normalize(state_dir) or nil
-  return write(auto, vim.fs.normalize(root):gsub("/$", ""), state, sv)
+  if opts and opts.selected then
+    sv.out(
+      ("export (%s): not written after a selected run (--file, --filter, ...): the next whole run writes it"):format(
+        M.DIR_ENV
+      )
+    )
+    return false
+  end
+  return write(auto, (vim.fs.normalize(root):gsub("/$", "")), state, sv)
 end
 
 return M
