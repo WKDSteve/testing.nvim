@@ -27,6 +27,8 @@
 ---    workflow of `ci.workflow.land.also` / `--also`: a red one holds `<branch>` as well). Every system green:
 ---    fetch again, push `<sha>:<branch>` (no force: a branch that moved meanwhile refuses it). Red: `<branch>` stays, the
 ---    report names the systems. The check branch is deleted either way (`--keep` leaves it).
+---    Green, but `<branch>` moved while the run went: the green tip is rebased onto it as in 1. and checked anew (a new
+---    check branch, a new hosted run), at most `M.ROUNDS` rounds in all; then exit 1. `--no-rebase` stops at once.
 ---    At the start, check branches of this repository whose commit is on `<branch>` already go (an earlier land killed
 ---    before its cleanup left them); `--keep` leaves them too.
 ---
@@ -45,6 +47,9 @@ M.TIMEOUT_MIN = 90
 ---A pushed check branch without any run of the commit (or only an older red one) after this many seconds: the pushed
 ---workflow does not run on `ci/**`, or GitHub started no new run. A queued or running run is waited for.
 M.NO_RUN_S = 300
+---Hosted runs one land starts at most: a green run whose `<branch>` moved meanwhile is rebased and checked anew, up
+---to this many rounds in all (decided for the task ci-land-nach-gruen-gewandertes-main-rebasen, 2026-12-13).
+M.ROUNDS = 3
 
 M.USAGE = table.concat({
   "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals]",
@@ -58,7 +63,9 @@ M.USAGE = table.concat({
   "                    ci.workflow.land = { also = { ... } } of .testing.lua",
   "  --ignore-local    land although the newest local `ci commit` verdict of a commit is regression",
   "                    or unclassified (by default that holds the land before anything is pushed)",
-  "  --no-rebase       stop when <remote>/<branch> moved meanwhile instead of rebasing (the SHA stays)",
+  "  --no-rebase       stop when <remote>/<branch> moved meanwhile instead of rebasing (the SHA stays),",
+  "                    before the push and after a green run (by default that is rebased and checked anew,",
+  "                    at most 3 rounds)",
   "  --no-luals        push the check branch without running the pipeline's LuaLS step on the commit first",
   "                    (it runs when the hosted CI has a luals stage: ci.workflow.luals)",
   "needs ci.workflow.land = true in .testing.lua and the regenerated workflow (docs/WORKFLOW-CI.md)",
@@ -609,12 +616,15 @@ local function cells(rec)
   return out
 end
 
----Land one commit.
+---One round of a land: the commit (rebased onto a `<remote>/<branch>` that moved before), its check branch, the hosted
+---run, main. A green run whose `<branch>` moved meanwhile returns `EXIT_RED` and the green tip: `M.run` rebases it in
+---a round of its own (`--no-rebase`: it stops here, as before).
 ---@param args Testing.Ci.Land.Args
 ---@param say fun(s: string)
 ---@param state_dir string
 ---@return integer code
-function M.run(args, say, state_dir)
+---@return { sha: string, base: string }|nil again Green, but `<branch>` moved meanwhile: land this tip once more.
+local function land_once(args, say, state_dir)
   local d = M.deps
   local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
   local function git(...)
@@ -1308,15 +1318,18 @@ function M.run(args, say, state_dir)
     drop_check()
     return M.EXIT_INFRA
   elseif pos == "moved" then
-    say(
-      ("land: %s is green, but %s moved meanwhile (%s): rebase and land again"):format(
-        short,
-        upstream,
-        tostring(base):sub(1, 7)
-      )
-    )
     drop_check()
-    return M.EXIT_RED
+    if args.no_rebase then
+      say(
+        ("land: %s is green, but %s moved meanwhile (%s) (--no-rebase): rebase and land again"):format(
+          short,
+          upstream,
+          tostring(base):sub(1, 7)
+        )
+      )
+      return M.EXIT_RED
+    end
+    return M.EXIT_RED, { sha = sha, base = tostring(base) }
   elseif pos == "ancestor" then
     -- a workflow without a run that is `skipped`: GitHub skipped the push by the marker in the commit text, so nothing
     -- was checked. That may land only when the commit changes documentation and nothing else (`commit.is_doc`, as
@@ -1405,6 +1418,50 @@ function M.run(args, say, state_dir)
   end
   drop_check()
   return M.EXIT_OK
+end
+
+---Land one commit. A green run whose `<branch>` moved meanwhile (another session landed while the hosted CI ran) does
+---not end the land: the green tip is rebased onto the moved `<branch>` (as before the push: a worktree of its own,
+---signed, a conflict stops it) and the new state gets a hosted run of its own, at most `M.ROUNDS` rounds in all. The
+---rebased state never lands on the verdict of the state before it (`CI-11`: a rebase changes the tree).
+---@param args Testing.Ci.Land.Args
+---@param say fun(s: string)
+---@param state_dir string
+---@return integer code
+function M.run(args, say, state_dir)
+  local round = 1
+  while true do
+    local code, again = land_once(args, say, state_dir)
+    if not again then
+      return code
+    end
+    local upstream = args.remote .. "/" .. args.branch
+    if round >= M.ROUNDS then
+      say(
+        ("land: %s is green, but %s moved meanwhile (%s) again, after %d rounds; %s does not move: rebase and land again"):format(
+          again.sha:sub(1, 7),
+          upstream,
+          again.base:sub(1, 7),
+          round,
+          upstream
+        )
+      )
+      return code
+    end
+    round = round + 1
+    say(
+      ("land: %s is green, but %s moved meanwhile (%s): round %d of %d, it is rebased onto it and checked anew"):format(
+        again.sha:sub(1, 7),
+        upstream,
+        again.base:sub(1, 7),
+        round,
+        M.ROUNDS
+      )
+    )
+    -- the next round lands the green tip; the local verdicts of the commits as given held it in the first round
+    -- already, its rebased commits were never checked here
+    args = vim.tbl_extend("force", args, { rev = again.sha, ignore_local = true })
+  end
 end
 
 ---`testing ci land ...`

@@ -685,8 +685,15 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
   it with the files (`... conflicts in <files>; nothing changed here. Rebase onto origin/main by hand and land
   again`, exit 1), and so does a merge in the range or a rebased commit without a good signature; the worktree of the
   rebase is gone either way. `--no-rebase` stops at a moved `<branch>` as before (`it moved meanwhile (--no-rebase)`),
-  for a caller that must keep the SHA. `land` never merges. A `<branch>` that moves while the hosted CI runs still
-  stops the land after green (`rebase and land again`).
+  for a caller that must keep the SHA. `land` never merges.
+- A `<branch>` that moves while the hosted CI runs (another session lands in those 10 to 15 minutes) no longer ends
+  the land after green: the green tip is rebased onto it the same way and checked anew, on a check branch of its own
+  with a hosted run of its own (`land: <sha> is green, but origin/main moved meanwhile (<new main>): round 2 of 3, it
+  is rebased onto it and checked anew`); the rebased state never lands on the verdict of the state before it. At most
+  three rounds (`M.ROUNDS`) in all, then exit 1 (`... moved meanwhile (<new main>) again, after 3 rounds; origin/main
+  does not move: rebase and land again`). A conflict stops it as above. `--no-rebase` stops at once after green as
+  well (`... moved meanwhile (<new main>) (--no-rebase): rebase and land again`). The local verdicts held the first
+  round; the later rounds do not ask them again (the rebased commits were never checked here).
 - The local verdicts come first. The commits of `<remote>/<branch>..<sha>` are read oldest first, each with the newest
   kept `ci commit` result it has (the quick run after each commit, a full run; below every project of the state
   directory, so a check from a worktree or in WSL2 counts too): `regression` or `unclassified` makes the state red,

@@ -30,6 +30,7 @@ return function(H)
   local real_git = land.deps.git
   local function scenario(o, argv)
     local w = { pushes = {}, fetches = 0, base = o.base or BASE, looks = 0, said = {} }
+    w.checked, w.onto, w.moves = {}, {}, vim.deepcopy(o.moves or {})
     local clock = 1000
     w.push_env = {}
     -- the marks land leaves for the pre-push hook: one per push, written before and cleared after it
@@ -57,7 +58,8 @@ return function(H)
         if rev == "origin/main" then
           return 0, w.base .. "\n", ""
         end
-        return 0, SHA .. "\n", ""
+        -- a full SHA (the green tip a later round lands) is itself
+        return 0, (#rev == 40 and rev:match("^%x+$") and rev or SHA) .. "\n", ""
       elseif cmd == "fetch" then
         w.fetches = w.fetches + 1
         if o.moved_after and w.fetches >= 2 then
@@ -67,6 +69,10 @@ return function(H)
       elseif cmd == "merge-base" then
         -- the rebased tip has the main it was rebased onto in its history
         if o.rebase and o.rebase[1] and args[3] == w.base and args[4] == o.rebase[1].sha then
+          return 0, "", ""
+        end
+        -- a tip a rebase of this scenario made has the main it was made on in its history
+        if w.onto[args[4]] and w.onto[args[4]] == args[3] then
           return 0, "", ""
         end
         -- `o.contains`: a tip on the remote that has the commit in its history (a branch moved on after our push)
@@ -80,6 +86,11 @@ return function(H)
         return 0, o.workflow or 'on:\n  push:\n    branches: [main, "ci/**"]\n', ""
       elseif cmd == "push" then
         w.pushes[#w.pushes + 1] = table.concat(args, " ")
+        -- the commit of a check branch: from now on the remote is asked about its run, not about the one before
+        local pushed_sha = args[#args]:match("^(%x+):refs/heads/ci/")
+        if pushed_sha then
+          w.checked[pushed_sha] = true
+        end
         -- `o.push_fail[branch]`: that push fails with { code, stderr }
         local target = args[#args]:match(":refs/heads/(.+)$")
         local f = o.push_fail and target and o.push_fail[target]
@@ -121,7 +132,7 @@ return function(H)
     -- `o.before` (`o.before_also[name]`): the answer before the check branch is pushed, default no run
     w.before_looks = 0
     local function land_remote(_, sha, _, wf)
-      if #w.pushes == 0 then
+      if not w.checked[sha] then
         w.before_looks = w.before_looks + 1
         if wf then
           return o.before_also and o.before_also[wf] or { overall = "no_run" }
@@ -136,7 +147,12 @@ return function(H)
       end
       w.looks = w.looks + 1
       w.asked = sha
-      return o.states[math.min(w.looks, #o.states)]
+      local state = o.states[math.min(w.looks, #o.states)]
+      -- `o.moves`: the mains another session lands while a run goes, one per green run
+      if state.overall == "success" and w.moves[1] then
+        w.base = table.remove(w.moves, 1)
+      end
+      return state
     end
     land.deps.remote = land_remote
     -- the token each look is handed (`-` none), and the one a look used: the first look finds `tok-1`
@@ -171,8 +187,13 @@ return function(H)
     w.rebased = {}
     land.deps.rebase = function(_, onto, sha)
       w.rebased[#w.rebased + 1] = onto .. " " .. sha
-      if o.rebase then
-        return o.rebase[1], o.rebase[2]
+      -- `o.rebases`: one answer per rebase (a land of several rounds), else `o.rebase` for each
+      local r = o.rebases and o.rebases[#w.rebased] or o.rebase
+      if r then
+        if r[1] then
+          w.onto[r[1].sha] = w.base
+        end
+        return r[1], r[2]
       end
       return nil, { problem = "no rebase in this scenario" }
     end
@@ -845,11 +866,97 @@ return function(H)
     eq(saved.luals_step(vim.fn.getcwd()), "luals", "luals step: found in this pipeline")
   end
 
-  -- main moved while the run went: green, but no push to main
+  -- main moved while the run went: green, but no push to main; the green tip is rebased for a second round, and a
+  -- rebase that fails ends it there
   w = scenario({ moved_after = OTHER, states = { { overall = "success" } } })
   eq(w.code, 1, "moved after: exit 1")
   eq(#w.pushes, 2, "moved after: no push to main")
   has(w.text, "moved meanwhile", "moved after: says so")
+  has(w.text, "round 2 of 3", "moved after: a second round")
+  eq(
+    w.rebased,
+    { "origin/main " .. SHA },
+    "moved after: the green tip is rebased onto the new main"
+  )
+  has(w.text, "could not be rebased onto it", "moved after: the failed rebase ends it")
+
+  -- main moved while the run went, the rebase is clean: the new state gets a hosted run of its own and lands on it,
+  -- never on the green of the state before it
+  do
+    local NEW2 = ("e"):rep(40)
+    local NEW2_CHECK = CHECK:sub(1, -13) .. NEW2:sub(1, 12)
+    w = scenario({
+      moves = { OTHER },
+      rebases = { { { sha = NEW2, fork = BASE, count = 1 } } },
+      verdicts = { [SHA] = { verdict = "clean" } },
+      states = { { overall = "success" } },
+    })
+    eq(w.code, 0, "moved after, rebased: landed in round 2")
+    eq(
+      w.rebased,
+      { "origin/main " .. SHA },
+      "moved after, rebased: the green tip onto the new main"
+    )
+    eq(
+      w.pushes,
+      {
+        "push --quiet origin " .. SHA .. ":refs/heads/" .. CHECK,
+        "push --quiet origin --delete refs/heads/" .. CHECK,
+        "push --quiet origin " .. NEW2 .. ":refs/heads/" .. NEW2_CHECK,
+        "push --quiet origin " .. NEW2 .. ":refs/heads/main",
+        "push --quiet origin --delete refs/heads/" .. NEW2_CHECK,
+      },
+      "moved after, rebased: the old check branch goes, the new state its own check branch, then main"
+    )
+    eq(w.asked, NEW2, "moved after, rebased: the hosted CI is asked about the rebased state")
+    eq(w.looks, 2, "moved after, rebased: one hosted run per round")
+    has(
+      w.text,
+      "aaaaaaa is green, but origin/main moved meanwhile (ccccccc): round 2 of 3, it is rebased onto it and checked anew",
+      "moved after, rebased: says so"
+    )
+    has(w.text, "aaaaaaa -> eeeeeee", "moved after, rebased: old and new SHA")
+    eq(
+      w.verdicts_asked,
+      { SHA },
+      "moved after, rebased: the local verdicts held the first round only"
+    )
+  end
+
+  -- main moves during every run: three rounds, then it stops with main where it is
+  do
+    local M1, M2, M3 = ("1"):rep(40), ("2"):rep(40), ("3"):rep(40)
+    local T1, T2 = ("4"):rep(40), ("5"):rep(40)
+    w = scenario({
+      moves = { M1, M2, M3 },
+      rebases = { { { sha = T1, fork = BASE, count = 1 } }, { { sha = T2, fork = M1, count = 1 } } },
+      states = { { overall = "success" } },
+    })
+    eq(w.code, 1, "moved every round: exit 1")
+    eq(#w.rebased, 2, "moved every round: rebased twice (rounds 2 and 3)")
+    eq(w.looks, 3, "moved every round: three hosted runs, no fourth")
+    for _, p in ipairs(w.pushes) do
+      ok(not p:find(":refs/heads/main", 1, true), "moved every round: no push to main: " .. p)
+    end
+    has(
+      w.text,
+      "moved meanwhile (3333333) again, after 3 rounds; origin/main does not move: rebase and land again",
+      "moved every round: says so"
+    )
+  end
+
+  -- --no-rebase: a main that moved while the run went stops it after green, as before
+  w = scenario({ moved_after = OTHER, states = { { overall = "success" } } }, { "--no-rebase" })
+  eq(
+    { w.code, #w.pushes, w.rebased },
+    { 1, 2, {} },
+    "moved after, --no-rebase: exit 1, no rebase, no main"
+  )
+  has(
+    w.text,
+    "moved meanwhile (ccccccc) (--no-rebase): rebase and land again",
+    "moved after, --no-rebase: says so"
+  )
 
   -- already there
   w = scenario({ base = SHA, states = { { overall = "success" } } })
