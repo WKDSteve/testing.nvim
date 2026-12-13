@@ -284,6 +284,8 @@ end
 
 ---How long one git call of `ci hook` may take, in milliseconds.
 M.GIT_WAIT_MS = 10000
+---The environment added to the git call whose words are read (`M.hooks_dir`): messages in English.
+M.GIT_ENV = { LC_ALL = "C", LANGUAGE = "C" }
 
 ---Hook folder of a checkout, as git sees it (a worktree's `.git` is a file, `core.hooksPath` may move it).
 ---A git that does not answer (killed at `M.GIT_WAIT_MS`, or an end without a word) is no answer about the folder: a
@@ -295,10 +297,12 @@ M.GIT_WAIT_MS = 10000
 ---@return "not_checkout"|"no_answer"|nil why
 ---@return string|nil detail What git said or did, for the message.
 function M.hooks_dir(dir, system)
+  -- git in English whatever the machine's language: `not a git repository` is read below (a German git says
+  -- `kein Git-Repository`, and that would be taken for no answer)
   local ok, obj = pcall(
     system or vim.system,
     { "git", "-C", dir, "rev-parse", "--git-path", "hooks" },
-    { text = true }
+    { text = true, env = M.GIT_ENV }
   )
   local res = ok and obj and obj:wait(M.GIT_WAIT_MS) or nil
   local out = res and vim.trim(res.stdout or "") or ""

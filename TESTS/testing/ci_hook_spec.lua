@@ -250,8 +250,10 @@ return function(H)
   -- a git that does not answer (killed at the limit on a full machine, or an end without a word) is no answer about the
   -- checkout: `ci hook` says so and changes nothing, it never calls a checkout no git checkout (2026-12-08, 2026-12-13)
   do
+    local seen_env
     local function fake(res)
-      return function()
+      return function(_, opts)
+        seen_env = opts and opts.env
         return {
           wait = function()
             return res
@@ -275,6 +277,11 @@ return function(H)
       })
     )
     eq({ hooks, why }, { nil, "not_checkout" }, "git says not a git repository: no checkout")
+    eq(
+      { seen_env and seen_env.LC_ALL, seen_env and seen_env.LANGUAGE },
+      { "C", "C" },
+      "git is asked in English (LC_ALL=C, LANGUAGE=C): a German git's `kein Git-Repository` is never read as no answer"
+    )
 
     local root = project("slow-git", CFG, { ["lua/proj/echo.lua"] = ECHO })
     local real = hook.hooks_dir
