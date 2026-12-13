@@ -206,4 +206,22 @@ return {
       "does-not-exist-nvim",
     },
   },
+  -- The app of the live webview sheet TESTS/sheets/webview-live-hosts.sheet.lua: docmap-desktop as installed on this
+  -- machine (a real WebView2 app; nothing is built here). Everything it writes goes to a folder of the run, as in
+  -- docmap-desktop's own sheets: its config, the WebView2 profile, the Neovim folders it reads; its windows open off the
+  -- screens. Not installed (CI, another machine): the app does not start and that sheet fails with the reason.
+  sheets = {
+    apps = {
+      ["docmap-installed"] = {
+        run = { (os.getenv("LOCALAPPDATA") or "") .. "/docmap-desktop/docmap-desktop.exe" },
+        env = {
+          DOCMAP_DESKTOP_CONFIG_DIR = "${temp}/config",
+          WEBVIEW2_USER_DATA_FOLDER = "${temp}/webview",
+          DOCMAP_DESKTOP_OFFSCREEN = "1",
+          LOCALAPPDATA = "${temp}/local",
+          RULES_VAULT = "",
+        },
+      },
+    },
+  },
 }

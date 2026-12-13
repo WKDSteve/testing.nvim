@@ -1433,8 +1433,13 @@ return {
     it fails: `the page reached <host>, which the live sheet does not name (blocked)`. Such a sheet runs step by step
     (as one with the real clipboard), not as one plan;
   * webview: WebView2 gets `--host-resolver-rules` through `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, so any other host
-    does not resolve and the page sees its request fail (no step names it). Only on Windows: elsewhere the page cannot
-    be held to its hosts this way, and the sheet is a reported skip. An app whose CSP allows no other host
+    does not resolve and the page sees its request fail or its navigation end on `chrome-error://` (no step names it).
+    msedgedriver sets that variable for an app it starts and drops the inherited one, so for a live sheet the runner
+    starts the app itself (its `run`, `env` and `${temp}` as always), the rule and a free debugging port added after
+    what the app's `env` (or the run) already put in the variable, and msedgedriver only attaches to that port
+    (`ms:edgeOptions.debuggerAddress`); the app ends with the sheet. Checked against a real WebView2 (docmap-desktop,
+    2026-12-13): a named host loads, any other does not resolve. Only on Windows: elsewhere the page cannot be held to
+    its hosts this way, and the sheet is a reported skip. An app whose CSP allows no other host
     (`connect-src`) reaches none anyway;
   * the app of the sheet runs as it always does: it inherits the environment of the run (the named variables with it),
     and what it reaches on its own is not watched. In a multi sheet an rpc target gets the guard above.

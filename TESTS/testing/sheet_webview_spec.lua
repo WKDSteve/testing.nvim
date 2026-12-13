@@ -234,6 +234,24 @@ createServer((req, res) => {
 }).listen(process.env.FAKE_DEAF ? 0 : port, '127.0.0.1');
 ]]
   )
+  -- the app of a live sheet on Windows, which the runner starts itself: it says what it got and answers on the debugging
+  -- port named in WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, as WebView2 does
+  local fake_app = write(
+    "fake_app.mjs",
+    [[
+import { createServer } from 'node:http';
+import { appendFileSync } from 'node:fs';
+const wv2 = process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS ?? '';
+const port = Number((wv2.match(/--remote-debugging-port=(\d+)/) ?? [])[1]);
+appendFileSync(process.env.FAKE_WD_LOG, JSON.stringify({ app: true, pid: process.pid, wv2, argv: process.argv.slice(2) }) + '\n');
+if (port) {
+  createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ Browser: 'fake WebView2' }));
+  }).listen(port, '127.0.0.1');
+} else setInterval(() => {}, 60000);
+]]
+  )
   write(
     ".testing.lua",
     "return { sheets = { apps = { window = { run = { 'app.exe', '--demo', '${temp}' }, "
@@ -245,7 +263,13 @@ createServer((req, res) => {
       .. log
       .. "' } }, deaf = { run = { 'app.exe' }, env = { FAKE_DEAF = '1', FAKE_WD_LOG = '"
       .. log
-      .. "' } } } } }\n"
+      .. "' } }, liveapp = { run = { '"
+      .. vim.fs.normalize(node)
+      .. "', '"
+      .. fake_app
+      .. "', '--demo' }, env = { FAKE_WD_LOG = '"
+      .. log
+      .. "', WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--from-the-app-env' } } } } }\n"
   )
   local s = assert(sheet.validate({
     id = "w.run",
@@ -319,14 +343,16 @@ createServer((req, res) => {
   )
   eq(start.wv2, vim.NIL, "... and no host rules for a sheet that is not live")
 
-  -- a live sheet: its page keeps to its hosts through the switch WebView2 reads from its environment
+  -- a live sheet: its page keeps to its hosts through the switch WebView2 reads from its environment. msedgedriver sets
+  -- that variable for an app it starts and drops the inherited one, so on Windows the runner starts the app itself,
+  -- the switch and a debugging port in the variable, and the driver attaches to that port
   do
     vim.fn.writefile({}, log)
     local live_sheet = assert(sheet.validate({
       id = "w.live",
       title = "T",
       engine = "webview",
-      app = "window",
+      app = "liveapp",
       sizes = { { cols = 900, rows = 600 } },
       live = { hosts = { "api.deepl.com" }, cost = "nothing, a stand-in" },
       steps = { { wait = "document.title !== ''", timeout = 2000 } },
@@ -348,18 +374,49 @@ createServer((req, res) => {
       driver_stop_ms = 4000,
     })
     if WIN then
-      local first = vim.fn.filereadable(log) == 1 and vim.fn.readfile(log)[1]
-      local got = first and vim.json.decode(first) or {}
+      local lines = vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}
+      local app_line, drv_line, session_line
+      for _, line in ipairs(lines) do
+        local doc = vim.json.decode(line)
+        if doc.app then
+          app_line = app_line or doc
+        elseif doc.started then
+          drv_line = drv_line or doc
+        elseif doc.path == "/session" then
+          session_line = session_line or doc
+        end
+      end
+      ok(
+        app_line ~= nil,
+        "a live webview sheet: the runner starts the app itself (" .. #lines .. " lines)"
+      )
+      app_line = app_line or { wv2 = "" }
+      local port = tostring(app_line.wv2):match("%-%-remote%-debugging%-port=(%d+)")
       eq(
-        got.wv2,
-        '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE api.deepl.com"',
-        "a live webview sheet: the host rules reach the driver, and through it WebView2"
+        app_line.wv2,
+        "--from-the-app-env --remote-debugging-port="
+          .. tostring(port)
+          .. ' --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE api.deepl.com"',
+        "... the host rules and a debugging port reach WebView2, after the switches the app had"
+      )
+      eq(app_line.argv, { "--demo" }, "... with the app's arguments")
+      eq((drv_line or {}).role, "msedgedriver", "... msedgedriver beside it")
+      local always_live = session_line
+          and session_line.body
+          and session_line.body.capabilities.alwaysMatch
+        or {}
+      eq(
+        always_live["ms:edgeOptions"],
+        { debuggerAddress = "127.0.0.1:" .. tostring(port) },
+        "... which attaches to that port, and starts no app of its own"
       )
       eq(
         live_res.status,
         "pass",
         "... and the sheet runs (" .. table.concat(live_res.failures or {}, "; ") .. ")"
       )
+      local alive = app_line.pid and vim.uv.kill(app_line.pid, 0) == 0
+      ok(not alive, "... and the app it started is ended with the sheet")
     else
       eq(live_res.status, "skip", "a live webview sheet off Windows is a skip")
       ok(

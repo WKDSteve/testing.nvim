@@ -3,7 +3,7 @@
 //   node webview_runner.mjs   one JSON line per command on stdin, one answer per line on stdout
 //                             (testing-sheet-driver/1): open, step, close. stdin at its end closes too.
 // `open` starts the driver with the app's environment and a WebDriver session for options.application; the driver
-// starts the app. A second `open` (the next size) only sizes the window. `close` ends the session, then the whole
+// starts the app (a live sheet on Windows: this runner starts it and the driver attaches, see `attachEnv`). A second `open` (the next size) only sizes the window. `close` ends the session, then the whole
 // tree of the driver.
 //
 // The driver is msedgedriver itself on Windows, tauri-driver (--native-driver options.msedgedriver) elsewhere.
@@ -40,12 +40,25 @@ function edgeCapabilities(options) {
   };
 }
 
-// A live sheet (testing.sheet.live): the switch that keeps the page to its hosts, for WebView2 through the variable it
-// reads its switches from (beside what msedgedriver puts there).
-function resolverEnv(options) {
-  if (!options.resolver_rules) return {};
-  const had = process.env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
-  return { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: had ? `${had} ${options.resolver_rules}` : options.resolver_rules };
+// A live sheet (testing.sheet.live) keeps its page to its hosts with a switch of WebView2 (`--host-resolver-rules`).
+// WebView2 reads its switches from WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS, but msedgedriver sets that variable for the
+// app it starts (its own switches and user-data-dir) and drops what the app would inherit; `ms:edgeOptions.args` are the
+// app's arguments, not WebView2's. With a real WebView2 the rule never arrived (2026-12-13, docmap-desktop: a host the
+// sheet did not name loaded). So a live sheet on Windows starts the app itself, with the switches in that variable
+// (after what the app's env or this process had there) and a debugging port, and msedgedriver attaches to that port.
+export function attachEnv(options, debugPort, env = process.env) {
+  const had = options.env?.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS ?? env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS;
+  const own = `--remote-debugging-port=${debugPort} ${options.resolver_rules}`;
+  return { WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: had ? `${had} ${own}` : own };
+}
+
+// The capabilities of a session on the WebView2 of an app that is already running (attached by its debugging port).
+export function attachCapabilities(debugPort) {
+  return {
+    'ms:edgeChromium': true,
+    browserName: 'webview2',
+    'ms:edgeOptions': { debuggerAddress: `127.0.0.1:${debugPort}` },
+  };
 }
 
 // A program, or a list of a program and its first arguments (a spec's stand-in).
@@ -255,6 +268,7 @@ export function killTree(proc, ms = 5000) {
 
 function driver() {
   let tauri; // the tauri-driver process
+  let app; // the app, when this runner started it (a live sheet on Windows: attached, not started by the driver)
   let base; // http://127.0.0.1:<port>/session/<id>
   let server; // http://127.0.0.1:<port>
   let where;
@@ -317,15 +331,51 @@ function driver() {
   // again for the next size: a second start must never leave the first one behind.
   const start = async (options) => {
     await killTree(tauri);
+    await killTree(app);
     tauri = undefined;
+    app = undefined;
     try {
       await startTree(options);
     } catch (e) {
       await killTree(tauri);
+      await killTree(app);
       tauri = undefined;
+      app = undefined;
       base = undefined;
       throw e;
     }
+  };
+
+  // The app of a live sheet on Windows, started here with its switches; resolves with its debugging port once WebView2
+  // answers there (the port the system had free; WebView2 takes the one it is given).
+  const startApp = async (options) => {
+    const debugPort = await freePort();
+    app = spawn(options.application, options.args ?? [], {
+      cwd: options.cwd,
+      env: { ...process.env, ...(options.env ?? {}), ...attachEnv(options, debugPort) },
+      stdio: 'ignore',
+      windowsHide: true,
+    });
+    let failed;
+    app.on('error', (e) => {
+      failed = e.message;
+    });
+    app.on('exit', (code, signal) => {
+      failed = failed ?? `it ended (${signal ?? `exit ${code}`})`;
+    });
+    const deadline = Date.now() + (options.start_ms ?? START_MS);
+    let up = false;
+    while (!failed && !up && Date.now() < deadline) {
+      try {
+        up = (await fetch(`http://127.0.0.1:${debugPort}/json/version`, { signal: AbortSignal.timeout(1000) })).ok;
+      } catch {
+        // WebView2 is not up yet
+      }
+      if (!up) await new Promise((done) => setTimeout(done, 100));
+    }
+    if (failed) throw new Error(`the app did not start: ${failed}`);
+    if (!up) throw new Error(`the app's WebView2 did not answer on port ${debugPort} in ${options.start_ms ?? START_MS} ms`);
+    return debugPort;
   };
 
   const startTree = async (options) => {
@@ -346,9 +396,10 @@ function driver() {
       argv = [...first, '--port', String(port), '--native-port', String(nativePort)];
       argv.push('--native-driver', ...programOf(options.msedgedriver).slice(0, 1));
     }
+    const attach = DIRECT && Boolean(options.resolver_rules);
     tauri = spawn(exe, argv, {
       cwd: options.cwd,
-      env: { ...process.env, ...(options.env ?? {}), ...resolverEnv(options) },
+      env: { ...process.env, ...(options.env ?? {}) },
       stdio: 'ignore',
       detached: !DIRECT,
       windowsHide: true,
@@ -373,9 +424,11 @@ function driver() {
     }
     if (failed) throw new Error(`${DRIVER} did not start: ${failed}`);
     if (!up) throw new Error(`${DRIVER} did not answer on ${server} in ${options.start_ms ?? START_MS} ms`);
-    const alwaysMatch = DIRECT
-      ? edgeCapabilities(options)
-      : { 'tauri:options': { application: options.application, args: options.args ?? [] } };
+    const alwaysMatch = attach
+      ? attachCapabilities(await startApp(options))
+      : DIRECT
+        ? edgeCapabilities(options)
+        : { 'tauri:options': { application: options.application, args: options.args ?? [] } };
     const created = await call('POST', `${server}/session`, { capabilities: { alwaysMatch } }, 60000);
     base = `${server}/session/${created.sessionId}`;
   };
@@ -386,6 +439,9 @@ function driver() {
     base = undefined;
     await killTree(tauri);
     tauri = undefined;
+    // an attached app is not the driver's: ending the session leaves it running
+    await killTree(app);
+    app = undefined;
   };
   const leave = () => process.stdout.write('', () => process.exit(0));
 
