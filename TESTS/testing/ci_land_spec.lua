@@ -826,18 +826,15 @@ return function(H)
   -- the base's check is kept per base commit: the second land on the same base runs LuaLS once, not twice
   do
     local state = vim.fn.tempname() .. "-land-luals"
-    local runs = 0
+    local runs, answer = 0, { 1, "  " .. ELSEWHERE }
     land.deps.luals_run = function()
       runs = runs + 1
-      return 1, "  " .. ELSEWHERE
+      return answer[1], answer[2]
     end
     eq({ saved.luals_base("/r", BASE, "luals", state) }, { 1, "  " .. ELSEWHERE }, "base: checked")
     eq({ saved.luals_base("/r", BASE, "luals", state) }, { 1, "  " .. ELSEWHERE }, "base: kept")
     eq(runs, 1, "base: LuaLS ran once")
-    land.deps.luals_run = function()
-      runs = runs + 1
-      return 3, ""
-    end
+    answer = { 3, "" }
     saved.luals_base("/r", OTHER, "luals", state)
     saved.luals_base("/r", OTHER, "luals", state)
     eq(runs, 3, "base: a run without a verdict is not kept")
