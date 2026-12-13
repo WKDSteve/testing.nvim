@@ -138,6 +138,9 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field ignore_errmsg? boolean
 ---@field see? string A text the terminal shows (pty).
 ---@field cell? string The text from a cell of the terminal on (pty), at `row` and `col`.
+---@field send? string Raw bytes written into the terminal, in escape notation (pty).
+---@field stream? string A byte sequence the terminal's program writes, in escape notation (pty); `row`/`col`: its cell.
+---@field absent? boolean The `stream` sequence does not come within `timeout`.
 ---@field row? integer
 ---@field col? integer
 ---@field restart? boolean Quit the child and start it again in the same sandbox.
