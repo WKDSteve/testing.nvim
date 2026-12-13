@@ -1,6 +1,6 @@
 -- TESTS/testing/priority_spec.lua -- a heavy run of the command line lowers its CPU priority (testing.priority):
--- `run`, `ci` and `sheets run` do, the light commands do not, `CI` and `TESTING_PRIORITY=normal` keep it, and a
--- process that already runs lower is never raised.
+-- `run` and `ci` do, the light commands and sheets do not, `CI` and `TESTING_PRIORITY=normal` keep it, a process
+-- that already runs lower is never raised, and the child editor of a sheet goes back to normal on Windows.
 
 ---@diagnostic disable: need-check-nil, missing-fields
 
@@ -29,7 +29,6 @@ return function(H)
     { "run", "." },
     { "ci", "commit", "HEAD", "--quick" },
     { "ci", "--snapshot" },
-    { "sheets", "run", "--all" },
   }) do
     eq(priority.heavy(args), true, "heavy: " .. table.concat(args, " "))
   end
@@ -44,6 +43,9 @@ return function(H)
     { "doctor" },
     { "stats" },
     { "trust", "add", "." },
+    -- a sheet checks a child editor against real time: lowered next to normal load it ran 15 to 30 times slower
+    -- and failed its limits on the scheduler (Stefan's decision a, 2026-12-12)
+    { "sheets", "run", "--all" },
     { "sheets", "step", "a.sheet.lua" },
     { "sheets", "report" },
     { "call", "status" },
@@ -108,6 +110,40 @@ return function(H)
   uv, calls = fake(0, true)
   eq(priority.apply({ "ci" }, env({ CI = "1" }), uv), false, "under CI nothing is touched")
   eq(#calls, 0, "under CI libuv is not even asked")
+
+  -- raising a sheet's child: Windows only, only when this process runs lowered, only a lowered child
+  local function fake_raise(own, child, set_result)
+    local log = {}
+    return {
+      os_getpriority = function(pid)
+        log[#log + 1] = { "get", pid }
+        return pid == 0 and own or child
+      end,
+      os_setpriority = function(pid, prio)
+        log[#log + 1] = { "set", pid, prio }
+        if set_result == "raise" then
+          error("EACCES")
+        end
+        return set_result
+      end,
+    },
+      log
+  end
+  uv, calls = fake_raise(priority.BELOW_NORMAL, priority.BELOW_NORMAL, true)
+  eq(priority.raise(4242, uv, true), true, "windows: a lowered run raises its sheet's child")
+  eq(calls[#calls], { "set", 4242, 0 }, "the child, to normal")
+  uv, calls = fake_raise(priority.BELOW_NORMAL, priority.BELOW_NORMAL, true)
+  eq(priority.raise(4242, uv, false), false, "posix: nice cannot go down again, nothing is touched")
+  eq(#calls, 0, "posix: libuv is not even asked")
+  uv, calls = fake_raise(0, 0, true)
+  eq(priority.raise(4242, uv, true), false, "a run at normal priority leaves its child alone")
+  eq(#calls, 1, "no set call when this process is not lowered")
+  uv, calls = fake_raise(priority.BELOW_NORMAL, 0, true)
+  eq(priority.raise(4242, uv, true), false, "a child already at normal is not set again")
+  eq(calls[#calls][1], "get", "no set call for a child at normal")
+  uv = fake_raise(priority.BELOW_NORMAL, priority.BELOW_NORMAL, "raise")
+  eq(priority.raise(4242, uv, true), false, "a refused set is no error")
+  eq(priority.raise(nil, nil, true), false, "no pid, nothing to raise")
 
   -- the real libuv has both calls, and reads a number for this process
   eq(type(vim.uv.os_getpriority(0)), "number", "vim.uv.os_getpriority answers")

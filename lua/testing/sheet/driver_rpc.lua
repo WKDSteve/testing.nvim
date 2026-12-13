@@ -593,6 +593,8 @@ function M.new(s, opts, ctx)
       return { failure = ("%s: the child did not start: %s"):format(tag, tostring(err)) }
     end
     child = c
+    -- a sheet is checked against real time: inside a lowered suite its child editor goes back to normal (Windows)
+    require("testing.priority").raise(child.pid)
     local answer
     local attached = false
     local ok, perr = pcall(function()

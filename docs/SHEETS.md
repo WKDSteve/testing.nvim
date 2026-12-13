@@ -280,6 +280,10 @@ waits up to `limits.settle`). A `timeout` of the step goes first; any other key,
 1 to the longest wait, is refused. A step that raises (an RPC limit that ran out) names its number and kind in the
 line like a failed one: `80x24 step 12, expect vim.g.ready: RPC call nvim_exec_lua timed out after 10000 ms`.
 
+A sheet runs at normal CPU priority, so its limits measure the plugin, not the scheduler: `testing sheets run` is not
+lowered like a suite, and on Windows the child editor of a sheet inside a lowered suite goes back to normal when it
+starts (Linux and WSL cannot, see [CI.md](CI.md#low-priority-for-heavy-runs)).
+
 ### Stubs in sheets
 
 A feature that fetches something (a page behind a link) does not open a connection in a sheet. The child's guard stays

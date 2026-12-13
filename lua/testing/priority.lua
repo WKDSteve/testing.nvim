@@ -5,7 +5,7 @@
 -- `from_env` and `decide` take the arguments and the environment as values and are tested with fake ones; only the
 -- entry (`scripts/testing.lua`) calls `apply`, a spec or a library call of `cli.main` never changes its priority.
 
----@brief Lower the priority of a heavy local run (`run`, `ci` with `ci commit`, `sheets run`).
+---@brief Lower the priority of a heavy local run (`run`, `ci` with `ci commit`); sheets keep the normal one.
 ---
 --- Under Windows a child process inherits the priority class of its parent only when that is `Idle` or
 --- `BelowNormal`; a run whose entry process is `BelowNormal` therefore pulls cargo, rustc, node, Chrome and every
@@ -15,6 +15,11 @@
 ---
 --- On by default, never under `CI` (a runner job keeps the priority its runner gave it), off with
 --- `TESTING_PRIORITY=normal`. A process that already runs lower (`Idle`, a higher nice) is left as it is.
+---
+--- Sheets are not lowered: a sheet checks a child editor against real time (`wait` 2 s, `settle`, an RPC limit),
+--- and lowered next to normal load it ran 15 to 30 times slower and failed its limits on the scheduler, not on the
+--- plugin. `sheets run` keeps the normal priority, and the child editor of a sheet inside a lowered suite is raised
+--- back to normal on Windows (`raise`); POSIX cannot lower a nice again without `CAP_SYS_NICE`, so there it stays.
 
 local M = {}
 
@@ -64,7 +69,8 @@ function M.command(args)
   return "run", nil
 end
 
----Whether `args` is a heavy run: a suite (`run`), `ci` (with `ci commit`), `sheets run` or `perf` (not `perf scan`).
+---Whether `args` is a heavy run: a suite (`run`), `ci` (with `ci commit`) or `perf` (not `perf scan`). `sheets run`
+---is not: its child editors are checked against real time (see the module's brief).
 ---@param args string[]
 ---@return boolean
 function M.heavy(args)
@@ -76,7 +82,7 @@ function M.heavy(args)
     return sub ~= "land" and sub ~= "remote"
   end
   if cmd == "sheets" then
-    return sub == "run"
+    return false
   end
   if cmd == "perf" then
     return sub ~= "scan" and sub ~= "--help" and sub ~= "-h"
@@ -136,6 +142,33 @@ function M.apply(args, lookup, uv)
     return false
   end
   local ok_set, res = pcall(uv.os_setpriority, 0, prio)
+  return ok_set and res == true
+end
+
+---Put a child back to normal priority when this process runs lowered: the child editor of a sheet, which is checked
+---against real time. Windows only, where a process may raise another one back to `Normal`; POSIX cannot lower a
+---nice again without `CAP_SYS_NICE`, so there nothing is touched. Never raises, never lowers.
+---@param pid integer|nil
+---@param uv? table `vim.uv` (a fake in the specs)
+---@param windows? boolean whether this is Windows (default: the running system)
+---@return boolean raised
+function M.raise(pid, uv, windows)
+  uv = uv or vim.uv
+  if windows == nil then
+    windows = require("testing.platform").is_windows()
+  end
+  if not windows or type(pid) ~= "number" or pid <= 0 then
+    return false
+  end
+  local ok_own, own = pcall(uv.os_getpriority, 0)
+  if not ok_own or type(own) ~= "number" or own <= 0 then
+    return false
+  end
+  local ok_child, current = pcall(uv.os_getpriority, pid)
+  if not ok_child or type(current) ~= "number" or current <= 0 then
+    return false
+  end
+  local ok_set, res = pcall(uv.os_setpriority, pid, 0)
   return ok_set and res == true
 end
 

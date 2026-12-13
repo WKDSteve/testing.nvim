@@ -766,7 +766,7 @@ once take as long as two after each other and are flakier. On Linux, where a pro
 
 ### Low priority for heavy runs
 
-A heavy run of the command line (a suite, `testing ci` with `ci commit`, `testing sheets run`) lowers
+A heavy run of the command line (a suite, `testing ci` with `ci commit`) lowers
 its own CPU priority before it starts anything: `BelowNormal` on Windows, nice 10 on Linux and WSL
 (`testing.priority`, libuv's `os_setpriority`). Every process it starts inherits that (cargo, node, Chrome, the child
 editors), so self-hosted CI runners on the same machine, which run at normal priority, get the CPU first and their
@@ -782,6 +782,12 @@ cores: 167 s without a line for a spec of 1.8 s, 64 s at normal priority). So do
 lasted (150.9 s for a gate of 9.6 s under 24 busy editors) and ran into the time limit of its step. So do `ci land`
 and `ci remote`: they wait on GitHub, and lowered, the `gh auth token` they start got no CPU on a full machine, missed
 its 5 s limit round after round, and a land waited for hours on a check run that had long been green.
+
+Sheets keep the normal priority: a sheet checks a child editor against real time (`wait`, `settle`, the RPC limit),
+and lowered next to normal load everything in it ran 15 to 30 times slower and failed fixed limits on the scheduler,
+not on the plugin. `testing sheets run` is not lowered, and on Windows the child editor of a sheet inside a lowered
+suite is put back to `Normal` right after it starts (what it starts inherits that). Linux and WSL cannot lower a nice
+again without `CAP_SYS_NICE`, so there a sheet inside a lowered suite stays at nice 10; run it with `sheets run`.
 
 ## Metrics: what the runs cost
 
