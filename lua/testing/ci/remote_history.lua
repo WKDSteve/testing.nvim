@@ -400,9 +400,10 @@ function M.collect(repos, opts)
     local token, source = remote.token()
     if not token then
       info.token_error = tostring(source):sub(1, 300)
+      local what = remote.token_problem(info.token_error)
       for _, rec in ipairs(pending) do
-        rec.error = "no GitHub token: " .. info.token_error
-        rec.note = "could not ask: no GitHub token"
+        rec.error = what .. ": " .. info.token_error
+        rec.note = "could not ask: " .. what
       end
     else
       info.token_source, info.token = source, token

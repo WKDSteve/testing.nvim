@@ -1051,7 +1051,16 @@ local function repo_config(dir)
     return vim.deepcopy(defaults), ".testing.lua: " .. tostring(loaded)
   end
   if loaded.error then
-    return vim.deepcopy(defaults), ".testing.lua: " .. tostring(loaded.error)
+    local err = tostring(loaded.error)
+    if err:find(require("testing.trust").REFUSED, 1, true) then
+      -- an untrusted folder is no failure of the CI or of the token: its .testing.lua is only not read, say that short
+      return vim.deepcopy(defaults),
+        (".testing.lua not read (the folder is not trusted): defaults used (workflow %s, branch %s)"):format(
+          defaults.workflow,
+          defaults.branch
+        )
+    end
+    return vim.deepcopy(defaults), ".testing.lua: " .. err
   end
   return loaded.config.ci_remote
 end
@@ -1348,10 +1357,11 @@ function M.collect(repos, opts)
     end
     if not token then
       info.token_error = text(source, 300)
+      local what = M.token_problem(info.token_error)
       for _, rec in ipairs(pending) do
         rec.overall = "unknown"
-        rec.error = "no GitHub token: " .. info.token_error
-        rec.note = "could not ask: no GitHub token"
+        rec.error = what .. ": " .. info.token_error
+        rec.note = "could not ask: " .. what
       end
     else
       info.token_source = source
@@ -1688,10 +1698,34 @@ function M.token()
   return token, source
 end
 
+---Did the token lookup only run out of time (`gh auth token` exit 124 on a busy machine)? Then a token may well be
+---there, and "no GitHub token" would send the reader to `gh auth login` for nothing.
+---@param reason string
+---@return boolean
+function M.token_timed_out(reason)
+  local r = tostring(reason):lower()
+  return r:find("exit 124", 1, true) ~= nil
+    or r:find("timed out", 1, true) ~= nil
+    or r:find("no answer within", 1, true) ~= nil
+end
+
+---What went wrong with the token, in the words of a row: `gh did not answer in time` or `no GitHub token`.
+---@param reason string
+---@return string
+function M.token_problem(reason)
+  return M.token_timed_out(reason) and "gh did not answer in time" or "no GitHub token"
+end
+
 ---The line for a run without a token: the CI was not asked, which is not a red CI.
 ---@param reason string
 ---@return string
 function M.token_message(reason)
+  if M.token_timed_out(reason) then
+    return ("testing ci remote: could not ask GitHub, this is not a red CI: `gh auth token` did not answer in time (%s), a token may well be there; run it again when the machine is quieter, or set $%s (read-only) so gh is not asked"):format(
+      reason,
+      M.TOKEN_ENV
+    )
+  end
   return ("testing ci remote: could not ask GitHub, this is not a red CI: no GitHub token (%s); set $%s (read-only) or run `gh auth login`"):format(
     reason,
     M.TOKEN_ENV

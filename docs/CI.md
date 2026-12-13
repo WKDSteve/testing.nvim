@@ -1331,7 +1331,9 @@ with fewer than N runs of the workflow the record says so. Exit code `0`, or `3`
 `--repos-root=<dir>` (repeatable) every directory directly below `<dir>` that has a `.github/workflows` directory and a
 GitHub origin; a name containing `vault` is left out (notes, tasks, rules: no code). lib.nvim counts, it has workflows
 (no `.testing.lua` needed). A repository's `.testing.lua` is loaded for its `ci_remote` section when it has one
-(workspace trust applies: an untrusted one keeps the defaults and says so in `config_error`).
+(workspace trust applies: an untrusted one keeps the defaults and says so in `config_error`, in short: `.testing.lua not
+read (the folder is not trusted): defaults used (workflow CI, branch main)`; the token and the CI are asked all the
+same, an untrusted folder is no token problem).
 
 **The token.** `$TESTING_GITHUB_TOKEN`, a fine-grained token that can only read (repository permissions *Actions:
 read* and *Metadata: read*), else `gh auth token`. Never `GITHUB_TOKEN`: it is not read, and it is taken out of the
@@ -1339,7 +1341,9 @@ environment of `gh` (which would print it back). The token goes to curl through 
 a command line, and appears in no output, no document, no cache file and no error. Without a token every repository
 that needs GitHub is `unknown` ("could not ask"; the CI was not asked, it is not red) and the exit code is `3`. A
 `gh auth token` that only timed out (exit 124, a busy machine) is asked again, three times in all, with a short pause
-between.
+between. When it still does not answer, the row says `could not ask: gh did not answer in time` and the message names
+the timeout, not a missing token (a token may well be there: run again when the machine is quieter, or set
+`$TESTING_GITHUB_TOKEN` so `gh` is not asked).
 
 **Cache.** Per checkout `<state>/testing/ci-remote/<owner>_<repo>_<dir hash>.json` (`--state-dir`, default
 `stdpath('state')`; two checkouts of one repository keep their own) holds the ETags and the last answers (only the fields used). The runs are asked with `If-None-Match`: a `304` reuses

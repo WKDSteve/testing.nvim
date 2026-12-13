@@ -971,6 +971,13 @@ return function(H)
     "asked " .. remote.TOKEN_ATTEMPTS .. " times",
     "token timeout every time: says so"
   )
+  -- a timeout is no missing token: the message names the timeout and does not send the reader to `gh auth login`
+  has(gave_up.err, "did not answer in time", "token timeout: the cause is the timeout")
+  lacks(gave_up.err, "no GitHub token", "token timeout: ... not a missing token")
+  lacks(gave_up.err, "gh auth login", "token timeout: ... and no login advice")
+  local gd = vim.json.decode(gave_up.out).repos[1]
+  has(gd.error, "gh did not answer in time", "token timeout: the row's error says so")
+  has(gd.note, "could not ask: gh did not answer in time", "token timeout: ... and its note")
   tries = 0
   run({ "--json", dirs.alpha }, {
     token = function()
@@ -1225,6 +1232,29 @@ return function(H)
   local w = run({ "--json", "--workflow", "CI", cfgd })
   eq(vim.json.decode(w.out).repos[1].run.id, 80, "--workflow wins over the configuration")
   eq(w.code, remote.EXIT_RED, "--workflow: ... and that run is red")
+
+  -- a folder that is not trusted: its .testing.lua is not read, the row says so in short and names the defaults; the
+  -- CI is still asked with the token (an untrusted folder is no token problem)
+  do
+    local trust = require("testing.trust")
+    local prev = trust.arm({ env = {}, store = tmp .. "/no-trust.json" })
+    local u = run({ "--json", cfgd })
+    trust.arm(prev)
+    local ur = vim.json.decode(u.out).repos[1]
+    has(
+      ur.config_error,
+      ".testing.lua not read (the folder is not trusted): defaults used (workflow CI, branch main)",
+      "untrusted: the note says the file was not read and what is used instead"
+    )
+    lacks(
+      ur.config_error,
+      "TESTING_TRUST_ROOTS; CI=true",
+      "untrusted: ... without the whole refusal"
+    )
+    eq(ur.workflow, "CI", "untrusted: the default workflow is asked")
+    lacks(ur.error or "", "token", "untrusted: no token problem is reported")
+    lacks(u.err, "no GitHub token", "untrusted: ... nor on stderr")
+  end
 
   -- ------------------------------------------------------------------ --repos-root
 
