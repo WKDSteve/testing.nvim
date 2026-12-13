@@ -52,7 +52,8 @@
 --- process per file, `testing.run.pool` lends out embedded editors (`testing.rpc`): the file runs in a
 --- member (`testing.child.pool_boot.run`, through the same `testing.child.runner` a child per file uses),
 --- then a second request (`finish`) restores what it changed, resets and VERIFIES the member. A member
---- that crashes, times out (the same hard deadlines, supervised the same way) or cannot prove it is clean
+--- that crashes, times out (the same hard deadlines, supervised the same way; a member that answered its file in
+--- time gets `grace` once more from then for `finish`, at most one `grace` longer) or cannot prove it is clean
 --- is DISCARDED and its process tree killed; the next file gets a new one, and a `pool.discarded` finding
 --- on the file's last case says why. The merged IR, its order and the exit code are those of a child per
 --- file. When no member can be started every file runs in a child of its own, with one note.
@@ -1368,6 +1369,15 @@ local function run_pooled(ctx, slot)
   -- reset and prove the member clean; still supervised like the file itself
   local fin
   if answer and answer.ok and not (h.ended or h.exited) then
+    -- the file is over, in time: `finish` gets `grace` from now when less of the file's deadline is left. The
+    -- member's own guard fires at `file_ms` after the file STARTED IN THE MEMBER, so after a soft timeout only what
+    -- is left of `grace` remained for the answer, the second request and the reset (a slow runner overran it and
+    -- the member was killed although it ended the file itself). An answer after the deadline changes nothing, so
+    -- a member lives at most one `grace` longer than before, and only when it answered in time.
+    local now = hrtime() / 1e6
+    if h.deadline and not h.reason and now < h.deadline then
+      h.deadline = math.max(h.deadline, now + grace)
+    end
     local got2 = async.await(function(resume)
       mchild.exec_async("return require('testing.child.pool_boot').finish()", {}, function(ok, ret)
         resume({ ok = ok, ret = ret })

@@ -42,6 +42,50 @@ return function(H)
   end
 
   -- ===================================================================
+  -- 3c/3d. a slow runner after a soft timeout, made deterministic: the looping file, once its own guard ended
+  --     it, takes `pre` ms to answer (C time, no hook can cut it) and leaves a callback that keeps the reset
+  --     busy for `fin` ms (a `SafeState` autocmd: a scheduled callback would run while the member still
+  --     works on its answer). Answered in time, `finish` gets `grace` of its own (the member goes on, although
+  --     pre + fin is more than `grace`); a member whose reset overruns that is still thrown away.
+  local function slow_after_timeout(pre, fin, grace)
+    local files = {
+      ["TESTS/b_spec.lua"] = ([==[return function(H)
+  -- SafeState: the member is back in its main loop, after its answer to `run` and before `finish`
+  vim.api.nvim_create_autocmd("SafeState", { once = true, callback = function() vim.uv.sleep(%d) end })
+  local _, err = pcall(function() while true do end end)
+  vim.uv.sleep(%d)
+  error(err, 0)
+end]==]):format(fin, pre),
+      ["TESTS/c_spec.lua"] = "return function(H) H.ok(true, 'c') end",
+    }
+    return run(
+      files,
+      { "TESTS/b_spec.lua", "TESTS/c_spec.lua" },
+      { size = 1, extra = { timeouts = { file_ms = 6000 }, grace_ms = grace } }
+    )
+  end
+  do
+    local rep = slow_after_timeout(300, 300, 600)
+    eq(
+      statuses(rep),
+      { "TESTS/b_spec.lua:timeout", "TESTS/c_spec.lua:pass" },
+      "slow reset in time: only the looping file is red"
+    )
+    eq(rep.pool.spawned, 1, "slow reset in time: the member answered in time and went on")
+    eq(rep.pool.discarded, 0, "slow reset in time: nothing discarded")
+  end
+  do
+    local rep = slow_after_timeout(100, 1500, 600)
+    eq(
+      statuses(rep),
+      { "TESTS/b_spec.lua:timeout", "TESTS/c_spec.lua:pass" },
+      "reset overruns its grace: only the looping file is red"
+    )
+    eq(rep.pool.discarded, 1, "reset overruns its grace: the member is still killed")
+    eq(rep.pool.spawned, 2, "reset overruns its grace: the next file got a new member")
+  end
+
+  -- ===================================================================
   -- 4. a member that cannot prove it is clean is discarded, with a finding that names the leak
   do
     local files = {
