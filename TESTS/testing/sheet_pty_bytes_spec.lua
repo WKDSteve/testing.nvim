@@ -4,7 +4,7 @@
 -- screen shows), naming the last cursor move before it.
 -- @cache-allow spawn time processes
 -- (it starts child editors and terminals)
----@diagnostic disable: missing-fields
+---@diagnostic disable: missing-fields, duplicate-set-field
 return function(H)
   local ok = H.ok
   local function eq(actual, expected, msg)
@@ -85,13 +85,29 @@ return function(H)
     session:close()
     return answers, session:result()
   end
+  -- what goes into the terminals: a send step's bytes, then the probe that tells when the TUI has passed them on
+  local written = {}
+  local real_open = pty_term.open
+  pty_term.open = function(o)
+    local t, e = real_open(o)
+    if t then
+      local real_send = t.send
+      t.send = function(self, bytes)
+        written[#written + 1] = bytes
+        return real_send(self, bytes)
+      end
+    end
+    return t, e
+  end
   local answers, res = stepped({
     id = "p.bytes",
     title = "bytes",
     steps = {
       {
         lua = [[vim.keymap.set('n', '<C-S-y>', function() _G.got = 'C-S-y' end)
-          vim.keymap.set('n', '<C-y>', function() _G.got = 'C-y' end)]],
+          vim.keymap.set('n', '<C-y>', function() _G.got = 'C-y' end)
+          vim.keymap.set('n', '<F48>', function() _G.got = 'the probe' end)
+          vim.keymap.set('n', '<C-S-F12>', function() _G.got = 'the probe' end)]],
       },
       { send = [[\e[121;6u]], note = "CSI u: y with ctrl and shift" },
       { expect = [[_G.got == 'C-S-y']], note = "a key of its own, not <C-y>" },
@@ -113,6 +129,20 @@ return function(H)
     "CSI u and modifyOtherKeys reach the child as <C-S-y>: " .. vim.inspect(res.failures)
   )
   ok(#answers == 8, "every step ran")
+  pty_term.open = real_open
+  -- each send is followed by the probe, and the step waited for it: the expect after it did not run before the TUI had
+  -- passed the bytes on (it did under load). The probe itself is dropped in the child: no mapping of the sheet sees it
+  -- (the expects above would read 'the probe').
+  if vim.fn.has("nvim-0.11") == 1 then
+    local pty = require("testing.sheet.pty")
+    local after = {}
+    for i, b in ipairs(written) do
+      if b == "\27[121;6u" or b == "\27[27;6;121~" or b == "\25" then
+        after[#after + 1] = written[i + 1] == pty.PROBE
+      end
+    end
+    eq(after, { true, true, true }, "every send is followed by the probe")
+  end
 
   local probe = vim
     .system({

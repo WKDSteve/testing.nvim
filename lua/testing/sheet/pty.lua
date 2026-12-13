@@ -37,11 +37,28 @@ M.ATTACHED = "(function() for _, ui in ipairs(vim.api.nvim_list_uis()) do if ui.
 M.READY = "if vim.api.nvim_ui_send == nil then error('testing-pty-no-ui-send', 0) end "
   .. "vim.api.nvim_ui_send('\\27]5379;%s\\27\\\\')"
 
----In the child: count the keys read from a UI (`typed` is empty for the keys a mapping gives).
+---The probe a `send` step writes after its bytes: `<C-S-F12>` as xterm sends it, which the TUI reads as `<F48>`. The
+---child counts it and drops it (`M.COUNT_KEYS`), so no mapping of the sheet sees it; once it is counted, the TUI has
+---passed on every byte before it. Without it the step went on when the child had nothing left to read and the terminal
+---was quiet, which under load was before the TUI had passed the bytes on at all.
+M.PROBE = "\27[24;6~"
+
+---In the child: count the keys read from a UI (`typed` is empty for the keys a mapping gives), and the probes of `send`
+---steps apart, dropped (`on_key` drops a key for which it returns "", Neovim 0.11; `testing_pty_probe_ok` says so).
 M.COUNT_KEYS = [[
 _G.testing_pty_keys = 0
+_G.testing_pty_probes = 0
+_G.testing_pty_probe_ok = vim.fn.has('nvim-0.11') == 1
+local probe_ok = _G.testing_pty_probe_ok
 vim.on_key(function(_, typed)
   if typed ~= nil and typed ~= "" then
+    if probe_ok then
+      local name = vim.fn.keytrans(typed)
+      if name == '<F48>' or name == '<C-S-F12>' then
+        _G.testing_pty_probes = _G.testing_pty_probes + 1
+        return ''
+      end
+    end
     _G.testing_pty_keys = _G.testing_pty_keys + 1
   end
 end, vim.api.nvim_create_namespace("testing.sheet.pty"))
@@ -141,6 +158,8 @@ function M.driver(s, opts, ctx)
   local term ---@type Testing.Sheet.PtyTerm|nil
   -- where in the terminal's output the last `keys` or `send` step began: a `stream` step searches from there
   local mark = 0
+  -- probes of `send` steps written to the current terminal, and whether its child counts them (0.11)
+  local probes, probe_ok = 0, false
   local size
 
   -- the child is asked through steps of the rpc driver (its stdio channel): this process opens no socket of its own,
@@ -243,6 +262,8 @@ function M.driver(s, opts, ctx)
     end
     -- the child counts the keys it reads (typed ones: a mapping's keys are not counted again)
     local counting = child_step({ lua = M.COUNT_KEYS })
+    probes = 0
+    probe_ok = child_value("_G.testing_pty_probe_ok") == "true"
     if counting then
       release()
       return { failure = ("%s: the child does not count its keys: %s"):format(tag, counting) }
@@ -365,8 +386,24 @@ function M.driver(s, opts, ctx)
     if not t:send(bytes) then
       return "the program in the terminal has ended"
     end
-    local unread =
-      drawn(step.timeout or require("testing.sheet.driver_rpc").KEYS_TIMEOUT_MS, "bytes")
+    local timeout = step.timeout or require("testing.sheet.driver_rpc").KEYS_TIMEOUT_MS
+    -- the TUI has passed the bytes on once the probe behind them reached the child (`M.PROBE`)
+    if probe_ok then
+      if bytes:sub(-1) == "\27" then
+        -- a lone escape at the end: the probe right behind it would read as the rest of a sequence
+        vim.wait(require("testing.sheet.pty_term").ESC_GAP_MS)
+      end
+      probes = probes + 1
+      if not t:send(M.PROBE) then
+        return "the program in the terminal has ended"
+      end
+      local passed =
+        child_step({ wait = ("_G.testing_pty_probes >= %d"):format(probes), timeout = timeout })
+      if passed then
+        return ("the terminal UI did not pass the bytes on in %d ms (%s)"):format(timeout, passed)
+      end
+    end
+    local unread = drawn(timeout, "bytes")
     if unread then
       return unread
     end
