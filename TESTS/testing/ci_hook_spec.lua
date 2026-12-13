@@ -284,13 +284,15 @@ return function(H)
     )
 
     local root = project("slow-git", CFG, { ["lua/proj/echo.lua"] = ECHO })
+    -- swapped with rawset: an assignment of the field (and one back) is a second definition to LuaLS
+    -- (duplicate-set-field), which holds a land
     local real = hook.hooks_dir
-    hook.hooks_dir = function()
+    rawset(hook, "hooks_dir", function()
       return nil, "no_answer", "exit 124, signal 9"
-    end
+    end)
     local ok_run, res = pcall(run, "install", "--root=" .. root)
     local ok_status, st = pcall(run, "status", "--root=" .. root)
-    hook.hooks_dir = real
+    rawset(hook, "hooks_dir", real)
     assert(ok_run, res)
     assert(ok_status, st)
     eq(res.code, 3, "git did not answer: install ends INFRA (exit 3), not as a usage error")
