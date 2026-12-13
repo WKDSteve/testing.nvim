@@ -746,6 +746,13 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
   commit found nothing new in this tree against <base> (kept), not run again`. Clean says `land: LuaLS clean on <sha>`; a run without a verdict, a missing tool or a
   pipeline without such a step says so in one line and the hosted CI decides. Not run for a commit that is green on
   the hosted CI already, nor with `--no-luals`.
+  The check here is not the hosted one, and each run says where (`land: LuaLS 3.19.1 here, 3.18.2 on the hosted
+  luals stage, a worktree instead of its checkout: ...`; `ci commit` says the same): the version on PATH against the
+  one `ci.workflow.luals` pins, and always the place. Which type LuaLS infers for a field that several files assign
+  (a spec fake of `usrcmds.ask` or of `release.system`) can hang on the order it reads the files in: on 2026-12-13 one
+  commit was clean in the land worktree and had a `missing-parameter` in the session's worktree, with the same LuaLS
+  3.19.1, and on the hosted stage (3.18.2). Clean here is therefore no proof for the hosted stage; a field a spec
+  replaces gets a type annotation of its own (`---@type fun(...)`), so no order changes what it is.
 - The workflow of the commit must run on `ci/**`: `ci.workflow.land = true` in `.testing.lua`, regenerated with
   `testing init --workflow=public --force` (docs/WORKFLOW-CI.md). On main its job `already-verified` sees the green run
   of the same commit and skips the legs; only `publish-ci-verified` runs, when the workflow has one.

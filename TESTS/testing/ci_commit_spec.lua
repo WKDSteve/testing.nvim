@@ -525,6 +525,7 @@ return function(H)
       parent = snapshot.parent,
       changed = snapshot.changed_files,
       step = land.deps.luals_step,
+      version = land.deps.luals_version,
       base = land.deps.luals_base,
       git = land.deps.git,
       lint = land.luals_lint,
@@ -550,7 +551,10 @@ return function(H)
     local OLD = "lua/y.lua:9:1: [Warning] Undefined global `z`. (undefined-global)"
     local answer = { 1, "  " .. FINDING .. "\n  " .. OLD }
     land.deps.luals_step = function()
-      return "luals"
+      return "luals", nil, "3.18.2"
+    end
+    land.deps.luals_version = function()
+      return "3.19.1"
     end
     land.luals_lint = function(_, tree, which)
       linted[#linted + 1] = which .. " " .. tree
@@ -589,6 +593,7 @@ return function(H)
     snapshot.create, snapshot.remove, commit.run_ci = saved.create, saved.remove, saved.run_ci
     snapshot.parent, snapshot.changed_files = saved.parent, saved.changed
     land.deps.luals_step, land.deps.luals_base, land.deps.git = saved.step, saved.base, saved.git
+    land.deps.luals_version = saved.version
     land.luals_lint = saved.lint
     assert(ok_run, r)
     eq(
@@ -598,6 +603,11 @@ return function(H)
     )
     eq(runs1, 0, "luals first: ... and the suite never runs (fail fast)")
     eq(linted[1], "luals " .. tmp .. "/a", "luals first: LuaLS ran on the snapshot of the commit")
+    has(
+      text,
+      "ci commit aaaaaaa: LuaLS 3.19.1 here, 3.18.2 on the hosted luals stage, a worktree",
+      "luals first: where the check here differs from the hosted stage"
+    )
     eq(#r.new, 1, "luals first: only the finding the base does not have")
     eq(
       { r.new[1].step, r.new[1].file, r.new[1].line, r.new[1].col },

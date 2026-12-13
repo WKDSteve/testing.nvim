@@ -1245,7 +1245,7 @@ end
 function M.luals_gate(root, sha, base, snap, args, say)
   local land = require("testing.ci.land")
   local short = sha:sub(1, 7)
-  local step, why = land.deps.luals_step(root)
+  local step, why, pinned = land.deps.luals_step(root)
   if not step then
     if why then
       say(("ci commit %s: LuaLS not checked here (%s); the hosted CI checks it"):format(short, why))
@@ -1260,6 +1260,10 @@ function M.luals_gate(root, sha, base, snap, args, say)
   end
   local state_dir = args.state_dir or vim.fn.stdpath("state") --[[@as string]]
   say(("ci commit %s: LuaLS first (step %s), before the suite"):format(short, step))
+  local differs = land.luals_conditions(pinned, pinned and land.deps.luals_version() or nil)
+  if differs then
+    say(("ci commit %s: %s"):format(short, differs))
+  end
   local code, out = land.luals_lint(root, snap.tree, step)
   if code ~= 0 and code ~= 1 then
     say(

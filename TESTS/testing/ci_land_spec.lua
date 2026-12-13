@@ -170,8 +170,12 @@ return function(H)
     end
     -- `o.luals_step` (`o.luals_why`): the pipeline's LuaLS step here; `o.luals`: what its run on the commit gives
     w.luals_runs = {}
+    -- `o.luals_pinned`: the version the hosted luals stage installs; `o.luals_here`: the one on PATH here
     land.deps.luals_step = function()
-      return o.luals_step, o.luals_why
+      return o.luals_step, o.luals_why, o.luals_pinned
+    end
+    land.deps.luals_version = function()
+      return o.luals_here
     end
     land.deps.luals_run = function(_, sha, step)
       w.luals_runs[#w.luals_runs + 1] = step .. " " .. sha
@@ -831,6 +835,32 @@ return function(H)
   w = scenario({ luals_step = "luals", luals = { 0, "" }, states = { { overall = "success" } } })
   eq({ w.code, #w.pushes, w.luals_bases }, { 0, 3, {} }, "luals clean: landed, no look at the base")
   has(w.text, "LuaLS clean on aaaaaaa", "luals clean: says so")
+  -- where the check here differs from the hosted luals stage: the version, and always the worktree
+  w = scenario({
+    luals_step = "luals",
+    luals_pinned = "3.18.2",
+    luals_here = "3.19.1",
+    luals = { 0, "" },
+    states = { { overall = "success" } },
+  })
+  has(
+    w.text,
+    "land: LuaLS 3.19.1 here, 3.18.2 on the hosted luals stage, a worktree instead of its checkout",
+    "luals conditions: another version is named"
+  )
+  eq(
+    land
+      .luals_conditions("3.18.2", "3.18.2")
+      :match("^LuaLS 3.18.2 as on the hosted luals stage, a worktree") ~= nil,
+    true,
+    "luals conditions: the same version, the worktree still differs"
+  )
+  has(
+    land.luals_conditions("3.18.2", nil),
+    "of unknown version",
+    "luals conditions: no version here"
+  )
+  eq(land.luals_conditions(nil, "3.19.1"), nil, "luals conditions: no luals stage, nothing to say")
   -- no verdict (a run that could not start): the hosted CI decides, the land goes on
   w = scenario({ luals_step = "luals", luals = { 3, "" }, states = { { overall = "success" } } })
   eq(w.code, 0, "luals no verdict: landed")
@@ -880,6 +910,11 @@ return function(H)
   -- the step of this repository: it has a luals stage and a step with the luals preset
   if vim.fn.executable("lua-language-server") == 1 then
     eq(saved.luals_step(vim.fn.getcwd()), "luals", "luals step: found in this pipeline")
+    eq(
+      select(3, saved.luals_step(vim.fn.getcwd())),
+      "3.18.2",
+      "luals step: the version the hosted stage pins"
+    )
   end
 
   -- main moved while the run went: green, but no push to main; the green tip is rebased for a second round, and a

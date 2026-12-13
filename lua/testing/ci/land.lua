@@ -98,6 +98,9 @@ end
 ---asks the remote where the ref is (`arrived`).
 M.GIT_TIMEOUT_MS = 600000
 
+---How long `lua-language-server --version` may take.
+M.LUALS_VERSION_MS = 10000
+
 ---Replaced by a spec: processes, GitHub and the clock.
 M.deps = {
   ---The proof of each push for the pre-push hook (`testing.ci.land_mark`).
@@ -183,6 +186,7 @@ M.deps = {
   ---@param root string
   ---@return string|nil step
   ---@return string|nil why
+  ---@return string|nil pinned The version of lua-language-server the hosted luals stage installs (`ci.workflow.luals`).
   luals_step = function(root)
     local loaded = require("testing.config.project").load(root)
     local ci = not loaded.error and loaded.config.ci or nil
@@ -208,7 +212,17 @@ M.deps = {
     if vim.fn.executable("lua-language-server") ~= 1 then
       return nil, "lua-language-server is not on PATH"
     end
-    return step
+    return step, nil, cfg.luals.version
+  end,
+  ---The version of the lua-language-server on PATH (`3.19.1`), nil when it does not say.
+  ---@return string|nil
+  luals_version = function()
+    local ok, obj = pcall(vim.system, { "lua-language-server", "--version" }, { text = true })
+    if not ok then
+      return nil
+    end
+    local res = obj:wait(M.LUALS_VERSION_MS)
+    return res.code == 0 and (res.stdout or ""):match("%d+%.%d+%.%d+") or nil
   end,
   ---Run the LuaLS check of the pipeline on the commit (`testing lint <step> --all` in a detached worktree of it; not
   ---`testing ci --snapshot --step`, which refuses a partial run): 0 clean, 1 findings, anything else no verdict (3: a
@@ -436,6 +450,32 @@ function M.rebase(root, onto, sha, git)
   end
   drop()
   return { sha = new, fork = fork, count = count }
+end
+
+---How a LuaLS check here differs from the hosted luals stage (`scripts/luals-ci.sh`): the version, and always the
+---place, a worktree of the commit instead of the hosted checkout. Which type LuaLS infers for a field assigned in
+---several files can hang on the order it reads them in (2026-12-13: a fake `usrcmds.ask` clean in the land worktree,
+---a finding in the session's worktree and on the hosted stage, the same LuaLS 3.19.1 in both local runs). Nil
+---without a pinned version (no luals stage).
+---@param pinned string|nil
+---@param here string|nil
+---@return string|nil
+function M.luals_conditions(pinned, here)
+  if not pinned then
+    return nil
+  end
+  local version
+  if here == pinned then
+    version = ("LuaLS %s as on the hosted luals stage"):format(here)
+  else
+    version = ("LuaLS %s here, %s on the hosted luals stage"):format(
+      here or "of unknown version",
+      pinned
+    )
+  end
+  return version
+    .. ", a worktree instead of its checkout: a type LuaLS infers from the order it reads files in can come out"
+    .. " otherwise there (docs/CI.md)"
 end
 
 ---Run the LuaLS step of the pipeline on a tree that is already there (a worktree of land, a snapshot of `ci commit`):
@@ -1030,7 +1070,7 @@ local function land_once(args, say, state_dir)
   -- (<remote>/<branch>) does not have it already, in whatever file (decided 2026-12-12): a change can make LuaLS
   -- report in a file it does not touch, and a main that is red already must not hold every land.
   if not all_green_before and not args.no_luals then
-    local step, why = d.luals_step(root)
+    local step, why, pinned = d.luals_step(root)
     if not step then
       if why then
         say("land: LuaLS not checked here (" .. why .. "); the hosted CI checks it")
@@ -1043,6 +1083,10 @@ local function land_once(args, say, state_dir)
       )
     else
       say(("land: LuaLS on %s before the push (step %s; --no-luals skips it)"):format(short, step))
+      local differs = M.luals_conditions(pinned, pinned and d.luals_version() or nil)
+      if differs then
+        say("land: " .. differs)
+      end
       local lc, lout = d.luals_run(root, sha, step)
       if lc == 0 then
         say(("land: LuaLS clean on %s"):format(short))
