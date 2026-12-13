@@ -1471,6 +1471,9 @@ its `timeout`, a `measure` its `timeout` times its `runs`, an `open` 30 s, any o
 A sheet that times slow actions gives its `wait` and `measure` steps the timeouts they need, and the plan grows with
 them. A plan that runs past it anyway ends as `the browser runner failed (exit 124): the plan ran past its limit of
 <ms> ms`.
+The runner writes its answer before it closes the browser and gives the closing 5 s: Chrome as installed on Windows can
+take half a minute and more to shut down, an empty one too, and that time no longer counts against the plan (Playwright
+ends the browser when the runner leaves).
 
 A `shot` name is part of a file name: letters, digits, `_` and `-` only; `open`, `press`, `click`, `hover` and `focus`
 (and `fill`) must not be empty and `scheme` is `light` or `dark` (all of them are refused when the sheet loads). The looks of a

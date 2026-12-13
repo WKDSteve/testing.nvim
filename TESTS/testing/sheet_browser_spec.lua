@@ -107,6 +107,52 @@ return function(H)
     "a runner that crashes is red, never green"
   )
 
+  -- 2b. a browser slow to close (Chrome on Windows takes half a minute and more): the answer is out at once, and the
+  -- runner leaves after its bound instead of waiting for it (it used to run into the plan's limit, exit 124)
+  if vim.fn.executable("node") == 1 then
+    local fake = root .. "/slow-close"
+    vim.fn.mkdir(fake .. "/node_modules/playwright-core", "p")
+    local function put(path, text)
+      local w = assert(io.open(path, "wb"))
+      w:write(text)
+      w:close()
+    end
+    put(fake .. "/package.json", "{}")
+    put(
+      fake .. "/node_modules/playwright-core/package.json",
+      '{"name":"playwright-core","main":"index.js"}'
+    )
+    put(
+      fake .. "/node_modules/playwright-core/index.js",
+      "exports.chromium = { launch: async () => ({ close: () => new Promise(() => {}) }) };"
+    )
+    -- no size: the plan is only the start and the end of the browser
+    put(
+      fake .. "/plan.json",
+      ('{"playwright_dir":%s,"sizes":[],"steps":[],"id":"slow"}'):format(vim.json.encode(fake))
+    )
+    local repo = vim.fs.dirname(
+      vim.fs.dirname(
+        vim.fs.dirname(
+          vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
+        )
+      )
+    )
+    local runner = repo .. "/lua/testing/sheet/browser_runner.mjs"
+    local t0 = vim.uv.hrtime()
+    local done = vim.system({ "node", runner, fake .. "/plan.json" }, { text = true }):wait(30000)
+    local ms = (vim.uv.hrtime() - t0) / 1e6
+    ok(
+      done.code == 0,
+      ("a browser that never closes does not keep the runner (exit %s)"):format(tostring(done.code))
+    )
+    ok(ms < 20000, ("... it leaves after its bound (%d ms)"):format(ms))
+    ok(
+      (done.stdout or ""):find('"failures":[]', 1, true) ~= nil,
+      "... with its answer out: " .. tostring(done.stdout)
+    )
+  end
+
   -- 3. a real page, where node, playwright-core and chromium exist --------------------------------------------------
   local f = assert(io.open(root .. "/page.html", "wb"))
   f:write(

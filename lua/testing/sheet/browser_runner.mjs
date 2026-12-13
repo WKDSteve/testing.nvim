@@ -433,6 +433,15 @@ async function launch(playwrightDir, headless, channel, extension, nativeHost, m
   }
 }
 
+// How long a browser may take to close once the answer is out. Chrome as installed on Windows can take half a minute
+// and more to shut down, an empty one too; that time counted against the plan's limit (exit 124 with every step done).
+// Past it the process leaves, and Playwright ends the browser it started on the way out.
+const CLOSE_MS = 5000;
+const closeWithin = (browser, ms = CLOSE_MS) =>
+  Promise.race([browser.close().catch(() => {}), new Promise((done) => setTimeout(done, ms))]);
+// a pipe's write is asynchronous on Windows: the answer has to be out before the exit
+const leaveWith = (code) => process.stdout.write('', () => process.exit(code));
+
 async function wholePlan(planPath) {
   const plan = JSON.parse(readFileSync(planPath, 'utf8'));
   let browser;
@@ -475,8 +484,10 @@ async function wholePlan(planPath) {
     await page.close();
     dropPick();
   }
-  await browser.close();
+  // the answer first: what the steps found does not wait for the browser to go
   console.log(JSON.stringify({ failures, shots, steps }));
+  await closeWithin(browser);
+  leaveWith(0);
 }
 
 // The hosts a page of a live sheet may reach (testing.sheet.live): the named ones and this machine. Any other request is
@@ -757,8 +768,9 @@ async function scan(planPath) {
   } catch (e) {
     console.log(JSON.stringify({ error: String(e.message).split('\n')[0] }));
   } finally {
-    await browser.close().catch(() => {});
+    await closeWithin(browser);
   }
+  leaveWith(0);
 }
 
 if (process.argv[2] === '--driver') {
