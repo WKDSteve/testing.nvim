@@ -13,6 +13,13 @@
 ---   store   the trust store (`stdpath("state")/testing/trust.json`) has an entry for the resolved root whose hash
 ---           is the sha256 of the current `<root>/.testing.lua` ("none" when there is none): a changed or a new
 ---           `.testing.lua` is a new question
+---   worktree the root is a linked git worktree (its `.git` is a file `gitdir: <main>/.git/worktrees/<name>` whose
+---           back link `<that>/gitdir` names `<root>/.git`) and its main checkout, the parent of
+---           `git rev-parse --git-common-dir`, is trusted by `root` or `store`; through `store` only while the
+---           worktree's `.testing.lua` has the hash its main checkout was trusted with (a configuration changed in
+---           the worktree is a new question, as in `check_commit_file`). The files are read first; git starts in the
+---           root only once its main checkout is trusted. Anything git or the files do not confirm is
+---           not a worktree (fail closed); a plain subdirectory never inherits anything
 ---
 --- The gate is armed by the command-line entry only (`scripts/testing.lua` hands `services.trust` to
 --- `testing.cli.main`; `:Testing` starts that entry in a child). A Lua caller of the library (a spec calling
@@ -44,6 +51,9 @@ M.MAX_PATH = 1024
 
 ---Largest `.testing.lua` that is hashed; `testing.config.project` refuses one far smaller anyway.
 M.MAX_HASH_BYTES = 4 * 1024 * 1024
+
+---How long the git call that finds the main checkout of a linked worktree may take (a git that hangs refuses).
+M.GIT_TIMEOUT_MS = 10000
 
 M.ENV_TRUST = "TESTING_TRUST"
 M.ENV_ROOTS = "TESTING_TRUST_ROOTS"
@@ -393,18 +403,77 @@ end
 
 ---@class Testing.Trust.Decision
 ---@field trusted boolean
----@field how? "ci"|"env"|"root"|"store" Why it is trusted.
----@field why? "unknown"|"changed"|"unhashable" Why it is not.
+---@field how? "ci"|"env"|"root"|"store"|"worktree" Why it is trusted.
+---@field why? "unknown"|"changed"|"unhashable"|"worktree_changed" Why it is not.
 ---@field key string The resolved root.
----@field entry? Testing.Trust.Entry The store entry of the root, if any.
+---@field entry? Testing.Trust.Entry The store entry of the root, if any; when it is trusted as a worktree, the entry
+---its main checkout is trusted with (nil when that one is trusted by `TESTING_TRUST_ROOTS`).
+---@field main? string The resolved main checkout, when the root is a linked worktree that did not trust on its own.
+---@field main_how? "root"|"store" How that main checkout is trusted (`how = "worktree"` only).
 ---@field notes string[] Store and environment problems.
 
----Is `root` trusted?
----@param root string
+---The git seam (specs replace it): stdout of `git -C <dir> <args...>`, nil when git cannot start, fails or takes
+---longer than `GIT_TIMEOUT_MS`.
+M.io = {
+  ---@param dir string
+  ---@param args string[]
+  ---@return string|nil
+  git = function(dir, args)
+    local cmd = { "git", "-C", dir }
+    vim.list_extend(cmd, args)
+    local ok, r = pcall(function()
+      return vim.system(cmd, { text = true, timeout = M.GIT_TIMEOUT_MS }):wait()
+    end)
+    if not ok or type(r) ~= "table" or r.code ~= 0 then
+      return nil
+    end
+    return r.stdout or ""
+  end,
+}
+
 ---@param ctx? Testing.Trust.Ctx
+---@return Testing.GitWorktree.Paths
+local function paths(ctx)
+  return {
+    key = M.key,
+    same = function(x, y)
+      return same_key(x, y, ctx)
+    end,
+    git = M.io.git,
+  }
+end
+
+---@param key string
+---@param why string
+---@return string
+local function not_worktree(key, why)
+  return ("%s looks like a linked git worktree, but %s: it inherits no trust from a main checkout"):format(
+    key,
+    why
+  )
+end
+
+---The main checkout of `key` when it is a linked git worktree by its files and back link
+---(`testing.git_worktree.linked_main`; no process runs); nil when it is none. A root whose `.git` is a `gitdir:` file
+---but whose files do not agree gets a note instead (fail closed).
+---@param key string A resolved root (`M.key`).
+---@param ctx? Testing.Trust.Ctx
+---@return string|nil main The resolved main checkout.
+---@return string|nil note Why a root that looks like a worktree was not taken as one.
+---@return Testing.GitWorktree.Link|nil link
+function M.worktree_main(key, ctx)
+  local main, why, link = require("testing.git_worktree").linked_main(key, paths(ctx))
+  if why then
+    return nil, not_worktree(key, why), nil
+  end
+  return main, nil, link
+end
+
+---Is `root` trusted on its own (every way but `worktree`)?
+---@param root string
+---@param ctx Testing.Trust.Ctx
 ---@return Testing.Trust.Decision
-function M.decide(root, ctx)
-  ctx = ctx or {}
+local function decide_own(root, ctx)
   local env = ctx.env or {}
   local key = M.key(root)
   ---@type Testing.Trust.Decision
@@ -453,6 +522,53 @@ function M.decide(root, ctx)
   return d
 end
 
+---Is `root` trusted? A linked worktree that is not trusted on its own inherits the trust of its main checkout (by
+---`root` or `store`; through `store` only with the `.testing.lua` that checkout was trusted with).
+---@param root string
+---@param ctx? Testing.Trust.Ctx
+---@return Testing.Trust.Decision
+function M.decide(root, ctx)
+  ctx = ctx or {}
+  local d = decide_own(root, ctx)
+  if d.trusted or d.why == "unhashable" then
+    return d
+  end
+  local ok, main, note, link = pcall(M.worktree_main, d.key, ctx)
+  if not ok then
+    main, note = nil, ("%s: the linked-worktree check failed: %s"):format(d.key, tostring(main))
+  end
+  if note then
+    d.notes[#d.notes + 1] = note
+  end
+  if not main or not link then
+    return d
+  end
+  d.main = main
+  -- git starts in the root only once its main checkout is trusted: the gate must not set off anything of a root it
+  -- has not decided on (the files above are read, nothing runs)
+  local m = decide_own(main, ctx)
+  if not m.trusted then
+    return d
+  end
+  local gok, agrees, why =
+    pcall(require("testing.git_worktree").git_agrees, d.key, link, paths(ctx))
+  if not gok or not agrees then
+    d.notes[#d.notes + 1] =
+      not_worktree(d.key, gok and tostring(why) or ("git failed: " .. tostring(agrees)))
+    return d
+  end
+  if m.how == "root" then
+    d.trusted, d.how, d.main_how, d.why, d.entry = true, "worktree", "root", nil, nil
+  elseif m.trusted and m.how == "store" and m.entry then
+    if M.hash(root) == m.entry.hash then
+      d.trusted, d.how, d.main_how, d.why, d.entry = true, "worktree", "store", nil, m.entry
+    else
+      d.why = "worktree_changed"
+    end
+  end
+  return d
+end
+
 ---The message of a refusal.
 ---@param root string
 ---@param d Testing.Trust.Decision
@@ -461,6 +577,9 @@ function M.refusal(root, d)
   local cause = ({
     changed = "its .testing.lua changed since it was trusted",
     unhashable = "its .testing.lua cannot be read to compare it with the trusted one",
+    worktree_changed = ("it is a worktree of %s, but its .testing.lua differs from the one that checkout was trusted with"):format(
+      tostring(d.main)
+    ),
   })[d.why] or "it is neither in the trust store nor below TESTING_TRUST_ROOTS"
   -- one line: the CI document and the conformance report show a message on one line
   return (
@@ -529,7 +648,8 @@ end
 
 ---The gate for the `.testing.lua` a commit carries (`testing ci commit` runs the snapshot of a commit, so that file, not the
 ---one of the working tree, is what executes). A root trusted through the store is trusted for the `.testing.lua` it was
----trusted with: a commit whose file differs is refused. The other ways (CI, `TESTING_TRUST=1`, `TESTING_TRUST_ROOTS`) trust
+---trusted with: a commit whose file differs is refused (a worktree trusted through its main checkout's store entry: the
+---file of that entry). The other ways (CI, `TESTING_TRUST=1`, `TESTING_TRUST_ROOTS`) trust
 ---the root whatever the file says. Never raises; nil when the gate is not armed.
 ---@param root string
 ---@param text string|nil The commit's `.testing.lua`, nil when the commit has none.
@@ -543,7 +663,8 @@ function M.check_commit_file(root, text)
   if not ok then
     return ("%s %s: the trust check failed: %s"):format(root, M.REFUSED, tostring(d))
   end
-  if not d.trusted or d.how ~= "store" then
+  -- a worktree trusted through its main checkout's store entry is held to that entry's file the same way
+  if not d.trusted or not (d.how == "store" or d.how == "worktree" and d.main_how == "store") then
     return nil
   end
   local hash = text and vim.fn.sha256(text) or "none"
@@ -638,7 +759,11 @@ function M.main(argv, sv, ctx)
       sv.err("testing: note: " .. n)
     end
     if d.trusted then
-      sv.out(("%s is trusted (%s)"):format(d.key, d.how))
+      sv.out(
+        d.how == "worktree"
+            and ("%s is trusted (worktree of %s, %s)"):format(d.key, d.main, d.main_how)
+          or ("%s is trusted (%s)"):format(d.key, d.how)
+      )
       return 0
     end
     sv.out(M.refusal(root, d))

@@ -382,7 +382,11 @@ runs only a trusted root; any other is exit 2 before anything of it runs. A
 root is trusted when `CI` is set (not `false`/`0`), `TESTING_TRUST=1`, the
 root lies below a directory of `TESTING_TRUST_ROOTS` (a list like PATH), or
 the store (`stdpath("state")/testing/trust.json`) has it with the hash of its
-current `.testing.lua` (a changed file asks again). `--trust` on any command
+current `.testing.lua` (a changed file asks again). A linked git worktree
+(its `.git` a `gitdir:` file that git and the back link confirm) inherits the
+trust of its main checkout (`root` or `store`; through the store only with
+the `.testing.lua` that checkout was trusted with); a plain subdirectory never
+does. `--trust` on any command
 stores the root and goes on; `testing trust list|check|add|revoke [{root}]`
 manages the store. From the editor, |:Testing| and `:Testing ci` ask once
 (`vim.ui.select`) instead: yes stores the root and runs again, no leaves the
