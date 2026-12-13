@@ -14,7 +14,8 @@ return {
   steps = {
     { open = "https://example.org/", note = "a public page in a tab of the sheet" },
     {
-      wait = "document.querySelector('h1')?.textContent === 'Example Domain'",
+      -- example.org has no heading since 2026 (title and one paragraph): its title is what stays
+      wait = "location.hostname === 'example.org' && document.title === 'Example Domain'",
       timeout = 30000,
       note = "it is shown on the phone",
     },
