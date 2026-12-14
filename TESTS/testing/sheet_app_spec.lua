@@ -597,6 +597,39 @@ f:close()
         shown.stop()
       end
 
+      -- spawn as vim.system: stdout and stderr may be left out, kill and write after the exit do nothing
+      local done = nil
+      vim.v.errmsg = ""
+      local errmsg_before = vim.v.errmsg
+      local quiet_ok, quiet = pcall(app.spawn, {
+        nvim,
+        "--headless",
+        "-u",
+        "NONE",
+        "-l",
+        write("fake_quiet.lua", 'io.stdout:write("out")\nio.stderr:write("err")\nos.exit(3)\n'),
+      }, { cwd = root }, function(r)
+        done = r
+      end)
+      ok(quiet_ok, "spawn without stdout and stderr starts: " .. tostring(quiet))
+      vim.wait(15000, function()
+        return done ~= nil
+      end, 20)
+      eq(done and done.code, 3, "... and ends with its own exit code")
+      -- the read callbacks of both streams have run: an error in one is reported later as an error message
+      vim.wait(300)
+      local errs = {}
+      if vim.v.errmsg ~= errmsg_before then
+        errs[#errs + 1] = "a read callback: " .. vim.v.errmsg
+      end
+      if quiet_ok then
+        local kok, kerr = pcall(quiet.kill, quiet, "sigterm")
+        errs[#errs + 1] = not kok and ("kill: " .. tostring(kerr)) or nil
+        local wok, werr = pcall(quiet.write, quiet, "late")
+        errs[#errs + 1] = not wok and ("write: " .. tostring(werr)) or nil
+      end
+      eq(errs, {}, "kill and write after the exit do not throw (luv returns EBADF, EPIPE)")
+
       local none, eerr, skip = app.start("linkearly", root)
       ok(none == nil, "a program that ends at once")
       has(eerr, "exit 0", "... with its own exit code")

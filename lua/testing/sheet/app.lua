@@ -488,8 +488,8 @@ end
 ---@class Testing.Sheet.SpawnOpts
 ---@field cwd string
 ---@field env table<string, string> Over the editor's environment.
----@field stdout fun(err: string|nil, data: string|nil)
----@field stderr fun(err: string|nil, data: string|nil)
+---@field stdout? fun(err: string|nil, data: string|nil) Left out: read and dropped (as `vim.system`).
+---@field stderr? fun(err: string|nil, data: string|nil)
 
 ---Start the program of an app with a pipe on each standard stream; `on_exit` gets `{ code, signal }`. Not through
 ---`vim.system` on Windows: that starts every process hidden (`hide = true`, libuv `UV_PROCESS_WINDOWS_HIDE`, which is
@@ -556,10 +556,13 @@ function M.spawn(argv, o, on_exit)
     error(("%s: %s"):format(tostring(pid_or_err), cmd))
   end
   handle = h
-  -- a stream is closed at its end, not at the exit: what the program wrote last is still read
+  -- a stream is closed at its end, not at the exit: what the program wrote last is still read; a stream without a
+  -- callback is read and dropped (as vim.system, a full pipe would stop the program)
   local function reader(pipe, cb)
     pipe:read_start(function(err, data)
-      cb(err, data)
+      if cb then
+        cb(err, data)
+      end
       if not data then
         close(pipe)
       end
@@ -567,6 +570,7 @@ function M.spawn(argv, o, on_exit)
   end
   reader(stdout, o.stdout)
   reader(stderr, o.stderr)
+  -- kill and write after the exit do not throw: luv returns nil, EBADF (a closed handle) or EPIPE (a closed stdin)
   return {
     pid = pid_or_err --[[@as integer]],
     kill = function(_, signal)
