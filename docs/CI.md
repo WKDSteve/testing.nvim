@@ -1141,7 +1141,12 @@ deletes it. The hook computes no verdict of its own:
    a red pipeline blocks the push. A push that names no commit on a branch (tags, a deletion) runs nothing.
 
 `git push --no-verify` skips the hook. It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`,
-`<repo>/.deps/testing.nvim`, `<repo>/../testing.nvim`, then the checkout `install` ran from. Both profiles must exist
+the repository itself when it is a checkout of testing.nvim (`scripts/testing.lua` and `lua/testing`: a worktree of
+testing.nvim pushes with its own state, not with the one of the checkout `install` ran from),
+`<repo>/.deps/testing.nvim`, `<repo>/../testing.nvim`, then the checkout `install` ran from. When that last one is a
+linked worktree (`git worktree add`), `install` warns (`warning: it falls back to the driver of <dir>, a linked
+worktree: ...`): once that worktree is removed, a push that finds no other testing.nvim is blocked with `testing.nvim
+was not found`; install from the main checkout. Both profiles must exist
 in the `ci` section, or `install` refuses (exit `2`) and writes nothing. A git that does not answer within 10 s (a full machine: killed
 at the limit, or an end without a word) is not taken for a missing checkout: `ci hook` says `git did not answer within
 10 s (a busy machine? ...); nothing changed, try again`, writes and removes nothing and ends with exit `3`; only a git

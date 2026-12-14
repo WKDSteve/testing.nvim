@@ -28,8 +28,10 @@
 --- (`testing.ci.land_mark`), which the guard matches with the pushed refs: the variable `TESTING_LAND_PUSH` alone is
 --- refused by the guard.
 ---
---- It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`, `<repo>/.deps/testing.nvim`,
---- `<repo>/../testing.nvim`, then the checkout the install ran from. A hook that is not ours is never overwritten
+--- It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`, the repository itself when it is a
+--- checkout of testing.nvim (a worktree of it checks with its own state, not with the one of the checkout the install
+--- ran from), `<repo>/.deps/testing.nvim`, `<repo>/../testing.nvim`, then the checkout the install ran from (install
+--- warns when that is a linked worktree: once it is removed, the hook finds no testing.nvim there). A hook that is not ours is never overwritten
 --- or removed; the hook of `:MyPlugins ci hook` (mark `# MyPlugins ci pre-push hook`) is recognised and replaced. A
 --- foreign hook that leads on to the repository's own `hooks/pre-push` (a global hook, or a Husky hook that runs that
 --- global hook) stays, and ours goes to the end of its chain (`M.resolve`).
@@ -243,13 +245,15 @@ function M.text(o)
     M.MARK .. " (git push --no-verify skips it)",
     'root="$(git rev-parse --show-toplevel)" || exit 1',
     'driver=""',
-    ('for dir in "${TESTING_NVIM_DIR:-}" "$root/.deps/testing.nvim" "$root/../testing.nvim" "%s"; do'):format(
+    -- "$root" first after the variable: a checkout of testing.nvim (a worktree of it too) runs its own driver, not
+    -- the (older) one of the checkout the install ran from; the lua/testing test keeps out other repositories
+    ('for dir in "${TESTING_NVIM_DIR:-}" "$root" "$root/.deps/testing.nvim" "$root/../testing.nvim" "%s"; do'):format(
       o.driver_dir
     ),
-    '  if [ -n "$dir" ] && [ -f "$dir/scripts/testing.lua" ]; then driver="$dir/scripts/testing.lua"; break; fi',
+    '  if [ -n "$dir" ] && [ -f "$dir/scripts/testing.lua" ] && [ -d "$dir/lua/testing" ]; then driver="$dir/scripts/testing.lua"; break; fi',
     "done",
     'if [ -z "$driver" ]; then',
-    "  echo 'pre-push: testing.nvim was not found ($TESTING_NVIM_DIR, .deps/testing.nvim, ../testing.nvim): not checking' >&2",
+    "  echo 'pre-push: testing.nvim was not found ($TESTING_NVIM_DIR, the repository, .deps/testing.nvim, ../testing.nvim): not checking' >&2",
     "  exit 1",
     "fi",
     'cd "$root" || exit 1',
@@ -564,7 +568,7 @@ function M.install(root, hooks, args, existing)
       return M.EXIT_USAGE, ("testing ci hook: unknown profile %s"):format(name)
     end
   end
-  local driver_dir = plugin_root()
+  local driver_dir = M._plugin_root()
   if not safe_word(driver_dir) then
     return M.EXIT_USAGE,
       ("testing ci hook: the path %s has characters a hook script cannot take"):format(driver_dir)
@@ -591,11 +595,35 @@ function M.install(root, hooks, args, existing)
     return M.EXIT_INFRA,
       ("testing ci hook: cannot make %s executable: %s"):format(path, tostring(chmod_err))
   end
+  -- the driver baked in is the last place the hook looks: a linked worktree there goes away with its session, and
+  -- then every push from a checkout without testing.nvim of its own blocks with "testing.nvim was not found"
+  local warn = M.linked_worktree(driver_dir)
+      and (
+        "; warning: it falls back to the driver of %s, a linked worktree: once that is removed, a push that finds no "
+        .. "other testing.nvim is blocked; install from the main checkout"
+      ):format(driver_dir)
+    or ""
   return M.EXIT_OK,
-    ("testing ci hook: pre-push hook installed%s (git push --no-verify skips it)"):format(
-      legacy and ", replacing the one of :MyPlugins ci" or ""
+    ("testing ci hook: pre-push hook installed%s (git push --no-verify skips it)%s"):format(
+      legacy and ", replacing the one of :MyPlugins ci" or "",
+      warn
     ),
     legacy and "replaced" or "installed"
+end
+
+---Is the directory in a linked worktree (`git worktree add`): its git directory is not the common one?
+---@param dir string
+---@return boolean
+function M.linked_worktree(dir)
+  local own = git_path(dir, { "rev-parse", "--git-dir" })
+  local common = git_path(dir, { "rev-parse", "--git-common-dir" })
+  if not own or not common then
+    return false
+  end
+  local function norm(p)
+    return vim.fs.normalize(vim.fn.fnamemodify(p, ":p")):gsub("/$", ""):lower()
+  end
+  return norm(own) ~= norm(common)
 end
 
 ---The options a hook of ours was installed with, read from its text: what `M.text` writes, in this and in earlier versions.

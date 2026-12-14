@@ -6,7 +6,7 @@
 -- versions, git's configuration, the editor and the dependency checkouts (reviewed 2026-11-04).
 -- @cache-allow spawn
 
----@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields
+---@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields, duplicate-set-field
 
 return function(H)
   local ok = H.ok
@@ -81,6 +81,11 @@ return function(H)
     text,
     '"$root/.deps/testing.nvim" "$root/../testing.nvim" "/opt/testing.nvim"',
     "text: finds testing.nvim"
+  )
+  has(
+    text,
+    '"${TESTING_NVIM_DIR:-}" "$root" "$root/.deps/testing.nvim"',
+    "text: a checkout of testing.nvim itself comes right after the variable"
   )
   lacks(text, "\\", "text: no backslash (Git Bash and Linux sh alike)")
   lacks(
@@ -194,6 +199,76 @@ return function(H)
     res = run("remove", "--root=" .. root)
     eq(res.code, 0, "remove again: nothing to do is not an error")
     has(res.out, "no pre-push hook", "remove again: said so")
+  end
+
+  -- a worktree of testing.nvim pushes with its own driver, not with the one baked in (2026-12-13: every worktree
+  -- ran the older state of the main checkout); a repository with a scripts/testing.lua but no lua/testing is not
+  -- testing.nvim and falls through to the driver baked in
+  local bash_here = require("lib.nvim.cross.bash").find()
+  if bash_here then
+    local stub = "io.stderr:write('driver of the repository\\n')\nos.exit(0)\n"
+    local own =
+      project("own-driver", CFG, { ["scripts/testing.lua"] = stub, ["lua/testing/x.lua"] = "" })
+    local other = project("other-driver", CFG, { ["scripts/testing.lua"] = stub })
+    for _, r in ipairs({ own, other }) do
+      write(
+        r .. "/.git/hooks/pre-push",
+        hook.text({ run = "fast", driver_dir = tmp .. "/no-testing-nvim-here", snapshot = true })
+      )
+    end
+    local function push_hook(r)
+      local res = vim
+        .system({ bash_here, r .. "/.git/hooks/pre-push" }, {
+          cwd = r,
+          text = true,
+          stdin = "",
+          env = { TESTING_NVIM_DIR = "", NVIM_MACHINE_ROLE = "" },
+        })
+        :wait(60000)
+      return { code = res.code, out = (res.stdout or "") .. (res.stderr or "") }
+    end
+    local res = push_hook(own)
+    eq(res.code, 0, "own driver: the hook of a testing.nvim checkout runs (" .. res.out .. ")")
+    has(res.out, "driver of the repository", "own driver: ... with the checkout's own driver")
+    res = push_hook(other)
+    eq(
+      res.code,
+      1,
+      "no lua/testing: not testing.nvim, the baked-in driver is missing (" .. res.out .. ")"
+    )
+    has(res.out, "testing.nvim was not found", "no lua/testing: ... and says so")
+    lacks(res.out, "driver of the repository", "no lua/testing: its scripts/testing.lua is not run")
+  end
+
+  -- install warns when the driver it bakes in is a linked worktree: once that goes, the hook finds nothing there
+  do
+    local main = project("wt-main", CFG)
+    local linked = tmp .. "/wt-linked"
+    git(main, "worktree", "add", "-q", "-b", "side", linked)
+    eq(hook.linked_worktree(main), false, "linked worktree: the main checkout is none")
+    eq(hook.linked_worktree(linked), true, "linked worktree: a worktree add is one")
+    eq(hook.linked_worktree(tmp .. "/nowhere"), false, "linked worktree: no checkout is none")
+    local saved_root, saved_linked = hook._plugin_root, hook.linked_worktree
+    local root = project("wt-install", CFG)
+    hook.linked_worktree = function(dir)
+      return dir == saved_root()
+    end
+    local res = run("install", "--root=" .. root)
+    hook.linked_worktree = saved_linked
+    eq(res.code, 0, "install from a worktree: installed all the same (" .. res.err .. ")")
+    has(res.out, "a linked worktree: once that is removed", "install from a worktree: warns")
+    has(
+      res.out,
+      "install from the main checkout",
+      "install from a worktree: ... and says what to do"
+    )
+    -- (this spec may itself run in a linked worktree: the main checkout is said here, not found)
+    hook.linked_worktree = function()
+      return false
+    end
+    res = run("install", "--root=" .. project("wt-install-main", CFG))
+    hook.linked_worktree = saved_linked
+    lacks(res.out, "warning", "install from the main checkout: no warning")
   end
 
   -- a hook of somebody else is never touched; the hook of :MyPlugins ci is replaced
