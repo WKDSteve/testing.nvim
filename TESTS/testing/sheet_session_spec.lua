@@ -347,6 +347,11 @@ end
   end
 
   -- 3. `testing sheets step` in this process ---------------------------------------------------------------------------
+  -- The steps between are no `settle`: a settle of 50 ms needs two quiet probes of the child within 50 ms, and on the
+  -- loaded hosted macOS leg (run 47737468339, 2026-12-07) step 2 `settle = 50` of cli.green was red; its reason is not
+  -- in the IR, but the child had only written a line: the probes ran out of time (`testing.rpc` settle). These sheets
+  -- test the session, not the speed of the machine: the first step of cli.green makes each probe of the child slow
+  -- (40 ms), and the run is still green.
   write(
     "TESTS/sheets/green.sheet.lua",
     [[return {
@@ -354,8 +359,13 @@ end
   title = "Three steps",
   task = "testing.nvim/a-task",
   steps = {
-    { lua = "vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'hello sheet' })", note = "write" },
-    { settle = 50 },
+    {
+      lua = "vim.api.nvim_buf_set_lines(0, 0, -1, false, { 'hello sheet' }); "
+        .. "local b = require('testing.child.rpc_boot'); local probe = b.settle_state; "
+        .. "b.settle_state = function() vim.uv.sleep(40); return probe() end",
+      note = "write",
+    },
+    { lua = "vim.g.sheet_step = 2" },
     { expect = "vim.fn.getline(1) == 'hello sheet'", note = "it is there" },
   },
 }
@@ -367,7 +377,7 @@ end
   id = "cli.sizes",
   title = "Two sizes",
   sizes = { { rows = 24, cols = 80 }, { rows = 30, cols = 100 } },
-  steps = { { settle = 50 }, { settle = 50 }, { settle = 50 } },
+  steps = { { lua = "vim.g.sheet_step = 1" }, { lua = "vim.g.sheet_step = 2" }, { lua = "vim.g.sheet_step = 3" } },
 }
 ]]
   )
@@ -597,7 +607,7 @@ end
       [[return {
   id = "cli.asking",
   title = "A question",
-  steps = { { ask = "fine?" }, { settle = 50 }, { settle = 50 } },
+  steps = { { ask = "fine?" }, { lua = "vim.g.sheet_step = 2" }, { lua = "vim.g.sheet_step = 3" } },
 }
 ]]
     )
