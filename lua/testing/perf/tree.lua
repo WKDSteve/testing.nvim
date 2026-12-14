@@ -127,16 +127,11 @@ local function start_windows(T, root, interval)
   return true
 end
 
+---The whole file, or nil when it cannot be read (a process gone between the scan and the read).
 ---@param path string
 ---@return string|nil
 local function slurp(path)
-  local f = io.open(path, "rb")
-  if not f then
-    return nil
-  end
-  local s = f:read("*a")
-  f:close()
-  return s
+  return (require("lib.nvim.fs.read")(path))
 end
 
 ---Every process of /proc with its parent, name, rss and CPU seconds (`stat` only); `enrich` adds the peak and the

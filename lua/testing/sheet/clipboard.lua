@@ -107,26 +107,16 @@ end
 ---@param path string
 ---@return string|nil
 local function read_file(path)
-  local f = io.open(path, "rb")
-  if not f then
-    return nil
-  end
-  local t = f:read("*a")
-  f:close()
-  return t
+  return (require("lib.nvim.fs.read")(path))
 end
 
+---Atomic: the script never sees half of a text.
 ---@param path string
 ---@param text string
 ---@return string|nil err
 local function write_file(path, text)
-  local f, err = io.open(path, "wb")
-  if not f then
-    return tostring(err)
-  end
-  f:write(text)
-  f:close()
-  return nil
+  local ok, err = require("lib.nvim.fs.write.atomic")(path, text)
+  return not ok and tostring(err) or nil
 end
 
 ---The backend of Windows.

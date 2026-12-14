@@ -184,16 +184,11 @@ function M.request(port, method, path, headers, body, ms)
   return { status = status, body = rest }, nil
 end
 
+---A small file of the app's folder: nil when it is missing, no regular file or larger than 4096 bytes.
 ---@param path string
 ---@return string|nil
 local function read_file(path)
-  local f = io.open(path, "rb")
-  if not f then
-    return nil
-  end
-  local text = f:read(4096)
-  f:close()
-  return text
+  return (require("lib.nvim.fs.read_bounded")(path, 4096))
 end
 
 ---The hub the folder names: its port and a session token, or nil and why.

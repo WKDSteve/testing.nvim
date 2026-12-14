@@ -89,15 +89,14 @@ function M.parse(argv)
   return o, nil
 end
 
+---Atomic (a sibling temp file renamed over the target): an aborted write leaves the old report or none, never half
+---of one.
 local function write_file(path, text)
-  vim.fn.mkdir(vim.fs.dirname(vim.fn.fnamemodify(path, ":p")), "p")
-  local f, err = io.open(path, "wb")
-  if not f then
-    return false, err
-  end
-  f:write(text)
-  f:close()
-  return true, nil
+  return require("lib.nvim.fs.write.atomic")(
+    vim.fn.fnamemodify(path, ":p"),
+    text,
+    { mkdirp = true }
+  )
 end
 
 local function machine()
@@ -162,14 +161,12 @@ function M.main(argv, sv)
   end
   local base
   if o.baseline then
-    local f = io.open(o.baseline, "rb")
-    if not f then
+    local text = require("lib.nvim.fs.read")(o.baseline)
+    if not text then
       sv.err("testing perf: cannot read the baseline " .. o.baseline)
       return 2
     end
-    local ok, doc =
-      pcall(vim.json.decode, f:read("*a"), { luanil = { object = true, array = true } })
-    f:close()
+    local ok, doc = pcall(vim.json.decode, text, { luanil = { object = true, array = true } })
     if not ok or type(doc) ~= "table" or doc.schema ~= require("testing.perf.report").SCHEMA then
       sv.err(
         "testing perf: the baseline is no " .. require("testing.perf.report").SCHEMA .. " document"

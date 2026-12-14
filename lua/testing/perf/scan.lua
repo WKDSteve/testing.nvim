@@ -1012,17 +1012,9 @@ function M.copy_relative(place, root, copies, cache)
   local key = file
   if cache[key] == nil then
     local r = vim.fs.normalize(root):gsub("/+$", "")
-    local function slurp(path)
-      local f = io.open(path, "rb")
-      if not f then
-        return nil
-      end
-      local t = f:read("*a")
-      f:close()
-      return t
-    end
-    local own = slurp(r .. "/" .. rel)
-    local theirs = own and slurp(file)
+    local read = require("lib.nvim.fs.read")
+    local own = read(r .. "/" .. rel)
+    local theirs = own and read(file)
     cache[key] = (own and theirs and own == theirs) and rel or false
     if cache[key] then
       copies[base] = true
