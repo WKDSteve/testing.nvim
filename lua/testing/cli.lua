@@ -258,13 +258,15 @@ local INIT_USAGE =
 ---@param sv Testing.Run.Services
 ---@return integer exit_code
 local function run_init(rest, sv)
-  local o, root = { plugin = nil, repos_roots = {}, sigs = {} }, nil
+  local o, root = { plugin = nil }, nil
+  -- `--fleet`: lists of their own, `o` holds one value per key
+  local repos_roots, sigs = {}, {}
   for _, a in ipairs(rest) do
     local key, value = a:match("^%-%-([%w-]+)=(.*)$")
     if key == "repos-root" then
-      o.repos_roots[#o.repos_roots + 1] = value
+      repos_roots[#repos_roots + 1] = value
     elseif key == "sig" then
-      o.sigs[#o.sigs + 1] = value
+      sigs[#sigs + 1] = value
     elseif key == "plugin" then
       o.plugin = value
     elseif key == "workflow" then
@@ -293,29 +295,29 @@ local function run_init(rest, sv)
     end
   end
   -- `--fleet`: every repository below the roots, compared with the template (testing.ci.workflow_fleet)
-  if o.fleet or #o.repos_roots > 0 or #o.sigs > 0 then
+  if o.fleet or #repos_roots > 0 or #sigs > 0 then
     local misuse = not o.fleet and "--repos-root and --sig go with --fleet"
       or o.workflow ~= "public" and "--fleet goes with --workflow=public"
       or (root or o.force or o.check or o.update or o.hooks or o.plugin or o.force_comments) and "--fleet takes --repos-root, --write and --sig, no <root> and nothing else"
-      or (#o.sigs > 0 and not o.write) and "--sig goes with --write"
+      or (#sigs > 0 and not o.write) and "--sig goes with --write"
     if misuse then
       sv.err(("testing: init: %s\n%s"):format(misuse, INIT_USAGE))
       return 2
     end
-    if #o.repos_roots == 0 then
+    if #repos_roots == 0 then
       local dir = vim.env.REPOS_DIR
       if not dir or dir == "" then
         sv.err("testing: init --fleet: set --repos-root=<dir> or $REPOS_DIR\n" .. INIT_USAGE)
         return 2
       end
-      o.repos_roots[1] = dir
+      repos_roots[1] = dir
     end
     local roots = {}
-    for i, r in ipairs(o.repos_roots) do
+    for i, r in ipairs(repos_roots) do
       roots[i] = vim.fs.normalize(vim.fn.fnamemodify(r, ":p")):gsub("/+$", "")
     end
     return require("testing.ci.workflow_fleet").run(
-      { roots = roots, write = o.write, sigs = o.sigs },
+      { roots = roots, write = o.write, sigs = sigs },
       sv
     )
   end
