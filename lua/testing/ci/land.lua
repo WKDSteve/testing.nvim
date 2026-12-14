@@ -29,6 +29,8 @@
 ---    report names the systems. The check branch is deleted either way (`--keep` leaves it).
 ---    Green, but `<branch>` moved while the run went: the green tip is rebased onto it as in 1. and checked anew (a new
 ---    check branch, a new hosted run), at most `M.ROUNDS` rounds in all; then exit 1. `--no-rebase` stops at once.
+---    A push of `<branch>` refused because it moved in the moment before (`cannot lock ref`, `fetch first`) is the same
+---    case: the next round.
 ---    At the start, check branches of this repository whose commit is on `<branch>` already go (an earlier land killed
 ---    before its cleanup left them); `--keep` leaves them too.
 ---
@@ -1521,6 +1523,25 @@ local function land_once(args, say, state_dir)
         )
       )
     elseif code ~= 0 then
+      -- main moved between the last look and the push (GitHub: "cannot lock ref ... is at X but expected Y", git:
+      -- "fetch first" / non-fast-forward): the same case as a main that moved while the run went, the next round
+      local now, moved_to = where()
+      if now == "moved" then
+        say(
+          ("land: %s is green, but the push to %s was refused, %s moved meanwhile (%s): %s"):format(
+            short,
+            args.branch,
+            upstream,
+            tostring(moved_to):sub(1, 7),
+            reason(code, err)
+          )
+        )
+        drop_check()
+        if args.no_rebase then
+          return M.EXIT_RED
+        end
+        return M.EXIT_RED, { sha = sha, base = tostring(moved_to) }
+      end
       say(
         ("land: %s is green, but the push to %s failed: %s"):format(
           short,

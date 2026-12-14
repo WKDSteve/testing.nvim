@@ -719,6 +719,10 @@ ci/**?`) or only the older red one (`GitHub started no run ... the only run of t
   does not hold still, nothing landed; land again when it does`). A conflict stops it as above. `--no-rebase` stops at once after green as
   well (`... moved meanwhile (<new main>) (--no-rebase): rebase and land again`). The local verdicts held the first
   round; the later rounds do not ask them again (the rebased commits were never checked here).
+  The same holds when `<branch>` moves in the moment between the last look and the push of main: GitHub refuses the
+  push (`cannot lock ref 'refs/heads/main': is at <x> but expected <y>`, or git's `fetch first` / non-fast-forward),
+  land fetches again, sees the moved `<branch>` and takes the next round (`land: <sha> is green, but the push to main
+  was refused, origin/main moved meanwhile (<new main>): <git's reason>`), within the same `M.ROUNDS`.
   The live sheet `TESTS/sheets/ci-land-worktree-live.sheet.lua` (`testing sheets run --live --sheet
   testing.ci-land-worktree-live`) lands in the public sandbox repository from a linked worktree with the pre-push hook
   installed: once plain, once onto a main that moved before, once onto a main that moved while the hosted CI ran.

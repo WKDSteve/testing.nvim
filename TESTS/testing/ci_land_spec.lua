@@ -100,6 +100,10 @@ return function(H)
           f = f.n <= f.times and f or nil
         end
         if f then
+          -- `o.moved_by_push`: main moved in the moment before the push of main, which is refused for it
+          if target == "main" and o.moved_by_push then
+            w.base = o.moved_by_push
+          end
           return f[1], "", f[2]
         end
         return 0, "", ""
@@ -972,6 +976,49 @@ return function(H)
       { SHA },
       "moved after, rebased: the local verdicts held the first round only"
     )
+  end
+
+  -- main moved in the moment between the last look and the push of main (2578354, 2026-12-13): GitHub refuses the
+  -- push with "cannot lock ref"; that is a main that moved, the next round, not a red end
+  do
+    local NEW3 = ("6"):rep(40)
+    local NEW3_CHECK = CHECK:sub(1, -13) .. NEW3:sub(1, 12)
+    local LOCK = "! [remote rejected] "
+      .. SHA:sub(1, 7)
+      .. " -> main (cannot lock ref 'refs/heads/main': is at "
+      .. OTHER:sub(1, 7)
+      .. " but expected "
+      .. BASE:sub(1, 7)
+      .. ")"
+    w = scenario({
+      moved_by_push = OTHER,
+      push_fail = { main = { 1, LOCK, times = 1 } },
+      rebases = { { { sha = NEW3, fork = BASE, count = 1 } } },
+      states = { { overall = "success" } },
+    })
+    eq(w.code, 0, "push of main refused, main moved: landed in round 2")
+    eq(w.rebased, { "origin/main " .. SHA }, "push refused, main moved: rebased onto the new main")
+    eq(w.pushes, {
+      "push --quiet origin " .. SHA .. ":refs/heads/" .. CHECK,
+      "push --quiet origin " .. SHA .. ":refs/heads/main",
+      "push --quiet origin --delete refs/heads/" .. CHECK,
+      "push --quiet origin " .. NEW3 .. ":refs/heads/" .. NEW3_CHECK,
+      "push --quiet origin " .. NEW3 .. ":refs/heads/main",
+      "push --quiet origin --delete refs/heads/" .. NEW3_CHECK,
+    }, "push refused, main moved: the rebased state gets its own check branch, then main")
+    has(
+      w.text,
+      "the push to main was refused, origin/main moved meanwhile (ccccccc): " .. LOCK,
+      "push refused, main moved: says why"
+    )
+    has(w.text, "round 2 of 3", "push refused, main moved: a second round")
+    -- --no-rebase: stops there, red
+    w = scenario({
+      moved_by_push = OTHER,
+      push_fail = { main = { 1, LOCK, times = 1 } },
+      states = { { overall = "success" } },
+    }, { "--no-rebase" })
+    eq({ w.code, w.rebased }, { 1, {} }, "push refused, main moved, --no-rebase: exit 1, no rebase")
   end
 
   -- main moves during every run: three rounds, then it stops with main where it is
