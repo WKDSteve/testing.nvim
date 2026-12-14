@@ -4,6 +4,7 @@
 -- verdict. Before, six comparisons ran at once and emptied the rate limit (2026-11-14).
 -- @cache-allow spawn
 -- (it starts editors that run the hook)
+---@diagnostic disable: duplicate-set-field -- section 5 replaces signed_release on purpose
 return function(H)
   local ok = H.ok
   local function eq(actual, expected, msg)
@@ -144,6 +145,44 @@ os.exit(code)
   codes4, outs4, asked = jobs(2, "-") -- "-": no run id (an empty argument does not reach the process on Windows)
   eq(codes4, { 1, 1 }, "no run id: both jobs refuse (" .. table.concat(outs4, " | ") .. ")")
   eq(asked, 2, "no run id: no sharing")
+
+  -- 5. the race, in order: a job finds no answer, then the job that asked writes it and frees the lock, then the first
+  -- takes the lock. It must read the answer, not ask GitHub a second time (hosted ubuntu, runs 47726130636 and
+  -- 47727123817: "expected 1, got 2"). The moment is made here: the answer appears just before the lock is taken.
+  do
+    local guard = require("testing.ci.runner_guard")
+    local dir5 = root .. "/race"
+    vim.fn.mkdir(dir5 .. "/_answers", "p")
+    local base5 = dir5 .. "/_answers/780-1-" .. SHA
+    local saved_open, saved_signed = vim.uv.fs_open, guard.signed_release
+    local asked5 = 0
+    guard.signed_release = function()
+      asked5 = asked5 + 1
+      return false, "asked GitHub", nil
+    end
+    vim.uv.fs_open = function(path, ...)
+      if path == base5 .. ".lock" then
+        -- the other job: its answer is written, its lock is gone
+        write(base5 .. ".json", vim.json.encode({ good = false, why = "the other job's answer" }))
+      end
+      return saved_open(path, ...)
+    end
+    local good, why = guard.shared_release(
+      "wkdsteve/tasks.nvim",
+      SHA,
+      nil,
+      "",
+      { env = { GITHUB_RUN_ID = "780", GITHUB_RUN_ATTEMPT = "1" } },
+      dir5
+    )
+    vim.uv.fs_open, guard.signed_release = saved_open, saved_signed
+    eq(
+      { good, why, asked5 },
+      { false, "the other job's answer", 0 },
+      "answer written just before the lock: read, GitHub is not asked again"
+    )
+    ok(vim.uv.fs_stat(base5 .. ".lock") == nil, "answer before the lock: no lock is left behind")
+  end
 
   vim.fn.delete(root, "rf")
 end

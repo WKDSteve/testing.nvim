@@ -659,6 +659,15 @@ function M.shared_release(repo, sha, entry, signers, ctx, root)
     local fd = uv.fs_open(lock_path, "wx", 420)
     if fd then
       uv.fs_close(fd)
+      -- the job that asked may have written its answer and freed the lock between the look above and this lock: the
+      -- lock is then free, but the answer is there; without this look a second job asked GitHub (hosted ubuntu,
+      -- 2026-12-07: "six jobs of one run ask GitHub once: expected 1, got 2")
+      good, why, failed = read_answer()
+      if good ~= nil then
+        os.remove(lock_path)
+        ---@cast why string
+        return good, why, failed
+      end
       good, why, failed = M.signed_release(repo, sha, entry, signers, ctx)
       local text = vim.json.encode({ good = good, why = why, failed = failed == true })
       require("lib.nvim.fs.write.atomic")(answer_path, text, { mkdirp = true })
