@@ -1000,11 +1000,10 @@ end
 
 ---A question with a few answers (the first is the harmless one): `ui.kit.confirm`, `vim.ui.select` as the fallback. `cb`
 ---gets the index of the answer (1 when dismissed) and `dismissed` (Esc, no answer), so a caller whose first answer
----still does something can tell a cancel apart. A seam: specs replace it.
----@param question string
----@param choices string[]
----@param cb fun(index: integer, dismissed: boolean)
-function M.ask(question, choices, cb)
+---still does something can tell a cancel apart. A seam: specs replace it. Typed by hand, so a spec fake with a
+---different arity does not change what LuaLS infers for the callers (missing-parameter, redundant-parameter).
+---@type fun(question: string, choices: string[], cb: fun(index: integer, dismissed: boolean))
+M.ask = function(question, choices, cb)
   local ok, kit = pcall(require, "ui.kit")
   if ok and type(kit) == "table" and type(kit.confirm) == "function" then
     local shown = pcall(kit.confirm, {

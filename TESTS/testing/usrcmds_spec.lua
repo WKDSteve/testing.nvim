@@ -623,7 +623,7 @@ return function(H)
     local questions, reply = {}, 1
     usrcmds.ask = function(question, choices, cb)
       questions[#questions + 1] = { question = question, choices = choices }
-      cb(reply)
+      cb(reply, false)
     end
     vim.api.nvim_list_uis = function()
       return { {} }
@@ -733,7 +733,7 @@ return function(H)
     local asked_about_hooks = 0
     usrcmds.ask = function(_, _, cb)
       asked_about_hooks = asked_about_hooks + 1
-      cb(2)
+      cb(2, false)
     end
     vim.api.nvim_list_uis = function()
       return { {} }
