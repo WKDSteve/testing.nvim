@@ -121,14 +121,23 @@ return function(H)
   ok(not panel.next(p), "after the end nothing goes")
   vim.api.nvim_buf_delete(p.buf, { force = true })
 
-  -- a breakpoint of the panel holds in the next size too, which the child only knows if it was told
+  -- a breakpoint of the panel holds in the next size too, which the child only knows if it was told. The steps are no
+  -- `settle = 50`: that needs two quiet probes of the child within 50 ms, which a loaded machine does not give although
+  -- the child has nothing to do (as sheet_session_spec, 4731549); the sheet tests the panel, not the speed of the
+  -- machine. The first step makes each settle probe of the child slow (40 ms), and the run still goes through.
   write(
     "TESTS/sheets/sizes.sheet.lua",
     [[return {
   id = "panel.sizes",
   title = "Two sizes",
   sizes = { { rows = 24, cols = 80 }, { rows = 30, cols = 100 } },
-  steps = { { settle = 50 }, { settle = 50 } },
+  steps = {
+    {
+      lua = "vim.g.sheet_step = 1; local b = require('testing.child.rpc_boot'); local probe = b.settle_state; "
+        .. "b.settle_state = function() vim.uv.sleep(40); return probe() end",
+    },
+    { lua = "vim.g.sheet_step = 2" },
+  },
 }
 ]]
   )
