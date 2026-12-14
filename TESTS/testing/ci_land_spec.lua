@@ -161,9 +161,13 @@ return function(H)
     land.deps.remote = land_remote
     -- the token each look is handed (`-` none), and the one a look used: the first look finds `tok-1`
     w.tokens = {}
+    -- the branch each look is restricted to (`-` none): before the push every run of the commit, after it the check
+    -- branch's only
+    w.branches = {}
     local look = land.deps.remote
-    local function token_remote(dir, sha, state_dir, wf, tok)
+    local function token_remote(dir, sha, state_dir, wf, tok, branch)
       w.tokens[#w.tokens + 1] = tok or "-"
+      w.branches[#w.branches + 1] = branch or "-"
       return look(dir, sha, state_dir, wf), tok or "tok-1"
     end
     land.deps.remote = token_remote
@@ -239,6 +243,11 @@ return function(H)
   })
   eq(w.code, 0, "green: landed")
   eq(w.asked, SHA, "green: the remote is asked about exactly that commit")
+  eq(
+    w.branches,
+    { "-", CHECK, CHECK, CHECK },
+    "green: before the push any run of the commit, after it only the run of the check branch"
+  )
   eq(w.pushes, {
     "push --quiet origin " .. SHA .. ":refs/heads/" .. CHECK,
     "push --quiet origin " .. SHA .. ":refs/heads/main",

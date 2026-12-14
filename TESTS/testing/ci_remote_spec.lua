@@ -155,6 +155,25 @@ return function(H)
       11,
       "pick: without a check run, main's run as before"
     )
+    -- `testing ci land` asks for the run of its check branch only: the same commit pushed to another ci/ branch at the
+    -- same time, its run cancelled there as a duplicate (2026-12-14, tasks-desktop), is not the land's verdict
+    local own = run(20, "ci/tasks-desktop-98ef2f099a44", "2026-12-14T08:00:00Z", "success")
+    local other = run(21, "ci/macos-td-b2-leftover", "2026-12-14T08:00:30Z", "cancelled")
+    eq(
+      remote.pick_run({ own, other }, "CI", "ci/tasks-desktop-98ef2f099a44").id,
+      20,
+      "pick, land: the run of the check branch, not a newer cancelled one of another branch"
+    )
+    eq(
+      remote.pick_run({ other }, "CI", "ci/tasks-desktop-98ef2f099a44"),
+      nil,
+      "pick, land: only another branch's run is no run of the check branch yet"
+    )
+    eq(
+      remote.pick_run({ own, other }, "CI").id,
+      21,
+      "pick: without a branch, the newest push run as before"
+    )
   end
 
   do

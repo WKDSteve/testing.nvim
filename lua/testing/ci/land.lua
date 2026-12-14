@@ -147,13 +147,17 @@ M.deps = {
   ---@param state_dir string
   ---@param workflow? string Another workflow's name (`ci.workflow.land.also`); nil: the CI workflow.
   ---@param token? string The token an earlier round of this land used (before the adapter's own sources).
+  ---@param head_branch? string Only the runs of this branch (the check branch); nil: every push run of the commit.
   ---@return table rec
   ---@return string|nil token The token this round used, for the next one.
-  remote = function(dir, sha, state_dir, workflow, token)
-    local recs, info = require("testing.ci.remote").collect(
-      { { dir = dir, from_root = false } },
-      { state_dir = state_dir, sha = sha, workflow = workflow, token = token }
-    )
+  remote = function(dir, sha, state_dir, workflow, token, head_branch)
+    local recs, info = require("testing.ci.remote").collect({ { dir = dir, from_root = false } }, {
+      state_dir = state_dir,
+      sha = sha,
+      workflow = workflow,
+      token = token,
+      head_branch = head_branch,
+    })
     return recs[1] or { overall = "unknown", note = "no record" }, info and info.token or token
   end,
   ---The other workflows a land waits for: `ci.workflow.land.also` of the checkout's `.testing.lua`.
@@ -1228,7 +1232,9 @@ local function land_once(args, say, state_dir)
     ---@return table rec
     local function look(wf, i)
       local rec
-      rec, token = d.remote(root, sha, state_dir, wf or nil, token)
+      -- the run of the check branch only: the same commit pushed to another branch at the same time (a run cancelled
+      -- there as a duplicate) is not the verdict of this land
+      rec, token = d.remote(root, sha, state_dir, wf or nil, token, check)
       local state = rec.overall or "unknown"
       local run = type(rec.run) == "table" and rec.run or nil
       if run and earlier(run, before[i]) then

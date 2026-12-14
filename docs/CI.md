@@ -698,7 +698,9 @@ workflow green and completed already (an earlier `land` of the same commit gave 
 `<branch>` moves at once: `land: <sha> is green already on the hosted CI on <its branch>: no new run, ...`, no check
 branch, no second hosted run. Any other run seen then is told apart from the run of this push by its id, not by the
 clocks of the machine and of GitHub: an older red one is no answer until the check branch has a run of its own; an
-older one still going is waited for (it checks the same commit) and its green completion is the verdict. `no_run` ends
+older one of the check branch still going is waited for (it checks the same commit) and its green completion is the
+verdict. After the push only the runs of the check branch count: the same commit pushed to another branch at the same
+time (a run cancelled there as a duplicate) is not the land's verdict. `no_run` ends
 the wait (exit 3) only when after 300 s there is no run of the commit at all (`does the pushed workflow run on
 ci/**?`) or only the older red one (`GitHub started no run ... the only run of the commit is an older one ...: rerun it
 (gh run rerun <id>) or land again`); a queued or running run is waited for until `--timeout`.

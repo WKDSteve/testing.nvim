@@ -448,14 +448,22 @@ M.ALL_PER_PAGE = "30"
 ---compared without case: the repositories spell their CI workflow `CI` and `ci`. A pull-request run of the same
 ---workflow on the same SHA (a fast-forward PR) is not the verdict of the commit on the branch. After `testing ci land`
 ---the green check run of the commit (branch `ci/**`) wins over main's run without legs, unless that one went red.
+---With `head_branch` only the runs of that branch count (`testing ci land` waits for the run of its check branch: a
+---run of the same commit on another branch, cancelled as a duplicate there, is not its verdict).
 ---@param runs table[]
 ---@param workflow string
+---@param head_branch? string
 ---@return table|nil
-function M.pick_run(runs, workflow)
+function M.pick_run(runs, workflow, head_branch)
   local best, check
   workflow = workflow:lower()
   for _, r in ipairs(runs) do
-    if r.name and r.name:lower() == workflow and r.event == "push" then
+    if
+      r.name
+      and r.name:lower() == workflow
+      and r.event == "push"
+      and (head_branch == nil or r.head_branch == head_branch)
+    then
       local key = (r.created_at or "") .. ("%020d"):format(r.id)
       if not best or key > best.key then
         best = { key = key, run = r }
@@ -961,7 +969,7 @@ local function fetch(rec, ctx, done)
               mine[#mine + 1] = r
             end
           end
-          got(M.pick_run(mine, rec.workflow))
+          got(M.pick_run(mine, rec.workflow, rec.head_branch))
         end)
         if not ok then
           finish("internal error: " .. tostring(perr))
@@ -1060,7 +1068,7 @@ local function fetch(rec, ctx, done)
           end
           fresh.runs = res.etag and { etag = res.etag, list = runs, v = M.RUNS_V } or nil
         end
-        local run = M.pick_run(runs, rec.workflow)
+        local run = M.pick_run(runs, rec.workflow, rec.head_branch)
         if run then
           return with_run(run)
         end
@@ -1306,7 +1314,7 @@ end
 
 ---The records of `repos`, sorted by name; the token source (or why there is none).
 ---@param repos { dir: string, from_root: boolean }[]
----@param opts { workflow?: string, state_dir: string, clones?: table<string, string[]>, token?: string, max_age?: integer, sha?: string } `clones`: the result of `M.dedupe_clones` when the caller did it; `token`: the caller's, before the adapter's own sources; `max_age`: stored answers of the commit younger than these seconds stand in for a request; `sha`: this commit instead of the head of `origin/<branch>` (one repository)
+---@param opts { workflow?: string, state_dir: string, clones?: table<string, string[]>, token?: string, max_age?: integer, sha?: string, head_branch?: string } `clones`: the result of `M.dedupe_clones` when the caller did it; `token`: the caller's, before the adapter's own sources; `max_age`: stored answers of the commit younger than these seconds stand in for a request; `sha`: this commit instead of the head of `origin/<branch>` (one repository); `head_branch`: only the runs of that branch
 ---@return table[] records
 ---@return { token_source?: string, token_error?: string, token?: string } info `token`: the token the adapter used
 ---(whatever its source, `gh auth token` included), so that a caller that writes documents can redact it as a value
@@ -1360,6 +1368,8 @@ function M.collect(repos, opts)
           owner = owner,
           dir = s.r.dir,
           branch = s.cfg.branch,
+          -- `opts.head_branch`: only the runs of that branch (the check branch of `testing ci land`)
+          head_branch = opts.head_branch,
           workflow = opts.workflow or s.cfg.workflow,
           config_error = s.problem and text(s.problem, 300),
         }
