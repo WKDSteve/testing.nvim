@@ -294,7 +294,7 @@ function M.scan(text, opts)
   return by_regex(text, tostring(ok and err or res))
 end
 
----The test cases (`it` / `pending`) of a describe/it style file with their describe path.
+---The test cases (`it` / `pending`, not an `xdescribe` group) of a describe/it style file with their describe path.
 ---@param text string
 ---@param opts? { backend?: "treesitter"|"regex" }
 ---@return Testing.Position[] cases
@@ -303,7 +303,8 @@ function M.cases(text, opts)
   local scan = M.scan(text, opts)
   local cases = {}
   for _, p in ipairs(scan.positions) do
-    if p.kind == "it" or p.kind == "pending" then
+    -- an `xdescribe` (`group`) is a skipped group, never a case of its own: what it holds is counted
+    if p.kind == "it" or (p.kind == "pending" and not p.group) then
       cases[#cases + 1] = p
     end
   end

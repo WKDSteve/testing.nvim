@@ -84,7 +84,8 @@ function M.target(text, row, opts)
   if filter then
     return { filter = filter, label = label_of(pos), line = pos.line }
   end
-  local why = pos.kind == "pending" and "the case under the cursor is pending"
+  local why = pos.group and "the group under the cursor is skipped (xdescribe)"
+    or pos.kind == "pending" and "the case under the cursor is pending"
     or "the case under the cursor has no literal name"
   -- the closest describe whose path has literal names only
   for depth = #pos.path, 1, -1 do

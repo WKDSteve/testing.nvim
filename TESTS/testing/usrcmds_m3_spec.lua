@@ -55,6 +55,22 @@ return function(H)
     t = nearest.target(TEXT, 1, o)
     eq(t.filter, nil, backend .. ": above every position, the whole file")
   end
+  -- an `xdescribe` is a skipped group, not a pending case: it falls back to its describe and says so
+  local XTEXT = table.concat({
+    "describe('outer', function()", -- 1
+    "  xdescribe('off', function()", -- 2
+    "    it('one', function() end)", -- 3
+    "  end)", -- 4
+    "end)", -- 5
+  }, "\n")
+  for _, backend in ipairs({ "treesitter", "regex" }) do
+    local t = nearest.target(XTEXT, 2, { backend = backend })
+    eq(t.filter, "::outer::", backend .. ": an xdescribe falls back to its describe")
+    ok(
+      t.label:find("the group under the cursor is skipped (xdescribe)", 1, true),
+      backend .. ": and names a skipped group, not a case: " .. t.label
+    )
+  end
   -- only tree-sitter knows where a call ends: after the inner describe the cursor is in `outer` again
   eq(
     nearest.target(TEXT .. "\n", 14, { backend = "treesitter" }).filter,

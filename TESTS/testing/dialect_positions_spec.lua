@@ -168,6 +168,16 @@ return function(H)
         XEXPECTED,
         backend .. ": xdescribe is a group, its cases know it, an xit is a case"
       )
+      -- cases() (the estimate of `testing.run.plan`): the xdescribe is no case, what it holds and the xit are
+      local lines = {}
+      for _, c in ipairs(positions.cases(XTEXT, { backend = backend })) do
+        lines[#lines + 1] = ("%d:%s"):format(c.line, c.kind)
+      end
+      eq(
+        lines,
+        { "4:it", "6:pending", "9:pending", "10:it" },
+        backend .. ": cases() leaves the xdescribe group out"
+      )
     end
   end
 
