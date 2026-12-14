@@ -1499,7 +1499,7 @@ data like the others, but they are a different set; `wait` and `expect` are Java
 | `press = key` | a key by Playwright name (`Tab`, `Shift+Tab`, `Escape`, `Control+k`) | never |
 | `click = target` | clicks the element (a target: below the table) | none matches in 5 s, or more than one matches a `{ role }` or `{ text }` |
 | `hover = target` | moves the pointer over the element and leaves it there: a later `expect` or `shot` sees its `:hover` state (JavaScript cannot trigger `:hover`) | none matches in 5 s |
-| `drag = { from = selector, to = selector }` | presses the pointer on `from`, moves it onto `to` and lets go there: HTML5 drag and drop (`draggable`, `drop` events) and pointer handlers both see it | either does not match in 5 s |
+| `drag = { from = selector, to = selector }` | presses the pointer on `from`, moves it a few pixels there (the drag starts), scrolls `to` into view, moves onto it and lets go there: HTML5 drag and drop (`draggable`, `drop` events) and pointer handlers both see it, also when `to` lies outside the viewport | either does not match in 5 s, or is not visible |
 | `focus = target` | gives the element the keyboard focus (`:focus`, the focus ring) | none matches in 5 s |
 | `fill = target`, `value = text` | clears the field and enters the text (input events fire as for typing) | none matches in 5 s, or it is no field |
 | `blur = true` | takes the keyboard focus from whatever has it (the next key goes to the page): the way back from a `focus`, without an `expect` that does it on the side | something but the page itself holds the focus afterwards (a handler gave it to another element) |

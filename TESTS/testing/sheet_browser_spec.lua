@@ -550,6 +550,37 @@ return function(H)
     { root = root, playwright_dir = pw_dir }
   )
   ok(dragged.ok, "drag drops the item: " .. table.concat(dragged.failures, "; "))
+  -- the zone below the viewport: it must be scrolled into view, and the drag must still start on the item
+  local far = assert(io.open(root .. "/drag-far.html", "wb"))
+  far:write(table.concat({
+    '<!doctype html><div id="item" draggable="true" style="width:80px;height:30px">item</div>',
+    '<div id="zone" style="width:200px;height:100px;margin-top:3000px;border:1px solid">zone</div>',
+    "<script>",
+    "const zone = document.getElementById('zone');",
+    "document.getElementById('item').addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', 'item'));",
+    "zone.addEventListener('dragover', (e) => e.preventDefault());",
+    "zone.addEventListener('drop', (e) => { e.preventDefault(); window.dropped = e.dataTransfer.getData('text/plain'); });",
+    "</script>",
+  }, "\n"))
+  far:close()
+  local dragged_far = sheet.run(
+    assert(sheet.validate({
+      id = "page.drag-far",
+      title = "Drag onto a zone below the viewport",
+      engine = "browser",
+      steps = {
+        { open = "drag-far.html" },
+        { drag = { from = "#item", to = "#zone" } },
+        { expect = "window.dropped === 'item'", note = "the item landed in the zone" },
+      },
+    })),
+    { root = root, playwright_dir = pw_dir }
+  )
+  ok(
+    dragged_far.ok,
+    "a drag onto a zone that must be scrolled into view drops the item: "
+      .. table.concat(dragged_far.failures, "; ")
+  )
   local missed = sheet.run(
     assert(sheet.validate({
       id = "page.drag-missing",

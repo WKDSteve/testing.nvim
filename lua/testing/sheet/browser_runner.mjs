@@ -106,6 +106,36 @@ function median(values) {
 // Milliseconds to a tenth: finer is noise of the clock and the event loop.
 const tenth = (ms) => Math.round(ms * 10) / 10;
 
+// The centre of an element in the page's coordinates (also inside a frame); a hidden element is a failure.
+async function centre(locator, name) {
+  const box = await locator.boundingBox({ timeout: 5000 });
+  if (!box) throw new Error(`${name} is not visible`);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+// A `drag`: Playwright's dragAndDrop presses on `from`, then scrolls `to` into view and only then makes the first
+// move. Chrome starts an HTML5 drag on that first move and looks for the draggable element under the point it was
+// pressed at; when the scroll moved the page, `from` is no longer there and no drag starts (dragstart never fires,
+// only the pointerup lands on `to`). So the first move here is a small one on `from`, while it is still in place
+// (the drag has started), and `to` is scrolled into view after it. Both must be there before the pointer goes down;
+// a step that fails while it is down lets go again, so the steps after it start with the button up.
+async function drag(page, scope, from, to) {
+  const source = scope.locator(from).first();
+  const target = scope.locator(to).first();
+  await target.waitFor({ state: 'attached', timeout: 5000 });
+  await source.hover({ timeout: 5000 });
+  const start = await centre(source, from);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(start.x + 5, start.y + 5);
+    await target.scrollIntoViewIfNeeded({ timeout: 5000 });
+    const end = await centre(target, to);
+    await page.mouse.move(end.x, end.y, { steps: 2 });
+  } finally {
+    await page.mouse.up();
+  }
+}
+
 // Throws when the step fails; a `shot` answers { shot: file }, a `measure` { values } (testing.sheet.measure_of judges
 // them). `where.frame`, once a `frame` step chose one, is the
 // iframe the element and script steps act in (a Playwright Frame answers as a page does); keys and pictures stay with
@@ -134,7 +164,7 @@ async function runStep(page, step, where) {
     await locate(scope, step.hover).hover({ timeout: 5000 });
   } else if (step.drag !== undefined) {
     // pointer down on `from`, moved onto `to`, released there: HTML5 drag and drop and pointer handlers both see it
-    await scope.dragAndDrop(step.drag.from, step.drag.to, { timeout: 5000 });
+    await drag(page, scope, step.drag.from, step.drag.to);
   } else if (step.focus !== undefined) {
     await locate(scope, step.focus).focus({ timeout: 5000 });
   } else if (step.fill !== undefined) {
