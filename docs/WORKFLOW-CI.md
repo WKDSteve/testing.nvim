@@ -263,6 +263,33 @@ testing init --workflow=public --check    # compare byte for byte, print a diff,
   empty); the check of lib.nvim's suite through this runner, not part of the gate, has a hand-written file of its own
   (`lib-suite.yml`).
 
+### After a change of the template: `--fleet`
+
+A change of the template (`testing.ci.workflow`) makes every repository whose profile runs `workflow-in-sync` red on its
+next push, until its file is generated again. On 2026-12-14 that was 34 plugins at once. `--fleet` finds them all:
+
+```bash
+testing init --workflow=public --fleet                        # every repository below $REPOS_DIR, changes nothing
+testing init --workflow=public --fleet --repos-root=<dir>     # another root (repeatable)
+testing init --workflow=public --fleet --write                # regenerate the template ones, one commit each
+testing init --workflow=public --fleet --write --sig=<sig>    # also the own difference with that signature
+```
+
+- **One line per repository** with `ci.workflow` below the roots: `in sync`, `missing`, `error: ...` or `out of sync
+  <sig>`. The signature hashes the changed lines of the difference (not their position), and each difference is shown
+  once below the list.
+- **Template or own.** A change of the template is the same in every repository it reaches: a signature two or more
+  repositories share is called `template`. One only a single repository has is `own` (an edit by hand, or a
+  `.testing.lua` changed without generating the file again) and is left alone unless `--sig=<sig>` names it.
+- **`--write`** replaces `ci.yml` of each `template` repository with the generated one and commits only that path there
+  (`git commit -- .github/workflows/ci.yml`: what another session has staged stays out of the commit and staged). It
+  holds back a repository whose `ci.yml` or `.testing.lua` has uncommitted changes, or whose HEAD is detached, and
+  pushes nothing: push each repository as usual, then watch its CI.
+- **Exit codes.** 0 every repository in sync (or written), 1 a difference is left (own, held, missing), 2 bad usage or no
+  repository, 3 a workflow could not be rendered, written or committed.
+- **Which testing.nvim.** The template is the one of the checkout that runs the command. Run it from the `ci-verified`
+  state (a worktree of it) when the repositories pin that branch, so they get what their CI checks against.
+
 ### Why there is no `testing ci workflow`
 
 Decided on 2026-11-04: `testing init` already writes the workflow of a repository, so `--workflow` is a second kind of
