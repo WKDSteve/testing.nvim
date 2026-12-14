@@ -94,6 +94,40 @@ end
 vim.wait(120000)
 ]]
   )
+  -- the program of a plain start: how it was told to show its window (GetStartupInfoW: dwFlags, wShowWindow; flag 1 is
+  -- STARTF_USESHOWWINDOW, show 0 is SW_HIDE, the value a WinForms window takes for its first ShowWindow) and whether its
+  -- console window is visible
+  local show_log = root .. "/show.log"
+  write(
+    "fake_show.lua",
+    [[
+local line = "not windows"
+if jit.os == "Windows" then
+  local ffi = require("ffi")
+  ffi.cdef([=[
+typedef struct {
+  uint32_t cb; void *lpReserved; void *lpDesktop; void *lpTitle;
+  uint32_t dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+  uint16_t wShowWindow, cbReserved2; void *lpReserved2;
+  void *hStdInput, *hStdOutput, *hStdError;
+} fake_show_si;
+void GetStartupInfoW(fake_show_si *si);
+void *GetConsoleWindow(void);
+int IsWindowVisible(void *h);
+]=])
+  local si = ffi.new("fake_show_si")
+  si.cb = ffi.sizeof(si)
+  ffi.C.GetStartupInfoW(si)
+  local con = ffi.C.GetConsoleWindow()
+  local shown = con ~= nil and ffi.load("user32").IsWindowVisible(con) ~= 0
+  line = ("%d %d %s"):format(si.dwFlags, si.wShowWindow, shown and "console-shown" or "console-hidden")
+end
+local out = assert(io.open(_G.arg[1], "ab"))
+out:write(line, "\n")
+out:close()
+vim.wait(120000)
+]]
+  )
   local function app_entry(mode, extra)
     return vim.tbl_extend("force", {
       run = {
@@ -157,6 +191,7 @@ vim.wait(120000)
     own124 = app_entry("good", {
       build = { nvim, "--headless", "-u", "NONE", "-l", "fake_build.lua", "own124" },
     }),
+    shown = { run = { nvim, "--headless", "-u", "NONE", "-l", "fake_show.lua", show_log } },
     linked = {
       run = { nvim, "--headless", "-u", "NONE", "-l", "fake_link.lua", "stay", link_log },
       start = "link",
@@ -542,6 +577,25 @@ f:close()
         return vim.uv.kill(linked.pid, 0) ~= 0
       end, 50)
       ok(vim.uv.kill(linked.pid, 0) ~= 0, "stop ends the program behind the starter")
+
+      -- a plain start: not SW_HIDE (a WinForms window would stay invisible), and still no console window
+      local shown, serr = app.start("shown", root)
+      ok(shown ~= nil, "a plain start: " .. tostring(serr))
+      local show = ""
+      vim.wait(15000, function()
+        show = vim.uv.fs_stat(show_log) and vim.fn.readfile(show_log)[1] or ""
+        return show ~= ""
+      end, 50)
+      local flags, how, console = show:match("^(%d+) (%d+) (%S+)$")
+      ok(flags ~= nil, "the program says how it was started: " .. show)
+      ok(
+        flags ~= nil and (tonumber(flags) % 2 == 0 or tonumber(how) ~= 0),
+        "its window is not started hidden (STARTF_USESHOWWINDOW with SW_HIDE): " .. show
+      )
+      eq(console, "console-hidden", "the console of a console program stays hidden")
+      if shown then
+        shown.stop()
+      end
 
       local none, eerr, skip = app.start("linkearly", root)
       ok(none == nil, "a program that ends at once")

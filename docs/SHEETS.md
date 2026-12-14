@@ -911,6 +911,10 @@ return {
   of its own, detached); it says the pid of the program, so the sheet works in the program's window, and ends with
   the program's exit code. There is no stdout, so it takes no `ready`. A console program gets a console without a
   window (a real link would show one). On other systems the program starts as usual.
+* Without `start`, on Windows the program starts with a pipe on each standard stream and its window as from a link
+  (`SW_SHOWDEFAULT`); only the console of a console program is hidden. Not through `vim.system`: that starts every
+  process with `SW_HIDE`, and a window program whose first `ShowWindow` takes that value (WinForms `ShowDialog`)
+  showed no window, so the desktop engine ended with "shows no window ... in 30000 ms".
 * One app for the whole sheet, all sizes. At the end its stdin is closed, then the whole process tree is ended, and the
   next sheet starts only after the app's process has ended (up to 5 s): its ports are free again.
 * An rpc sheet may name an app too (`app = "fake-provider"`), such as a local server the plugin's real request tools

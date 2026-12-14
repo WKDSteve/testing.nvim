@@ -450,7 +450,7 @@ end
 ---(`testing.child.winproc`); `testing.child.kill_tree` takes a handle of its own children only (it needs their libuv
 ---handle), so for the process of an app it found no root and ended nothing below it. While the root is not ended its
 ---handle stays open, so its pid cannot go to another process in between.
----@param proc vim.SystemObj|table
+---@param proc vim.SystemObj|Testing.Sheet.AppProc
 local function kill_app_tree(proc)
   local function kill_root()
     return (pcall(proc.kill, proc, 9))
@@ -478,6 +478,108 @@ end
 ---@field argv? string[] With `prepare_only`: the program and its arguments, filled in, the program resolved.
 ---@field env? table<string, string> With `prepare_only`: its environment, filled in.
 ---@field control? string The folder of its control interface (`hub.json`, `control.secret`), filled in.
+
+---@class Testing.Sheet.AppProc
+---@field pid integer
+---@field kill fun(self: Testing.Sheet.AppProc, signal: integer|string)
+---@field write fun(self: Testing.Sheet.AppProc, data: string|nil) nil closes its stdin.
+
+---@class Testing.Sheet.SpawnOpts
+---@field cwd string
+---@field env table<string, string> Over the editor's environment.
+---@field stdout fun(err: string|nil, data: string|nil)
+---@field stderr fun(err: string|nil, data: string|nil)
+
+---Start the program of an app with a pipe on each standard stream; `on_exit` gets `{ code, signal }`. Not through
+---`vim.system` on Windows: that starts every process hidden (`hide = true`, libuv `UV_PROCESS_WINDOWS_HIDE`, which is
+---`STARTF_USESHOWWINDOW` with `SW_HIDE`), and a window program whose first `ShowWindow` takes the value it was started
+---with (WinForms `ShowDialog`) then shows no window: the desktop engine waits for it in vain. Here only a console is
+---hidden (`hide_console`: `CREATE_NO_WINDOW`), a window gets `SW_SHOWDEFAULT`, as from a link. Raises when it does not
+---start.
+---@param argv string[]
+---@param o Testing.Sheet.SpawnOpts
+---@param on_exit fun(done: { code: integer, signal: integer })
+---@return Testing.Sheet.AppProc
+function M.spawn(argv, o, on_exit)
+  if not require("testing.platform").is_windows() then
+    local obj = vim.system(argv, {
+      cwd = o.cwd,
+      env = o.env,
+      stdin = true,
+      text = false,
+      stdout = o.stdout,
+      stderr = o.stderr,
+    }, on_exit)
+    return obj --[[@as Testing.Sheet.AppProc]]
+  end
+  local uv = vim.uv
+  local env = vim.fn.environ()
+  for k, v in pairs(o.env or {}) do
+    env[k] = v
+  end
+  local list = {}
+  for k, v in pairs(env) do
+    list[#list + 1] = k .. "=" .. tostring(v)
+  end
+  -- as vim.system: the program by its full name (libuv alone does not try PATHEXT)
+  local cmd = vim.fn.exepath(argv[1])
+  if cmd == "" then
+    cmd = argv[1]
+  end
+  local stdin, stdout, stderr =
+    assert(uv.new_pipe(false)), assert(uv.new_pipe(false)), assert(uv.new_pipe(false))
+  local function close(h)
+    if h and not h:is_closing() then
+      h:close()
+    end
+  end
+  local handle
+  -- uid, gid, verbatim, detached and hide are optional in libuv (vim.system leaves them out as well)
+  ---@diagnostic disable-next-line: missing-fields
+  local h, pid_or_err = uv.spawn(cmd, {
+    args = vim.list_slice(argv, 2),
+    stdio = { stdin, stdout, stderr },
+    cwd = o.cwd,
+    env = list,
+    hide_console = true,
+    hide_gui = false,
+  }, function(code, signal)
+    close(handle)
+    close(stdin)
+    on_exit({ code = code, signal = signal })
+  end)
+  if not h then
+    close(stdin)
+    close(stdout)
+    close(stderr)
+    error(("%s: %s"):format(tostring(pid_or_err), cmd))
+  end
+  handle = h
+  -- a stream is closed at its end, not at the exit: what the program wrote last is still read
+  local function reader(pipe, cb)
+    pipe:read_start(function(err, data)
+      cb(err, data)
+      if not data then
+        close(pipe)
+      end
+    end)
+  end
+  reader(stdout, o.stdout)
+  reader(stderr, o.stderr)
+  return {
+    pid = pid_or_err --[[@as integer]],
+    kill = function(_, signal)
+      handle:kill(signal)
+    end,
+    write = function(_, data)
+      if data == nil then
+        close(stdin)
+      else
+        stdin:write(data)
+      end
+    end,
+  }
+end
 
 ---Build and start an app, wait until it is ready.
 ---@param name string
@@ -635,34 +737,48 @@ function M.start(name, root, opts)
   local lines, partial, stderr = {}, "", {}
   local started = vim.uv.hrtime()
   local starter_ms -- how long the starter took to say the pid: a measure of the load
-  local ok, obj = pcall(vim.system, argv, {
-    cwd = root,
-    env = env,
-    detach = through or nil,
-    stdin = true,
-    text = false,
-    stdout = function(_, data)
-      if data then
-        partial = partial .. data
-        for line in partial:gmatch("([^\n]*)\n") do
-          lines[#lines + 1] = line
-        end
-        partial = partial:match("([^\n]*)$") or ""
+  local function on_stdout(_, data)
+    if data then
+      partial = partial .. data
+      for line in partial:gmatch("([^\n]*)\n") do
+        lines[#lines + 1] = line
       end
-    end,
-    stderr = function(_, data)
-      if data and #stderr < 50 then
-        stderr[#stderr + 1] = data
-      end
-    end,
-  }, function(done)
+      partial = partial:match("([^\n]*)$") or ""
+    end
+  end
+  local function on_stderr(_, data)
+    if data and #stderr < 50 then
+      stderr[#stderr + 1] = data
+    end
+  end
+  local function on_exit(done)
     exit_code = done.code
-  end)
+  end
+  local ok, obj
+  if through then
+    -- the starter is an editor of its own, detached; it starts the program without SW_HIDE itself
+    ok, obj = pcall(vim.system, argv, {
+      cwd = root,
+      env = env,
+      detach = true,
+      stdin = true,
+      text = false,
+      stdout = on_stdout,
+      stderr = on_stderr,
+    }, on_exit)
+  else
+    ok, obj = pcall(
+      M.spawn,
+      argv,
+      { cwd = root, env = env, stdout = on_stdout, stderr = on_stderr },
+      on_exit
+    )
+  end
   if not ok then
     stop()
     return nil, "it did not start: " .. tostring(obj)
   end
-  ---@cast obj vim.SystemObj
+  ---@cast obj Testing.Sheet.AppProc
   proc = obj
   local pid = proc.pid
 
