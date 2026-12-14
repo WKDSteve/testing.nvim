@@ -56,9 +56,9 @@ return {
       note = ":Testing file in the spec's buffer",
     },
     {
-      wait = [[#require("testing.state").load(_G.sheet_root).cases == 3]],
+      wait = [[_G.verdict_shown and #require("testing.state").load(_G.sheet_root).cases == 3]],
       timeout = 120000,
-      note = "the run recorded the three cases",
+      note = "the run recorded the three cases and its verdict is shown (the quickfix list is there)",
     },
     {
       lua = [[vim.fn.setqflist({}, "r"); _G.asked, _G.answers = {}, { 1 }; _G.act_at(2, { 1 })]],

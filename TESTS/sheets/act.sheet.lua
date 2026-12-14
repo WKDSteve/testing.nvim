@@ -21,7 +21,7 @@ return {
     {
       note = "a fixture project with two red cases in one spec, a throwaway areas.json, recorders for the questions and the engines",
       lua = [==[
-        dofile(vim.fn.getcwd() .. "/TESTS/sheets/_act_fixture.lua")()
+        dofile(vim.fn.getcwd() .. "/TESTS/sheets/_act_fixture.lua")({ late_verdict_ms = 1500 })
       ]==],
     },
     {
@@ -29,9 +29,9 @@ return {
       note = ":Testing file in the spec's buffer",
     },
     {
-      wait = [[#require("testing.state").load(_G.sheet_root).cases == 3]],
+      wait = [[_G.verdict_shown and #require("testing.state").load(_G.sheet_root).cases == 3]],
       timeout = 120000,
-      note = "the run recorded the three cases",
+      note = "the run recorded the three cases and its verdict is shown (held back 1.5 s, as on a slow host)",
     },
     {
       expect = [[(function()
