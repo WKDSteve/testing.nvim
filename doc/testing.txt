@@ -138,7 +138,9 @@ integrations ~
         inputs did not change since a green run (reported as cached);
         `--changed` and `--since` run only the specs the changes can reach (a
         partial run, never the "all green" last line).
-:Testing file [{spec}]    Run the spec of the current buffer.
+:Testing file [{spec}]    Run the spec of the current buffer: a file named
+                         `*_spec.lua` or one the last run discovered (the
+                         project's `spec_pattern`).
 :Testing last             Repeat the last run.
 :Testing nearest          Run the case (or describe) under the cursor of a
                          spec buffer: its file with a `--filter` of the case
@@ -264,7 +266,8 @@ dropped through the `keymaps` option.
                                                        *testing-context-menu*
 Context menu ~
 With ui.nvim's right-click menu (`ui.menu`) on, a spec buffer (a file buffer
-named `*_spec.lua` below its project root, as `:Testing file` takes it) has a
+named `*_spec.lua` or found by the last run, below its project root, as
+`:Testing file` takes it) has a
 fly-out `Testing`: "Run the test here"
 (`:Testing nearest`), "Test this file" (`:Testing file`) and "Show the last
 result" (`:Testing hover`). Nothing in other buffers. `setup()` registers

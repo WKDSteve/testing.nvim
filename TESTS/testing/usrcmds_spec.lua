@@ -222,6 +222,13 @@ return function(H)
       "a second <Tab> on an unchanged result file reads nothing again"
     )
 
+    -- :Testing file / nearest take a spec of the project's own pattern once a run discovered it
+    local root_u, rel_u = usrcmds.current_spec(proj .. "/TESTS/units.lua", sopts)
+    eq(root_u, proj, "current_spec: a spec the last run discovered (no *_spec.lua suffix) is taken")
+    eq(rel_u, "TESTS/units.lua", "... with its path relative to the root")
+    local root_g, _, err_g = usrcmds.current_spec(proj .. "/TESTS/helper.lua", sopts)
+    eq(root_g, nil, "current_spec: a file the run did not discover is still refused")
+    has(err_g, "not a spec file", "... with the reason")
     -- a spec written after the run is offered at once: the next run will find it
     vim.fn.writefile({ "return function() end" }, proj .. "/TESTS/new_spec.lua")
     eq(

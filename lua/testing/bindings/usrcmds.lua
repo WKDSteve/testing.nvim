@@ -300,12 +300,15 @@ function M.in_terminal()
   notify.info(("testing run in a terminal: %s"):format(opts.root))
 end
 
----The relative spec path of the current buffer, or nil with the reason.
+---The relative spec path of the current buffer, or nil with the reason. A spec is a file named `*_spec.lua` or one
+---the last run of the project discovered (its own `roots` and `spec_pattern`, `testing.discover.known`): nothing of
+---the project is executed to tell, so before the first run a spec without the suffix is not known yet.
 ---@param path? string Explicit file (else the current buffer's name).
+---@param opts? Testing.State.Opts Where the result file of the last run is (default the project's).
 ---@return string|nil root
 ---@return string|nil rel
 ---@return string|nil err
-function M.current_spec(path)
+function M.current_spec(path, opts)
   local file = path
   if not file or file == "" then
     file = vim.api.nvim_buf_get_name(0)
@@ -314,16 +317,25 @@ function M.current_spec(path)
     return nil, nil, "the current buffer has no file"
   end
   file = abs(file)
-  if not file:match("_spec%.lua$") then
-    return nil,
-      nil,
-      ("%s is not a spec file (*_spec.lua); running the spec of a source file is not implemented yet"):format(
-        file
-      )
-  end
   local root = M.resolve_root(nil, file)
   local rel = require("lib.nvim.fs.relpath")(file, root)
-  if rel:sub(1, 3) == "../" or rel:match("^%a:") or rel:sub(1, 1) == "/" then
+  local inside = not (rel:sub(1, 3) == "../" or rel:match("^%a:") or rel:sub(1, 1) == "/")
+  if not file:match("_spec%.lua$") then
+    local known = {}
+    if inside then
+      local ok, files = pcall(require("testing.discover.known").of, root, opts)
+      known = ok and files or {}
+    end
+    if not vim.tbl_contains(known, rel) then
+      return nil,
+        nil,
+        (
+          "%s is not a spec file (*_spec.lua, or one the last run of the project discovered); "
+          .. "running the spec of a source file is not implemented yet"
+        ):format(file)
+    end
+  end
+  if not inside then
     return nil, nil, ("%s is outside the project root %s"):format(file, root)
   end
   return root, rel

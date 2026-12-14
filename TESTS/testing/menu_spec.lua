@@ -102,6 +102,25 @@ return function(H)
     )
     eq(menu.items(buf), {}, "and the menu offers nothing for it")
     close()
+    -- once a run discovered it (`testing.discover.known`: the list of the last run), the command takes it and the
+    -- menu follows: its rows are there
+    local known = require("testing.discover.known")
+    local real_of = known.of
+    ---@diagnostic disable-next-line: duplicate-set-field
+    known.of = function()
+      return { "TESTS/demo_test.lua" }
+    end
+    buf, close = open("TESTS/demo_test.lua")
+    local took = select(3, usrcmds.current_spec()) == nil
+    local rows = #menu.items(buf)
+    known.of = real_of
+    close()
+    eq(
+      took,
+      true,
+      "a spec of the project's pattern the last run discovered: :Testing file takes it"
+    )
+    eq(rows, 3, "and the menu offers its rows")
     os.remove(tmp .. "/.testing.lua")
     local outside = vim.fs.normalize(vim.fn.tempname()) .. "-elsewhere"
     vim.fn.mkdir(outside, "p")
