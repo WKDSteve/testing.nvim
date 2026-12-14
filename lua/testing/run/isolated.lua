@@ -280,7 +280,8 @@ local function abandoned_note(input)
 end
 
 ---The case in which the child's own guard reported that the FILE ran out of time (`testing.run.timeout`: a record
----the child streamed before it was killed), the last one when there are several.
+---the child streamed before it was killed), the last one when there are several. A streamed `error` with that
+---message is the same hang (a child that streamed it before marking it): it becomes the `timeout` it is.
 ---@param cases Testing.Result.Case[]
 ---@return Testing.Result.Case|nil
 local function own_file_timeout(cases)
@@ -289,11 +290,12 @@ local function own_file_timeout(cases)
     local c = cases[i]
     local message = c.error and c.error.message
     if
-      c.status == "timeout"
+      (c.status == "timeout" or c.status == "error")
       and message ~= nil
       and timeout.is_timeout(message)
       and message:find("file exceeded", 1, true)
     then
+      c.status = "timeout"
       return c
     end
   end

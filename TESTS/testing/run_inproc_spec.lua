@@ -615,10 +615,11 @@ return function(H)
   -- still holds: a raise inside it lands wherever the hook happens to be, e.g. inside the first-time `require` of the
   -- JSON encoder, and leaves that module as "loop or previous error" for the rest of a reused warm-pool member
   write(T .. "a_hang_spec.lua", "return function(H)\n  while true do end\nend\n")
-  local streamed = {}
+  local streamed, streamed_status = {}, {}
   report = run_root(root, {
     timeouts = { file_ms = 300 },
     on_case_early = function(case)
+      streamed_status[case.file] = case.status
       local x = 0
       for i = 1, 3000000 do
         x = x + i
@@ -635,7 +636,21 @@ return function(H)
     streamed["TESTS/a_hang_spec.lua"] ~= nil,
     "the deadline did not cut off the streaming of the timed-out case"
   )
+  -- a child streams it to its parent: a kill after the stream leaves only this record, so it is the timeout already
+  -- (an `error` there made the parent add a second `timeout` case for the same hang)
+  eq(
+    streamed_status["TESTS/a_hang_spec.lua"],
+    "timeout",
+    "the case the file deadline ended is streamed as a timeout"
+  )
   eq(timeout.depth(), outer_depth, "and the guard is released")
+  ok(
+    not vim.tbl_contains(
+      by_id_or_file(report)["a_hang_spec.lua"].notes or {},
+      "the file deadline passed; the spec caught the timeout error and went on"
+    ),
+    "the streamed timeout is not mistaken for a spec that caught the error"
+  )
 
   -- a hook of the runner that raises costs nothing: the case, the file and the run stay as they were
   write(

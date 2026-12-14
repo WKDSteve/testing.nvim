@@ -167,6 +167,29 @@ return function(H)
     "and says it was killed"
   )
   has(own_then_killed[2].notes[#own_then_killed[2].notes], "within 200 ms", "after the grace")
+  -- the same, when the child streamed the case before it marked it a timeout (still `error`, with the message of the
+  -- file deadline): it is that one hang, a timeout, not an error next to a second timeout case
+  local soft_error = result.new_case({ file = REL, name = "a_spec.lua" })
+  soft_error.status = "error"
+  soft_error.error = soft.error
+  local streamed_error = classify({
+    frag = {
+      cases = {},
+      progress = { ok_case("one"), soft_error },
+      done = nil,
+      bad_lines = 0,
+      missing = false,
+    },
+    code = 1,
+    reason = "file",
+  })
+  eq(
+    #streamed_error,
+    2,
+    "a streamed error of the file deadline, then killed: ONE case for the hang"
+  )
+  eq(streamed_error[2], soft_error, "the record of the child")
+  eq(streamed_error[2].status, "timeout", "which is the timeout")
   local with_abandoned = result.new_case({ file = REL, name = "a_spec.lua" })
   with_abandoned.status = "timeout"
   with_abandoned.error = soft.error

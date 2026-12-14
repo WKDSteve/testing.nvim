@@ -109,7 +109,9 @@ The child reports through a file, not stdout (a spec may print anything):
 
 The parent merges **in file order**, validates the cases with the IR validator (and refuses cases
 that name another file), and applies the same `sanitize` as an in-process run to the merged IR (path
-placeholders, redaction). A killed child leaves only `progress` records, and those are used.
+placeholders, redaction). A killed child leaves only `progress` records, and those are used. A case the file
+deadline ended is streamed as a `timeout` already, so a kill after the stream adds no second `timeout` case for
+the same hang.
 
 ## Verdicts
 

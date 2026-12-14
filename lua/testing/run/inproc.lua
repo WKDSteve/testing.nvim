@@ -183,7 +183,7 @@ end
 ---@field on_case? fun(case: Testing.Result.Case) Progress hook, called for every recorded case.
 ---@field on_file_start? fun(rel: string) Called when a file begins to run (before its first case); never for a file that is not run.
 ---@field on_file_done? fun(rel: string) Called once a file's cases are all recorded (also for a file the selection removed entirely); never for a file that is not run.
----@field on_case_early? fun(case: Testing.Result.Case) Called the moment a dialect finishes a case, long before the file is over (a child editor streams these, so a kill keeps them). The case may still be adjusted afterwards (file deadline); `on_case` sees the final one.
+---@field on_case_early? fun(case: Testing.Result.Case) Called the moment a dialect finishes a case, long before the file is over (a child editor streams these, so a kill keeps them). A case the file deadline ended is already a `timeout` here; a later case may still be adjusted afterwards (the file deadline passed after it, a spec caught the timeout error); `on_case` sees the final one.
 ---@field clock? Testing.Assert.Clock Case clock in ms (default `vim.uv.hrtime`).
 ---@field soft? Testing.Isolation.Session Soft isolation (`isolated = "soft"`): the state a file changed is restored before the next file; findings land on the file's last case.
 ---@field guard_cfg? Testing.Run.GuardConfig Install the guard layer (`testing.guard`, optional) for this run with this configuration (`options.guard_config`); a child editor gets it from its job.
@@ -558,6 +558,17 @@ local function run_files(opts, holder)
                 if timed_out then
                   case.status = "timeout"
                 end
+                -- the FILE deadline ended this case: it is the file's timeout already now, before it is streamed, not
+                -- only after `run_file` (a member killed after the stream, or a dialect that raises after this hook,
+                -- would otherwise leave a streamed `error` next to a second `timeout` case of the same hang)
+                if
+                  guard.fired_file
+                  and case.status == "error"
+                  and case.error
+                  and timeout.is_timeout(case.error.message)
+                then
+                  case.status = "timeout"
+                end
                 seen_in_file = seen_in_file + 1
                 -- The case is over. What the runner does now is not cut off by the deadline the spec just exceeded (a
                 -- raise there would land wherever the hook is, even inside the first-time `require` of the JSON
@@ -610,8 +621,17 @@ local function run_files(opts, holder)
           -- the file deadline passed: whatever the file did, it is a timeout, never a pass
           local marked = false
           for _, c in ipairs(cases) do
-            if c.status == "error" and c.error and timeout.is_timeout(c.error.message) then
+            local message = c.error and c.error.message
+            if c.status == "error" and timeout.is_timeout(message) then
               c.status = "timeout"
+              marked = true
+            elseif
+              c.status == "timeout"
+              and message ~= nil
+              and timeout.is_timeout(message)
+              and message:find("file exceeded", 1, true)
+            then
+              -- marked already in `on_case`, before it was streamed
               marked = true
             end
           end
