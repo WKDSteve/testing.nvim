@@ -15,6 +15,28 @@
 
 local M = {}
 
+---The lines of a file as `f:lines()` gives them: split on "\n", a "\r" before it stays, a last line without a line
+---break counts, a final line break adds no empty line. nil when the file cannot be read.
+---@param path string
+---@return string[]|nil
+function M.file_lines(path)
+  local text = require("lib.nvim.fs.read")(path)
+  if not text then
+    return nil
+  end
+  local lines, pos, len = {}, 1, #text
+  while pos <= len do
+    local nl = text:find("\n", pos, true)
+    if not nl then
+      lines[#lines + 1] = text:sub(pos)
+      break
+    end
+    lines[#lines + 1] = text:sub(pos, nl - 1)
+    pos = nl + 1
+  end
+  return lines
+end
+
 ---@class Testing.Perf.Site
 ---@field file string relative to the root, `/` separators
 ---@field line integer
@@ -674,13 +696,8 @@ function M.spawning_modules(lib_root)
   for _, rel in ipairs(M.lua_files(lib_root, { "lua" })) do
     local mod = M.module_of(rel)
     if mod and not mod:find("@", 1, true) then
-      local f = io.open(lib_root .. "/" .. rel, "rb")
-      if f then
-        local lines = {}
-        for line in f:lines() do
-          lines[#lines + 1] = line
-        end
-        f:close()
+      local lines = M.file_lines(lib_root .. "/" .. rel)
+      if lines then
         mods[mod] = analyse(lines)
       end
     end
@@ -849,13 +866,8 @@ function M.sites(root, spawning)
   root = vim.fs.normalize(root):gsub("/+$", "")
   local out = {}
   for _, rel in ipairs(M.lua_files(root)) do
-    local f = io.open(root .. "/" .. rel, "rb")
-    if f then
-      local lines = {}
-      for line in f:lines() do
-        lines[#lines + 1] = line
-      end
-      f:close()
+    local lines = M.file_lines(root .. "/" .. rel)
+    if lines then
       -- first the aliases of the file: `local git = require("lib.nvim.git")`
       local aliases, funcs, fields = {}, {}, {}
       for _, line in ipairs(lines) do
@@ -1027,15 +1039,7 @@ end
 local function line_at(cache, root, rel, n)
   if cache[rel] == nil then
     local absolute = rel:match("^%a:/") or rel:sub(1, 1) == "/"
-    local f = io.open(absolute and rel or (root .. "/" .. rel), "rb")
-    local lines = {}
-    if f then
-      for l in f:lines() do
-        lines[#lines + 1] = l
-      end
-      f:close()
-    end
-    cache[rel] = lines
+    cache[rel] = M.file_lines(absolute and rel or (root .. "/" .. rel)) or {}
   end
   return cache[rel][n]
 end

@@ -1677,5 +1677,47 @@ return function(H)
     end
   end
 
+  -- the line reader of the scan: the lines `f:lines()` gives, read through lib.nvim.fs.read
+  do
+    local scan = require("testing.perf.scan")
+    local function raw(name, text)
+      local p = tmp .. "/lines/" .. name
+      vim.fn.mkdir(vim.fs.dirname(p), "p")
+      local f = assert(io.open(p, "wb"))
+      f:write(text)
+      f:close()
+      return p
+    end
+    local function by_lines(p)
+      local out, f = {}, assert(io.open(p, "rb"))
+      for l in f:lines() do
+        out[#out + 1] = l
+      end
+      f:close()
+      return out
+    end
+    for name, text in pairs({
+      lf = "a\nb\n",
+      crlf = "a\r\nb\r\n",
+      no_last_break = "a\nb",
+      empty_lines = "\n\nx\n\n",
+      empty = "",
+    }) do
+      local p = raw(name, text)
+      eq(scan.file_lines(p), by_lines(p), "file_lines of " .. name .. " is what f:lines() gives")
+    end
+    eq(
+      scan.file_lines(raw("crlf2", "a\r\n")),
+      { "a\r" },
+      "a \\r before the break stays, no empty line after it"
+    )
+    eq(scan.file_lines(raw("tail", "a\nb")), { "a", "b" }, "a last line without a break counts")
+    eq(
+      scan.file_lines(tmp .. "/lines/missing.lua"),
+      nil,
+      "a missing file gives nil (the scan skips it)"
+    )
+  end
+
   vim.fn.delete(tmp, "rf")
 end
