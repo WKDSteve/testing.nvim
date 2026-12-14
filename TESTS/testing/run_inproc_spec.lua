@@ -633,6 +633,39 @@ return function(H)
       .. vim.inspect(last_streamed, { newline = " " })
   )
 
+  -- the passed file deadline stays armed: the runner's judging of a case (here a `take_case` made slow, so the count
+  -- hook surely fires inside it) runs outside the deadlines too, or the hook cuts it off and the case is neither
+  -- marked nor streamed
+  local probe = timeout.start({ label = "probe" })
+  local Guard = getmetatable(probe)
+  probe:stop()
+  local real_take = Guard.take_case
+  Guard.take_case = function(self)
+    local n = 0
+    for i = 1, 4 * timeout.HOOK_COUNT do
+      n = n + i
+    end
+    return real_take(self), n
+  end
+  local slow_streamed = {}
+  local ok_run, slow_report = pcall(run_root, root, {
+    timeouts = { file_ms = 300 },
+    on_case_early = function(case)
+      if case.file == "TESTS/a_hang_spec.lua" then
+        slow_streamed[#slow_streamed + 1] =
+          { status = case.status, notes = vim.deepcopy(case.notes) }
+      end
+    end,
+  })
+  Guard.take_case = real_take
+  ok(ok_run, "a slow judging of the case does not break the run: " .. tostring(slow_report))
+  local slow_last = slow_streamed[#slow_streamed] or {}
+  ok(
+    vim.tbl_contains(slow_last.notes or {}, inproc.AFTER_FILE_DEADLINE),
+    "the hook does not cut off the judging of a case after the file deadline: "
+      .. vim.inspect(slow_streamed, { newline = " " })
+  )
+
   -- the runner's own work after a timed-out case (streaming it to the parent) is not cut off by the deadline the hook
   -- still holds: a raise inside it lands wherever the hook happens to be, e.g. inside the first-time `require` of the
   -- JSON encoder, and leaves that module as "loop or previous error" for the rest of a reused warm-pool member

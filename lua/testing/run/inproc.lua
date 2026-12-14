@@ -562,28 +562,30 @@ local function run_files(opts, holder)
                 guard:first_case()
               end,
               on_case = function(case)
-                local timed_out = guard:take_case()
-                if timed_out then
-                  case.status = "timeout"
-                end
-                -- the FILE deadline ended this case: it is the file's timeout already now, before it is streamed, not
-                -- only after `run_file` (a member killed after the stream, or a dialect that raises after this hook,
-                -- would otherwise leave a streamed `error` next to a second `timeout` case of the same hang)
-                if
-                  guard.fired_file
-                  and case.status == "error"
-                  and case.error
-                  and timeout.is_timeout(case.error.message)
-                then
-                  case.status = "timeout"
-                end
-                seen_in_file = seen_in_file + 1
                 -- The case is over. What the runner does now is not cut off by the deadline the spec just exceeded (a
                 -- raise there would land wherever the hook is, even inside the first-time `require` of the JSON
                 -- encoder, and poison it for a reused warm-pool member): what the guards saw goes into the case BEFORE the
                 -- runner's own hooks (a child streams the case to its parent) run, all outside the deadlines. The next
-                -- case's window opens only afterwards, so the runner's own time is not billed to it.
+                -- case's window opens only afterwards, so the runner's own time is not billed to it. All of it, the
+                -- judging of the case too: a passed file deadline stays armed, and its count hook would cut off any
+                -- work before `suspend` (the case then is neither marked nor streamed).
                 guard:suspend(function()
+                  local timed_out = guard:take_case()
+                  if timed_out then
+                    case.status = "timeout"
+                  end
+                  -- the FILE deadline ended this case: it is the file's timeout already now, before it is streamed,
+                  -- not only after `run_file` (a member killed after the stream, or a dialect that raises after this
+                  -- hook, would otherwise leave a streamed `error` next to a second `timeout` case of the same hang)
+                  if
+                    guard.fired_file
+                    and case.status == "error"
+                    and case.error
+                    and timeout.is_timeout(case.error.message)
+                  then
+                    case.status = "timeout"
+                  end
+                  seen_in_file = seen_in_file + 1
                   if timed_out or case.status == "timeout" then
                     -- before the guards close the case: what it started is its own, not a leftover of the next one
                     reap_since(case_marks or file_marks, case)
