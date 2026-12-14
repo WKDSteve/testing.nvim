@@ -1,4 +1,5 @@
 ---@module 'testing.sheet.app'
+-- @cache-allow env
 ---@brief The program a test sheet runs against: named in the sheet, described in `.testing.lua`, started for one run.
 ---@description
 --- A sheet is data and starts nothing; it names an app (`app = "demo-hub"`). How that app starts is the project's
