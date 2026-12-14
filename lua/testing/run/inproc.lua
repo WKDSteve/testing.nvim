@@ -82,6 +82,14 @@ end
 ---@type table<string, true>
 M.BAD = { fail = true, error = true, timeout = true, crash = true, xpass = true }
 
+---The note on a case that ended after the FILE deadline had fired without being its timeout (the spec caught the
+---timeout error and went on), set before the case is streamed: a parent that kills the child after the stream takes
+---the last such case for the file's one timeout (`testing.run.isolated`), as `run_file` does here.
+M.AFTER_FILE_DEADLINE = "the file deadline had passed when this case ended"
+
+---The note on the case that became the file's timeout although the spec caught the timeout error.
+M.CAUGHT_FILE_DEADLINE = "the file deadline passed; the spec caught the timeout error and went on"
+
 ---@param s string
 ---@return string
 local function slashes(s)
@@ -183,7 +191,7 @@ end
 ---@field on_case? fun(case: Testing.Result.Case) Progress hook, called for every recorded case.
 ---@field on_file_start? fun(rel: string) Called when a file begins to run (before its first case); never for a file that is not run.
 ---@field on_file_done? fun(rel: string) Called once a file's cases are all recorded (also for a file the selection removed entirely); never for a file that is not run.
----@field on_case_early? fun(case: Testing.Result.Case) Called the moment a dialect finishes a case, long before the file is over (a child editor streams these, so a kill keeps them). A case the file deadline ended is already a `timeout` here; a later case may still be adjusted afterwards (the file deadline passed after it, a spec caught the timeout error); `on_case` sees the final one.
+---@field on_case_early? fun(case: Testing.Result.Case) Called the moment a dialect finishes a case, long before the file is over (a child editor streams these, so a kill keeps them). A case the file deadline ended is already a `timeout` here; a case that ended after the file deadline without being its timeout (the spec caught the error) carries the note `M.AFTER_FILE_DEADLINE`, and the last of them becomes the timeout afterwards; `on_case` sees the final one.
 ---@field clock? Testing.Assert.Clock Case clock in ms (default `vim.uv.hrtime`).
 ---@field soft? Testing.Isolation.Session Soft isolation (`isolated = "soft"`): the state a file changed is restored before the next file; findings land on the file's last case.
 ---@field guard_cfg? Testing.Run.GuardConfig Install the guard layer (`testing.guard`, optional) for this run with this configuration (`options.guard_config`); a child editor gets it from its job.
@@ -585,6 +593,12 @@ local function run_files(opts, holder)
                     vim.list_extend(unattached, prefixed(rel, guards_mod.attach({ case }, gf, ge)))
                     guards_mod.attach_surface({ case }, gsess)
                   end
+                  -- the file deadline fired, but this case is not its timeout (the spec caught the error): which case
+                  -- becomes it is known only after `run_file`, a parent that kills after the stream needs a mark (here,
+                  -- not before `suspend`: the passed file deadline stays armed and would cut the mark off)
+                  if guard.fired_file and case.status ~= "timeout" then
+                    case.notes[#case.notes + 1] = M.AFTER_FILE_DEADLINE
+                  end
                   if opts.on_case_early then
                     pcall(opts.on_case_early, case)
                   end
@@ -639,8 +653,7 @@ local function run_files(opts, holder)
             local last = cases[#cases]
             if last then
               last.status = "timeout"
-              last.notes[#last.notes + 1] =
-                "the file deadline passed; the spec caught the timeout error and went on"
+              last.notes[#last.notes + 1] = M.CAUGHT_FILE_DEADLINE
             else
               cases[1] = synthetic_case(
                 a,

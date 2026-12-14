@@ -190,6 +190,35 @@ return function(H)
   )
   eq(streamed_error[2], soft_error, "the record of the child")
   eq(streamed_error[2].status, "timeout", "which is the timeout")
+  -- the spec caught the timeout error and went on: its case is streamed as `pass` with the mark of the passed file
+  -- deadline (`inproc.AFTER_FILE_DEADLINE`), then the supervisor kills: that case is the file's ONE timeout
+  local inproc = require("testing.run.inproc")
+  local caught = ok_case("caught")
+  caught.status = "pass"
+  caught.notes = { inproc.AFTER_FILE_DEADLINE }
+  local caught_then_killed = classify({
+    frag = {
+      cases = {},
+      progress = { ok_case("one"), caught },
+      done = nil,
+      bad_lines = 0,
+      missing = false,
+    },
+    code = 1,
+    reason = "file",
+  })
+  eq(
+    #caught_then_killed,
+    2,
+    "a streamed pass after the file deadline, then killed: ONE case for the hang, not a pass and a timeout"
+  )
+  eq(caught_then_killed[2], caught, "the record of the child")
+  eq(caught_then_killed[2].status, "timeout", "which is the timeout")
+  ok(
+    vim.tbl_contains(caught_then_killed[2].notes, inproc.CAUGHT_FILE_DEADLINE),
+    "and says the spec caught the timeout error"
+  )
+  eq(caught_then_killed[1].status, "pass", "the case before the deadline stays a pass")
   local with_abandoned = result.new_case({ file = REL, name = "a_spec.lua" })
   with_abandoned.status = "timeout"
   with_abandoned.error = soft.error

@@ -604,11 +604,33 @@ return function(H)
     T .. "a_hang_spec.lua",
     "return function(H)\n  H.eq(1, 1, 'before')\n  for _ = 1, 3 do pcall(function() while true do end end) end\nend\n"
   )
-  report = run_root(root, { timeouts = { file_ms = 300 } })
+  local caught_streamed = {}
+  report = run_root(root, {
+    timeouts = { file_ms = 300 },
+    on_case_early = function(case)
+      if case.file == "TESTS/a_hang_spec.lua" then
+        caught_streamed[#caught_streamed + 1] =
+          { status = case.status, notes = vim.deepcopy(case.notes) }
+      end
+    end,
+  })
   eq(
     by_id_or_file(report)["a_hang_spec.lua"].status,
     "timeout",
     "swallowing does not turn a timeout into a pass"
+  )
+  -- which case becomes the timeout is known only after the file; a parent that kills the child after the stream
+  -- reads the mark on the streamed case (`testing.run.isolated`), so it adds no second case for the same hang
+  local last_streamed = caught_streamed[#caught_streamed] or {}
+  eq(
+    last_streamed.status,
+    "pass",
+    "the case of a spec that caught the timeout error is streamed as it ended"
+  )
+  ok(
+    vim.tbl_contains(last_streamed.notes or {}, inproc.AFTER_FILE_DEADLINE),
+    "... with the mark that the file deadline had passed: "
+      .. vim.inspect(last_streamed, { newline = " " })
   )
 
   -- the runner's own work after a timed-out case (streaming it to the parent) is not cut off by the deadline the hook

@@ -111,7 +111,9 @@ The parent merges **in file order**, validates the cases with the IR validator (
 that name another file), and applies the same `sanitize` as an in-process run to the merged IR (path
 placeholders, redaction). A killed child leaves only `progress` records, and those are used. A case the file
 deadline ended is streamed as a `timeout` already, so a kill after the stream adds no second `timeout` case for
-the same hang.
+the same hang. A spec that caught the timeout error and went on streams its cases as they ended, each with the note
+`the file deadline had passed when this case ended`; after a kill the last of them is the file's one `timeout`, as
+`run_file` makes it in a child that finished.
 
 ## Verdicts
 

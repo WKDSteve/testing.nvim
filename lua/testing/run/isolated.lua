@@ -281,7 +281,8 @@ end
 
 ---The case in which the child's own guard reported that the FILE ran out of time (`testing.run.timeout`: a record
 ---the child streamed before it was killed), the last one when there are several. A streamed `error` with that
----message is the same hang (a child that streamed it before marking it): it becomes the `timeout` it is.
+---message is the same hang (a child that streamed it before marking it): it becomes the `timeout` it is. Without
+---such a record, the last case marked `inproc.AFTER_FILE_DEADLINE` (the spec caught the timeout error) becomes it.
 ---@param cases Testing.Result.Case[]
 ---@return Testing.Result.Case|nil
 local function own_file_timeout(cases)
@@ -296,6 +297,16 @@ local function own_file_timeout(cases)
       and message:find("file exceeded", 1, true)
     then
       c.status = "timeout"
+      return c
+    end
+  end
+  -- the spec caught the timeout error and went on: its cases after the deadline carry the mark of `on_case`, and the
+  -- last of them is the file's timeout, as the child's own `run_file` would have made it
+  for i = #cases, 1, -1 do
+    local c = cases[i]
+    if vim.tbl_contains(c.notes or {}, inproc.AFTER_FILE_DEADLINE) then
+      c.status = "timeout"
+      c.notes[#c.notes + 1] = inproc.CAUGHT_FILE_DEADLINE
       return c
     end
   end
