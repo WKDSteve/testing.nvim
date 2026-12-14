@@ -285,6 +285,17 @@ return function(H)
   has(sh, "suite_lock_acquire", "a second full suite in the same checkout is warned about")
   has(sh, "scripts/suite-lock.sh", "...through the lock script of the runner checkout")
   has(sh, '-f "$lock_lib"', "...only when that checkout has it (an older runner runs without)")
+  has(
+    sh,
+    'suite_lock_full "$@" || full_suite=0',
+    "...which also decides what is a selection (--filter), when it has the function"
+  )
+  has(sh, "--file | --file=* | --filter | --filter=*", "...and without it --filter is one as well")
+  has(
+    sh,
+    'export TESTING_THROWAWAY_STATE="$XDG_STATE_HOME"',
+    "the heavy queue is told the state directory is a throwaway"
+  )
   ok(
     not sh:find("\nexec nvim", 1, true),
     "so the script does not `exec` (the trap would never run)"
@@ -617,15 +628,23 @@ return function(H)
 
   -- an NVIM_APPNAME the developer exported (run() sets one) must not become the run's app name: the run would read
   -- and write that app's real stdpath("data")
+  -- (run with --filter: a selection, so it takes no suite lock in the real state directory; and the throwaway state
+  -- directory is named as one for the heavy queue)
   vim.fn.writefile({
     "return function(H)",
     '  H.eq(vim.env.NVIM_APPNAME, "runme-tests", "the throwaway app name, not the inherited one")',
+    '  H.eq(vim.env.TESTING_THROWAWAY_STATE, vim.env.XDG_STATE_HOME, "the throwaway state is named")',
     "end",
   }, run_proj .. "/TESTS/appname_spec.lua")
+  local filter_state = vim.fn.tempname() .. "-filter-state"
   local appname = run(
-    { bash, "scripts/test.sh", "--file", "appname" },
+    { bash, "scripts/test.sh", "--filter", "appname" },
     run_proj,
-    vim.tbl_extend("force", deps_env, { NVIM_APPNAME = "developer-config" })
+    vim.tbl_extend(
+      "force",
+      deps_env,
+      { NVIM_APPNAME = "developer-config", XDG_STATE_HOME = filter_state }
+    )
   )
   eq(
     appname.code,
@@ -634,6 +653,13 @@ return function(H)
       .. tostring(appname.stdout)
       .. tostring(appname.stderr)
   )
+  has(appname.stdout, "appname_spec.lua", "test.sh --filter: the filtered spec ran")
+  eq(
+    vim.fn.globpath(filter_state, "**/suite-lock-*", true, true),
+    {},
+    "test.sh --filter takes no suite lock (a later full suite would warn of it)"
+  )
+  vim.fn.delete(filter_state, "rf")
   vim.fn.delete(run_proj .. "/TESTS/appname_spec.lua")
 
   -- `scripts/test.sh ci`: the generated project needs no ci section, its pipeline is derived; without the runner the
@@ -704,6 +730,11 @@ return function(H)
     vim.tbl_extend("force", deps_env, { XDG_STATE_HOME = run_state })
   )
   eq(plain_run.code, 0, "test.sh: green: " .. plain_run.stdout .. plain_run.stderr)
+  eq(
+    #vim.fn.globpath(run_state, "**/suite-lock-*", true, true),
+    1,
+    "test.sh: a full suite takes the suite lock in the real state directory"
+  )
   ok(
     #vim.fn.globpath(run_state, "**/runs.jsonl", true, true) > 0,
     "test.sh: the run history is below the real state directory"

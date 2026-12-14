@@ -223,9 +223,12 @@ Two full suites at once in the same checkout (two chats, a terminal next to an e
 `scripts/test.sh` therefore keeps `suite-lock-<checksum>` in the real state directory (`scripts/suite-lock.sh`) for a
 plain run and for `ci`, and a second full suite prints a warning naming the pid of the first. It only warns: a lock of
 a dead pid, or older than 6 hours (`SUITE_LOCK_MAX_AGE` seconds), is taken over silently, and a partial run
-(`--file`, `--list`, `--changed`), `ci verify` and the other subcommands take no lock. Work in a worktree of your own.
+(`--file`, `--filter`, `--list`, `--changed`), `ci verify` and the other subcommands take no lock. Work in a worktree of your own.
 The `scripts/test.sh` that `testing init` writes does the same: it loads `scripts/suite-lock.sh` from the testing.nvim checkout it
-resolved and skips the check when that checkout is older and has no such file (it never releases the lock: a dead pid is taken over); `testing init --update` brings the template into a repository.
+resolved, asks its `suite_lock_full` what is a partial run (an older checkout without the function: the same list of
+flags), skips the check when that checkout has no such file (it never releases the lock: a dead pid is taken over), and
+names its throwaway state directory in `$TESTING_THROWAWAY_STATE`; `testing init --update` brings the template into a
+repository.
 
 A worktree is a checkout of its own: the lock is keyed by the checkout's path, so a run in a worktree (yours, or the
 one `ci commit` and `ci --snapshot` make) neither waits for nor warns about a run in the main checkout. What still
