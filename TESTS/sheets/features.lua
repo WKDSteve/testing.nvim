@@ -27,6 +27,12 @@ return {
     docs = "docs/STATE.md",
   },
   {
+    id = "testing.menu",
+    title = "ui.nvim's context menu offers, in a spec buffer, to run the test here, test the file, show the last result",
+    surface = { "config:integrations" },
+    docs = "docs/BINDINGS.md",
+  },
+  {
     id = "testing.cache",
     title = "--cached skips the specs whose inputs did not change; --changed runs the ones a change touches",
     docs = "docs/CACHE.md",

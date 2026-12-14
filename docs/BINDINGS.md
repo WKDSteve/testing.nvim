@@ -146,6 +146,24 @@ Not a Neovim binding, but the other way in: `nvim -n -i NONE --headless -u NONE 
 exit codes are in the README and in `:help testing-cli`. It registers no command, keymap or
 autocommand in an interactive session.
 
+## Context menu (ui.nvim)
+
+With [ui.nvim](https://github.com/WKDSteve/ui.nvim)'s right-click menu on (`ui.menu`), a spec buffer (a file buffer
+whose name ends in `_spec.lua`, below its project root: exactly the files `:Testing file` and `:Testing nearest` take,
+so no row is offered that its command would refuse) has a fly-out `Testing` with three rows, each one of the commands
+above:
+
+| Row | Runs |
+| --- | --- |
+| Run the test here | `:Testing nearest`: the case (or describe) under the cursor |
+| Test this file | `:Testing file` |
+| Show the last result | `:Testing hover`: the last result of what is under the cursor, in a float |
+
+In any other buffer the fly-out is not there. `setup()` registers the module `testing.integrations.menu` with
+`ui.menu.register_contributor` once per session (for Lua buffers); without ui.nvim nothing happens and nothing fails.
+`setup({ integrations = { ui_menu = false } })` keeps the rows out (read when the menu opens), as does ui.nvim's own
+`menu = { integrations = { testing = false } }`.
+
 ## Health of other plugins
 
 `require("testing.health").last_run(plugin)` reports the last recorded test run of a plugin into the

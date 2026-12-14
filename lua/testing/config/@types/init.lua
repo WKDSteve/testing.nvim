@@ -58,6 +58,12 @@
 ---@field keys? { run?: string|string[]|false, failed?: string|string[]|false } Keys of the view `tests` in a tree (default `r`, `R`); false keeps the action in the menu only.
 ---@field compress_describes? boolean A describe whose only child is a describe is one row `outer › inner` (default false).
 
+---@class Testing.IntegrationsConfig
+---@field ui_menu boolean The entries in ui.nvim's context menu (`testing.integrations.menu`); false keeps them out.
+
+---@class Testing.IntegrationsConfigOptions
+---@field ui_menu? boolean
+
 ---@class Testing.Config
 --- The effective configuration: `DEFAULTS` with the user's valid options merged on top.
 ---@field notify_prefix string Prefix of every message shown through lib.nvim.notify. Non-empty.
@@ -68,6 +74,7 @@
 ---@field tree boolean|Testing.TreeConfigOptions The last result in a tree view (`testing.integrations.tree`); false registers nothing.
 ---@field surface_view Testing.SurfaceViewConfig The keys of the matrix view of `:Testing surface --matrix`.
 ---@field diagnostics boolean A run from the editor sets its red cases as diagnostics (namespace `testing`).
+---@field integrations Testing.IntegrationsConfig What testing.nvim contributes to other plugins (ui.nvim's menu).
 ---@field project Testing.ProjectConfig Defaults of a project's `.testing.lua`; not settable through `setup()`.
 
 -- #####################################################################
@@ -222,5 +229,6 @@
 ---@field tree? boolean|Testing.TreeConfigOptions
 ---@field surface_view? Testing.SurfaceViewConfigOptions
 ---@field diagnostics? boolean
+---@field integrations? Testing.IntegrationsConfigOptions
 
 return {}

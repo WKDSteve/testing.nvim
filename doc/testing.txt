@@ -119,6 +119,12 @@ tree ~
     time; `keys` moves them, `false` leaves an action in the menu only.
     `tree = false` registers nothing. See docs/STATE.md, "In a tree view".
 
+                                                         *testing-integrations*
+integrations ~
+    Type: { ui_menu?: boolean }. Default: `{ ui_menu = true }`.
+    `ui_menu = false`: no rows in ui.nvim's context menu, see
+    |testing-context-menu|. Read when the menu opens.
+
 ==============================================================================
 5. Commands                                                      *testing-commands*
 
@@ -254,6 +260,17 @@ actions `run`, `nearest`, `file`, `last`, `failed`, `watch`, `debug` and `hover`
 are the |:Testing| subcommands of the same name and have no default key;
 `keymaps = { nearest = "<lhs>" }` binds one. Every action can be moved or
 dropped through the `keymaps` option.
+
+                                                       *testing-context-menu*
+Context menu ~
+With ui.nvim's right-click menu (`ui.menu`) on, a spec buffer (a file buffer
+named `*_spec.lua` below its project root, as `:Testing file` takes it) has a
+fly-out `Testing`: "Run the test here"
+(`:Testing nearest`), "Test this file" (`:Testing file`) and "Show the last
+result" (`:Testing hover`). Nothing in other buffers. `setup()` registers
+`testing.integrations.menu` with `ui.menu.register_contributor` once per
+session; without ui.nvim nothing happens. Off with
+`integrations = { ui_menu = false }` (|testing-integrations|).
 
                                                         *testing-statusline*
 require("testing.statusline").statusline([{root}])

@@ -22,6 +22,7 @@ local cfg = require("lib.lua.config").new(DEFAULTS, {
     surface_view = "table",
     tree = "table|boolean",
     diagnostics = "boolean",
+    integrations = "table",
   },
 })
 
@@ -137,6 +138,17 @@ local CHECKS = {
         end
       end
       if type(lhs) == "table" and #lhs == 0 then
+        return false
+      end
+    end
+    return true
+  end,
+  integrations = function(v)
+    if type(v) ~= "table" then
+      return false
+    end
+    for k, value in pairs(v) do
+      if k ~= "ui_menu" or type(value) ~= "boolean" then
         return false
       end
     end

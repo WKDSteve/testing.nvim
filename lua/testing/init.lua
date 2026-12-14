@@ -37,6 +37,11 @@ function M.setup(opts)
       )
     end
   end)
+  -- The entries in ui.nvim's context menu (`testing.integrations.menu`): registered once per session when ui.nvim is
+  -- there; `integrations = { ui_menu = false }` is read when the menu opens, so a later setup() needs no unregister.
+  pcall(function()
+    require("testing.integrations.menu").register()
+  end)
   return M
 end
 
