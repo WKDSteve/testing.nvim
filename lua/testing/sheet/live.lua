@@ -182,11 +182,11 @@ end
 ---@param s Testing.Sheet
 ---@param opts { live?: boolean }
 ---@param getenv fun(name: string): string|nil
----@return string|nil
+---@return string|nil why, "ci"|nil kind `"ci"` when the reason is CI itself (the sheet never runs there, on purpose).
 function M.gate(s, opts, getenv)
   local live = s.live --[[@as Testing.Sheet.Live]]
   if (getenv("CI") or "") ~= "" then
-    return "a live sheet (real keys and network) never runs on CI"
+    return "a live sheet (real keys and network) never runs on CI", "ci"
   end
   if not opts.live then
     return ("a live sheet (real keys and network, cost: %s): runs only with `testing sheets run --live`"):format(

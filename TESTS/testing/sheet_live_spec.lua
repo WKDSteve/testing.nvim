@@ -256,6 +256,7 @@ return function(H)
       sheet.run(assert(sheet.validate(base())), { root = root, ci = true, getenv = getenv })
     eq(plain.status, "skip", "without --live: a skip")
     has(plain.skipped, "runs only with", "... that says why")
+    eq(plain.skip_ci, nil, "without --live off CI: no CI gate, --strict counts it")
     -- a feature sheet that is skipped on CI is red (the workflow provides what it needs), a live one is not
     local on_ci = sheet.run(assert(sheet.validate(base({ feature = "f.x" }))), {
       root = root,
@@ -267,6 +268,7 @@ return function(H)
     })
     eq(on_ci.status, "skip", "a live feature sheet on CI is a skip, not red")
     has(on_ci.skipped, "never runs on CI", "... and says why")
+    eq(on_ci.skip_ci, true, "a gate CI closes on purpose: --strict does not count it")
 
     local s = assert(sheet.validate(base({
       steps = {

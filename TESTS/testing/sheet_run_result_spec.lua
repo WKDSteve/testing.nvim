@@ -198,6 +198,30 @@ return function(H)
     { 1, true, "skip" },
     "--strict: a skip makes the run red"
   )
+  -- ... but not a skip from a gate CI closes on purpose (real clipboard, live): a decision of the sheet, not a missing
+  -- proof; it is still a skip in the document
+  local ci_skip = vim.tbl_extend("force", skip, {
+    skipped = "the real clipboard is never used on CI (a shared machine, runs in parallel)",
+    skip_ci = true,
+  })
+  code, doc = result(
+    { "--sheet", "a", "--root", repo, "--strict", "--result" },
+    { a = ci_skip },
+    nil,
+    "--strict ci gate"
+  )
+  eq(
+    { code, doc.red, doc.sheets[1].status },
+    { 0, false, "skip" },
+    "--strict: a skip of a CI gate is not red, still listed as a skip"
+  )
+  code, doc = result(
+    { "--sheet", "a", "--sheet", "b", "--root", repo, "--strict", "--result" },
+    { a = ci_skip, b = skip },
+    nil,
+    "--strict ci gate and a missing tool"
+  )
+  eq({ code, doc.red }, { 1, true }, "--strict: any other skip beside it stays red")
 
   -- without --result nothing changes: no document
   local _, plain_out, plain_doc = go(

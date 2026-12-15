@@ -178,9 +178,9 @@ function M.new(s, opts, ctx, how)
     local tag = ("%dx%d"):format(size.cols, size.rows)
     if live then
       local getenv = opts.getenv or vim.uv.os_getenv
-      local why = live.gate(s, opts, getenv)
+      local why, kind = live.gate(s, opts, getenv)
       if why then
-        return { skip = why }
+        return { skip = why, skip_ci = kind == "ci" or nil }
       end
       mask = live.masker(live.values(s, getenv))
     end

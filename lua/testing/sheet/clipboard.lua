@@ -40,17 +40,18 @@ function M.uses(s)
   return false
 end
 
----Why the clipboard steps of a sheet do not run here; nil when they do.
+---Why the clipboard steps of a sheet do not run here; nil when they do. The second value is `"ci"` when the reason
+---is CI itself (a gate the sheet means to be closed there, `testing sheets run --strict` does not count it).
 ---@param s Testing.Sheet
 ---@param opts? { getenv?: (fun(name: string): string|nil), windows?: boolean, backend?: table }
----@return string|nil
+---@return string|nil why, "ci"|nil kind
 function M.gate(s, opts)
   opts = opts or {}
   if s.clipboard ~= "real" then
     return 'a clipboard step writes the real clipboard of this machine: the sheet says clipboard = "real"'
   end
   if require("testing.sheet.session").under_ci(opts.getenv) then
-    return "the real clipboard is never used on CI (a shared machine, runs in parallel)"
+    return "the real clipboard is never used on CI (a shared machine, runs in parallel)", "ci"
   end
   if opts.backend then
     return nil

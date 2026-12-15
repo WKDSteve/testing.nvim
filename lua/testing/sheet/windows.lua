@@ -62,13 +62,13 @@ function M.uses(s)
   return false
 end
 
----Why the steps do not run here; nil when they do.
+---Why the steps do not run here; nil when they do. The second value is `"ci"` when the reason is CI itself.
 ---@param opts? { getenv?: (fun(name: string): string|nil), windows?: boolean, backend?: table }
----@return string|nil
+---@return string|nil why, "ci"|nil kind
 function M.gate(opts)
   opts = opts or {}
   if require("testing.sheet.session").under_ci(opts.getenv) then
-    return "a window step opens real programs: never on CI"
+    return "a window step opens real programs: never on CI", "ci"
   end
   if opts.backend then
     return nil

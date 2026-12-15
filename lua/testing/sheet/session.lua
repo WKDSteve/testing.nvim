@@ -112,9 +112,9 @@ function M.open(s, opts)
   -- is a reported skip before anything starts; else what it holds now is kept for `close` to put back
   if require("testing.sheet.clipboard").uses(s) then
     local clipboard = require("testing.sheet.clipboard")
-    local why = clipboard.gate(s, { getenv = opts.getenv, backend = opts.clipboard_backend })
+    local why, kind = clipboard.gate(s, { getenv = opts.getenv, backend = opts.clipboard_backend })
     if why then
-      self.skipped, self.machine_skip = why, true
+      self.skipped, self.machine_skip, self.skip_ci = why, true, kind == "ci" or nil
       return self
     end
     self.clipboard = clipboard.new({ backend = opts.clipboard_backend })
@@ -127,17 +127,17 @@ function M.open(s, opts)
   end
   -- a phone (`device`): no runner of a workflow has one, so under CI the sheet is a reported skip of the machine
   if s.device and M.under_ci(opts.getenv) then
-    self.skipped, self.machine_skip =
-      "a sheet on a phone (device) does not run under CI: no phone is attached there", true
+    self.skipped, self.machine_skip, self.skip_ci =
+      "a sheet on a phone (device) does not run under CI: no phone is attached there", true, true
     return self
   end
   -- the windows of other programs (`testing.sheet.windows`): not here (CI, another system) a reported skip; else the
   -- windows open now are the ones that do not count
   if require("testing.sheet.windows").uses(s) then
     local windows = require("testing.sheet.windows")
-    local why = windows.gate({ getenv = opts.getenv, backend = opts.windows_backend })
+    local why, kind = windows.gate({ getenv = opts.getenv, backend = opts.windows_backend })
     if why then
-      self.skipped, self.machine_skip = why, true
+      self.skipped, self.machine_skip, self.skip_ci = why, true, kind == "ci" or nil
       return self
     end
     self.windows = windows.new({ backend = opts.windows_backend })
@@ -221,7 +221,7 @@ function Session:peek()
     self.tag = ("%dx%d"):format(size.cols, size.rows)
     local answer = self.driver.open_size(size)
     if answer and answer.skip then
-      self.skipped = answer.skip
+      self.skipped, self.skip_ci = answer.skip, answer.skip_ci
       self:_notify(self.tag, "skip", answer.skip)
     elseif answer and answer.failure then
       self.failures[#self.failures + 1] = answer.failure
@@ -394,6 +394,8 @@ function Session:result()
   elseif self.skipped then
     -- a missing prerequisite is information, never a green run
     result.status, result.skipped = "skip", self.skipped
+    -- a gate that CI closes on purpose (real clipboard, live, windows, phone): `--strict` does not count it
+    result.skip_ci = self.skip_ci or nil
   elseif self.step_skips then
     -- so is a step that was skipped (its picture is not there), whatever the other steps proved
     result.status, result.skipped = "skip", table.concat(self.step_skips, "; ")

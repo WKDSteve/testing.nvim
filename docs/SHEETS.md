@@ -645,7 +645,7 @@ Exit 1 is a red sheet and a task that could not be written alike, and the lines 
 | `exit` | the exit code of the command |
 | `task` | the task of `--task`; `null` for `--all` and `--sheet` |
 | `sheets` | each sheet of the run with its `status`: `pass` (also one that waits for a person), `fail` (also one that does not load, named by its file), `skip` |
-| `red` | a sheet is red; under `--strict` a skipped one too |
+| `red` | a sheet is red; under `--strict` a skipped one too (not one skipped by a gate CI closes on purpose) |
 | `tasks` | with `--tasks`: each task with its `outcome` (`changed`, `unchanged`, `would_change`: the block stands; `failed`, `missing`, `truncated`: it does not) and, when it does not, the `message` |
 | `written` | every block stands; `false`: one does not, or tasks.nvim could not be reached (`problem`, exit 3); `null`: nothing was to be written (no `--tasks`) |
 | `sheets[].runs`, `.timings`, `.measures` | only with `--repeat`: how often it ran, and per step and per measure the readings with median and spread ([How long the steps take](#how-long-the-steps-take---repeat-n)) |
@@ -962,7 +962,10 @@ file name (`ci-editor-live` for `TESTS/sheets/ci-editor-live.sheet.lua`), as `--
 no sheet of the roots is refused before anything runs (a sheet that does not load has no id: the refusal names each
 such file with its load error, file and line), and `--sheet` takes no `--task` (the block of a task is
 written whole, with every sheet of it). `--strict` makes a skip red, for a CI job that exists to prove
-something: without it a missing browser would leave the job green. Exit codes: 0 green, 1 a sheet is red (or a skip
+something: without it a missing browser would leave the job green. A skip from a gate that CI closes on purpose (the
+real clipboard, `clipboard = "real"`; a live sheet; a window step; a phone, `device`) is not counted: it is a decision
+of the sheet, not a missing proof, and stays listed under "not run" with its reason; every other skip (no browser, no
+node or Playwright, a missing tool) stays red. Exit codes: 0 green, 1 a sheet is red (or a skip
 with `--strict`), 2 bad usage, refused or no sheet, 3 the IR could not be written.
 
 Every form of `sheets run` keeps the last result of each sheet and case it ran (status, when it ended, the first

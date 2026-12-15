@@ -653,7 +653,9 @@ function M.main(argv, sv, deps)
         unstarted = status == "fail" and res.unstarted or nil,
       }
       red = red or status == "fail"
-      skipped = skipped or status == "skip"
+      -- a skip from a gate CI closes on purpose (`skip_ci`: real clipboard, live, windows, phone) is a decision of the
+      -- sheet, not a missing proof: `--strict` does not count it (it is still listed under "not run")
+      skipped = skipped or (status == "skip" and not res.skip_ci)
       sv.out(("sheet %s: %s%s"):format(
         e.sheet.id,
         -- a child that did not start in time is no finding of the sheet: the line says so before the reason
