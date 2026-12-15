@@ -92,6 +92,12 @@ return function(H)
       'the child shows a hit-enter prompt; answer it with { input = "<CR>" }',
       "it says which prompt and how to answer it"
     )
+    has(
+      failed.reason,
+      "(the screen says: ",
+      "... and quotes the screen, which names the message behind it"
+    )
+    has(failed.reason, "Press ENTER", "... up to the prompt line")
     ok(
       not tostring(failed.reason):find("died", 1, true),
       "no child died: " .. tostring(failed.reason)

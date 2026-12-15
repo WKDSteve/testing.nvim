@@ -1397,7 +1397,8 @@ steps = {
   takes 10 s unless it has a `timeout`; `input` returns at once.
 * Without a message plugin (noice) a message of several lines becomes a hit-enter prompt: the editor holds every call
   back until it is answered. A step that runs into one fails at once with `the child shows a hit-enter prompt; answer
-  it with { input = "<CR>" } ...` (the child lives on); a `screen` while it is up is read from what the UI was told,
+  it with { input = "<CR>" } ... (the screen says: ...)`, quoting the last lines of the screen, so the message
+  behind it is named in a suite run too (the child lives on); a `screen` while it is up is read from what the UI was told,
   so the prompt itself can be a snapshot. Check it with `{ prompt = "hit-enter" }`, answer it with
   `{ input = "<CR>" }`, or keep it away (`cmdheight` in the sheet's setup) when it is not what the sheet is about.
 * A text search in a chooser or list hits the first matching line, not the meant one: search for the field name at the

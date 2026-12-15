@@ -679,8 +679,9 @@ function M.new(s, opts, ctx)
     local out = {}
     local prompt = not ok and require("testing.rpc").prompt_of(why)
     if prompt then
-      -- no crash: the child waits for an answer, and the sheet should say which
-      out.reason = M.prompt_failure(prompt)
+      -- no crash: the child waits for an answer, and the sheet should say which; and what caused it, read from the
+      -- UI: in a suite run (no captured screen) the message was otherwise gone by the next run
+      out.reason = M.prompt_failure(prompt) .. M.prompt_screen(child, why)
     elseif not ok then
       out.raised = tostring(why)
     elseif why then

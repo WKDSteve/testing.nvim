@@ -46,7 +46,8 @@
 ---                 2000); asked through `nvim_get_mode`, which the editor answers in a prompt too. Answer it
 ---                 with `input` (`<CR>`; `q` or a space for more; the letter of a choice for confirm). A `screen`
 ---                 while it is up is read from what the UI was told. Any other step that runs into a prompt fails
----                 with its name and how to answer it, instead of waiting for the RPC timeout
+---                 with its name, how to answer it and the last lines of the screen, instead of waiting for the
+---                 RPC timeout
 ---   restart = true  quit the child as a person does (`:qall!`, `VimLeavePre` runs) and start it again in the
 ---                 same sandbox (its stdpath and temp directories stay), the UI attached again; `args = { ... }`
 ---                 on the step is the command line of this start, without it the sheet's `args`
