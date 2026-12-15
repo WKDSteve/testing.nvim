@@ -83,7 +83,15 @@ function M.setup(spec, opts)
     vim.o.rtp = table.concat(rtp, ",")
   end
 end
-return M
+-- as lazy.nvim's own init.lua: every other key is one of its commands, a function (so any field read on the module,
+-- a mark of testing.nvim's too, is never nil)
+return setmetatable(M, {
+  __index = function(_, key)
+    return function()
+      error("lazy." .. tostring(key) .. " is a command of the fake")
+    end
+  end,
+})
 ]]
   )
   write(data .. "/site/pack/p/start/px/plugin/px.lua", "vim.g.pack_px = true\n")

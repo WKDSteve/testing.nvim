@@ -152,7 +152,7 @@ vim.opt.rtp:append(cfg.config .. "/after")
 -- lazy.nvim's switches, set on whatever form `setup` is called with (lazy's own rule: a first table with `spec` IS the
 -- options, the second argument is not read)
 local function read_only(mod)
-  if type(mod) ~= "table" or type(mod.setup) ~= "function" or mod.__testing_read_only then
+  if type(mod) ~= "table" or type(mod.setup) ~= "function" or rawget(mod, "__testing_read_only") then
     return mod
   end
   local setup = mod.setup
