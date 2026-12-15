@@ -241,6 +241,8 @@ with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes 
   A string escapes only `"`, `\` and control characters (`\n`, `\t`, `\u0001`); `/` and non-ASCII stay as they are.
 
 A file with a higher schema (`testing-case/2`) is refused with a note to update testing.nvim, never guessed at.
+A field that takes a list (`sizes`, `args`, `fakes`, `media`, `requires`, `steps`, `judge`, `manual`; `cases` of a list)
+refuses a JSON object, an empty `{}` too (`args must be a list (a JSON array), not an object`); `[]` is an empty list.
 
 ## Feature sheets and the catalog (`feature`, `TESTS/sheets/features.lua`)
 

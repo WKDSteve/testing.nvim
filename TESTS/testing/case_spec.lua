@@ -217,6 +217,51 @@ return function(H)
   )
   p = case_with("c", "browser", '{"click":{"module":"gone","target":"ok"}}')
   ok(load_err(p):find("steps[1].click: cannot read", 1, true) ~= nil, "a module that is not there")
+  -- an empty JSON object is no list (vim.json.decode makes `{}` and `[]` both an empty table): refused with the field,
+  -- `[]` reads as before
+  for _, field in ipairs({
+    "sizes",
+    "args",
+    "fakes",
+    "media",
+    "requires",
+    "steps",
+    "judge",
+    "manual",
+  }) do
+    local function with(v)
+      return ('{"schema":"testing-case/1","kind":"case","id":"e","title":"t","engine":"rpc","%s":%s%s}'):format(
+        field,
+        v,
+        field == "steps" and "" or ',"steps":[{"ask":"ok?"}]'
+      )
+    end
+    eq(
+      select(2, case.decode(with("{}"), "e.case.json")),
+      ("e.case.json: %s must be a list (a JSON array), not an object"):format(field),
+      field .. ": {} is refused"
+    )
+    ok(case.decode(with("[]"), "e.case.json") ~= nil, field .. ": [] reads as before")
+  end
+  eq(
+    select(
+      2,
+      case.decode('{"schema":"testing-case/1","kind":"list","id":"e","cases":{}}', "e.list.json")
+    ),
+    "e.list.json: cases must be a list (a JSON array), not an object",
+    "a list: cases {} is refused"
+  )
+  vim.fn.mkdir(root .. "/empty-object", "p")
+  p = write(
+    "empty-object/f.case.json",
+    '{"schema":"testing-case/1","kind":"case","id":"f","title":"t","engine":"rpc","args":{},"steps":[{"ask":"ok?"}]}'
+  )
+  ok(load_err(p):find("args must be a list", 1, true) ~= nil, "load_sheet: args {} refused")
+  p = write(
+    "empty-object/g.case.json",
+    '{"schema":"testing-case/1","kind":"case","id":"g","title":"t","engine":"rpc","args":[],"judge":[],"steps":[{"ask":"ok?"}]}'
+  )
+  eq(load_err(p), "", "load_sheet: args [] and judge [] load as before")
   p = case_with("d", "browser", '{"open":"x"},{"keys":"q"}')
   eq(
     load_err(p),

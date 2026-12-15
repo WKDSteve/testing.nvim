@@ -79,6 +79,13 @@ local function is_object(v)
   return next(v) ~= nil and not vim.islist(v)
 end
 
+-- The fields of each kind whose value is a JSON array (`schemas/testing-case/1`). `vim.json.decode` makes `{}` and
+-- `[]` both an empty table; only `{}` carries the metatable of `vim.empty_dict()`, and an object is no value of these.
+local LIST_FIELDS = {
+  case = { "sizes", "args", "fakes", "media", "requires", "steps", "judge", "manual" },
+  list = { "cases" },
+}
+
 ---Keys of a table sorted by their bytes.
 ---@param t table
 ---@return string[]
@@ -284,6 +291,11 @@ function M.decode(text, name)
   end
   if not M.ORDER[doc.kind] then
     return nil, name .. ': kind must be "case", "module" or "list"'
+  end
+  for _, field in ipairs(LIST_FIELDS[doc.kind] or {}) do
+    if getmetatable(doc[field]) == EMPTY_DICT then
+      return nil, ("%s: %s must be a list (a JSON array), not an object"):format(name, field)
+    end
   end
   local sheet = require("testing.sheet")
   if type(doc.id) ~= "string" or not doc.id:match(sheet.ID_PATTERN) then
