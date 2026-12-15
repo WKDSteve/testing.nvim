@@ -502,7 +502,7 @@ and the result says `inexact`: a false alarm rather than a false green.
 | `docs-only` / `empty` | the commit changes only documentation (`*.md`, `doc/`, `docs/`, `LICENSE*`, `CHANGELOG*`) or nothing; not run (`--include-docs` runs it) | `0` |
 | `regression` | at least one finding is new | `1` |
 | `unclassified` | red, and there is no base (a root commit) or the base did not run | `1` |
-| `error` / `infra` | a usage or pipeline error / git, the snapshot or a tool failed | `2` / `3` |
+| `error` / `infra` | a usage or pipeline error / git, the snapshot or a tool failed; a run of `testing ci` that gave no verdict of its own names why first: ended at the deadline of one run (60 min), killed by a signal, or no readable document, with the step that was running (`testing ci was ended after 60 min, the deadline of ci commit for one run, during the step web-e2e: ...`), then its last output | `2` / `3` |
 
 Several commits (`<a> <b>`, `--range=<a>..<b>`, oldest first, at most 50): one report each, a tally line first, the
 exit code is the worst. A result is kept per commit, profile, base, suite options and runner (the trees of testing.nvim and

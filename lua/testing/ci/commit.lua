@@ -347,6 +347,8 @@ end
 ---@return table|nil doc
 ---@return string tail The last lines of stderr (for a run that did not end in a document).
 ---@return string|nil stdout
+---@return string|nil why Why the run gave no verdict of its own (`M.ended_why`): killed at the deadline, by a signal,
+---or no readable document. Nil when it ended with one.
 function M.run_ci(snap, root, extra, suite_args)
   local json = snap.state .. "/ci-run.json"
   os.remove(json)
@@ -389,8 +391,60 @@ function M.run_ci(snap, root, extra, suite_args)
   local okd, doc = pcall(vim.json.decode, text or "", { luanil = { object = true, array = true } })
   local lines = vim.split(vim.trim(res.stderr or ""), "\n", { trimempty = true })
   local tail = table.concat(vim.list_slice(lines, math.max(1, #lines - 9)), "\n")
-  local code = (res.signal or 0) ~= 0 and M.EXIT_INFRA or res.code or M.EXIT_INFRA
-  return code, okd and type(doc) == "table" and doc or nil, tail, res.stdout or ""
+  local timed_out = res.code == M.EXIT_TIMEOUT
+  local code = (timed_out or (res.signal or 0) ~= 0) and M.EXIT_INFRA or res.code or M.EXIT_INFRA
+  doc = okd and type(doc) == "table" and doc or nil
+  local why = M.ended_why(res, doc ~= nil, json)
+  return code, doc, tail, res.stdout or "", why
+end
+
+---The code `vim.system` gives a process it ended at its `timeout` (`testing ci` never exits with it itself).
+M.EXIT_TIMEOUT = 124
+
+---The step a run of `testing ci` was in when it ended: the last `== <step>:` start line of its output that has no
+---`-- <step>:` end line after it. Nil when every step that started ended.
+---@param stdout string|nil
+---@return string|nil
+function M.running_step(stdout)
+  local running
+  for line in ((stdout or "") .. "\n"):gmatch("([^\n]*)\n") do
+    local started = line:match("^== ([^:%s]+):")
+    if started then
+      running = started
+    elseif running and line:find("^%-%- " .. vim.pesc(running) .. ":") then
+      running = nil
+    end
+  end
+  return running
+end
+
+---Why a run of `testing ci` in a snapshot gave no verdict of its own, for the problems of an `infra` verdict: it was
+---ended at the deadline of `ci commit` (`M.TIMEOUT_MS`), killed by a signal, or it ended without a readable document.
+---Nil when it ended by itself with a document.
+---@param res {code?: integer, signal?: integer, stdout?: string}
+---@param has_doc boolean
+---@param json string Where the document was to be.
+---@return string|nil
+function M.ended_why(res, has_doc, json)
+  local step = M.running_step(res.stdout)
+  local during = step and (", during the step " .. step) or ""
+  if res.code == M.EXIT_TIMEOUT then
+    return ("testing ci was ended after %d min, the deadline of ci commit for one run%s: no verdict of its own"):format(
+      math.floor(M.TIMEOUT_MS / 60000),
+      during
+    )
+  end
+  if (res.signal or 0) ~= 0 then
+    return ("testing ci was killed (signal %d)%s: no verdict of its own"):format(res.signal, during)
+  end
+  if not has_doc then
+    return ("testing ci ended with exit %s and wrote no readable document (%s)%s"):format(
+      tostring(res.code),
+      json,
+      during
+    )
+  end
+  return nil
 end
 
 ---Where kept results go.
@@ -1074,7 +1128,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     end
     r.quick = true
   end
-  local code, head_doc, tail = M.run_ci(head_snap, root, extra, suite_args)
+  local code, head_doc, tail, _, ended = M.run_ci(head_snap, root, extra, suite_args)
   r.head = head_doc or vim.NIL
   r.steps_head = step_states(head_doc)
   if head_doc and head_doc.profile and head_doc.profile ~= vim.NIL then
@@ -1092,10 +1146,14 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     end
   elseif code ~= M.EXIT_FAILED or not head_doc then
     r.verdict = code == M.EXIT_USAGE and "error" or "infra"
+    if ended then
+      -- the reason first: the tail below is only the last output before it, not a cause
+      r.problems[#r.problems + 1] = ended
+    end
     for _, p in ipairs(head_doc and head_doc.problems or {}) do
       r.problems[#r.problems + 1] = p
     end
-    if tail ~= "" and #r.problems == 0 then
+    if tail ~= "" and #(head_doc and head_doc.problems or {}) == 0 then
       r.problems[#r.problems + 1] = tail
     elseif tail ~= "" then
       -- not shown, but read for the cause: child editors that ran out of memory say so on stderr only
@@ -1148,8 +1206,9 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
           ("ci commit %s: the suite at the base runs only the red spec files"):format(sha:sub(1, 7))
         )
       end
+      local base_ended
       for _ = 1, 2 do
-        base_code, base_doc, tail = M.run_ci(
+        base_code, base_doc, tail, _, base_ended = M.run_ci(
           base_snap,
           root,
           vim.list_extend(vim.deepcopy(profile), { "--step=" .. table.concat(steps, ",") }),
@@ -1171,8 +1230,9 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
         end
       end
       if base_code ~= M.EXIT_OK and base_code ~= M.EXIT_FAILED then
-        r.problems[#r.problems + 1] = ("the base did not run (exit %d)%s"):format(
+        r.problems[#r.problems + 1] = ("the base did not run (exit %d)%s%s"):format(
           base_code,
+          base_ended and (": " .. base_ended) or "",
           tail ~= "" and (": " .. tail) or ""
         )
         base_doc = nil

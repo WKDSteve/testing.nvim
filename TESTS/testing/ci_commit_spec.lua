@@ -1189,6 +1189,51 @@ return function(H)
       { "--affected=" .. base_sha },
       "native quick, a profile with the suite: --affected"
     )
+
+    -- a run of `testing ci` that gives no verdict of its own is infra WITH the reason, not the last build lines only
+    -- (td-w5, 2026-12-15: the browser profile ended at the deadline during `playwright test`, the problems held only
+    -- the cargo output before it)
+    commit.run_ci = saved.run_ci
+    local system_before = snapshot.system
+    local child = {}
+    snapshot.system = function()
+      return {
+        wait = function()
+          return child
+        end,
+      }
+    end
+    local full_args = assert(commit.parse({ ("1"):rep(40) }))
+    full_args.state_dir = tmp
+    child = {
+      code = 124,
+      signal = 0,
+      stdout = "== web-build: pnpm --dir ui web:build\n-- web-build: green (110 s)\n== web-e2e: pnpm --dir ui web:e2e\n",
+      stderr = "    Finished `wasm` profile\n$ playwright test -c playwright.web.config.ts\n",
+    }
+    r = commit.check(tmp, ("1"):rep(40), full_args, function() end)
+    eq(r.verdict, "infra", "deadline: infra")
+    has(r.problems[1], "ended after 60 min", "deadline: the reason comes first")
+    has(r.problems[1], "during the step web-e2e", "deadline: and names the step that ran")
+    has(table.concat(r.problems, "\n"), "$ playwright test", "deadline: the last output stays")
+    child = { code = 1, signal = 0, stdout = "", stderr = "" }
+    r = commit.check(tmp, ("2"):rep(40), full_args, function() end)
+    eq(r.verdict, "infra", "no document: infra")
+    has(r.problems[1], "wrote no readable document", "no document: says so")
+    child = { code = 1, signal = 9, stdout = "== e2e: x\n", stderr = "" }
+    r = commit.check(tmp, ("3"):rep(40), full_args, function() end)
+    has(r.problems[1], "killed (signal 9), during the step e2e", "signal: says so")
+    snapshot.system = system_before
+    eq(
+      commit.running_step("== a: x\n-- a: green\n== b: y\n-- b: red (1 s)\n"),
+      nil,
+      "running_step: every step ended"
+    )
+    eq(
+      commit.running_step("== a: x\n-- a: green\n== b-c: y\nout\n"),
+      "b-c",
+      "running_step: the open one"
+    )
     snapshot.create, commit.run_ci = create_before, run_ci_before
     vim.fn.delete(native, "rf")
 
