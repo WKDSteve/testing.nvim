@@ -36,6 +36,7 @@ return function(H)
   write(
     config .. "/init.lua",
     [[
+vim.loader.enable()
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
 if not vim.uv.fs_stat(lazypath) then
   error("would clone lazy.nvim into " .. lazypath)
@@ -238,6 +239,15 @@ require("lazy").setup({
     has(e3, "config belongs to an rpc sheet", "rpc only")
   end
 
+  -- 2b. a sandbox inside a child's sandbox -----------------------------------------------------------------------------
+  do
+    ok(not uc.nested("C:/T/nvim.0/ab12/testing-child-5-1"), "a child of this editor: not nested")
+    ok(
+      uc.nested("C:\\T\\nvim.0\\ab12\\testing-child-1-1\\tmp\\nvim.0\\cd34\\testing-child-2-3"),
+      "inside a child's sandbox: nested"
+    )
+  end
+
   -- 3. a run on it, read only ---------------------------------------------------------------------------------------
   do
     local before_config, before_data = tree(config), tree(data)
@@ -267,6 +277,10 @@ require("lazy").setup({
         {
           expect = "vim.env.NVIM_UC_PROBE == 'role' and vim.env.NVIM_LISTEN_ADDRESS == nil",
           note = "the user's NVIM_* variables, not what points at the caller",
+        },
+        {
+          expect = "vim.loader.enabled == false",
+          note = "inside this spec's sandbox the config's vim.loader.enable() does nothing (its cache names hold the path)",
         },
         { expect = "vim.g.mason_tool == true", note = "the installed tools of mason" },
         { expect = "vim.g.user_plugin_dir_ran == true", note = "its plugin/ files" },

@@ -145,6 +145,10 @@ end
 local WRAPPER = [=[
 -- written by testing.child.user_config: the user's config, read only
 local cfg = vim.json.decode(%q)
+-- a sandbox inside a child's sandbox (`nested`): vim.loader stays off, its cache names would grow too long
+if cfg.no_loader then
+  vim.loader.enable = function() end
+end
 vim.opt.rtp:prepend(cfg.site)
 vim.opt.packpath:prepend(cfg.site)
 vim.opt.rtp:prepend(cfg.config)
@@ -249,6 +253,19 @@ local function copy_dir(from, to)
   return true
 end
 
+---Whether a child's sandbox lies inside another child's sandbox (a sheet run by a spec file in its own editor). Then
+---the user's `vim.loader.enable()` does nothing in it: vim.loader names its cache file after the whole path of a
+---module, encoded into ONE path component, and below a sandbox in a sandbox a plugin's deeper module
+---(nvim-web-devicons' `default/icons_by_desktop_environment.lua`) gave a name past the 255 characters of a component
+---on Windows; the write failed and the start stopped at a hit-enter prompt. The cache only saves start time; moving
+---the sandbox out of the outer one instead would write outside it.
+---@param sandbox string
+---@return boolean
+function M.nested(sandbox)
+  local _, n = sandbox:gsub("\\", "/"):gsub("/testing%-child%-", "")
+  return n > 1
+end
+
 ---Make the sandbox of a child ready for the user's config: the links, the copies and the init.
 ---@param user Testing.UserConfig
 ---@param sandbox string The child's sandbox folder.
@@ -310,6 +327,7 @@ function M.prepare(user, sandbox, dirs, keep, is_windows)
     site = site,
     lockfile = lockfile,
     keep = keep,
+    no_loader = M.nested(sandbox),
   }))
   local f, oerr = io.open(init, "wb")
   if not f then
