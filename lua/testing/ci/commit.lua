@@ -283,14 +283,19 @@ function M.is_doc(file, as_code)
 end
 
 ---The globs of `ci_commit.docs_as_code` in the `.testing.lua` a commit carries: files that count as code although they
----are documentation. The file is the commit's (its trust was checked with the root, `plan_repo`); it is run only when
----it names the key, and anything it cannot give is no glob (the run of the commit reports a broken file).
+---are documentation. The file is the commit's: it is run only when it names the key and passes the workspace trust
+---(`testing.trust`, the root and the file the commit carries, as `plan_repo`; `ci land` asks too), and anything it
+---cannot give is no glob (the run of the commit reports a broken file). Refused, it runs nothing and gives none.
 ---@param root string
 ---@param sha string
 ---@return string[]
 function M.docs_as_code(root, sha)
   local text = M.testing_lua_at(root, sha)
   if not text or not text:find("docs_as_code", 1, true) then
+    return {}
+  end
+  local trust = require("testing.trust")
+  if trust.check(root) or trust.check_commit_file(root, text) then
     return {}
   end
   local project = require("testing.config.project")

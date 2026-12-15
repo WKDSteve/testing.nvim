@@ -100,7 +100,29 @@ return function(H)
   ok(r.code ~= 2, "the commit with the trusted file goes on: " .. r.err)
   eq(reached, 1, "... to WSL2")
 
+  -- the globs of ci_commit.docs_as_code come from the commit's .testing.lua: never run past the gate
+  local c3 = commit_file(
+    "_G.__docs_as_code_ran = true\nreturn { ci_commit = { docs_as_code = { 'notes/**' } } }\n",
+    "three"
+  )
+  _G.__docs_as_code_ran = nil
+  eq(
+    commit.docs_as_code(root, c3),
+    {},
+    "docs_as_code of a commit with an untrusted .testing.lua: no glob"
+  )
+  eq(_G.__docs_as_code_ran, nil, "... and the file did not run")
+
   trust.arm(prev)
+  if not prev then
+    eq(
+      commit.docs_as_code(root, c3),
+      { "notes/**" },
+      "without the gate the commit's globs are read"
+    )
+    eq(_G.__docs_as_code_ran, true, "... by running the file")
+  end
+  _G.__docs_as_code_ran = nil
   wsl.run, wsl.run_bash = saved_run, saved_bash
   vim.fn.delete(base, "rf")
 end
