@@ -93,6 +93,51 @@ return function(H)
       "unittest: the dotted name"
     )
 
+    -- Playwright (td-w5, 2026-12-15: a red `playwright test` was a whole step without the name of its case): the
+    -- `failed` block of the summary, not the progress lines, not the per-failure header, not the flaky block
+    local sep = " \u{203A} "
+    eq(
+      read({
+        "[14/40] e2e-web\\page.spec.ts:128:1"
+          .. sep
+          .. "a folder that is no good stays on the way in",
+        "  1) e2e-web\\cases.spec.ts:50:1"
+          .. sep
+          .. "the core marks a problem "
+          .. ("\u{2500}"):rep(10),
+        "    Error: locator.fill: Error: strict mode violation",
+        "  1 failed",
+        "    e2e-web\\cases.spec.ts:50:1"
+          .. sep
+          .. "the core marks a problem before anything is saved ",
+        "    [chromium]" .. sep .. "e2e/editor.spec.ts:7:3" .. sep .. "suite" .. sep .. "a title",
+        "  1 flaky",
+        "    e2e/other.spec.ts:9:1" .. sep .. "passed on a retry",
+        "  39 passed (1.3m)",
+        "    e2e/after.spec.ts:1:1" .. sep .. "not in a failed block",
+      }),
+      {
+        {
+          file = "e2e-web/cases.spec.ts",
+          line = 50,
+          col = 1,
+          text = "the core marks a problem before anything is saved",
+        },
+        {
+          file = "e2e/editor.spec.ts",
+          line = 7,
+          col = 3,
+          text = "[chromium] suite" .. sep .. "a title",
+        },
+      },
+      "playwright: the failed block of the summary, with file, line and title"
+    )
+    eq(
+      runners.playwright_entry("e2e/a.spec.ts:3:1" .. sep .. "t " .. ("\u{2500}"):rep(4)).text,
+      "t",
+      "playwright: the padding of a title is not part of it"
+    )
+
     eq(
       read({ "ERROR 12:30:01", "ERROR timeout", "FAILED everything", "error: test failed" }),
       {},
@@ -151,6 +196,23 @@ return function(H)
     eq(cls.new[1].file, "src/b.test.ts", "commit: ... which")
     eq(#cls.known, 1, "commit: the old one is known")
     eq(cls.known[1].whole, nil, "commit: ... by its test, not as a whole step")
+
+    -- a red Playwright step (exit 1 of `playwright test`) behind a green base: a new finding with the case's name
+    local sep = " \u{203A} "
+    local pw = step({
+      "[1/2] e2e-web\\cases.spec.ts:50:1" .. sep .. "the core marks a problem",
+      "  1 failed",
+      "    e2e-web\\cases.spec.ts:50:1" .. sep .. "the core marks a problem",
+      "  1 passed (2.0s)",
+    }, 1, { name = "web-e2e" })
+    eq(pw.state, "red", "playwright step: red")
+    local pcls = baseline.classify({ steps = { pw } }, { steps = { step({ "  2 passed" }, 0) } })
+    eq(#pcls.new, 1, "playwright step: one new finding")
+    eq(
+      { pcls.new[1].file, pcls.new[1].line, pcls.new[1].text, pcls.new[1].whole },
+      { "e2e-web/cases.spec.ts", 50, "the core marks a problem", nil },
+      "playwright step: ... the case, not the whole step"
+    )
   end
 
   -- ------------------------------------------------------------- the report

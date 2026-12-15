@@ -14,8 +14,11 @@
 ---   * pytest (short summary): `FAILED <file>::<test> - <reason>` and `ERROR ...`, with or without the reason.
 ---   * Python unittest: `FAIL: <test> (<module.Class.test>)` and `ERROR: ...`; the dotted name stands for the file.
 ---
---- Not read: Playwright's list reporter (its lines start with a running number, which the error format cannot
---- skip) and TAP. A red step whose output matches none of them stays a whole-step item, and `ci commit` says so.
+---   * Playwright (the summary of the list, line and dot reporters): the lines below `  <n> failed`, each
+---     `    [<project>] › <file>:<line>:<col> › <title>` (the project only when the config names one). Not the progress
+---     lines (they start with a running number) and not the `flaky` block below it (those passed on a retry).
+---
+--- Not read: TAP. A red step whose output matches none of them stays a whole-step item, and `ci commit` says so.
 --- The formats are only used for a red step (`testing.ci`): a green step's output is never searched.
 
 local M = {}
@@ -43,10 +46,82 @@ function M.names_a_test(f)
   return id:find("::", 1, true) ~= nil or id:find("[/\\]") ~= nil or id:find("%a%.%a") ~= nil
 end
 
----A matcher of the runners' failure lines.
+---The separator of a Playwright summary line (U+203A).
+M.PW_SEP = " \u{203A} "
+
+---One entry of the `failed` block of a Playwright summary, without its indentation: the failed test, or nil.
+---@param entry string `[<project>] › <file>:<line>:<col> › <title>` or the same without the project.
+---@return Testing.Ci.Finding|nil
+function M.playwright_entry(entry)
+  local sep = vim.pesc(M.PW_SEP)
+  local project, rest = entry:match("^%[([^%]]+)%]" .. sep .. "(.*)$")
+  rest = rest or entry
+  local file, line, col, title = rest:match("^(%S-):(%d+):(%d+)" .. sep .. "(.*)$")
+  if not file then
+    return nil
+  end
+  -- the per-failure header pads the title with box-drawing lines (U+2500); the summary may carry blanks
+  local bar = "\u{2500}"
+  title = vim.trim(title)
+  while title:sub(-#bar) == bar do
+    title = vim.trim(title:sub(1, -#bar - 1))
+  end
+  return {
+    file = file,
+    line = tonumber(line),
+    col = tonumber(col),
+    text = project and ("[" .. project .. "] " .. title) or title,
+  }
+end
+
+---A matcher of the runners' failure lines: the error formats, and the `failed` block of a Playwright summary.
 ---@return Testing.Ci.Matcher
 function M.matcher()
-  return require("testing.ci.report").matcher(M.EFM, M.names_a_test)
+  local report = require("testing.ci.report")
+  local base = report.matcher(M.EFM, M.names_a_test)
+  local in_failed, seen, extra = false, {}, 0
+  local function feed(raw)
+    base.feed(raw)
+    local line = report.normalize_line(raw)
+    -- a block header of the summary: `  1 failed`, `  2 flaky`, `  39 passed (1.3m)`, `  1 did not run`
+    local what = line:match("^  %d+ (%a+)")
+    if what then
+      in_failed = what == "failed"
+      return
+    end
+    if not in_failed then
+      return
+    end
+    local entry = line:match("^    (%S.*)$")
+    if not entry then
+      in_failed = false
+      return
+    end
+    local f = M.playwright_entry(entry)
+    if not f then
+      return
+    end
+    f.file = report.normalize_file(f.file)
+    local key = table.concat({ f.file, tostring(f.line), tostring(f.col), f.text }, "\0")
+    if seen[key] then
+      return
+    end
+    seen[key] = true
+    extra = extra + 1
+    if #base.list < report.MAX_FINDINGS then
+      base.list[#base.list + 1] = f
+    end
+  end
+  return {
+    feed = feed,
+    list = base.list,
+    total = function()
+      return base.total() + extra
+    end,
+    matched = function()
+      return base.matched() + extra
+    end,
+  }
 end
 
 return M
