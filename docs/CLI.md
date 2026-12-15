@@ -80,6 +80,12 @@ plan has a risk (a block that could not be carried over, a dependency it cannot 
 changes (they would be gone for good); `--force` writes it anyway. `.testing.lua`, the CI job and the lint
 configuration are never touched.
 
+**A repository without a Lua setup needs neither file.** When both files are absent and the repository has no `lua/`,
+no `*_spec.lua` under `TESTS/`, `tests/`, `spec/` or `test/` and its `.testing.lua` names no `suite` step (a native
+app whose pipeline is process steps only), `--update` says `nothing to update: no Lua setup (...)`, writes nothing and
+exits `0`, `--check` included. As soon as one of the three is there, a missing file is reported as `missing` (`--check`
+exit `1`).
+
 **Other sessions at work are no reason to wait.** Uncommitted changes elsewhere in the repository hold nothing back:
 `--write` looks only at the two files it writes. When one of THOSE has another session's changes, do not `--force`
 (they would be gone) and do not wait: update a worktree of your own (`git worktree add <dir> origin/main`, then

@@ -615,6 +615,42 @@ return function(H)
     "lost comment: --force-comments via the CLI"
   )
 
+  -- ---------------------------------------------------------------- a repository without a Lua setup
+  -- a native app (testing-desktop): `.testing.lua` with process steps only, no lua/, no spec: nothing is missing
+  local native = base .. "/native-app"
+  put(
+    native .. "/.testing.lua",
+    table.concat({
+      '-- the pipeline: process steps (the full one would add the "suite" of a Lua plugin)',
+      "return { ci = { default = 'quick', profiles = { quick = { 'fmt' } },",
+      "  steps = { fmt = { cmd = { 'cargo', 'fmt', '--check' } } } } }",
+      "",
+    }, "\n")
+  )
+  p = update.plan(native, NOFMT)
+  eq(p.errors, {}, "no lua: no errors")
+  eq(p.files, {}, "no lua: no file to update")
+  has(p.no_lua, "no Lua setup", "no lua: says why")
+  r = run({ "init", native, "--update", "--check" })
+  eq(r.code, 0, "no lua: --check is exit 0\n" .. r.out .. r.err)
+  has(r.out, "nothing to update: no Lua setup", "no lua: --check says why")
+  lacks(r.out, "missing", "no lua: nothing reported as missing")
+  eq(run({ "init", native, "--update", "--write" }).code, 0, "no lua: --write writes nothing")
+  eq(vim.fn.filereadable(native .. "/scripts/test.sh"), 0, "no lua: --write created no test.sh")
+  -- a Lua spec: the files are needed, and missing
+  put(native .. "/TESTS/x_spec.lua", "return function() end\n")
+  r = run({ "init", native, "--update", "--check" })
+  eq(r.code, 1, "with a spec: the missing files are exit 1\n" .. r.out .. r.err)
+  has(r.out, "missing", "with a spec: reported as missing")
+  vim.fn.delete(native .. "/TESTS", "rf")
+  -- a `suite` step in the pipeline: the same
+  put(native .. "/.testing.lua", "return { ci = { profiles = { full = { 'fast', 'suite' } } } }\n")
+  eq(run({ "init", native, "--update", "--check" }).code, 1, "a suite step: exit 1")
+  -- a Lua module: the same
+  put(native .. "/.testing.lua", "return {}\n")
+  vim.fn.mkdir(native .. "/lua/native", "p")
+  eq(run({ "init", native, "--update", "--check" }).code, 1, "a lua/ module: exit 1")
+
   -- this repository's own bootstrap files are the dogfood ones: marked testing:keep-file, so `--update --write` on
   -- the checkout can never replace them with the generated template
   local self_root =

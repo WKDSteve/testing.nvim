@@ -59,6 +59,7 @@ local M = {}
 ---@field deps string[]
 ---@field files Testing.Scaffold.UpdateFile[]
 ---@field errors string[]
+---@field no_lua? string Why the repository needs no Lua bootstrap (`no_lua_setup`); `files` is empty then.
 
 ---@param path string
 ---@return string|nil
@@ -584,6 +585,35 @@ end
 ---@param root string
 ---@param opts? { owner?: string, format?: table } `format`: options of `testing.migrate.format.lua` (specs).
 ---@return Testing.Scaffold.UpdatePlan
+---The spec roots looked at for Lua specs when a repository has neither bootstrap file.
+M.SPEC_ROOTS = { "TESTS", "tests", "spec", "test" }
+
+---Why a repository without `scripts/test.sh` and `TESTS/minimal_init.lua` needs neither: it has no Lua module
+---(`lua/`), no Lua spec (`*_spec.lua` under a spec root) and its `.testing.lua` names no `suite` step (comments are
+---not counted; the file is read as text, never executed). A native app whose pipeline is process steps only (the
+---desktop repositories) is such a repository; the two files are then no drift. Nil when one of the three is there:
+---the missing files are reported as missing.
+---@param abs string The normalized root.
+---@param dot string|nil The text of `.testing.lua`.
+---@return string|nil reason
+function M.no_lua_setup(abs, dot)
+  if vim.fn.isdirectory(abs .. "/lua") == 1 then
+    return nil
+  end
+  for _, r in ipairs(M.SPEC_ROOTS) do
+    if #vim.fn.globpath(abs .. "/" .. r, "**/*_spec.lua", false, true) > 0 then
+      return nil
+    end
+  end
+  if dot then
+    local code = dot:gsub("%-%-%[(=*)%[.-%]%1%]", ""):gsub("%-%-[^\n]*", "")
+    if code:find("[\"']suite[\"']") then
+      return nil
+    end
+  end
+  return "no Lua setup (no lua/, no *_spec.lua, no `suite` step in .testing.lua): scripts/test.sh and TESTS/minimal_init.lua are not needed"
+end
+
 function M.plan(root, opts)
   opts = opts or {}
   ---@type Testing.Scaffold.UpdatePlan
@@ -606,6 +636,12 @@ function M.plan(root, opts)
       plan.errors[#plan.errors + 1] = abs
         .. ": no testing setup to update (no .testing.lua, scripts/test.sh or TESTS/minimal_init.lua); run `testing init`"
       return
+    end
+    if not (old_sh or old_minit) then
+      plan.no_lua = M.no_lua_setup(abs, dot)
+      if plan.no_lua then
+        return
+      end
     end
 
     local plugin = dot and scaffold.sanitize_plugin(dot:match('\n%s*plugin%s*=%s*"([^"\n]+)"'))
@@ -886,6 +922,9 @@ function M.lines(plan, o)
   local out = { ("testing init --update %s"):format(text.show(plan.root, 200)) }
   for _, e in ipairs(plan.errors) do
     out[#out + 1] = "error: " .. text.show(e, 300)
+  end
+  if plan.no_lua then
+    out[#out + 1] = "nothing to update: " .. plan.no_lua
   end
   local written, held = {}, {}
   for _, w in ipairs(o.written or {}) do
