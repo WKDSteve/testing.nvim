@@ -581,10 +581,6 @@ local function entry(rel, before, after, comment, parts)
   }
 end
 
----Plan the update of the two bootstrap files below `root`.
----@param root string
----@param opts? { owner?: string, format?: table } `format`: options of `testing.migrate.format.lua` (specs).
----@return Testing.Scaffold.UpdatePlan
 ---The spec roots looked at for Lua specs when a repository has neither bootstrap file.
 M.SPEC_ROOTS = { "TESTS", "tests", "spec", "test" }
 
@@ -614,6 +610,10 @@ function M.no_lua_setup(abs, dot)
   return "no Lua setup (no lua/, no *_spec.lua, no `suite` step in .testing.lua): scripts/test.sh and TESTS/minimal_init.lua are not needed"
 end
 
+---Plan the update of the two bootstrap files below `root`.
+---@param root string
+---@param opts? { owner?: string, format?: table } `format`: options of `testing.migrate.format.lua` (specs).
+---@return Testing.Scaffold.UpdatePlan
 function M.plan(root, opts)
   opts = opts or {}
   ---@type Testing.Scaffold.UpdatePlan
