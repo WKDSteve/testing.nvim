@@ -262,16 +262,52 @@ local function git(argv, cwd)
   return res.code or 1, res.stdout or "", res.stderr or ""
 end
 
----Is a changed file documentation (a commit of nothing else is not run)?
+---Is a changed file documentation (a commit of nothing else is not run)? A file that matches one of `as_code` (the
+---globs of `ci_commit.docs_as_code`, `M.docs_as_code`) is not: a spec of the project checks it.
 ---@param file string
+---@param as_code? string[]
 ---@return boolean
-function M.is_doc(file)
+function M.is_doc(file, as_code)
   local f = file:gsub("\\", "/")
+  for _, glob in ipairs(as_code or {}) do
+    local okg, pat = pcall(vim.glob.to_lpeg, glob)
+    if okg and pat:match(f) then
+      return false
+    end
+  end
   local name = f:match("[^/]+$") or f
   return f:match("%.md$") ~= nil
     or f:match("^docs?/") ~= nil
     or name:match("^LICENSE") ~= nil
     or name:match("^CHANGELOG") ~= nil
+end
+
+---The globs of `ci_commit.docs_as_code` in the `.testing.lua` a commit carries: files that count as code although they
+---are documentation. The file is the commit's (its trust was checked with the root, `plan_repo`); it is run only when
+---it names the key, and anything it cannot give is no glob (the run of the commit reports a broken file).
+---@param root string
+---@param sha string
+---@return string[]
+function M.docs_as_code(root, sha)
+  local text = M.testing_lua_at(root, sha)
+  if not text or not text:find("docs_as_code", 1, true) then
+    return {}
+  end
+  local project = require("testing.config.project")
+  if #text > project.MAX_BYTES then
+    return {}
+  end
+  local chunk = load(text, "=.testing.lua", "t")
+  if not chunk then
+    return {}
+  end
+  local okc, raw = pcall(chunk)
+  if not okc or type(raw) ~= "table" then
+    return {}
+  end
+  local config = project.validate(raw)
+  local globs = type(config.ci_commit) == "table" and config.ci_commit.docs_as_code
+  return type(globs) == "table" and globs or {}
 end
 
 ---The checkout of this testing.nvim (its root, the folder with `lua/` and `scripts/`): what `--wsl` mirrors when the
@@ -996,8 +1032,9 @@ local function check(root, sha, args, say, snaps)
   end
   r.changed_files = changed
   local docs_only = #changed > 0
+  local as_code = docs_only and M.docs_as_code(root, sha) or {}
   for _, f in ipairs(changed) do
-    docs_only = docs_only and M.is_doc(f)
+    docs_only = docs_only and M.is_doc(f, as_code)
   end
   r.docs_only = docs_only
   if not args.include_docs and (#changed == 0 or docs_only) then

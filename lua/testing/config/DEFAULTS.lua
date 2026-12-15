@@ -123,6 +123,9 @@ local DEFAULTS = {
     -- names taken in although the detection below `--repos-root` misses them (lib.nvim: no `.testing.lua`), and names
     -- left out (a name containing "vault" is left out anyway unless it is included here).
     ci_overview = { include = { "lib.nvim" }, exclude = {} },
+    -- `testing ci commit` (docs/CI.md): files that count as code although they are documentation (`.md`, `docs/`),
+    -- because a spec checks them; a commit of only such files is run, not DOCS-ONLY. Globs relative to the root.
+    ci_commit = { docs_as_code = {} },
     -- `testing conformance`: gate = true makes a failed check exit 1 (report-only until the findings of
     -- the repository are triaged); skip = check ids that do not run; waivers = accepted findings, each with
     -- a reason; keymaps_off = what K3 passes to setup() on top of `setup`; timeout_ms of one child call.

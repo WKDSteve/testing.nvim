@@ -128,6 +128,9 @@
 ---@field balance "size"|"count"|"hash"|"history" How `--shard` weighs the files.
 ---@field durations? string Relative path of a JSON file `{ "<spec path>": <ms> }` (opt-in: used by `history`).
 
+---@class Testing.ProjectConfig.CiCommit
+---@field docs_as_code string[] Globs relative to the root: documentation a spec checks, counted as code (no DOCS-ONLY).
+
 ---@class Testing.ProjectConfig.Affected
 ---@field consumers? string Directory with the checkouts of the projects that use this one (absolute, or relative to the root): `--consumers`.
 
@@ -188,6 +191,7 @@
 ---@field sheets table `apps` and `browser` of test sheets (`testing.sheet.app`, checked when an app starts).
 ---@field ci_remote Testing.ProjectConfig.CiRemote `testing ci remote`.
 ---@field ci_overview Testing.ProjectConfig.CiOverview `testing ci overview`.
+---@field ci_commit Testing.ProjectConfig.CiCommit `testing ci commit`.
 ---@field conformance Testing.ProjectConfig.Conformance
 ---@field surface Testing.ProjectConfig.Surface
 ---@field cache Testing.ProjectConfig.Cache

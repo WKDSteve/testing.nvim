@@ -542,6 +542,22 @@ local SCHEMA = {
       expect = '"note", "refuse" or "off" (the pre-push hook and a red CI run of the branch)',
     },
   },
+  ci_commit = {
+    docs_as_code = {
+      check = list_of(function(v)
+        return type(v) == "string"
+          and v ~= ""
+          and #v <= 200
+          and not v:find("%c")
+          and not v:find("\\", 1, true)
+          and not v:match("^/")
+          and not v:match("^%a:")
+          and not v:find("..", 1, true)
+          and pcall(vim.glob.to_lpeg, v)
+      end, 0),
+      expect = 'a list of globs relative to the root (/ as separator, no ".."), e.g. { "docs/NOTES/CDX/**" }',
+    },
+  },
   ci_overview = {
     include = {
       check = list_of(function(v)

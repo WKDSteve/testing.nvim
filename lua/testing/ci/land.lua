@@ -1482,11 +1482,12 @@ local function land_once(args, say, state_dir)
     if unchecked then
       local dcode, dout, derr = git("diff", "--name-only", "--no-renames", "-z", base, sha)
       local only_docs = dcode == 0
-      local is_doc = require("testing.ci.commit").is_doc
+      local commit_mod = require("testing.ci.commit")
+      local as_code = dcode == 0 and commit_mod.docs_as_code(root, sha) or {}
       local n = 0
       for _, f in ipairs(vim.split(dout or "", "\0", { trimempty = true })) do
         n = n + 1
-        only_docs = only_docs and is_doc(f)
+        only_docs = only_docs and commit_mod.is_doc(f, as_code)
       end
       if dcode ~= 0 then
         say(

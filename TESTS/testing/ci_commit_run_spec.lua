@@ -11,6 +11,8 @@ return function(H)
       .. "/ci_commit_support.lua"
   ).new(H, "ci-commit")
   local eq, has, call, tmp = S.eq, S.has, S.call, S.tmp
+  local ok = H.ok
+  local commit = require("testing.ci.commit")
 
   local root, c1 = S.project("proj", { ["gate.txt"] = "green\n", ["README.md"] = "# proj\n" })
   local c2 = S.commit(root, { ["gate.txt"] = "red\n" }, "turn the gate red")
@@ -88,6 +90,27 @@ return function(H)
       "ci commits 5: 2 regression, 1 known-red, 1 clean, 1 docs-only exit 1",
       "range: the tally"
     )
+  end
+
+  -- documentation a spec checks (`ci_commit.docs_as_code` in the commit's .testing.lua): a commit of only such files
+  -- runs (no DOCS-ONLY), other documentation is still not run; a red gate shows it ran
+  do
+    local dcfg = (
+      S.CFG:gsub("^return { ", "return { ci_commit = { docs_as_code = { 'notes/**' } }, ")
+    )
+    has(dcfg, "docs_as_code", "docs_as_code: the fixture names it")
+    local droot = S.project("docs-as-code", { [".testing.lua"] = dcfg, ["gate.txt"] = "red\n" })
+    local d2 = S.commit(droot, { ["notes/rules.md"] = "# a rule\n" }, "a checked note")
+    local r = call(droot, d2, "--agent")
+    ok(not r.first:find("DOCS-ONLY", 1, true), "docs_as_code: the commit runs: " .. r.first)
+    has(r.first, "KNOWN-RED", "docs_as_code: ... and has a verdict of a run")
+    local d3 = S.commit(droot, { ["README.md"] = "# other\n" }, "other docs")
+    r = call(droot, d3, "--agent")
+    has(r.first, "DOCS-ONLY 1 files, not run", "docs_as_code: other documentation is not run")
+    eq(commit.docs_as_code(droot, d3), { "notes/**" }, "docs_as_code: read from the commit")
+    eq(commit.docs_as_code(root, c4), {}, "docs_as_code: none without the key")
+    eq(commit.is_doc("notes/a/b.md", { "notes/**" }), false, "is_doc: a glob makes it code")
+    eq(commit.is_doc("other/b.md", { "notes/**" }), true, "is_doc: ... only where it matches")
   end
 
   -- a pipeline of process steps only (a native app): --quick has no suite to narrow, every step of the profile runs
