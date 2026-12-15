@@ -1684,7 +1684,7 @@ end
 ---`.testing.lua` each commit carries. A repository that cannot be checked gets a `problem`; the others go on.
 ---@param dir string A directory of the repository.
 ---@param args Testing.Ci.Commit.Args
----@return { dir: string, root?: string, shas: string[], problem?: string }
+---@return { dir: string, root?: string, shas: string[], problem?: string, untrusted?: boolean }
 local function plan_repo(dir, args)
   local entry = { dir = dir, shas = {} }
   local code, top = git({ "rev-parse", "--show-toplevel" }, dir)
@@ -1696,7 +1696,7 @@ local function plan_repo(dir, args)
   entry.root = root
   local refused = require("testing.trust").check(root)
   if refused then
-    entry.problem = refused
+    entry.problem, entry.untrusted = refused, true
     return entry
   end
   local shas, problem
@@ -1733,7 +1733,7 @@ local function plan_repo(dir, args)
   for _, sha in ipairs(shas) do
     local refusal = require("testing.trust").check_commit_file(root, M.testing_lua_at(root, sha))
     if refusal then
-      entry.problem = ("%s: %s"):format(sha:sub(1, 12), refusal)
+      entry.problem, entry.untrusted = ("%s: %s"):format(sha:sub(1, 12), refusal), true
       return entry
     end
   end
@@ -2279,9 +2279,10 @@ function M.main_wsl(argv, args, sv)
   end
   local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
   -- the workspace trust, as without --wsl (`plan_repo`: the root and the `.testing.lua` each commit carries): the
-  -- mirror runs with TESTING_TRUST=1, and WSL2 is no boundary (it sees /mnt/c), so this side decides before it
+  -- mirror runs with TESTING_TRUST=1, and WSL2 is no boundary (it sees /mnt/c), so this side decides before it. A
+  -- revision or range that names nothing goes on as before: the run in WSL2 refuses it before anything runs
   local plan = plan_repo(root, args)
-  if plan.problem then
+  if plan.untrusted then
     err("testing ci commit: " .. plan.problem)
     local agent0 = args.agent
     if agent0 == nil then
@@ -2290,10 +2291,6 @@ function M.main_wsl(argv, args, sv)
     if agent0 then
       out(("ci commit ERROR %s exit %d"):format(plan.problem, M.EXIT_USAGE))
     end
-    return M.EXIT_USAGE
-  end
-  if #plan.shas > M.MAX_COMMITS then
-    err(("testing ci commit: %d commits, at most %d per call"):format(#plan.shas, M.MAX_COMMITS))
     return M.EXIT_USAGE
   end
   -- what goes to the inner `ci commit`: everything but the options of this side
