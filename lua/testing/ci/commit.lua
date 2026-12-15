@@ -2278,6 +2278,24 @@ function M.main_wsl(argv, args, sv)
     return M.EXIT_USAGE
   end
   local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  -- the workspace trust, as without --wsl (`plan_repo`: the root and the `.testing.lua` each commit carries): the
+  -- mirror runs with TESTING_TRUST=1, and WSL2 is no boundary (it sees /mnt/c), so this side decides before it
+  local plan = plan_repo(root, args)
+  if plan.problem then
+    err("testing ci commit: " .. plan.problem)
+    local agent0 = args.agent
+    if agent0 == nil then
+      agent0 = require("testing.report.agent").choose(nil, sv.env) == "agent"
+    end
+    if agent0 then
+      out(("ci commit ERROR %s exit %d"):format(plan.problem, M.EXIT_USAGE))
+    end
+    return M.EXIT_USAGE
+  end
+  if #plan.shas > M.MAX_COMMITS then
+    err(("testing ci commit: %d commits, at most %d per call"):format(#plan.shas, M.MAX_COMMITS))
+    return M.EXIT_USAGE
+  end
   -- what goes to the inner `ci commit`: everything but the options of this side
   -- Options of this side, in both spellings (`--state-dir <dir>` and `--state-dir=<dir>`): their values are Windows
   -- paths (scripts/test.sh hands down its real state folder, and a cache folder for `--cached`), WSL keeps its own.
