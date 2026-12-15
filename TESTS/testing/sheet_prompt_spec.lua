@@ -193,6 +193,43 @@ return function(H)
     eq(rpc.prompt_mode({ mode = "r?", blocking = false }), "r?", "confirm() without blocking")
     eq(rpc.prompt_mode({ mode = "n", blocking = true }), nil, "normal mode: no prompt")
     eq(rpc.prompt_mode(nil), nil, "no answer: no prompt")
+    -- Neovim 0.13+ processes requests in a waiting hit-enter and reports `blocking` false there too: a request that is
+    -- not fast tells it from the state the editor only passes (answered in the prompt: still `r`; after the keys: not)
+    local asked = 0
+    local function answers(mode)
+      return function()
+        asked = asked + 1
+        return mode
+      end
+    end
+    eq(
+      rpc.waiting_prompt({ mode = "r", blocking = false }, true, answers("r")),
+      "r",
+      "0.13: a hit-enter that waits (the request is answered in it): hit-enter"
+    )
+    eq(
+      rpc.waiting_prompt({ mode = "r", blocking = false }, true, answers("n")),
+      nil,
+      "0.13: a hit-enter the keys end: no prompt"
+    )
+    eq(asked, 2, "0.13: ... each asked once more")
+    eq(
+      rpc.waiting_prompt({ mode = "r", blocking = false }, false, answers("r")),
+      nil,
+      "before 0.13: mode r without blocking stays no prompt"
+    )
+    eq(
+      rpc.waiting_prompt({ mode = "r", blocking = true }, true, answers("n")),
+      "r",
+      "blocking: hit-enter"
+    )
+    eq(rpc.waiting_prompt({ mode = "rm", blocking = false }, true, answers("n")), "rm", "more")
+    eq(
+      rpc.waiting_prompt({ mode = "n", blocking = false }, true, answers("r")),
+      nil,
+      "normal: none"
+    )
+    eq(asked, 2, "... and only mode r without blocking asks")
   end
 
   -- 5. the screen from the UI is the screen of the child ----------------------------------------------------------------
@@ -232,6 +269,21 @@ return function(H)
     )
     eq(ui.cursor, real.cursor, "... the cursor too")
     eq(child.prompt(), nil, "no prompt")
+    -- a real hit-enter prompt, on whichever Neovim runs the spec (0.13+: `blocking` false, `M.waiting_prompt`)
+    child.input([[:echo "a\nb\nc"<CR>]])
+    ok(
+      vim.wait(3000, function()
+        return child.prompt() == "r"
+      end, 50),
+      "a hit-enter that waits for input: child.prompt() sees it"
+    )
+    child.input("<CR>")
+    ok(
+      vim.wait(3000, function()
+        return child.prompt() == nil
+      end, 50),
+      "answered: no prompt"
+    )
     -- the watch does not touch a call that is not held back
     eq(child.lua_get("1 + 1"), 2, "a call goes through")
     child.kill()

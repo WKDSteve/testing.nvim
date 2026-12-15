@@ -77,6 +77,23 @@ function M.prompt_mode(answer)
   end
   return mode
 end
+---The prompt of an answer of `nvim_get_mode`, as `M.prompt_mode`, for an editor that processes requests while a
+---hit-enter prompt waits (`events`: Neovim 0.13 and later, news.txt "The hit-enter prompt processes events"). There a
+---waiting hit-enter reports `blocking` false like one the editor only passes while it works through keys; `confirm`
+---tells them apart: it asks the mode with a request that is not fast, which the editor answers in a hit-enter that
+---waits for input, and only after the keys in the other case (then it is no longer `r`).
+---@param answer any
+---@param events boolean
+---@param confirm fun(): any The mode as such a request answers it.
+---@return string|nil
+function M.waiting_prompt(answer, events, confirm)
+  local mode = M.prompt_mode(answer)
+  if mode or not events or type(answer) ~= "table" or answer.mode ~= "r" then
+    return mode
+  end
+  return confirm() == "r" and "r" or nil
+end
+
 ---Calls the editor answers at once, also in a prompt: no prompt watch for them.
 local FAST = { nvim_get_mode = true, nvim_input = true, nvim_input_mouse = true }
 
@@ -188,6 +205,8 @@ end
 ---@field timed_out_call? string The call that timed out and cost the child its life: a later call only sees a dead child.
 ---@field trace_artifact? { kind: string, path: string }
 ---@field api_params? table<string, string[]>
+---@field api_info? table The answer of `nvim_get_api_info`, once per child.
+---@field hit_enter_events? boolean The editor processes requests in a waiting hit-enter prompt (Neovim 0.13+).
 ---@field ui boolean
 ---@field hl table<integer, table> What the attached UI was told about each attribute id (`hl_attr_define`).
 ---@field default_colors? { fg?: string, bg?: string } The default colours of the attached UI (`default_colors_set`).
@@ -647,7 +666,8 @@ local function api_params(S)
   if S.api_params then
     return S.api_params
   end
-  local info = call(S, "nvim_get_api_info", {})
+  local info = S.api_info or call(S, "nvim_get_api_info", {})
+  S.api_info = info
   local map = {}
   local meta = type(info) == "table" and info[2] or nil
   for _, fn in ipairs(type(meta) == "table" and meta.functions or {}) do
@@ -763,6 +783,7 @@ local function start(S, async_cb)
   local before_enter = opts.ui == "before-enter"
   S.generation = S.generation + 1
   S.kill_reason, S.trace_artifact, S.api_params, S.ui, S.boot = nil, nil, nil, false, nil
+  S.api_info, S.hit_enter_events = nil, nil
   -- what the attached UI was told about attributes: a new process numbers them anew
   S.hl, S.default_colors = {}, nil
   S.grid, S.drawn, S.changed_at = nil, nil, nil
@@ -1403,7 +1424,20 @@ local function build_child(S, opts)
   ---@return string|nil mode
   function child.prompt()
     sync()
-    return M.prompt_mode(call(S, "nvim_get_mode", {}))
+    local answer = call(S, "nvim_get_mode", {})
+    if type(answer) ~= "table" or answer.mode ~= "r" or answer.blocking == true then
+      return M.prompt_mode(answer)
+    end
+    -- Neovim 0.13+: a hit-enter that waits says `blocking` false too (`M.waiting_prompt`); `nvim_get_api_info` is fast
+    if S.hit_enter_events == nil then
+      local info = S.api_info or call(S, "nvim_get_api_info", {})
+      S.api_info = info
+      local v = type(info) == "table" and type(info[2]) == "table" and info[2].version or {}
+      S.hit_enter_events = (tonumber(v.major) or 0) > 0 or (tonumber(v.minor) or 0) >= 13
+    end
+    return M.waiting_prompt(answer, S.hit_enter_events, function()
+      return call(S, "nvim_exec_lua", { "return vim.api.nvim_get_mode().mode", {} })
+    end)
   end
 
   ---`vim.notify` calls the child made, oldest first: `{ msg, level, level_name }`. Kept by the parent:
