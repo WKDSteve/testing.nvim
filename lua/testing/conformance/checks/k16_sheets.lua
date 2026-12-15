@@ -15,7 +15,8 @@
 --- The tasks are looked up through tasks.nvim's engine (`tasks-export/1`), never in the vault's files: ONE
 --- `call order` for the ids of all open tasks, then every page of `call finished` of each area that still has a
 --- task not found (an area the engine does not know, or an id it rejects, has none). The first answer that is not
---- a document stops the lookup: the check is `error`, and no task reads as missing. The vault is `$TASKS_VAULT`,
+--- a document stops the lookup: the check is `error`, and no task reads as missing; a call over the time limit of
+--- `testing.sheet.tasks` (a vault slow under load) makes it `n/a` with that reason instead, never a failure. The vault is `$TASKS_VAULT`,
 --- else `tasks-vault` beside the repository (`testing.sheet.new.find_vault`); without one, or without the engine,
 --- the lookup is skipped and the check is `n/a` (a CI runner has no vault), never a failure. No reason names a
 --- path of this machine. A task the checkout lacks is looked up once more in `origin/main` of the vault when the
@@ -228,23 +229,32 @@ function M.run(ctx)
     return { findings = findings, notes = notes }
   end
   ---@cast hide string[]
-  local function failed(err)
+  local function failed(err, code)
+    -- a vault that answers too slowly (a machine under load) says nothing about the repository: no finding, n/a
+    if code == "timeout" then
+      local why = "the tasks were not looked up: " .. redact(err, hide)
+      if #findings == 0 then
+        return { na = why }
+      end
+      notes[#notes + 1] = why
+      return { findings = findings, notes = notes }
+    end
     return {
       findings = findings,
       notes = notes,
       error = "the vault could not be asked: " .. redact(err, hide),
     }
   end
-  local open, oerr = ids_of(call, "order", {})
+  local open, oerr, ocode = ids_of(call, "order", {})
   if not open then
-    return failed(oerr)
+    return failed(oerr, ocode)
   end
   table.sort(order)
   ---The ids of `list` that `c` knows neither as open (`opened`) nor as finished; nil and the error when it fails.
   ---@param c Testing.SheetTasks.Call
   ---@param opened table<string, boolean>
   ---@param list string[]
-  ---@return string[]|nil missing, string|nil err
+  ---@return string[]|nil missing, string|nil err, string|nil code
   local function unknown(c, opened, list)
     local done_of, out = {}, {}
     for _, id in ipairs(list) do
@@ -256,7 +266,7 @@ function M.run(ctx)
           if not ids then
             -- an area the engine does not know (or cannot take as one) has no finished task
             if code ~= "not_found" and code ~= "invalid_argument" then
-              return nil, ferr
+              return nil, ferr, code
             end
             ids = {}
           end
@@ -270,9 +280,9 @@ function M.run(ctx)
     end
     return out
   end
-  local missing, merr = unknown(call, open, order)
+  local missing, merr, mcode = unknown(call, open, order)
   if not missing then
-    return failed(merr)
+    return failed(merr, mcode)
   end
   -- A shared checkout of the vault is pulled by nobody (each session reads origin/main): a task created or finished
   -- since is only there. What the checkout lacks is looked up once more in the part of origin/main its areas need.

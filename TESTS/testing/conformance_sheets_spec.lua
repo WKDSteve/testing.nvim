@@ -193,6 +193,48 @@ return function(H)
     no_missing(rb, "not a missing task")
     eq(#calls_b, 2, "the first failing Backlog stops the lookup")
 
+    -- a vault that does not answer in time (exit 124 of the caller's wait) says nothing about the repository: n/a
+    -- with the reason, not error; findings of the sheets themselves stay
+    local function slow(method)
+      return nil, "tasks.nvim call " .. method .. ": the vault did not answer in 60 s", "timeout"
+    end
+    local timed = S.new_repo()
+    sheet(timed, "open", "a/open-task")
+    local rt = S.check(run(timed, { call = slow }), "K16")
+    eq(rt.status, "n/a", "a vault that times out: n/a, not error")
+    has(rt.reason, "did not answer in 60 s", "the reason names the time-out")
+    local slow_done_calls = 0
+    local rt2 = S.check(
+      run(timed, {
+        call = function(method)
+          if method == "order" then
+            return { kind = "tasks.order", ids = {} }
+          end
+          slow_done_calls = slow_done_calls + 1
+          return slow(method)
+        end,
+      }),
+      "K16"
+    )
+    eq(rt2.status, "n/a", "a Backlog lookup that times out: n/a too")
+    eq(slow_done_calls, 1, "and the lookup stops there")
+    local rt3 = S.check(run(repo, { call = slow }), "K16")
+    eq(rt3.status, "fail", "the sheets' own findings still fail the check")
+    no_missing(rt3, "no task reads as missing")
+    local slow_root = vim.fs.normalize(vim.fn.tempname()) .. "-k16-slow"
+    S.write(slow_root .. "/tasks.lua", "vim.uv.sleep(20000)\n")
+    local t0 = vim.uv.hrtime()
+    local tdoc, terr, tcode = require("testing.sheet.tasks").caller(
+      slow_root .. "/tasks.lua",
+      slow_root,
+      { timeout_ms = 300 }
+    )("order", {})
+    eq(tdoc, nil, "a call over its limit gives no document")
+    eq(tcode, "timeout", "the caller names the time-out as its code")
+    has(terr, "the vault did not answer in 0.3 s", "and says so")
+    ok((vim.uv.hrtime() - t0) / 1e6 < 15000, "the call does not wait for the engine")
+    vim.fn.delete(slow_root, "rf")
+
     -- the vault and the engine's checkout are replaced in the reason
     local hide_root = vim.fs.normalize(vim.fn.tempname()) .. "-k16"
     local vault = hide_root .. "/tasks-vault"

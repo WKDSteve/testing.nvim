@@ -67,7 +67,7 @@ M.STATES = "<!-- testing:sheets:states"
 M.TIMEOUT_MS = 60000
 M.MAX_IDS = 1000
 
----@alias Testing.SheetTasks.Call fun(method: string, params: table): table|nil, string|nil, string|nil The third value is the engine's error `code` (`not_found`, ...).
+---@alias Testing.SheetTasks.Call fun(method: string, params: table): table|nil, string|nil, string|nil The third value is the engine's error `code` (`not_found`, ...), or `timeout` when the call ran over its limit.
 
 ---@class Testing.SheetTasks.Result
 ---@field id string
@@ -123,6 +123,16 @@ function M.caller(cli, vault, opts)
     local dok, doc =
       pcall(vim.json.decode, last or "", { luanil = { object = true, array = true } })
     if not dok or type(doc) ~= "table" then
+      -- `wait` ends a call over its limit with exit 124: a slow vault, not a broken one
+      if res.code == 124 then
+        local ms = opts.timeout_ms or M.TIMEOUT_MS
+        return nil,
+          ("tasks.nvim call %s: the vault did not answer in %s s"):format(
+            method,
+            tostring(math.floor(ms / 100 + 0.5) / 10)
+          ),
+          "timeout"
+      end
       local why = ((res.stderr or "") ~= "" and res.stderr or (res.stdout or ""))
         :gsub("%s+", " ")
         :sub(1, 300)
