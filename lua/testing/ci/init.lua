@@ -536,6 +536,7 @@ end
 ---@field timed_out? boolean
 ---@field reason? string Why a step was skipped or is infra.
 ---@field errors string[] The last lines of the output (up to 20).
+---@field volatile? boolean The step is `volatile` (`Testing.Ci.Step`): a red run of it is never kept for its tree.
 ---@field output? string The output of a red or infra step, up to `OUTPUT_MAX_BYTES` (its end); `write_doc` puts it in
 ---a file next to `ci.json` (`output_file` in the document), it is not part of the document.
 ---@field findings? Testing.Ci.Finding[]
