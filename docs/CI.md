@@ -1023,6 +1023,11 @@ one file, see "Check a commit"). `--rev=<rev>` runs on that commit instead of `H
 tree, so `verify` only takes it when `HEAD` has the same tree. A run that is not green prints the last 200 lines of what
 the run printed: its state is gone with the snapshot, and the verdict line alone does not say what to fix.
 
+**The whole output of a red step.** A step's `errors` in the document keep only its last 20 lines; the message of a red
+case often stands before them. The output of every red, error or infra step (its last 256 KiB) is therefore written
+to `ci-output/<step>.log` in the state directory, beside `ci.json`, and the step in the document names it as
+`output_file`. A snapshot of `testing ci commit --keep` keeps its state directory, so the files are there too.
+
 The pre-push hook (`testing ci hook install`) runs its profile that way by default, on each commit the push names,
 instead of on the working tree: see below.
 

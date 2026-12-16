@@ -504,6 +504,8 @@ end
 ---@field timed_out? boolean
 ---@field reason? string Why a step was skipped or is infra.
 ---@field errors string[] The last lines of the output (up to 20).
+---@field output? string The output of a red or infra step, up to `OUTPUT_MAX_BYTES` (its end); `write_doc` puts it in
+---a file next to `ci.json` (`output_file` in the document), it is not part of the document.
 ---@field findings? Testing.Ci.Finding[]
 ---@field findings_total? integer
 ---@field matched? integer Process steps: every distinct finding the error format matched, also those a `keep`
@@ -513,6 +515,34 @@ end
 ---@field notes? string[] What the step output said about how it ran (`Testing.Ci.Planned.notes`, `testing lint`).
 
 local MAX_ERRORS = 20
+
+---How much of a step's output is kept for the file of a red step (the end of it: the summary is there, and the
+---message of a red case is mostly near it).
+local OUTPUT_MAX_BYTES = 256 * 1024
+
+---A buffer of the end of a step's output: `add` a line, `text` the kept lines (the oldest are dropped past the limit).
+---@return { add: fun(line: string), text: fun(): string }
+local function output_buffer()
+  local lines, first, bytes = {}, 1, 0
+  return {
+    add = function(line)
+      lines[#lines + 1] = line
+      bytes = bytes + #line + 1
+      while bytes > OUTPUT_MAX_BYTES and first < #lines do
+        bytes = bytes - #lines[first] - 1
+        lines[first] = false
+        first = first + 1
+      end
+    end,
+    text = function()
+      local out = {}
+      for i = first, #lines do
+        out[#out + 1] = lines[i]
+      end
+      return table.concat(out, "\n")
+    end,
+  }
+end
 
 ---@param lines string[]
 ---@param line string
@@ -584,6 +614,7 @@ end
 local function run_process(planned, root, sv, o)
   local step = planned.step
   local errors, last = {}, {}
+  local full = output_buffer()
   local matcher = require("testing.ci.report").matcher(step.efm, o and o.keep)
   -- a step without an error format of its own: the failure lines of common test runners, used only when it is red
   -- (`testing.ci.runners`), so that a red test suite of a repository is compared test by test
@@ -594,6 +625,7 @@ local function run_process(planned, root, sv, o)
     if #last > MAX_ERRORS then
       table.remove(last, 1)
     end
+    full.add(line)
     matcher.feed(line)
     if runner then
       runner.feed(line)
@@ -685,6 +717,9 @@ local function run_process(planned, root, sv, o)
   if runner and result.state == "red" and #result.findings == 0 and runner.total() > 0 then
     result.findings, result.findings_total, result.matched =
       runner.list, runner.total(), runner.matched()
+  end
+  if result.state == "red" or result.state == "infra" then
+    result.output = full.text()
   end
   if result.state == "red" and not result.reason and #(result.findings or {}) == 0 then
     -- a red step without a finding says at least how it ended: a step that failed without a word left only
@@ -851,6 +886,7 @@ local function run_inprocess(planned, root, suite_args, sv, o)
   vim.list_extend(argv, rest)
 
   local errors, last = {}, {}
+  local full = output_buffer()
   -- the line `testing stamp` prints when it refuses the stamp: kept apart, the guard lines after it would push it out
   -- of `last` (MAX_ERRORS) and a red step would end without its reason
   local refusal
@@ -871,6 +907,7 @@ local function run_inprocess(planned, root, suite_args, sv, o)
         if #last > MAX_ERRORS then
           table.remove(last, 1)
         end
+        full.add(line)
       end
     end
   end
@@ -964,6 +1001,7 @@ local function run_inprocess(planned, root, suite_args, sv, o)
   end
   if not ok then
     result.state, result.exit, result.reason = "infra", M.EXIT_INFRA, tostring(code)
+    result.output = full.text()
     return result, fresh_ir, own_ir
   end
   result.exit = code
@@ -1008,6 +1046,9 @@ local function run_inprocess(planned, root, suite_args, sv, o)
       or code == 1 and "red"
       or code == M.EXIT_USAGE and "error"
       or "infra"
+  end
+  if result.state == "red" or result.state == "infra" or result.state == "error" then
+    result.output = full.text()
   end
   return result, fresh_ir, own_ir
 end
@@ -1120,9 +1161,34 @@ M._after_facts = after_facts
 local function write_doc(doc, root, json_path, state_dir, legacy_ignored)
   local canonical = require("lib.nvim.json.canonical")
   local atomic = require("lib.nvim.fs.write.atomic")
-  local text = canonical.encode(doc) .. "\n"
   local notes = {}
   local dir = require("testing.state").dir(root, { state_dir = state_dir })
+  -- the whole output of a red step (not only the 20 lines of `errors`): one file per step beside the document
+  local shown = {}
+  for k, v in pairs(doc) do
+    shown[k] = v
+  end
+  shown.steps = {}
+  for i, st in ipairs(doc.steps) do
+    local copy = {}
+    for k, v in pairs(st) do
+      if k ~= "output" then
+        copy[k] = v
+      end
+    end
+    if type(st.output) == "string" and st.output ~= "" then
+      local name = tostring(st.name):gsub("[^%w%-_.]", "_")
+      local path = ("%s/ci-output/%s.log"):format(dir, name)
+      local ok, err = atomic(path, st.output .. "\n", { mkdirp = true })
+      if ok then
+        copy.output_file = path
+      else
+        notes[#notes + 1] = ("cannot write %s: %s"):format(path, tostring(err))
+      end
+    end
+    shown.steps[i] = copy
+  end
+  local text = canonical.encode(shown) .. "\n"
   -- (a run that stopped before its first step proves nothing and never replaces a profile's document)
   local complete = #doc.steps > 0
     and not doc.partial
@@ -1762,6 +1828,7 @@ function M.main(argv, sv)
       tool_version = r.tool_version or vim.NIL,
       reason = r.reason or vim.NIL,
       errors = r.errors,
+      output = r.output,
       findings = findings,
       findings_total = r.findings_total or 0,
     }

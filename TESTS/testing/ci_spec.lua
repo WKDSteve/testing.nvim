@@ -577,6 +577,38 @@ return function(H)
     has(res.out, "exit 3, no output", "mute: the reason names the exit code and the silence")
   end
 
+  -- the message of a red step stands more than 20 lines before its end: `errors` keeps the last 20, the whole output
+  -- of the step is in a file beside the document (`output_file`)
+  do
+    local noisy = "lua/proj/noisy.lua"
+    local root = project(
+      "noisy",
+      ("{ profiles = { full = { 'noisy' } }, steps = { noisy = { run = %s } } }"):format(nv(noisy)),
+      {
+        [noisy] = "print('the real message: expected 1, got 2')\n"
+          .. "for i = 1, 60 do print('summary line ' .. i) end\nos.exit(1)\n",
+      }
+    )
+    local res = run(root)
+    eq(res.code, 1, "noisy: exit 1")
+    local step = doc_of(root).steps[1]
+    ok(#step.errors <= 20, "noisy: errors keeps the last 20 lines")
+    lacks(table.concat(step.errors, "\n"), "the real message", "noisy: errors lost the message")
+    ok(type(step.output_file) == "string", "noisy: the document names the output file")
+    local f = io.open(step.output_file, "rb")
+    ok(f ~= nil, "noisy: the output file exists")
+    local text = f and f:read("*a") or ""
+    if f then
+      f:close()
+    end
+    has(
+      text,
+      "the real message: expected 1, got 2",
+      "noisy: the file has the message before the last 20 lines"
+    )
+    has(text, "summary line 60", "noisy: the file has the end too")
+  end
+
   -- when.os: a step for another system is skipped, the run stays green and complete
   do
     local other = require("testing.platform").is_windows() and "linux" or "windows"
