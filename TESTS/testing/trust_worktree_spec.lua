@@ -69,6 +69,15 @@ return function(H)
       git_calls = git_calls + 1
       if git_answer == "none" then
         return nil
+      elseif git_answer == "timeout" then
+        return nil, "timed out after 10000 ms"
+      elseif git_answer == "slow-once" then
+        git_answer = "real"
+        return nil, "timed out after 10000 ms"
+      elseif git_answer == "exit" then
+        return nil, "exit 128: fatal: not a git repository"
+      elseif git_answer == "empty" then
+        return ""
       elseif git_answer == "raise" then
         error("boom")
       end
@@ -190,8 +199,34 @@ return function(H)
     d = trust.decide(wt, ctx({ env = { TESTING_TRUST_ROOTS = main } }))
     eq(d.trusted, false, "a git that does not answer trusts nothing")
     ok(
-      table.concat(d.notes, "\n"):find("failed or timed out", 1, true) ~= nil,
+      table.concat(d.notes, "\n"):find("git rev-parse --git-common-dir failed", 1, true) ~= nil,
       "the note says git did not answer"
+    )
+    -- under load: a timeout is asked once more; two in a row say it is the machine, and name --trust-once
+    git_answer, git_calls = "timeout", 0
+    d = trust.decide(wt, ctx({ env = { TESTING_TRUST_ROOTS = main } }))
+    eq(d.trusted, false, "a git that times out twice trusts nothing")
+    eq(git_calls, 2, "a timeout is asked once more")
+    local notes = table.concat(d.notes, "\n")
+    ok(
+      notes:find("timed out after 10000 ms twice", 1, true) ~= nil,
+      "the note names the timeout: " .. notes
+    )
+    ok(notes:find("--trust-once", 1, true) ~= nil, "the note names --trust-once: " .. notes)
+    git_answer = "slow-once"
+    d = trust.decide(wt, ctx({ env = { TESTING_TRUST_ROOTS = main } }))
+    eq(d.trusted, true, "one late git is no reason to refuse a worktree of a trusted checkout")
+    git_answer = "exit"
+    d = trust.decide(wt, ctx({ env = { TESTING_TRUST_ROOTS = main } }))
+    ok(
+      table.concat(d.notes, "\n"):find("exit 128: fatal: not a git repository", 1, true) ~= nil,
+      "the note names the exit code and what git said"
+    )
+    git_answer = "empty"
+    d = trust.decide(wt, ctx({ env = { TESTING_TRUST_ROOTS = main } }))
+    ok(
+      table.concat(d.notes, "\n"):find("printed 0 line(s)", 1, true) ~= nil,
+      "the note says git printed nothing"
     )
     git_answer = "raise"
     eq(

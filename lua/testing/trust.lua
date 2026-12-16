@@ -425,15 +425,25 @@ end
 M.io = {
   ---@param dir string
   ---@param args string[]
-  ---@return string|nil
+  ---@return string|nil stdout
+  ---@return string|nil why How it failed (`git_agrees` names it): "timed out after N ms", "exit N: <stderr>", "could not start".
   git = function(dir, args)
     local cmd = { "git", "-C", dir }
     vim.list_extend(cmd, args)
     local ok, r = pcall(function()
       return vim.system(cmd, { text = true, timeout = M.GIT_TIMEOUT_MS }):wait()
     end)
-    if not ok or type(r) ~= "table" or r.code ~= 0 then
-      return nil
+    if not ok or type(r) ~= "table" then
+      return nil, "could not start"
+    end
+    if r.code ~= 0 then
+      -- `vim.system` ends a process at its timeout with code 124 and the kill signal
+      if r.code == 124 and (r.signal or 0) ~= 0 then
+        return nil, ("timed out after %d ms"):format(M.GIT_TIMEOUT_MS)
+      end
+      local err = vim.trim(r.stderr or "")
+      return nil,
+        ("exit %s%s"):format(tostring(r.code), err ~= "" and (": " .. err:sub(1, 200)) or "")
     end
     return r.stdout or ""
   end,

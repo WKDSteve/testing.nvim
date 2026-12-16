@@ -100,7 +100,8 @@ end
 ---@class Testing.GitWorktree.Paths
 ---@field same fun(a: string, b: string): boolean Are two paths the same (resolved, with the file system's case rule)?
 ---@field key fun(p: string): string The canonical key of a path (symlinks resolved).
----@field git? fun(dir: string, args: string[]): string|nil stdout of `git -C <dir> <args...>`, nil when it fails (`git_agrees`).
+---@field git? fun(dir: string, args: string[]): string|nil, string|nil stdout of `git -C <dir> <args...>`; nil and how it failed (a
+---timeout, an exit code and what git said, "could not start") when it fails (`git_agrees`).
 
 ---@class Testing.GitWorktree.Link
 ---@field main string The resolved main checkout.
@@ -163,11 +164,34 @@ end
 ---@return boolean ok
 ---@return string|nil why
 function M.git_agrees(root, link, o)
-  local out = o.git
-    and o.git(root, { "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir" })
-  local lines = out and vim.split(vim.trim(out), "\n", { trimempty = true }) or {}
+  local function ask()
+    if not o.git then
+      return nil, "no git to ask"
+    end
+    return o.git(root, { "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir" })
+  end
+  local out, how = ask()
+  if not out and type(how) == "string" and how:find("timed out", 1, true) then
+    -- a machine under full load starts a process late: once more (the same limit), before refusing
+    out, how = ask()
+  end
+  if not out then
+    local late = type(how) == "string" and how:find("timed out", 1, true)
+    return false,
+      ("git rev-parse --git-common-dir %s%s"):format(
+        tostring(how or "failed"),
+        late
+            and " twice: the machine is too busy to ask git, which says nothing about this worktree; run again later, or use --trust-once for this run"
+          or ""
+      )
+  end
+  local lines = vim.split(vim.trim(out), "\n", { trimempty = true })
   if #lines ~= 2 then
-    return false, "git rev-parse --git-common-dir failed or timed out"
+    return false,
+      ("git rev-parse --git-common-dir printed %d line(s), expected 2: %s"):format(
+        #lines,
+        vim.inspect(vim.trim(out):sub(1, 200))
+      )
   end
   local git_dir, common = o.key(vim.trim(lines[1])), o.key(vim.trim(lines[2]))
   if not o.same(git_dir, link.gitdir) then
