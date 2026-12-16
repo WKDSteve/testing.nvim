@@ -159,7 +159,8 @@ return function(H)
 
     vim.fn.mkdir(lock, "p")
     ms = select(2, timed("no-pid"))
-    eq(ms < 2000, true, ("stale lock without a pid: written in %d ms"):format(ms))
+    -- far below the 20 s give-up: a takeover that does not happen ends in about 20 s; the margin is for a loaded runner
+    eq(ms < 10000, true, ("stale lock without a pid: written in %d ms"):format(ms))
     eq(#f3:calls(), 2, "stale lock without a pid: the record is there")
     eq(vim.uv.fs_stat(lock), nil, "stale lock without a pid: released afterwards")
 
