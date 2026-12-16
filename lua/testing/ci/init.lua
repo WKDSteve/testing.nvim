@@ -191,14 +191,19 @@ local function clean(s)
   return require("testing.report.util").clean(tostring(s))
 end
 
+---Key of `deps_cache` that holds where each dependency came from (no dependency name has a NUL).
+local DEPS_SOURCES = "\0sources"
+
 ---Replace `${root}` and `${deps.<name>}` in `s`. A dependency is found the way `deps` of `.testing.lua` is (also
 ---beside the runner).
+
 ---@param s string
 ---@param root string
 ---@param deps_cache table<string, string|false>
+---@param used? table<string, boolean> Collects the names of the dependencies this string used (the step's notes).
 ---@return string|nil value
 ---@return string|nil problem A dependency that cannot be found.
-local function expand(s, root, deps_cache)
+local function expand(s, root, deps_cache, used)
   local problem
   local out = s:gsub("%${([^}]*)}", function(inner)
     if inner == "root" then
@@ -208,9 +213,14 @@ local function expand(s, root, deps_cache)
     if deps_cache[name] == nil then
       local found, failures = require("testing.deps").resolve_all({ name }, root)
       deps_cache[name] = found[1] and found[1].dir or false
+      deps_cache[DEPS_SOURCES] = deps_cache[DEPS_SOURCES] or {}
+      deps_cache[DEPS_SOURCES][name] = found[1] and found[1].source or nil
       if not found[1] then
         problem = failures[1]
       end
+    end
+    if used then
+      used[name] = true
     end
     if deps_cache[name] == false then
       problem = problem or ("dependency %s was not found"):format(name)
@@ -225,6 +235,7 @@ local function expand(s, root, deps_cache)
 end
 
 ---@class Testing.Ci.Planned
+---@field deps_used? table<string, boolean> While planning: the dependencies the step names.
 ---@field step Testing.Ci.Step
 ---@field argv? string[] The final command line; process steps: `argv[1]` is the path the needs check found.
 ---@field env table<string, string>
@@ -357,6 +368,7 @@ end
 local function plan(pipeline, names, root, o)
   local os_name = this_os()
   local deps_cache = {}
+  local step_used ---@type table<string, boolean>|nil The dependencies the step being planned used.
   local planned, problems, infra = {}, {}, false
   ---@param name string
   ---@param list string[]
@@ -364,7 +376,7 @@ local function plan(pipeline, names, root, o)
   local function expand_all(name, list)
     local out = {}
     for _, a in ipairs(list) do
-      local value, why = expand(a, root, deps_cache)
+      local value, why = expand(a, root, deps_cache, step_used)
       if not value then
         problems[#problems + 1] = ("step %s: %s"):format(name, why)
         infra = true
@@ -402,11 +414,13 @@ local function plan(pipeline, names, root, o)
     ---@type Testing.Ci.Planned
     local p = { step = step, env = {} }
     planned[#planned + 1] = p
+    step_used = {}
+    p.deps_used = step_used
     if step.os and not step.os[os_name] then
       p.skip = "not on " .. os_name
     else
       for k, v in pairs(step.env) do
-        local value, why = expand(v, root, deps_cache)
+        local value, why = expand(v, root, deps_cache, step_used)
         if not value then
           problems[#problems + 1] = ("step %s: %s"):format(name, why)
           infra = true
@@ -491,6 +505,24 @@ local function plan(pipeline, names, root, o)
   end
   if #problems > 0 then
     return nil, infra and M.EXIT_INFRA or M.EXIT_USAGE, problems
+  end
+  -- where each `${deps.<name>}` of a step came from: a stale checkout is a wrong red that is hard to see otherwise
+  for _, p in ipairs(planned) do
+    local names_used = vim.tbl_keys(p.deps_used or {})
+    table.sort(names_used)
+    for _, dep in ipairs(names_used) do
+      p.notes = p.notes or {}
+      table.insert(
+        p.notes,
+        #p.notes + 1,
+        ("dependency %s: %s (%s)"):format(
+          dep,
+          tostring(deps_cache[dep]),
+          tostring((deps_cache[DEPS_SOURCES] or {})[dep])
+        )
+      )
+    end
+    p.deps_used = nil
   end
   return planned, nil, problems
 end

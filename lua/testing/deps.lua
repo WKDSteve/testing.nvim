@@ -11,6 +11,9 @@
 ---   3. `<base>/../<name>`             (a sibling checkout)
 ---   4. `stdpath('data')/lazy/<name>`  (what a plugin manager installed)
 ---
+--- `resolve_all` looks beside the runner's checkout before it takes place 4 for a base that has none of places 1 to 3
+--- (a worktree of `ci commit`): a plugin manager's copy is often days behind.
+---
 --- `<base>` is the project root of the caller (for the runner's own dependency `lib.nvim`: the
 --- testing.nvim checkout). The first place that holds a valid checkout wins. An explicit override
 --- (place 1) that is set but not valid is a FAILURE, not a reason to fall through to another
@@ -216,6 +219,15 @@ function M.resolve_all(names, base, opts)
   end
   for _, name in ipairs(names) do
     local r, msg = M.resolve(name, base, opts)
+    -- a base without checkouts of its own (a worktree of `ci commit`, a temp copy) found only what a plugin manager
+    -- installed, days behind: the checkout beside the runner is the one in use, so it comes first
+    if r and r.source:find("/lazy/", 1, true) and fallback and norm(fallback) ~= norm(base) then
+      local alt = M.resolve(name, fallback, opts)
+      if alt and not alt.source:find("/lazy/", 1, true) then
+        alt.source = alt.source .. " (beside the runner)"
+        r = alt
+      end
+    end
     if not r and fallback and norm(fallback) ~= norm(base) then
       -- only a plain "not found": an override that is set but invalid is never skipped
       local locs = M.locations(name, base, opts)

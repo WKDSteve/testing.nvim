@@ -147,6 +147,27 @@ return function(H)
     env.QUX_NVIM_DIR = nil
   end
 
+  -- a base without checkouts of its own finds a plugin manager's copy (days behind) AND a checkout beside the runner:
+  -- the checkout beside the runner wins (`ci commit` ran a step with a stale lazy copy and reported a wrong red)
+  do
+    local runner_base = tmp .. "/runner2/testing.nvim"
+    vim.fn.mkdir(runner_base, "p")
+    vim.fn.mkdir(tmp .. "/runner2/zed.nvim/lua", "p")
+    vim.fn.mkdir(data .. "/lazy/zed.nvim/lua", "p")
+    local with = vim.tbl_extend("force", opts, { fallback = runner_base })
+    local got = deps.resolve_all({ "zed.nvim" }, base, with)
+    eq(got[1] and got[1].dir, tmp .. "/runner2/zed.nvim", "beside the runner beats the lazy copy")
+    has(got[1] and got[1].source, "beside the runner", "and the source says so")
+    -- only a lazy copy: it is still used
+    vim.fn.mkdir(data .. "/lazy/only.nvim/lua", "p")
+    got = deps.resolve_all({ "only.nvim" }, base, with)
+    eq(got[1] and got[1].dir, data .. "/lazy/only.nvim", "a lazy copy alone is still found")
+    -- a sibling of the project itself still beats everything
+    vim.fn.mkdir(tmp .. "/zed.nvim/lua", "p")
+    got = deps.resolve_all({ "zed.nvim" }, base, with)
+    eq(got[1] and got[1].dir, tmp .. "/zed.nvim", "the project's own sibling wins")
+  end
+
   -- a stale lib.nvim (without fs.write.atomic) that comes first is named, with the commit that fixes it
   do
     local stale = tmp .. "/stale/lib.nvim"
