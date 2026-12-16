@@ -102,7 +102,7 @@ end]==]):format(fin, pre),
     )
   end
   do
-    local rep = slow_after_timeout(300, 300, 600)
+    local rep = slow_after_timeout(600, 600, 1000)
     eq(
       statuses(rep),
       { "TESTS/b_spec.lua:timeout", "TESTS/c_spec.lua:pass" },
