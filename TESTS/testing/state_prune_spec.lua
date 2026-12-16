@@ -81,11 +81,22 @@ return function(H)
   vim.fn.delete(busy, "rf")
   vim.fn.delete(tmp .. "/wt-old", "rf")
   vim.fn.delete(tmp .. "/unplugged", "rf")
+  -- the cache folder ci commit kept before testing.nvim@fe9918b, in a kept, an unmarked and a busy folder
+  local legacy = prune.LEGACY_CACHE
+  write(kept_dir .. "/" .. legacy .. "/entries/a.json", "{}")
+  write(kept_dir .. "/ci-commit/abc-def.json", "{}")
+  write(unmarked_dir .. "/" .. legacy .. "/index.json", "{}")
+  write(busy_dir .. "/" .. legacy .. "/index.json", "{}")
 
   local code, out = run({ "prune", "--dry-run", "--state-dir=" .. base })
   eq(code, 0, "dry run: exit 0")
   ok(out:find("would remove " .. vim.fs.basename(gone_dir), 1, true) ~= nil, "dry run: names it")
   ok(vim.uv.fs_stat(gone_dir) ~= nil, "dry run: removes nothing")
+  ok(
+    out:find(("would remove %s/%s"):format(vim.fs.basename(kept_dir), legacy), 1, true) ~= nil,
+    "dry run: names the old cache folder"
+  )
+  ok(vim.uv.fs_stat(kept_dir .. "/" .. legacy) ~= nil, "dry run: keeps the old cache folder")
 
   code, out = run({ "prune", "--state-dir=" .. base })
   eq(code, 0, "prune: exit 0")
@@ -111,6 +122,29 @@ return function(H)
     "prune: the tally: " .. out
   )
   ok(out:find("a lock there is fresh", 1, true) ~= nil, "prune: the busy folder is named")
+  eq(
+    vim.uv.fs_stat(kept_dir .. "/" .. legacy),
+    nil,
+    "prune: the old cache folder of a kept project goes"
+  )
+  ok(
+    vim.uv.fs_stat(kept_dir .. "/ci-commit/abc-def.json") ~= nil,
+    "prune: the kept results of ci commit stay"
+  )
+  eq(
+    vim.uv.fs_stat(unmarked_dir .. "/" .. legacy),
+    nil,
+    "prune: ... also in a folder without a marker"
+  )
+  ok(vim.uv.fs_stat(unmarked_dir .. "/last.json") ~= nil, "prune: ... which itself stays")
+  ok(
+    vim.uv.fs_stat(busy_dir .. "/" .. legacy) ~= nil,
+    "prune: a fresh lock keeps the old cache folder too"
+  )
+  ok(
+    out:find("2 old cache folder(s) removed", 1, true) ~= nil,
+    "prune: the old cache folders are counted"
+  )
 
   -- an old lock is a crashed run's: the folder goes
   local lock = busy_dir .. "/ci-commit/x.json.lock"

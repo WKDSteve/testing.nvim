@@ -12,8 +12,15 @@
 --- not belong to it (its hash is not the one of the path it names), a link, a folder with a lock file younger than
 --- `BUSY_S` (a run writing there), and anything that is not directly below `<state>/testing/` with the name form
 --- `<name>-<12 hex>`.
+---
+--- In every folder it keeps (not one with a fresh lock), it also removes `ci-commit/cache`: until testing.nvim@fe9918b
+--- `ci commit --cached` gave the suite a cache folder there; since then all worktrees share the cache of the main
+--- checkout, nothing reads the old folder and nothing bounds it (`cache.prune` only looks at the folder in use).
 
 local M = {}
+
+---The cache folder `ci commit` kept below a project's state folder before testing.nvim@fe9918b, relative to it.
+M.LEGACY_CACHE = "ci-commit/cache"
 
 M.MARKER = "root.json"
 M.VERSION = 1
@@ -23,7 +30,8 @@ M.BUSY_S = 3600
 M.USAGE = {
   "usage: testing state prune [--dry-run] [--state-dir=<dir>]",
   "  removes <state>/testing/<project>-<hash> folders whose project path is gone (a removed worktree);",
-  "  folders without the marker root.json, with a fresh lock or of another form stay",
+  "  folders without the marker root.json, with a fresh lock or of another form stay;",
+  "  in the folders that stay, the old cache folder ci-commit/cache (unused since testing.nvim@fe9918b) goes",
   "exit: 0 done, 2 usage, 3 a folder could not be removed",
 }
 
@@ -165,7 +173,8 @@ function M.main(argv, sv)
     end
   end
   base = base or vim.fn.stdpath("state") --[[@as string]]
-  local count = { gone = 0, present = 0, unmarked = 0, foreign = 0, busy = 0, unreachable = 0 }
+  local count =
+    { gone = 0, present = 0, unmarked = 0, foreign = 0, busy = 0, unreachable = 0, legacy = 0 }
   local failed = 0
   for _, e in ipairs(M.scan(base)) do
     count[e.state] = count[e.state] + 1
@@ -181,6 +190,17 @@ function M.main(argv, sv)
     elseif e.state == "busy" then
       sv.out(("kept %s: %s is gone, but a lock there is fresh (a run?)"):format(e.name, e.root))
     end
+    local legacy = e.dir .. "/" .. M.LEGACY_CACHE
+    local lst = e.state ~= "gone" and e.state ~= "busy" and vim.uv.fs_lstat(legacy)
+    if lst and lst.type == "directory" and not busy(e.dir, os.time()) then
+      count.legacy = count.legacy + 1
+      if dry then
+        sv.out(("would remove %s/%s (unused cache folder)"):format(e.name, M.LEGACY_CACHE))
+      elseif vim.fn.delete(legacy, "rf") ~= 0 then
+        failed = failed + 1
+        sv.err(("testing state prune: could not remove %s"):format(legacy))
+      end
+    end
   end
   sv.out(
     ("testing state prune: %d %s, %d kept (project there), %d without a marker (older than markers: left alone)%s"):format(
@@ -189,9 +209,15 @@ function M.main(argv, sv)
       count.present,
       count.unmarked,
       (count.foreign > 0 and (", %d with a marker of another folder"):format(count.foreign) or "")
+        .. (count.unreachable > 0 and (", %d whose folder is not reachable now (kept)"):format(
+          count.unreachable
+        ) or "")
         .. (
-          count.unreachable > 0
-            and (", %d whose folder is not reachable now (kept)"):format(count.unreachable)
+          count.legacy > 0
+            and (", %d old cache folder(s) %s"):format(
+              count.legacy,
+              dry and "to remove" or "removed"
+            )
           or ""
         )
     )
