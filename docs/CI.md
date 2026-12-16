@@ -404,8 +404,8 @@ leftover of an earlier check whose shell was killed, before the next check check
 longer than a minute for the lock says so, with the holder (`testing: wsl: waiting for the mirror lock ..., held by:
 <pid> <state> <command> (<n> other check(s) waiting)`), and waits on, without a limit: the time limit of a check in
 WSL (two hours) counts from the moment it holds the lock, not while it waits its turn. A check past the limit is ended
-and says so (`ci commit INFRA --wsl: the run in WSL left no document (exit 124): ... held the mirror lock longer than
-120 min and was stopped`, exit 3); any run in WSL that leaves no document ends that way, never with exit 0. A holder in state `T` whose check is over is
+and says so (`ci commit INFRA --wsl: the run in WSL left no document (exit 124, in the phase <phase>): ... held the mirror lock longer than
+120 min and was stopped`, exit 3); any run in WSL that leaves no document ends that way, never with exit 0. The `<phase>` is `waiting for the lock`, `mirror sync` or `check` (the script says `testing: wsl: phase: ...` when each begins, and how long the sync took); the mirrors of other repositories that are copies of worktrees (`*-wt-*`) are not brought up to date, the count is said. A holder in state `T` whose check is over is
 such a leftover: ending that pid (`kill -CONT <pid>; kill -9 <pid>`) frees the lock. The export folder
 (`TESTING_EXPORT_DIR`) is not written from inside WSL either (the variables are unset there, also when `WSLENV` hands them
 down): it would see only the WSL state and replace the full export of Windows; the Windows process writes it afterwards.

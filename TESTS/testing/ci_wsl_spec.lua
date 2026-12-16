@@ -258,6 +258,16 @@ return function(H)
       not quick_s:find("refresh_others '", 1, true),
       "script: a quick run does not bring the other mirrors up"
     )
+    -- an end without a verdict names its phase
+    has(s, wsl.PHASE_SYNC, "script: the phase of the mirror sync is said")
+    has(s, wsl.PHASE_CHECK, "script: the phase of the check is said")
+    eq(wsl.phase_of(""), "waiting for the lock", "phase: nothing said yet")
+    eq(wsl.phase_of(wsl.PHASE_SYNC .. "\nmirror x brought"), "mirror sync", "phase: the sync")
+    eq(
+      wsl.phase_of(wsl.PHASE_SYNC .. "\n" .. wsl.PHASE_CHECK .. " (x)\n"),
+      "check",
+      "phase: the check"
+    )
     local said = {}
     wsl.forward_waiting(
       "testing: wsl: mirror ui.nvim brought from aaaaaaa to bbbbbbb (x)\nother\n",
@@ -310,6 +320,8 @@ return function(H)
       g(mirror, "clone", "-q", src, mirror .. "/lib.nvim")
       g(mirror, "clone", "-q", src, mirror .. "/gone.nvim")
       g(mirror .. "/gone.nvim", "remote", "set-url", "origin", dir .. "/nowhere")
+      -- a copy of another session's worktree: not brought up to date (a run did some hundred of them, 75 min)
+      g(mirror, "clone", "-q", src, mirror .. "/ui.nvim-wt-other")
       g(src, "commit", "-q", "--allow-empty", "-m", "two")
       local new = g(src, "rev-parse", "HEAD")
       local sh = dir .. "/run.sh"
@@ -338,6 +350,16 @@ return function(H)
         g(mirror .. "/lib.nvim", "rev-parse", "HEAD"),
         old,
         "refresh_others: a mirror this run syncs itself is left to it"
+      )
+      eq(
+        g(mirror .. "/ui.nvim-wt-other", "rev-parse", "HEAD"),
+        old,
+        "refresh_others: the copy of a worktree (*-wt-*) is not fetched"
+      )
+      has(
+        res.stderr,
+        "1 mirror(s) of worktree copies (*-wt-*) are not brought up to date",
+        "refresh_others: ... and the count is said"
       )
       has(
         res.stderr,
@@ -772,7 +794,7 @@ return function(H)
     end
     has(
       verdict,
-      "ci commit INFRA --wsl: the run in WSL left no document (exit 124)",
+      "ci commit INFRA --wsl: the run in WSL left no document (exit 124, in the phase waiting for the lock)",
       "ci commit --wsl, no document: the verdict line"
     )
     has(

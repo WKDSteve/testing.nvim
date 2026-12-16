@@ -333,6 +333,24 @@ function M.commit_ids(argv)
   return ids
 end
 
+---What the script says when the mirrors are being brought up to date, and when the check itself starts.
+M.PHASE_SYNC = "testing: wsl: phase: mirror sync"
+M.PHASE_CHECK = "testing: wsl: phase: check"
+
+---The phase a run in WSL ended in, from what it printed: `waiting for the lock` (nothing said yet), `mirror sync` or
+---`check`.
+---@param err string
+---@return string
+function M.phase_of(err)
+  err = err or ""
+  if err:find(M.PHASE_CHECK, 1, true) then
+    return "check"
+  elseif err:find(M.PHASE_SYNC, 1, true) then
+    return "mirror sync"
+  end
+  return "waiting for the lock"
+end
+
 ---The bash script that syncs the mirror and runs `ci commit` there.
 ---@param o { repo: string, root: string, deps: table<string, string>, argv: string[], json: string, worktrees?: table<string, { src: string, head: string }>, pins?: { repo: string, ref: string, name: string }[] }
 ---`repo` the directory name, `root` its Windows path, `deps` name -> Windows path, `argv` the arguments of the inner
@@ -350,7 +368,11 @@ function M.script(o)
   }
   -- one check at a time per mirror: a second one would check the dependencies out under the running suite
   vim.list_extend(lines, M.lock_lines())
+  -- the phases, so that an end without a verdict says where it was (`M.phase_of`): the sync of the mirrors and the
+  -- check itself are told apart, and the time of the first is not the time of the second
   vim.list_extend(lines, {
+    "t_sync=$(date +%s)",
+    'echo "' .. M.PHASE_SYNC .. '" >&2',
     "fetch_win() {",
     -- HEAD too: a detached HEAD of the Windows checkout is on no branch
     '  git -C "$M/$1" -c core.autocrlf=false fetch -q --force "$2" "+refs/heads/*:refs/remotes/win/*" '
@@ -411,10 +433,13 @@ function M.script(o)
     -- in one line (`$M/.unreadable-<name>` marks one already named, until its checkout can be read again), not in
     -- every run.
     "refresh_others() {",
-    '  gone=""',
+    '  gone=""; wt=0',
     '  for d in "$M"/*/; do',
     '    n="${d%/}"; n="${n##*/}"',
     '    case " $1 " in *" $n "*) continue;; esac',
+    -- a copy of a worktree of another session (`<repo>-wt-<name>`): no build reads it through REPOS_DIR, and a run
+    -- brought some hundred of them up to date over the slow mount (75 min, 2026-12-15)
+    '    case "$n" in *-wt-*) wt=$((wt+1)); continue;; esac',
     '    [ -d "$d.git" ] || continue',
     '    o="$(git -C "$d" rev-parse HEAD 2>/dev/null)"',
     '    src="$(git -C "$d" remote get-url origin 2>/dev/null)"',
@@ -430,6 +455,7 @@ function M.script(o)
     '      echo "testing: wsl: mirror $n stays at ${o:0:7}: it could not be brought to ${h:0:7} of $src" >&2',
     "    fi",
     "  done",
+    '  [ "$wt" = 0 ] || echo "testing: wsl: $wt mirror(s) of worktree copies (*-wt-*) are not brought up to date" >&2',
     '  [ -z "$gone" ] || echo "testing: wsl: mirror(s) whose checkout cannot be read stay as they are: $gone'
       .. ' (said once; remove them below $M if the repositories are gone)" >&2',
     "}",
@@ -491,6 +517,8 @@ function M.script(o)
   for _, a in ipairs(o.argv) do
     args[#args + 1] = q(a)
   end
+  lines[#lines + 1] =
+    'echo "testing: wsl: phase: check (the mirror sync took $(( $(date +%s) - t_sync )) s)" >&2'
   lines[#lines + 1] = ('cd "$M/%s" || exit 3'):format(o.repo)
   -- the queue and the metrics are the Windows process's, and so is the export the hubs read: written from in here it
   -- would see only the WSL state (a handful of runs, no cases) and replace the full export of Windows (WSLENV can
@@ -595,8 +623,9 @@ function M.run(root, argv, deps)
   local ok, doc = pcall(vim.json.decode, text or "")
   if not ok or type(doc) ~= "table" then
     return nil,
-      ("the run in WSL left no document (exit %d)%s"):format(
+      ("the run in WSL left no document (exit %d, in the phase %s)%s"):format(
         code,
+        M.phase_of(err),
         err ~= "" and (": " .. vim.trim(err):sub(-600)) or ""
       )
   end
