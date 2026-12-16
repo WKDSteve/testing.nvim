@@ -240,6 +240,29 @@ return function(H)
     lacks(res.out, "driver of the repository", "no lua/testing: its scripts/testing.lua is not run")
   end
 
+  -- what the run prints reaches the error stream of the push: a caller that shows only stderr (`tasks push`) lost the
+  -- failing step, and the hook said "above" over nothing
+  if bash_here then
+    local stub = "print('== gate: STEP-RED-REASON')\nos.exit(1)\n"
+    local r =
+      project("stderr-driver", CFG, { ["scripts/testing.lua"] = stub, ["lua/testing/x.lua"] = "" })
+    write(
+      r .. "/.git/hooks/pre-push",
+      hook.text({ run = "fast", driver_dir = tmp .. "/no-testing-nvim-here", snapshot = false })
+    )
+    local res = vim
+      .system({ bash_here, r .. "/.git/hooks/pre-push" }, {
+        cwd = r,
+        text = true,
+        stdin = "",
+        env = { TESTING_NVIM_DIR = "", NVIM_MACHINE_ROLE = "" },
+      })
+      :wait(60000)
+    eq(res.code, 1, "stderr: the red run blocks the push (" .. tostring(res.stderr) .. ")")
+    has(res.stderr, "STEP-RED-REASON", "stderr: the failing step is on the error stream")
+    eq(res.stdout, "", "stderr: nothing of the run is left on stdout")
+  end
+
   -- install warns when the driver it bakes in is a linked worktree: once that goes, the hook finds nothing there
   do
     local main = project("wt-main", CFG)
@@ -465,7 +488,7 @@ return function(H)
     has(res.out, "push blocked", "real: ... and says so")
     has(
       res.out,
-      "testing ci is red (the failing step and its reason are above)",
+      "testing ci is red (the failing step and its reason are above, on stderr)",
       "real: ... as red"
     )
 

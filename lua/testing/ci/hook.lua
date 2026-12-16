@@ -201,7 +201,7 @@ function M.text(o)
   read_refs[#read_refs + 1] = table.concat({
     "blocked() {",
     ' case "$1" in',
-    '  1) w="is red (the failing step and its reason are above)" ;;',
+    '  1) w="is red (the failing step and its reason are above, on stderr)" ;;',
     '  2) w="could not run (exit 2: a usage, configuration or trust problem, named above)" ;;',
     '  *) w="ended without a verdict (exit $1: infrastructure, a timeout or a kill, named above)" ;;',
     " esac",
@@ -265,7 +265,9 @@ function M.text(o)
     -- gate of the tasks-vault got no CPU while busy processes filled every core (150.9 s for a gate of 9.6 s, as long
     -- as the load lasted) and ran into the 600 s limit of its step (2026-11-29)
     "# a push waits for the hook: its runs keep the normal CPU priority",
-    'testing_ci() { TESTING_PRIORITY=normal nvim -n -i NONE --headless -u NONE -l "$driver" ci "$@"; }',
+    -- everything the run prints goes to stderr: a caller that shows only the error stream of `git push` (`tasks push`)
+    -- lost the failing step and its reason, and the line below said "above" over nothing
+    'testing_ci() { TESTING_PRIORITY=normal nvim -n -i NONE --headless -u NONE -l "$driver" ci "$@" >&2; }',
     "@READ_REFS@",
     "@RUN@",
     "@TRUST_LAST@",
