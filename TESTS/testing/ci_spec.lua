@@ -610,6 +610,12 @@ return function(H)
       "noisy: the file has the message before the last 20 lines"
     )
     has(text, "summary line 60", "noisy: the file has the end too")
+    -- the next run is green: the files of the red one do not stay beside its document
+    local g = assert(io.open(root .. "/" .. noisy, "wb"))
+    g:write("os.exit(0)\n")
+    g:close()
+    eq(run(root).code, 0, "noisy: the green run exits 0")
+    eq(vim.uv.fs_stat(step.output_file), nil, "noisy: the output file of the red run is gone")
   end
 
   -- when.os: a step for another system is skipped, the run stays green and complete

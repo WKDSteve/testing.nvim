@@ -1196,6 +1196,8 @@ local function write_doc(doc, root, json_path, state_dir, legacy_ignored)
   local notes = {}
   local dir = require("testing.state").dir(root, { state_dir = state_dir })
   -- the whole output of a red step (not only the 20 lines of `errors`): one file per step beside the document
+  -- the files belong to the document of this run: those of an earlier red run must not stay beside a green one
+  vim.fn.delete(dir .. "/ci-output", "rf")
   local shown = {}
   for k, v in pairs(doc) do
     shown[k] = v
