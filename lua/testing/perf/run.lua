@@ -419,7 +419,7 @@ function M.main_checkout(root)
   end
   if not gitdir:match("^%a:[/\\]") and not gitdir:match("^[/\\]") then
     -- `worktree.useRelativePaths`: relative to the worktree
-    gitdir = uv.fs_realpath(root .. "/" .. gitdir) or (root .. "/" .. gitdir)
+    gitdir = (uv.fs_realpath(root .. "/" .. gitdir) or (root .. "/" .. gitdir)) --[[@as string]]
   end
   local main = vim.fs.normalize(gitdir):match("^(.*)/%.git/worktrees/[^/]+$")
   return main
