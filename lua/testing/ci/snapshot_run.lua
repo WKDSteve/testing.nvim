@@ -23,7 +23,7 @@
 --- (the CI of the host is the gate that runs everything).
 ---
 --- A red, complete run answers for its tree for `RED_KEEP_S` (`<tree>-<profile>.red.json`, with what it printed), unless
---- a red step is the suite or ran out of time (`M.keep_red`); `--force` runs anyway.
+--- a red step is the suite, is `volatile` or ran out of time (`M.keep_red`); `--force` runs anyway.
 ---
 --- `--with=<a,b>` lays the named paths of the working tree over the snapshot (`testing.ci.overlay`): the commit plus YOUR
 --- changes, without what other sessions have lying uncommitted. Such a run is never a proof: nothing is kept, the document
@@ -212,7 +212,7 @@ local function red_path(proof)
 end
 
 ---Remember a red, complete run of a tree for `RED_KEEP_S`, with what it printed. Not when a red step is the suite or
----ran out of time: those can be red from load alone (a flake), and a remembered flake would refuse every push of the
+---ran out of time or declares itself `volatile` (it reads state outside the tree): those can be red from load alone (a flake), and a remembered flake would refuse every push of the
 ---tree for a quarter of an hour. A lint, a gate or a check of files is red again on the same tree.
 ---@param proof string The path of the proof of the tree.
 ---@param doc table A `testing-ci/1` document.
@@ -226,7 +226,9 @@ function M.keep_red(proof, doc, shown)
   for _, s in ipairs(doc.steps or {}) do
     if s.state == "red" then
       if
-        s.name == "suite" or (type(s.reason) == "string" and s.reason:find("timed out", 1, true))
+        s.name == "suite"
+        or s.volatile == true
+        or (type(s.reason) == "string" and s.reason:find("timed out", 1, true))
       then
         return false
       end

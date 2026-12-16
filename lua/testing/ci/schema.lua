@@ -45,6 +45,7 @@ local STEP_KEYS = {
   when = true,
   stamp = true,
   skip_exit = true,
+  volatile = true,
 }
 
 local NAME = "^[%a_][%w_%-]*$"
@@ -60,6 +61,8 @@ local NAME = "^[%a_][%w_%-]*$"
 ---@field os? table<string, boolean> Only on these systems (`windows`, `linux`, `macos`); nil = everywhere.
 ---@field stamp boolean `suite` only: write the stamp (`testing stamp`).
 ---@field skip_exit? integer A process step that exits with this code skipped itself (no proof, the run is partial).
+---@field volatile? boolean The step reads state outside the tree (a claims folder, the network): a red run is never kept
+---for its tree (`snapshot_run.keep_red`).
 ---@field efm? string|string[] The preset's error format (quickfix, findings); alternatives as a list.
 ---@field version_argv? string[] How to ask the tool for its version.
 
@@ -282,6 +285,12 @@ local function resolve_step(step_name, raw, problems)
       show(raw.skip_exit)
     )
   end
+  if raw.volatile ~= nil and type(raw.volatile) ~= "boolean" then
+    problems[#problems + 1] = ("%s.volatile: expected true or false, got %s"):format(
+      where,
+      show(raw.volatile)
+    )
+  end
   if
     raw.stamp ~= nil and (type(raw.stamp) ~= "boolean" or not (preset and preset.name == "suite"))
   then
@@ -321,6 +330,7 @@ local function resolve_step(step_name, raw, problems)
     os = os_set,
     stamp = raw.stamp,
     skip_exit = raw.skip_exit,
+    volatile = raw.volatile,
   })
 end
 
@@ -493,6 +503,7 @@ function M.resolve(raw)
       os = step.os,
       stamp = step.stamp,
       skip_exit = step.skip_exit,
+      volatile = step.volatile,
     }
   end
   local container = container_of(raw.container, problems)

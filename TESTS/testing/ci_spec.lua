@@ -583,7 +583,9 @@ return function(H)
     local noisy = "lua/proj/noisy.lua"
     local root = project(
       "noisy",
-      ("{ profiles = { full = { 'noisy' } }, steps = { noisy = { run = %s } } }"):format(nv(noisy)),
+      ("{ profiles = { full = { 'noisy' } }, steps = { noisy = { run = %s, volatile = true } } }"):format(
+        nv(noisy)
+      ),
       {
         [noisy] = "print('the real message: expected 1, got 2')\n"
           .. "for i = 1, 60 do print('summary line ' .. i) end\nos.exit(1)\n",
@@ -592,6 +594,7 @@ return function(H)
     local res = run(root)
     eq(res.code, 1, "noisy: exit 1")
     local step = doc_of(root).steps[1]
+    eq(step.volatile, true, "noisy: the document says the step is volatile")
     ok(#step.errors <= 20, "noisy: errors keeps the last 20 lines")
     lacks(table.concat(step.errors, "\n"), "the real message", "noisy: errors lost the message")
     ok(type(step.output_file) == "string", "noisy: the document names the output file")

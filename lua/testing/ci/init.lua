@@ -1772,6 +1772,7 @@ function M.main(argv, sv)
       local line = collect(v)
       r.tool_version = line and vim.trim(line:match("[^\r\n]+") or "") or nil
     end
+    r.volatile = step.volatile
     results[#results + 1] = r
     events.emit("step_end", {
       step = step.name,
@@ -1827,6 +1828,7 @@ function M.main(argv, sv)
       ms = r.ms,
       tool_version = r.tool_version or vim.NIL,
       reason = r.reason or vim.NIL,
+      volatile = r.volatile or nil,
       errors = r.errors,
       output = r.output,
       findings = findings,

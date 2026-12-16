@@ -314,6 +314,27 @@ return function(H)
       false,
       "red kept: not for a step that ran out of time"
     )
+    -- a red step that reads state outside the tree (a claims folder) is never kept: the next push asks again
+    eq(
+      snapshot_run.keep_red(S.state_dir .. "/x.json", {
+        verdict = "red",
+        tree = "ab",
+        profile = "full",
+        steps = { { name = "gate", state = "red", volatile = true } },
+      }),
+      false,
+      "red kept: not for a volatile step"
+    )
+    eq(
+      snapshot_run.keep_red(S.state_dir .. "/x.json", {
+        verdict = "red",
+        tree = "ab",
+        profile = "full",
+        steps = { { name = "gate", state = "red" } },
+      }),
+      true,
+      "red kept: a plain red step is kept"
+    )
     eq(
       snapshot_run.keep_red(S.state_dir .. "/x.json", {
         verdict = "red",
