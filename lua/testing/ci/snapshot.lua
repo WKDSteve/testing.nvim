@@ -313,8 +313,8 @@ function M.space_problem(opts)
   if not free or free >= M.MIN_FREE_BYTES then
     return nil
   end
-  local example = require("testing.platform").is_windows() and "D:/testing-snap"
-    or "/data/testing-snap"
+  local example = require("testing.platform").is_windows() and "<drive>:/testing-snap"
+    or "/<disk>/testing-snap"
   return (
     "only %d MB free below %s (needs %d MB): set %s to a directory on a disk with room (for example %s=%s; WSL "
     .. "and containers must see it: not below AppData), remove old snapshots there or free the disk"
