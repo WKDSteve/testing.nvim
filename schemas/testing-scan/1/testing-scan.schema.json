@@ -11,6 +11,7 @@
     "app": { "description": "The app of `sheets.apps` that was started (`--app`); null for a page opened directly.", "type": ["string", "null"] },
     "url": { "description": "The page as it was when the tree was read (after redirects); for a window, its title.", "type": "string" },
     "title": { "description": "The title of the page or window.", "type": ["string", "null"] },
+    "locale": { "description": "The language the browser read the page in (`sheets.browser.locale`, default `en-US`; the names of the targets are in it); null for the engines `webview` and `desktop`.", "type": ["string", "null"] },
     "size": { "description": "The viewport in CSS pixels.", "type": "object", "required": ["cols", "rows"], "properties": { "cols": { "type": "integer", "minimum": 1 }, "rows": { "type": "integer", "minimum": 1 } } },
     "scanned_at": { "description": "When the tree was read, UTC.", "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" },
     "elements": { "description": "The elements in document order. An element without a role of its own (generic, none) is kept only with a test id; the others hang on their nearest kept ancestor.", "type": "array", "items": { "$ref": "#/$defs/element" } },

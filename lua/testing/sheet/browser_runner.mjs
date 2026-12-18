@@ -25,6 +25,13 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SKIP = 77;
+// The language of the browser: the plan's `locale` (a page that reads `navigator.language` shows its text in it, and the
+// names of a scan are those of a run), never the machine's. The scan of a page and a run of its sheet must agree.
+const DEFAULT_LOCALE = 'en-US';
+let browserLocale = DEFAULT_LOCALE;
+const setLocale = (value) => {
+  browserLocale = typeof value === 'string' && value.trim() !== '' ? value.trim() : DEFAULT_LOCALE;
+};
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
 const ACTIONS = ['open', 'press', 'click', 'hover', 'drag', 'focus', 'fill', 'blur', 'frame', 'scheme', 'wait', 'expect', 'measure', 'shot'];
 // The steps that do something to the page: a later `wait` is timed from the start of the last of them as well
@@ -404,6 +411,7 @@ async function launchWithExtension(chromium, headless, channel, extension, nativ
     context = await chromium.launchPersistentContext(profile, {
       headless,
       channel: channel || 'chromium',
+      locale: browserLocale,
       args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, ...mediaArgs(media)],
       // Chromium hands its environment to the host it starts: the sheet's `native_host.env` reaches the host this way
       ...(nativeHost && nativeHost.env ? { env: { ...process.env, ...nativeHost.env } } : {}),
@@ -479,6 +487,7 @@ const leaveWith = (code) => process.stdout.write('', () => process.exit(code));
 
 async function wholePlan(planPath) {
   const plan = JSON.parse(readFileSync(planPath, 'utf8'));
+  setLocale(plan.locale);
   let browser;
   try {
     browser = await launch(plan.playwright_dir, true, plan.channel, plan.extension, plan.native_host, plan.media);
@@ -496,7 +505,7 @@ async function wholePlan(planPath) {
   const steps = [];
   for (const size of plan.sizes) {
     const tag = `${size.cols}x${size.rows}`;
-    const page = await browser.newPage({ viewport: { width: size.cols, height: size.rows } });
+    const page = await browser.newPage({ viewport: { width: size.cols, height: size.rows }, locale: browserLocale });
     // a fresh copy of the folder per size: what one size wrote is not the start of the next
     const dropPick = plan.pick_dir ? await installPickDir(page, plan.pick_dir) : () => {};
     const where = { root: plan.root, out_dir: plan.out_dir, id: plan.id, tag };
@@ -644,6 +653,7 @@ function driver() {
     } else if (cmd.cmd === 'open') {
       await closePage();
       if (!browser) {
+        setLocale(cmd.options.locale);
         try {
           browser = await launch(
             cmd.options.playwright_dir,
@@ -664,7 +674,7 @@ function driver() {
         }
       }
       const { cols, rows } = cmd.size;
-      page = await browser.newPage({ viewport: { width: cols, height: rows } });
+      page = await browser.newPage({ viewport: { width: cols, height: rows }, locale: browserLocale });
       if (cmd.options.pick_dir) dropPick = await installPickDir(page, cmd.options.pick_dir);
       if (Array.isArray(cmd.options.live_hosts)) {
         blocked = [];
@@ -745,6 +755,7 @@ async function scanElement(page, e) {
 
 async function scan(planPath) {
   const plan = JSON.parse(readFileSync(planPath, 'utf8'));
+  setLocale(plan.locale);
   let browser;
   try {
     browser = await launch(plan.playwright_dir, true, plan.channel, plan.extension, plan.native_host);
@@ -757,7 +768,7 @@ async function scan(planPath) {
     process.exit(SKIP);
   }
   try {
-    const page = await browser.newPage({ viewport: { width: plan.size.cols, height: plan.size.rows } });
+    const page = await browser.newPage({ viewport: { width: plan.size.cols, height: plan.size.rows }, locale: browserLocale });
     await page.goto(target(plan.open, plan.root), { timeout: plan.open_ms || 30000 });
     if (plan.wait_ms) await page.waitForTimeout(plan.wait_ms);
     const tree = await page.ariaSnapshotJSON({ mode: 'ai' });
@@ -799,7 +810,7 @@ async function scan(planPath) {
         ...found,
       });
     }
-    console.log(JSON.stringify({ url: page.url(), title: await page.title(), elements, problems }));
+    console.log(JSON.stringify({ url: page.url(), title: await page.title(), locale: browserLocale, elements, problems }));
   } catch (e) {
     console.log(JSON.stringify({ error: String(e.message).split('\n')[0] }));
   } finally {

@@ -32,6 +32,8 @@ export interface TestingScan {
   app: string | null;
   url: string;
   title: string | null;
+  /** The language of the browser (`sheets.browser.locale`, default `en-US`); null for `webview` and `desktop`. */
+  locale?: string | null;
   size: { cols: number; rows: number };
   /** UTC, `YYYY-MM-DDTHH:MM:SSZ`. */
   scanned_at: string;

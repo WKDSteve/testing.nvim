@@ -426,6 +426,8 @@ function M.main(argv, sv, deps)
       or open
       or (type(data.title) == "string" and data.title or ""),
     title = type(data.title) == "string" and data.title or vim.NIL,
+    -- the language the browser read the page in (the engine `browser`); the targets' names are in it
+    locale = type(data.locale) == "string" and data.locale or vim.NIL,
     size = o.size,
     scanned_at = os.date("!%Y-%m-%dT%H:%M:%SZ", deps.now and deps.now() or os.time()),
     elements = elements,

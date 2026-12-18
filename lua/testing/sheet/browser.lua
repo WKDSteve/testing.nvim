@@ -171,6 +171,18 @@ function M.pick_dir(root, s)
   return require("testing.platform").is_windows() and (dir:gsub("/", "\\")) or dir
 end
 
+---The language of every browser a sheet or a scan starts when nothing says another: not the machine's, so that the names
+---a scan finds are the names a run finds, here and in the CI.
+M.DEFAULT_LOCALE = "en-US"
+
+---The language of the browser: the caller's or the project's `sheets.browser.locale`, else `M.DEFAULT_LOCALE`.
+---@param opts { locale?: string }
+---@return string
+function M.locale_for(opts)
+  local l = opts.locale
+  return (type(l) == "string" and vim.trim(l) ~= "") and vim.trim(l) or M.DEFAULT_LOCALE
+end
+
 ---@class Testing.Sheet.BrowserOpts
 ---@field root? string
 ---@field out_dir? string Where `shot` steps write (default `<root>/TESTS/sheets/out`).
@@ -178,6 +190,7 @@ end
 ---@field playwright_dir? string
 ---@field run? fun(argv: string[], limit?: integer): { code: integer, stdout: string, stderr: string } Injectable runner for specs.
 ---@field channel? string An installed browser instead of Playwright's Chromium (`chrome`, `msedge`).
+---@field locale? string The language of the browser (`sheets.browser.locale`, default `M.DEFAULT_LOCALE`), the same for a scan and a run.
 ---@field headed? boolean A visible window (a stepped run only; the suite stays headless).
 ---@field driver_argv? string[] Another driver process that speaks `testing-sheet-driver/1` (specs).
 ---@field driver_margin_ms? integer How long a driver may take beyond a step's own timeout (default 60 s).
@@ -201,6 +214,9 @@ local function with_config(root, opts)
   end
   if out.channel == nil and type(cfg.channel) == "string" then
     out.channel = cfg.channel
+  end
+  if out.locale == nil and type(cfg.locale) == "string" then
+    out.locale = cfg.locale
   end
   return out
 end
@@ -315,6 +331,7 @@ function M.run(s, opts)
     out_dir = opts.out_dir or (root .. "/TESTS/sheets/out"),
     playwright_dir = pw,
     channel = M.channel_for(s, opts),
+    locale = M.locale_for(opts),
     extension = M.extension_dir(root, s),
     native_host = host,
     media = s.media,
@@ -405,7 +422,7 @@ M.SCAN_MS = 300000
 ---`testing sheets scan` with this engine (`testing.sheet.scan`): `o.open` (a URL, or a file below `root`) in a headless
 ---browser, its accessibility tree as the runner reads it (`--scan`).
 ---@param root string
----@param o { open: string, size: { cols: integer, rows: integer }, wait_ms?: integer, max_elements?: integer, channel?: string, node?: string, playwright_dir?: string, run?: fun(argv: string[], limit?: integer): { code: integer, stdout: string, stderr: string } }
+---@param o { open: string, size: { cols: integer, rows: integer }, wait_ms?: integer, max_elements?: integer, channel?: string, locale?: string, node?: string, playwright_dir?: string, run?: fun(argv: string[], limit?: integer): { code: integer, stdout: string, stderr: string } }
 ---@return table|nil data `{ url, title, elements, problems }`
 ---@return string|nil err Why the scan failed (the page did not load, the runner broke).
 ---@return string|nil skip Why it could not run here (no node, no playwright-core, no browser).
@@ -425,6 +442,7 @@ function M.scan(root, o)
     max_elements = o.max_elements,
     playwright_dir = pw,
     channel = opts.channel,
+    locale = M.locale_for(opts),
   }))
   f:close()
   local argv = { node, runner_path(), "--scan", plan_path }
@@ -513,6 +531,7 @@ function M.driver(s, opts, ctx)
           or (s.clipboard == "real" and require("testing.sheet.clipboard").uses(s)),
         playwright_dir = pw,
         channel = M.channel_for(s, opts),
+        locale = M.locale_for(opts),
         extension = M.extension_dir(ctx.root, s),
         native_host = with_env,
         media = s.media,

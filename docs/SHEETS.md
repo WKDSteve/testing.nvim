@@ -942,7 +942,11 @@ return {
 * `sheets.browser`: `playwright_dir` is the folder (relative to the root) whose `node_modules` holds `playwright-core`;
   `channel` runs an installed browser (`chrome`, `msedge`) instead of Playwright's Chromium, and without it the sheet is
   a skip, not a run in another browser. A sheet with an `extension` leaves `channel` aside and always runs in
-  Playwright's Chromium: branded Chrome refuses an unpacked extension.
+  Playwright's Chromium: branded Chrome refuses an unpacked extension. `locale` is the language of the browser (default
+  `en-US`, never the machine's): a page that reads `navigator.language` shows its text in it, so the `{ role, name }`
+  targets of `testing sheets scan` (whose document names it in `locale`) are the ones a run of the same repository finds,
+  on a German machine and in an English CI alike. A page that takes its language from a setting of its app is not
+  affected.
 * `window` is a part of the title of the app's window, for a desktop sheet, and `window_ms` how long the sheet waits for
   that window to appear (default 30 s; a program that shows its first window late, such as a message box after a start
   that gave up); `ended_early` see [Desktop sheets](#desktop-sheets-enginedesktop).
