@@ -92,6 +92,15 @@ return function(H)
     vim.tbl_contains(require("testing.ci.repos").child_argv(c, { "--json" }), "--trust-once"),
     "only this time: every repository of the question has its own"
   )
+  -- the children of a multi-repository run start one after the other: a grant outlives the single question's 60 s
+  local real_clock, now = prompt.clock, 100
+  prompt.clock = function()
+    return now
+  end
+  prompt.ask_many({ a }, function() end)
+  now = now + prompt.ONCE_TTL_S + 600
+  ok(prompt.take_once(a), "only this time: a repository later in the run still has its grant")
+  prompt.clock = real_clock
   asked = 0
   prompt.ask_many(dirs, function() end)
   eq(asked, 1, "only this time: the next run asks again")

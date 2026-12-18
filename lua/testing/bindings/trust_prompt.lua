@@ -19,11 +19,14 @@ M.ONCE_ALL = "Only this time"
 ---The roots a "only this time" answer was given for and no run has used yet (normalized). The run that follows the
 ---answer takes it (`M.take_once`) and its child gets `--trust-once`: trusted for that run, nothing stored.
 ---Each with the time it was given: a run that never started must not leave a grant for a later, different run.
----@type table<string, number>
+---@type table<string, { at: number, ttl: number }>
 local once = {}
 
 ---How long an "only this time" waits for its run to build the child's arguments (seconds).
 M.ONCE_TTL_S = 60
+---The same for the repositories of one multi-repository run: its children start one after the other, the last one
+---possibly an hour after the question.
+M.ONCE_REPOS_TTL_S = 4 * 3600
 
 ---Seam for specs: seconds on a monotonic clock.
 ---@return number
@@ -39,8 +42,9 @@ end
 
 ---Grant `root` one run without storing anything.
 ---@param root string
-function M.allow_once(root)
-  once[key(root)] = M.clock()
+---@param ttl? number Seconds the grant waits for its run (default `M.ONCE_TTL_S`).
+function M.allow_once(root, ttl)
+  once[key(root)] = { at = M.clock(), ttl = ttl or M.ONCE_TTL_S }
 end
 
 ---Did the user say "only this time" for `root` and has no child used it yet? Taking it spends it: the next run is asked
@@ -50,9 +54,9 @@ end
 ---@return boolean
 function M.take_once(root)
   local k = key(root)
-  local at = once[k]
+  local grant = once[k]
   once[k] = nil
-  return at ~= nil and M.clock() - at <= M.ONCE_TTL_S
+  return grant ~= nil and M.clock() - grant.at <= grant.ttl
 end
 
 ---Seam for specs: is there a UI that can answer?
@@ -161,7 +165,7 @@ function M.ask_many(dirs, on_done)
   }, function(choice)
     if choice == M.ONCE_ALL then
       for _, dir in ipairs(pending) do
-        M.allow_once(dir)
+        M.allow_once(dir, M.ONCE_REPOS_TTL_S)
       end
       on_done(pending)
       return
