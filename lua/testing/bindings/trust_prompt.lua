@@ -18,8 +18,18 @@ M.ONCE_ALL = "Only this time"
 
 ---The roots a "only this time" answer was given for and no run has used yet (normalized). The run that follows the
 ---answer takes it (`M.take_once`) and its child gets `--trust-once`: trusted for that run, nothing stored.
----@type table<string, true>
+---Each with the time it was given: a run that never started must not leave a grant for a later, different run.
+---@type table<string, number>
 local once = {}
+
+---How long an "only this time" waits for its run to build the child's arguments (seconds).
+M.ONCE_TTL_S = 60
+
+---Seam for specs: seconds on a monotonic clock.
+---@return number
+function M.clock()
+  return vim.uv.hrtime() / 1e9
+end
 
 ---@param root string
 ---@return string
@@ -30,7 +40,7 @@ end
 ---Grant `root` one run without storing anything.
 ---@param root string
 function M.allow_once(root)
-  once[key(root)] = true
+  once[key(root)] = M.clock()
 end
 
 ---Did the user say "only this time" for `root` and has no child used it yet? Taking it spends it: the next run is asked
@@ -40,11 +50,9 @@ end
 ---@return boolean
 function M.take_once(root)
   local k = key(root)
-  if once[k] then
-    once[k] = nil
-    return true
-  end
-  return false
+  local at = once[k]
+  once[k] = nil
+  return at ~= nil and M.clock() - at <= M.ONCE_TTL_S
 end
 
 ---Seam for specs: is there a UI that can answer?

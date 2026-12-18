@@ -162,6 +162,18 @@ return function(H)
     ok(vim.tbl_contains(editor.child_argv(proj, { "ci" }), "--trust-once"), "once: the ci child")
     ok(not vim.tbl_contains(editor.child_argv(proj, { "ci" }), "--trust-once"), "once: spent")
 
+    -- a grant whose run never started does not wait for a later one
+    local real_clock, now = prompt.clock, 100
+    prompt.clock = function()
+      return now
+    end
+    prompt.allow_once(proj)
+    now = now + prompt.ONCE_TTL_S + 1
+    eq(prompt.take_once(proj), false, "once: a grant that was not used in time is gone")
+    prompt.allow_once(proj)
+    eq(prompt.take_once(proj), true, "once: a fresh grant is taken")
+    prompt.clock = real_clock
+
     -- a cancelled question (nil) is a no
     reset()
     answer = nil
