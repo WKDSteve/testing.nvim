@@ -601,6 +601,10 @@ local function start_process(p)
     "--root",
     p.root,
   }
+  -- "only this time" (testing.bindings.trust_prompt): this run is trusted, nothing is stored
+  if require("testing.bindings.trust_prompt").take_once(p.root) then
+    argv[#argv + 1] = "--trust-once"
+  end
   if p.opts.headed ~= false then
     argv[#argv + 1] = "--headed"
   end

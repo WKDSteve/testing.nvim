@@ -414,8 +414,9 @@ does. `--trust` on any command stores the root for good and goes on (with
 `--state-dir {dir}` in that directory's store); `--trust-once` trusts this
 run only and stores nothing; `testing trust list|check|add|revoke [{root}]`
 manages the store. From the editor, |:Testing| and `:Testing ci` ask once
-(`vim.ui.select`) instead: yes stores the root and runs again, no leaves the
-refusal; a headless nvim is never asked, `:Testing ci repos` never asks.
+(`vim.ui.select`) instead: "No" leaves the refusal, "Only this time" runs
+again with `--trust-once`, "Yes, trust it and save that" stores the root and
+runs again; a headless nvim is never asked, `:Testing ci repos` never asks.
 Details: docs/CONFIG.md, "Workspace trust".
 
 Selection ~

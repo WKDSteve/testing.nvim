@@ -30,7 +30,11 @@ return function(H)
   vim.ui.select = function(items, opts, cb)
     asked = asked + 1
     shown = opts.prompt
-    eq(items, { prompt.YES_ALL, prompt.NO }, "select: yes or no")
+    eq(
+      items,
+      { prompt.NO, prompt.ONCE_ALL, prompt.YES_ALL },
+      "select: no first, only this time, yes"
+    )
     cb(answer)
   end
   local function decide(dir)
@@ -68,6 +72,31 @@ return function(H)
   eq(asked, 1, "asked")
   eq(stored, nil, "no: nothing stored")
   ok(not decide(a), "and a stays untrusted")
+
+  -- only this time: trusted for the next run of each repository, nothing stored, spent by that run
+  os.remove(store)
+  asked, answer = 0, prompt.ONCE_ALL
+  prompt.ask_many(dirs, function() end)
+  eq(asked, 1, "only this time: asked")
+  ok(not decide(a) and not decide(c), "only this time: nothing stored")
+  local rargv = require("testing.ci.repos").child_argv(a, { "--json" })
+  ok(
+    vim.tbl_contains(rargv, "--trust-once"),
+    "only this time: the child of a repository gets --trust-once"
+  )
+  ok(
+    not vim.tbl_contains(require("testing.ci.repos").child_argv(a, { "--json" }), "--trust-once"),
+    "only this time: spent by that run"
+  )
+  ok(
+    vim.tbl_contains(require("testing.ci.repos").child_argv(c, { "--json" }), "--trust-once"),
+    "only this time: every repository of the question has its own"
+  )
+  asked = 0
+  prompt.ask_many(dirs, function() end)
+  eq(asked, 1, "only this time: the next run asks again")
+  require("testing.bindings.trust_prompt").take_once(a)
+  require("testing.bindings.trust_prompt").take_once(c)
 
   -- no UI: no question, the run goes on
   asked, ui = 0, false

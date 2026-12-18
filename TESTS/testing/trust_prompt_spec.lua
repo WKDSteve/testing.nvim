@@ -34,7 +34,7 @@ return function(H)
   local ui = true
   vim.ui.select = function(items, opts, cb)
     questions = questions + 1
-    eq(items, { prompt.YES, prompt.NO }, "select: yes or no")
+    eq(items, { prompt.NO, prompt.ONCE, prompt.YES }, "select: no first, only this time, yes")
     has(opts.prompt, proj, "select: the question names the root")
     cb(answer)
   end
@@ -132,6 +132,35 @@ return function(H)
     ---@cast verdict Testing.Child.Verdict
     eq(verdict.level, "error", "run/no: the refusal is an error")
     has(verdict.message, trust.REFUSED, "run/no: ... with the gate's message")
+
+    -- only this time: the run starts again as with --trust-once, nothing is stored, the next run asks again
+    reset()
+    answer = prompt.ONCE
+    system, calls = scripted({ { code = 2, stderr = REFUSAL }, { code = 0, stderr = "" } })
+    verdict = nil
+    child.start("list", { root = proj, system = system }, function(v)
+      verdict = v
+    end)
+    wait_for(function()
+      return verdict ~= nil
+    end, "run/once: the verdict")
+    eq(questions, 1, "run/once: asked once")
+    eq(calls.n, 2, "run/once: the run is started again")
+    ok(
+      not vim.tbl_contains(calls.argv[1], "--trust-once"),
+      "run/once: the first run has no --trust-once"
+    )
+    ok(vim.tbl_contains(calls.argv[2], "--trust-once"), "run/once: the second run has --trust-once")
+    eq(trusted(), false, "run/once: nothing in the store")
+    ok(
+      not vim.tbl_contains(child.build_argv("list", { root = proj }), "--trust-once"),
+      "run/once: spent, the next run asks again"
+    )
+    eq(verdict.level, "info", "run/once: the verdict is the second run's")
+    -- ... and the lint, ci and sheet paths take it as well
+    prompt.allow_once(proj)
+    ok(vim.tbl_contains(editor.child_argv(proj, { "ci" }), "--trust-once"), "once: the ci child")
+    ok(not vim.tbl_contains(editor.child_argv(proj, { "ci" }), "--trust-once"), "once: spent")
 
     -- a cancelled question (nil) is a no
     reset()

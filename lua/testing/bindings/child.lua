@@ -84,6 +84,10 @@ function M.build_argv(sub, opts)
     sub,
     opts.root,
   }
+  -- "only this time" (testing.bindings.trust_prompt): this run is trusted, nothing is stored
+  if require("testing.bindings.trust_prompt").take_once(opts.root) then
+    argv[#argv + 1] = "--trust-once"
+  end
   local flags = opts.flags or {}
   add_flag(argv, "file", flags.file)
   add_flag(argv, "filter", flags.filter)

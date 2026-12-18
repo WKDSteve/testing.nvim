@@ -201,8 +201,9 @@ Only the entry arms the gate. A Lua caller of the library (a spec calling `testi
 below `TESTING_TRUST_ROOTS` (the script redirects `stdpath("state")`, so a store entry is not seen from it),
 and on CI the `ci` rule applies.
 
-From the editor the refusal is a question: `:Testing <cmd>` and `:Testing ci` ask once whether to trust the root,
-store it on yes (the store of the editor's `stdpath("state")`, which the child reads too) and run again
+From the editor the refusal is a question: `:Testing <cmd>` and `:Testing ci` ask once whether to trust the root (*No*, *Only this time*, *Yes, trust it and save that*; the harmless answer first,
+closing the question is a no). *Only this time* runs again like `--trust-once` and stores nothing; yes stores the root
+(the store of the editor's `stdpath("state")`, which the child reads too) and runs again
 ([BINDINGS.md](BINDINGS.md#user-commands)). A headless nvim is never asked.
 
 Limits: the hash covers `.testing.lua`, not the specs or the minimal init (a changed spec of a

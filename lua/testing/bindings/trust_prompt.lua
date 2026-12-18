@@ -10,8 +10,42 @@
 
 local M = {}
 
-M.YES = "Trust it and run again"
-M.NO = "Do not trust it"
+M.YES = "Yes, trust it and save that"
+M.ONCE = "Only this time"
+M.NO = "No"
+M.YES_ALL = "Yes, trust them and save that"
+M.ONCE_ALL = "Only this time"
+
+---The roots a "only this time" answer was given for and no run has used yet (normalized). The run that follows the
+---answer takes it (`M.take_once`) and its child gets `--trust-once`: trusted for that run, nothing stored.
+---@type table<string, true>
+local once = {}
+
+---@param root string
+---@return string
+local function key(root)
+  return (vim.fs.normalize(root):gsub("/+$", ""))
+end
+
+---Grant `root` one run without storing anything.
+---@param root string
+function M.allow_once(root)
+  once[key(root)] = true
+end
+
+---Did the user say "only this time" for `root` and has no child used it yet? Taking it spends it: the next run is asked
+---about again. Called where the argument list of a child is built (`testing.bindings.child`, `testing.ci.editor`,
+---`testing.ci.repos`, `testing.sheet.panel`).
+---@param root string
+---@return boolean
+function M.take_once(root)
+  local k = key(root)
+  if once[k] then
+    once[k] = nil
+    return true
+  end
+  return false
+end
 
 ---Seam for specs: is there a UI that can answer?
 ---@return boolean
@@ -42,11 +76,17 @@ function M.ask(root, on_answer)
     on_answer(false)
     return
   end
-  vim.ui.select({ M.YES, M.NO }, {
+  -- the harmless answer first: a cancelled question (nil) is the first one's meaning, a no
+  vim.ui.select({ M.NO, M.ONCE, M.YES }, {
     prompt = ("testing: %s is not trusted; running it executes its .testing.lua, TESTS/minimal_init.lua and specs. Trust it?"):format(
       root
     ),
   }, function(choice)
+    if choice == M.ONCE then
+      M.allow_once(root)
+      on_answer(true)
+      return
+    end
     if choice ~= M.YES then
       on_answer(false)
       return
@@ -62,8 +102,6 @@ function M.ask(root, on_answer)
     on_answer(true)
   end)
 end
-
-M.YES_ALL = "Trust them and run"
 
 ---The environment that decides the trust gate in a child (`scripts/testing.lua` reads the same three names).
 ---@return table<string, string|nil>
@@ -106,13 +144,20 @@ function M.ask_many(dirs, on_done)
   local names = vim.tbl_map(function(d)
     return vim.fs.basename(d)
   end, pending)
-  vim.ui.select({ M.YES_ALL, M.NO }, {
+  vim.ui.select({ M.NO, M.ONCE_ALL, M.YES_ALL }, {
     prompt = ("testing: %d of the repositories are not trusted (%s); running them executes their .testing.lua, TESTS/minimal_init.lua and specs. Trust them?"):format(
       #pending,
       #names > 5 and (table.concat(vim.list_slice(names, 1, 5), ", ") .. ", ...")
         or table.concat(names, ", ")
     ),
   }, function(choice)
+    if choice == M.ONCE_ALL then
+      for _, dir in ipairs(pending) do
+        M.allow_once(dir)
+      end
+      on_done(pending)
+      return
+    end
     if choice ~= M.YES_ALL then
       on_done()
       return

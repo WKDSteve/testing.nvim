@@ -118,11 +118,12 @@ configuration error, 3 infrastructure error; a summary is only ever "green" for
 code 0, and a run that produced no readable result says so instead of "0 failed".
 
 A run in a root that is not trusted ([CONFIG.md](CONFIG.md#workspace-trust)) ends with exit 2 before anything of
-the project runs. `:Testing <cmd>` and `:Testing ci` then ask once (`vim.ui.select`): *Trust it and run again*
-stores the root like `testing trust add <root>` and starts the same run again; *Do not trust it* (or closing the
-question) leaves the refusal as the verdict. A second refusal of the run that follows is not asked about again,
-and a headless nvim (no UI) is never asked. `:Testing ci repos` asks once for all of them before it starts (*Trust them and run*
-stores every untrusted repository of the run; *Do not trust it* starts the run anyway, and an untrusted repository is then an
+the project runs. `:Testing <cmd>` and `:Testing ci` then ask once (`vim.ui.select`, the harmless answer first): *No* (or closing the
+question) leaves the refusal as the verdict; *Only this time* starts the same run again with `--trust-once` (trusted for
+that run, nothing stored, the next run asks again); *Yes, trust it and save that* stores the root like
+`testing trust add <root>` and starts the same run again. A second refusal of the run that follows is not asked about again,
+and a headless nvim (no UI) is never asked. `:Testing ci repos` asks once for all of them before it starts (*Yes, trust them and save that*
+stores every untrusted repository of the run, *Only this time* trusts each of them for this run only; *No* starts the run anyway, and an untrusted repository is then an
 `error` row of its table, as on the command line: `testing trust add <dir>`, or list the parent in `TESTING_TRUST_ROOTS`).
 
 No subcommand takes a range or a count: there is no text to act on and nothing

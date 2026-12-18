@@ -431,6 +431,10 @@ function M.child_argv(dir, args)
   }
   vim.list_extend(argv, args)
   argv[#argv + 1] = "--root=" .. dir
+  -- "only this time" (testing.bindings.trust_prompt): this run is trusted, nothing is stored
+  if require("testing.bindings.trust_prompt").take_once(dir) then
+    argv[#argv + 1] = "--trust-once"
+  end
   return argv
 end
 

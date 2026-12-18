@@ -105,6 +105,10 @@ function M.child_argv(root, args)
     argv[#argv + 1] = args[i]
   end
   argv[#argv + 1] = "--root=" .. root
+  -- "only this time" (testing.bindings.trust_prompt): this run is trusted, nothing is stored
+  if require("testing.bindings.trust_prompt").take_once(root) then
+    argv[#argv + 1] = "--trust-once"
+  end
   for i = split, #args do
     argv[#argv + 1] = args[i]
   end
