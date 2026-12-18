@@ -858,7 +858,7 @@ function M.solo_clear(repo, owner, ctx, root)
   end
   local sources, serr = solo_sources(repo, ctx)
   if not sources then
-    return nil, serr
+    return nil, serr or "no answer"
   end
   local found, seen = {}, {}
   local ignored = M.solo_ignore(root)

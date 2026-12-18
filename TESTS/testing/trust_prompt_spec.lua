@@ -156,6 +156,7 @@ return function(H)
       not vim.tbl_contains(child.build_argv("list", { root = proj }), "--trust-once"),
       "run/once: spent, the next run asks again"
     )
+    ---@cast verdict Testing.Child.Verdict
     eq(verdict.level, "info", "run/once: the verdict is the second run's")
     -- ... and the lint, ci and sheet paths take it as well
     prompt.allow_once(proj)
