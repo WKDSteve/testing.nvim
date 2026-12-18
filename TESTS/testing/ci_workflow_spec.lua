@@ -149,6 +149,55 @@ return function(H)
     eq(call(root, "--update"), 2, "--workflow=public takes no --update")
   end
 
+  -- a testing.nvim checkout behind its upstream renders a stale template: the run warns (stderr) and names the fix
+  do
+    local git = function(dir, ...)
+      local r = vim.system(vim.list_extend({ "git", "-C", dir }, { ... }), { text = true }):wait()
+      ok(r.code == 0, "git " .. table.concat({ ... }, " ") .. ": " .. tostring(r.stderr))
+      return vim.trim(r.stdout or "")
+    end
+    local origin, clone, other =
+      tmp .. "/stale/origin", tmp .. "/stale/clone", tmp .. "/stale/other"
+    vim.fn.mkdir(origin, "p")
+    git(origin, "init", "-q", "--bare", "-b", "main")
+    git(tmp .. "/stale", "clone", "-q", origin, other)
+    write(other .. "/a.txt", "1\n")
+    local id = { "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false" }
+    git(other, "add", "a.txt")
+    git(other, unpack(vim.list_extend(vim.list_slice(id), { "commit", "-q", "-m", "one" })))
+    git(other, "push", "-q", "origin", "HEAD:main")
+    git(tmp .. "/stale", "clone", "-q", origin, clone)
+    eq(workflow.stale_note(clone), nil, "a checkout at its upstream: no warning")
+    write(other .. "/a.txt", "2\n")
+    git(other, unpack(vim.list_extend(vim.list_slice(id), { "commit", "-q", "-a", "-m", "two" })))
+    git(other, "push", "-q", "origin", "HEAD:main")
+    git(clone, "fetch", "-q")
+    local note = workflow.stale_note(clone)
+    has(
+      note,
+      "1 commit(s) behind its upstream",
+      "a checkout behind its upstream: warning with the count"
+    )
+    has(note, "pull --ff-only", "... and the command to fast-forward")
+    eq(workflow.stale_note(tmp .. "/stale/no-such-dir"), nil, "no git checkout: no warning")
+
+    local root =
+      project("stale", "{ 'suite' }", [[{ name = "stale.nvim", platform = { "suite" } }]])
+    local errs = {}
+    local sv = {
+      out = function() end,
+      err = function(s)
+        errs[#errs + 1] = s
+      end,
+    }
+    workflow.run(root, "check", sv, { plugin_root = clone })
+    has(table.concat(errs, "\n"), "behind its upstream", "run: the warning goes to stderr")
+    errs = {}
+    git(clone, "merge", "-q", "--ff-only", "origin/main")
+    workflow.run(root, "check", sv, { plugin_root = clone })
+    eq(errs, {}, "run: an up-to-date checkout says nothing")
+  end
+
   -- golden: rules.nvim (a third platform step, the job that moves ci-verified)
   do
     local root = project(

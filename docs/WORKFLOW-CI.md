@@ -171,6 +171,9 @@ testing init --workflow=public --force    # replace it
 testing init --workflow=public --check    # compare byte for byte, print a diff, exit 1 when it differs
 ```
 
+- **Stale checkout.** The template is the one of the testing.nvim checkout that runs the command, while the hosted CI
+  uses the newest. When that checkout is behind its upstream (by the last known state of the remote branch, no
+  network), every mode prints a warning on stderr with the `git pull --ff-only` command to run first.
 - **Layout.** As in the table above. In `public` a pull request never reaches the self-hosted runner; the header says to
   approve no pull request that touches `.github/`. In every layout the job that moves `ci-verified` (`publish`) runs on
   a hosted ubuntu runner: the only job with write access stays off the maintainer's machine, whose global pre-push hook

@@ -1515,18 +1515,56 @@ function M.diff(have, want)
   return diff(have, want, { ctxlen = 2 }) --[[@as string]]
 end
 
+---The checkout this module was loaded from (the template is the one of THIS checkout, the hosted CI takes the newest).
+---@return string
+local function plugin_root()
+  local src = debug.getinfo(1, "S").source:gsub("^@", "")
+  return vim.fs.normalize(vim.fn.fnamemodify(src, ":p:h:h:h:h"))
+end
+
+---A warning when the checkout the template comes from is behind its upstream (by the last known state of the remote
+---branch, no network): the hosted CI renders the newest template, so a stale one makes `--force` write nothing new and
+---`workflow-in-sync` pass here and fail there. nil when current, without an upstream (a detached CI checkout) or
+---without git.
+---@param root? string The checkout (default: the one of this module).
+---@param system? fun(cmd: string[], opts: table): table `vim.system` (a fake in the specs)
+---@return string|nil
+function M.stale_note(root, system)
+  root = root or plugin_root()
+  local ok, res = pcall(function(cmd)
+    return (system or vim.system)(cmd, { text = true }):wait(5000)
+  end, { "git", "-C", root, "rev-list", "--count", "HEAD..@{upstream}" })
+  if not ok or not res or res.code ~= 0 then
+    return nil
+  end
+  local behind = tonumber(vim.trim(res.stdout or ""))
+  if not behind or behind < 1 then
+    return nil
+  end
+  return ("testing: warning: this testing.nvim checkout (%s) is %d commit(s) behind its upstream; the hosted CI uses the newest template. Run: git -C %s pull --ff-only"):format(
+    root,
+    behind,
+    root
+  )
+end
+
 ---`testing init --workflow=public [--force | --check]`: 0 written, kept or in sync; 1 `--check` found a difference (or no
 ---file); 2 a problem of `ci.workflow`; 3 the file could not be written. `create` writes a missing file and keeps an
 ---existing one (as every `testing init`), `force` replaces it, `check` compares byte for byte and prints a diff.
 ---@param root string Absolute, no trailing slash.
 ---@param mode "create"|"force"|"check"
 ---@param sv { out: fun(s: string), err: fun(s: string) }
+---@param opts? { plugin_root?: string, system?: fun(cmd: string[], opts: table): table } for the specs
 ---@return integer
-function M.run(root, mode, sv)
+function M.run(root, mode, sv, opts)
   local want, problems = M.render(root)
   if not want then
     sv.err("testing: init --workflow=public: " .. table.concat(problems, "\n  "))
     return 2
+  end
+  local stale = M.stale_note(opts and opts.plugin_root, opts and opts.system)
+  if stale then
+    sv.err(stale)
   end
   local path = root .. "/" .. M.PATH
   local have = require("lib.nvim.fs.read")(path)
