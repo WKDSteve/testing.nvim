@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-solo-check/1/testing-solo-check.schema.json",
+  "title": "testing-solo-check/1",
+  "description": "What `testing ci runner-guard solo-check <owner/repo> --json` prints (docs/RUNNER-GUARD.md): the accounts the solo detection of the runner guard finds for a repository, each with the lists it came from, and what the guard would do. A look: it writes nothing (the hook `check` records an answer and ends solo mode). Exit 0 with this document; 1 no answer from GitHub (no document), 2 bad usage. A reader ignores unknown fields and refuses a higher schema.",
+  "type": "object",
+  "required": ["schema", "repo", "owner", "accounts", "verdict", "would"],
+  "properties": {
+    "schema": { "const": "testing-solo-check/1" },
+    "repo": { "description": "`owner/name` as asked.", "type": "string", "minLength": 3 },
+    "owner": { "description": "The owner, lower case: the one account that never counts as somebody else.", "type": "string", "minLength": 1 },
+    "accounts": {
+      "description": "Every account other than the owner that is on one of the three lists, sorted by login.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["login", "from", "ignored"],
+        "properties": {
+          "login": { "description": "Lower case.", "type": "string", "minLength": 1 },
+          "from": { "description": "The lists it is on: `collaborator`, `contributor`, `pull request by`.", "type": "array", "items": { "enum": ["collaborator", "contributor", "pull request by"] }, "minItems": 1 },
+          "ignored": { "description": "true: on the ignore list (`solo-ignore`), so it does not count as somebody else.", "type": "boolean" }
+        }
+      }
+    },
+    "verdict": { "description": "`solo`: nobody else counts (the guard lets the owner's jobs run); `foreign`: somebody else counts (the hook would end solo mode).", "enum": ["solo", "foreign"] },
+    "would": { "description": "What the guard would do, as the text the command prints: `solo: runs` or `would end solo mode: <signals>`.", "type": "string" }
+  }
+}

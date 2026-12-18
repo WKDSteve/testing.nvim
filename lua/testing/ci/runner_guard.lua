@@ -58,6 +58,7 @@ M.USAGE = table.concat({
   "usage: testing ci runner-guard check",
   "       testing ci runner-guard install|remove|status [--runners=<dir>]",
   "       testing ci runner-guard solo-ignore list | add <login> | remove <login> [--runners=<dir>]",
+  "       testing ci runner-guard solo-check <owner/repo> [--json] [--runners=<dir>]   (a look, writes nothing)",
   "       testing ci trust [<owner/repo>] [<sha>] [--show] [--note=<text>] [--runners=<dir>]",
   "       testing ci trust --pushed   (the pre-push hook: git's lines on stdin; own local commits only)",
   "       testing ci trust --list | --revoke [<owner/repo>] [<sha>] | --mode=auto|always|off|solo [<owner/repo>|--all]",
@@ -775,6 +776,35 @@ local function all_logins(ctx, endpoint, jq)
   return nil, ("more than %d entries, not read to the end"):format(M.SOLO_PAGE * M.SOLO_PAGES)
 end
 
+---The three lists `solo` mode asks GitHub for, each read to its end: `{ label, logins }` per source, or nil and why one
+---failed. The one place that knows the questions: `solo_clear` (the hook, which records) and `solo_survey` (a look, which
+---never writes) both read them here.
+---@param repo string `owner/name`
+---@param ctx? Testing.RunnerGuard.Ctx
+---@return { label: string, logins: string[] }[]|nil
+---@return string|nil err
+local function solo_sources(repo, ctx)
+  local per = "?per_page=" .. M.SOLO_PAGE
+  local sources = {
+    { "collaborator", ("repos/%s/collaborators%s"):format(repo, per), ".[].login" },
+    { "contributor", ("repos/%s/contributors%s"):format(repo, per), ".[].login" },
+    {
+      "pull request by",
+      ("repos/%s/pulls%s&state=all"):format(repo, per),
+      ".[].user.login",
+    },
+  }
+  local out = {}
+  for _, s in ipairs(sources) do
+    local list, err = all_logins(ctx, s[2], s[3])
+    if not list then
+      return nil, ("%s: %s"):format(s[1], err)
+    end
+    out[#out + 1] = { label = s[1], logins = list }
+  end
+  return out
+end
+
 ---`solo` mode: is the owner the only party of the repository? "Somebody else" is any other account that is a
 ---collaborator, a contributor (bots too: their commits are not the owner's code) or the author of a pull request,
 ---read page by page (`all_logins`; a list longer than `M.SOLO_PAGES` pages is unknown). An account the owner put
@@ -826,27 +856,17 @@ function M.solo_clear(repo, owner, ctx, root)
       return true, "asked GitHub for this run " .. (now - d.at) .. " s ago"
     end
   end
-  local per = "?per_page=" .. M.SOLO_PAGE
-  local sources = {
-    { "collaborator", ("repos/%s/collaborators%s"):format(repo, per), ".[].login" },
-    { "contributor", ("repos/%s/contributors%s"):format(repo, per), ".[].login" },
-    {
-      "pull request by",
-      ("repos/%s/pulls%s&state=all"):format(repo, per),
-      ".[].user.login",
-    },
-  }
+  local sources, serr = solo_sources(repo, ctx)
+  if not sources then
+    return nil, serr
+  end
   local found, seen = {}, {}
   local ignored = M.solo_ignore(root)
   for _, s in ipairs(sources) do
-    local list, err = all_logins(ctx, s[2], s[3])
-    if not list then
-      return nil, ("%s: %s"):format(s[1], err)
-    end
-    for _, name in ipairs(list) do
-      if name ~= owner and not ignored[name] and not seen[s[1] .. name] then
-        seen[s[1] .. name] = true
-        found[#found + 1] = ("%s %s"):format(s[1], name)
+    for _, name in ipairs(s.logins) do
+      if name ~= owner and not ignored[name] and not seen[s.label .. name] then
+        seen[s.label .. name] = true
+        found[#found + 1] = ("%s %s"):format(s.label, name)
       end
     end
   end
@@ -867,6 +887,121 @@ function M.solo_clear(repo, owner, ctx, root)
     pcall(prune_answers, vim.fs.dirname(cache))
   end
   return true, "no other collaborator, contributor or pull request author"
+end
+
+M.SOLO_CHECK_SCHEMA = "testing-solo-check/1"
+
+---What the solo detection finds for a repository, as a look: every account of the three lists with the lists it came
+---from, which ones the ignore list takes out, and what the guard would do. It asks GitHub the same three questions as
+---`solo_clear` and writes NOTHING: no answer for the run (`_solo/`), no `reviewed.json`, no flip to `auto`.
+---@param repo string `owner/name`
+---@param owner? string The repository's owner (default: the part of `repo` before the slash).
+---@param ctx? Testing.RunnerGuard.Ctx
+---@param root string The runner folder (only its ignore list is read).
+---@return table|nil doc `testing-solo-check/1`
+---@return string|nil err Why GitHub gave no answer (the verdict would be `unknown`).
+function M.solo_survey(repo, owner, ctx, root)
+  local key = repo_key(repo)
+  if not key then
+    return nil, "not a repository name"
+  end
+  owner = lc(owner and owner ~= "" and owner or repo:match("^([^/]+)/"))
+  local sources, err = solo_sources(repo, ctx)
+  if not sources then
+    return nil, err
+  end
+  local ignored = M.solo_ignore(root)
+  local by, order = {}, {}
+  for _, src in ipairs(sources) do
+    for _, name in ipairs(src.logins) do
+      if name ~= owner then
+        local a = by[name]
+        if not a then
+          a = { login = name, from = {}, ignored = ignored[name] == true }
+          by[name] = a
+          order[#order + 1] = a
+        end
+        if not vim.tbl_contains(a.from, src.label) then
+          a.from[#a.from + 1] = src.label
+        end
+      end
+    end
+  end
+  table.sort(order, function(x, y)
+    return x.login < y.login
+  end)
+  local signals = {}
+  for _, a in ipairs(order) do
+    if not a.ignored then
+      for _, label in ipairs(a.from) do
+        signals[#signals + 1] = ("%s %s"):format(label, a.login)
+      end
+    end
+  end
+  table.sort(signals)
+  return {
+    schema = M.SOLO_CHECK_SCHEMA,
+    repo = repo,
+    owner = owner,
+    accounts = order,
+    verdict = #signals == 0 and "solo" or "foreign",
+    would = #signals == 0 and "solo: runs"
+      or ("would end solo mode: %s"):format((table.concat(signals, ", "):gsub("%c", " "))),
+  }
+end
+
+---`testing ci runner-guard solo-check <owner/repo> [--json] [--runners=<dir>]`: a look at what the solo detection finds,
+---which writes nothing (`check` is the hook, it decides AND records). Exit 0 with an answer, 1 without one (GitHub or
+---`gh` did not answer: the reason), 2 usage.
+---@param argv string[]
+---@param sv { out: fun(s: string), err: fun(s: string) }
+---@param ctx? Testing.RunnerGuard.Ctx
+---@return integer
+local function solo_check_cmd(argv, sv, ctx)
+  local repo, given, json
+  for _, x in ipairs(argv) do
+    if x:match("^%-%-runners=") then
+      given = x:sub(11)
+    elseif x == "--json" then
+      json = true
+    elseif not repo and not x:match("^%-") then
+      repo = x
+    else
+      sv.err(
+        "testing ci runner-guard solo-check: unexpected argument " .. x:sub(1, 40):gsub("%c", "?")
+      )
+      return 2
+    end
+  end
+  if not repo or not repo_key(repo) then
+    sv.err("usage: testing ci runner-guard solo-check <owner/repo> [--json] [--runners=<dir>]")
+    return 2
+  end
+  local doc, err = M.solo_survey(repo, nil, ctx, M.root(ctx, given))
+  if not doc then
+    sv.err(("testing ci runner-guard solo-check: unknown: %s"):format(tostring(err)))
+    return 1
+  end
+  if json then
+    sv.out(vim.json.encode(doc))
+    return 0
+  end
+  sv.out(("%s (owner %s)"):format(doc.repo, doc.owner))
+  for _, a in ipairs(doc.accounts) do
+    sv.out(
+      ("  %s: %s%s"):format(
+        a.login,
+        table.concat(a.from, ", "),
+        a.ignored and " (ignored: on the solo-ignore list)" or ""
+      )
+    )
+  end
+  if #doc.accounts == 0 then
+    sv.out("  nobody but the owner collaborates, contributes or opened a pull request")
+  end
+  sv.out(doc.would)
+  sv.out("(a look only: nothing was written; `check` is the hook, it records)")
+  return 0
 end
 
 ---@type fun(ctx?: Testing.RunnerGuard.Ctx): string, string
@@ -1959,6 +2094,9 @@ function M.main(argv, sv, ctx)
   end
   if sub == "solo-ignore" then
     return solo_ignore_cmd(vim.list_slice(argv, 2), sv, ctx)
+  end
+  if sub == "solo-check" then
+    return solo_check_cmd(vim.list_slice(argv, 2), sv, ctx)
   end
   if sub == "install" or sub == "remove" or sub == "status" then
     return manage(sub, vim.list_slice(argv, 2), sv, ctx)

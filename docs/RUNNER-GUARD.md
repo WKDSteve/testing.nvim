@@ -230,6 +230,21 @@ testing ci runner-guard solo-ignore remove claude   # <runners>/solo_ignore
 testing ci runner-guard solo-ignore list            # (runner-guard status shows it too)
 ```
 
+**A look without side effects: `solo-check`.** `testing ci runner-guard check` is the hook: it decides, but it also
+writes (an answer kept for the run, and the end of solo mode for good when it finds somebody else), so it is not a probe.
+To see what the detection finds, and why, ask `solo-check`:
+
+```sh
+testing ci runner-guard solo-check WKDSteve/tasks.nvim          # every account with the list it is on
+testing ci runner-guard solo-check WKDSteve/tasks.nvim --json   # the same as a document of testing-solo-check/1
+```
+
+It asks GitHub the three questions of the hook (collaborators, contributors, authors of pull requests), prints each
+account with the lists it came from, marks the ones on the ignore list, and says what the guard would do (`solo: runs` or
+`would end solo mode: <signals>`). It writes nothing: no `reviewed.json`, no `_solo/` answer, no flip to `auto`. Exit `0`
+with an answer, `1` without one (no `gh`, no answer from GitHub: the reason is printed, like the hook's "unknown"), `2`
+usage. The document is `schemas/testing-solo-check/1/` (with a `.d.ts`).
+
 An ignored account is left out of all three questions. It means: a commit whose author is that account is as good as
 yours. The author of a commit is free text, so an outsider's pull request could carry that address too; the checks
 that stay in front are the collaborators (only people with write access) and the authors of pull requests (who opened
