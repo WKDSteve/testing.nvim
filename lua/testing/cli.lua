@@ -676,6 +676,10 @@ local function execute(argv, sv)
   if argv[1] == "stats" then
     return require("testing.stats").main(vim.list_slice(argv, 2), sv --[[@as table]])
   end
+  -- `testing queue`: the heavy runs of this machine, running and waiting (testing.queue_cmd)
+  if argv[1] == "queue" then
+    return require("testing.queue_cmd").main(vim.list_slice(argv, 2), sv --[[@as table]])
+  end
   if argv[1] == "sheets" then
     return require("testing.sheet.report").main(vim.list_slice(argv, 2), sv)
   end

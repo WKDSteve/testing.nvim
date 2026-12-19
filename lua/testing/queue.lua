@@ -459,6 +459,60 @@ function M.others(q)
   return out
 end
 
+---@class Testing.Queue.Entry
+---@field state "running"|"waiting" Holds a slot, or stands in the line.
+---@field pid integer
+---@field what? string What runs (the words the run gave).
+---@field since? number Seconds since the epoch: when it got its slot (`running`) or began to wait (`waiting`).
+---@field meta? table What the run is, when it said (`repo`, `sha`, `base`, `profile`).
+---@field slot? integer The slot a running entry holds.
+
+---Every live run of this queue, this process included: the holders of the slots first, then the waiting ones in
+---their order of arrival. A lock or ticket of a dead process (`M.alive`) is left out; nothing is changed. Where
+---`M.others` lists only runs that gave a `meta`, this lists them all (`testing queue`).
+---@param q Testing.Queue|nil
+---@return Testing.Queue.Entry[] entries
+function M.list(q)
+  local out = {}
+  if not q or q.off then
+    return out
+  end
+  local function add(doc, state, slot)
+    local pid = doc and type(doc.pid) == "number" and math.floor(doc.pid) or nil
+    local since = tonumber(doc and (doc.started or doc.since))
+    if pid and M.alive(pid, since) then
+      out[#out + 1] = {
+        state = state,
+        pid = pid,
+        what = type(doc.what) == "string" and doc.what or nil,
+        since = since,
+        meta = type(doc.meta) == "table" and doc.meta or nil,
+        slot = slot,
+      }
+    end
+  end
+  for n = 1, q.slots or M.DEFAULT_SLOTS do
+    add((read_lock(M.slot_path(q.path, n))), "running", n)
+    if q.legacy then
+      add((read_lock(M.slot_path(q.legacy, n))), "running", n)
+    end
+  end
+  local dir = M.waiting_dir(q.path)
+  if uv.fs_stat(dir) then
+    local names = {}
+    for name, kind in vim.fs.dir(dir) do
+      if kind == "file" and name:match("%.json$") then
+        names[#names + 1] = name
+      end
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      add((read_lock(dir .. "/" .. name)), "waiting")
+    end
+  end
+  return out
+end
+
 ---Take the queue for a heavy run, waiting while another one holds it.
 ---@param q Testing.Queue|nil nil: no queue (a library call).
 ---@param what string What runs (said to whoever waits).
