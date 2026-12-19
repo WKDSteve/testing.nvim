@@ -355,6 +355,7 @@ configuration it runs every `*_spec.lua` below `TESTS/`:
 ... -l scripts/testing.lua conformance .        # the conformance checks K1 to K16
 ... -l scripts/testing.lua ci                   # the repository's pipeline from .testing.lua (docs/CI.md)
 ... -l scripts/testing.lua surface . --from out.json   # what the specs exercised (see docs/SURFACE.md)
+... -l scripts/testing.lua queue                # the heavy runs of this machine, running and waiting (docs/CLI.md)
 ```
 
 The runner executes the project's `.testing.lua`, minimal init and specs, so it runs only a **trusted**
