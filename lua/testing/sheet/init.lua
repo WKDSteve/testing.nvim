@@ -114,6 +114,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field open? string
 ---@field press? string
 ---@field click? string|table A selector, or a target of the engine.
+---@field tap? string|table A selector or target the touch screen taps (browser, a sheet with `touch = true`): a finger, not the mouse.
 ---@field hover? string A CSS selector the pointer moves over (browser): a later `shot` shows the `:hover` state.
 ---@field drag? { from: string, to: string } Drags the element `from` onto the element `to` (browser, CSS selectors).
 ---@field focus? string A CSS selector that gets the keyboard focus (browser).
@@ -189,6 +190,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field config? "user" The child runs the user's installed config, read only, instead of the minit (rpc only).
 ---@field live? Testing.Sheet.Live Real keys and network, only with `testing sheets run --live` (`testing.sheet.live`).
 ---@field extension? string An unpacked browser extension (folder with `manifest.json`, relative to the root) Chromium loads: browser only.
+---@field touch? boolean The page runs on a phone-like touch screen (Playwright `hasTouch` and `isMobile`): `(pointer: coarse)` and `(hover: none)` hold, `ontouchstart` exists; browser only. A `tap` step needs it (Playwright refuses a tap on a page without touch support).
 ---@field media? string[] Fake camera, microphone and screen for getUserMedia/getDisplayMedia, no prompt: browser only.
 ---@field pick_dir? string The folder (relative to the root) window.showDirectoryPicker answers with, as a throwaway copy: browser only.
 ---@field device? "android" Chrome on a real Android phone over adb instead of a browser of this machine: browser only.
@@ -266,6 +268,7 @@ local STEP_KEYS = {
   open = "string",
   press = "string",
   click = "string",
+  tap = "string",
   hover = "string",
   drag = "table",
   focus = "string",
@@ -338,6 +341,7 @@ local SHEET_KEYS = {
   extension = "string",
   native_host = "table",
   media = "table",
+  touch = "boolean",
   pick_dir = "string",
   device = "string",
   clipboard = "string",
@@ -619,7 +623,8 @@ end
 ---The engines of a page (browser, webview): an element step there names its element by a target.
 local PAGE_ENGINES = { browser = true, webview = true }
 ---The fields whose value may be a target table in a page: `{ role = r, name = n }` or `{ text = t }`.
-local TARGET_FIELDS = { click = true, hover = true, focus = true, fill = true, wait = true }
+local TARGET_FIELDS =
+  { click = true, tap = true, hover = true, focus = true, fill = true, wait = true }
 
 ---A target of an element step in a page, other than a CSS selector: `{ role = "button", name = "Save" }` (`name`
 ---optional: the accessible name) or `{ text = "Save" }` (the element whose own text is exactly this).
@@ -833,6 +838,7 @@ local function check_step(step, i, engine)
       action == "open"
       or action == "press"
       or action == "click"
+      or action == "tap"
       or action == "hover"
       or action == "focus"
       or action == "fill"
@@ -1350,6 +1356,18 @@ function M.validate(s)
     local merr = M.check_media(s.media)
     if merr then
       return nil, merr
+    end
+  end
+  if s.touch ~= nil then
+    if s.engine ~= "browser" then
+      return nil, "touch belongs to a browser sheet"
+    end
+    if s.touch ~= true and s.touch ~= false then
+      return nil, "touch: true or false"
+    end
+    if s.device ~= nil or s.extension ~= nil then
+      return nil,
+        "touch does not go with device (the phone has its own touch screen) or extension (a persistent context)"
     end
   end
   if s.device ~= nil then

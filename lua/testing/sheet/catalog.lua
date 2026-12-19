@@ -224,6 +224,12 @@ M.STEPS = {
     },
   },
   {
+    action = "tap",
+    engines = { "browser" },
+    summary = "tap an element with a finger (needs `touch = true` in the sheet)",
+    fields = { { name = "tap", type = "target", required = true, summary = "the element" } },
+  },
+  {
     action = "hover",
     engines = { "browser", "webview" },
     summary = "move the pointer over an element (a later shot shows :hover)",

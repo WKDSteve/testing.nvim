@@ -229,7 +229,7 @@ with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
 - The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
   example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
-  `ui`, `fakes`, `extension`, `native_host`, `media`, `pick_dir`, `device`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`, `limits`), `steps`, `judge`, `manual`,
+  `ui`, `fakes`, `extension`, `native_host`, `media`, `touch`, `pick_dir`, `device`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`, `limits`), `steps`, `judge`, `manual`,
   `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
   `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
 - `steps`, `cases` and `targets` have one item per line, indented by four (`[]` or `{}` when empty). Every other value
@@ -1519,6 +1519,7 @@ data like the others, but they are a different set; `wait` and `expect` are Java
 | `open = target` | loads a URL, or a file (relative to the project root) | the page does not load |
 | `press = key` | a key by Playwright name (`Tab`, `Shift+Tab`, `Escape`, `Control+k`) | never |
 | `click = target` | clicks the element (a target: below the table) | none matches in 5 s, or more than one matches a `{ role }` or `{ text }` |
+| `tap = target` | taps the element with a finger (Playwright `tap`, the same target search as `click`): `touchstart`/`touchend` and then the click the browser derives from them. Only in a sheet with `touch = true` (below) | none matches in 5 s, more than one matches a `{ role }` or `{ text }`, or the sheet has no `touch = true` (Playwright: the page does not support tap) |
 | `hover = target` | moves the pointer over the element and leaves it there: a later `expect` or `shot` sees its `:hover` state (JavaScript cannot trigger `:hover`) | none matches in 5 s |
 | `drag = { from = selector, to = selector }` | presses the pointer on `from`, moves it a few pixels there (the drag starts), scrolls `to` into view, moves onto it and lets go there: HTML5 drag and drop (`draggable`, `drop` events) and pointer handlers both see it, also when `to` lies outside the viewport | either does not match in 5 s, or is not visible |
 | `focus = target` | gives the element the keyboard focus (`:focus`, the focus ring) | none matches in 5 s |
@@ -1612,6 +1613,14 @@ its app through a variable (a folder of the run) never reaches the app the perso
 * From a packaged app on Windows (the Claude desktop app is an MSIX package), what it installs under `%LOCALAPPDATA%`
   lands in the package's copy, and Windows cannot start Chromium from there ("side-by-side configuration is
   invalid"): install Playwright's browsers outside it and name the folder with `PLAYWRIGHT_BROWSERS_PATH`.
+
+**Touch screen** (`touch = true`, browser only): the page runs on a phone-like touch screen, as Playwright's `hasTouch` and
+`isMobile` make it: `matchMedia('(pointer: coarse)')` and `(hover: none)` are true, `ontouchstart` exists, the page
+takes the mobile viewport rules, and the `tap` step sends touch events. Without the field nothing changes (mouse, `pointer:
+fine`). It sets up the context of the run, so it is a field of the sheet, not a step; it does not go with `device`
+(the real phone has its own screen) or `extension` (a persistent context). It stands in for a real phone only as far as
+Chromium goes: Safari, the thumb and the real frame rate need the device
+(`testing.nvim/browser-blaetter-am-echten-android-handy-ueber-adb`).
 
 **Camera, microphone, screen** (`media = { "camera", "microphone", "screen" }`, browser only, each at most once):
 `getUserMedia` and `getDisplayMedia` answer without a prompt, with Chromium's own test devices (a moving test picture,

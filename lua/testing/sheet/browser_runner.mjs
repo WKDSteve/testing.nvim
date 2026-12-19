@@ -33,10 +33,10 @@ const setLocale = (value) => {
   browserLocale = typeof value === 'string' && value.trim() !== '' ? value.trim() : DEFAULT_LOCALE;
 };
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
-const ACTIONS = ['open', 'press', 'click', 'hover', 'drag', 'focus', 'fill', 'blur', 'frame', 'scheme', 'wait', 'expect', 'measure', 'shot'];
+const ACTIONS = ['open', 'press', 'click', 'tap', 'hover', 'drag', 'focus', 'fill', 'blur', 'frame', 'scheme', 'wait', 'expect', 'measure', 'shot'];
 // The steps that do something to the page: a later `wait` is timed from the start of the last of them as well
 // (`after_ms`, a click until the page shows what it did).
-const ACTING = ['open', 'press', 'click', 'hover', 'drag', 'focus', 'fill', 'blur', 'scheme'];
+const ACTING = ['open', 'press', 'click', 'tap', 'hover', 'drag', 'focus', 'fill', 'blur', 'scheme'];
 
 function describe(step) {
   for (const a of ACTIONS) {
@@ -166,6 +166,9 @@ async function runStep(page, step, where) {
     await page.keyboard.press(step.press);
   } else if (step.click !== undefined) {
     await locate(scope, step.click).click({ timeout: 5000 });
+  } else if (step.tap !== undefined) {
+    // a finger on the touch screen of a `touch = true` sheet (Playwright needs `hasTouch`: without `touch = true` the step fails and says the page does not support tap)
+    await locate(scope, step.tap).tap({ timeout: 5000 });
   } else if (step.hover !== undefined) {
     // the pointer stays over the element: a later `shot` shows its :hover state (JS cannot trigger :hover)
     await locate(scope, step.hover).hover({ timeout: 5000 });
@@ -437,6 +440,12 @@ async function launchWithExtension(chromium, headless, channel, extension, nativ
   };
 }
 
+// `touch = true` of a sheet: a phone-like touch screen. Chromium then answers `(pointer: coarse)` and `(hover: none)`,
+// has `ontouchstart` and sends touch events for `tap`; without it nothing changes (mouse, `pointer: fine`).
+function touchOptions(touch) {
+  return touch === true ? { hasTouch: true, isMobile: true } : {};
+}
+
 // Answers with the browser, or throws an Error whose message is the reason for the skip.
 async function launch(playwrightDir, headless, channel, extension, nativeHost, media) {
   let chromium;
@@ -505,7 +514,7 @@ async function wholePlan(planPath) {
   const steps = [];
   for (const size of plan.sizes) {
     const tag = `${size.cols}x${size.rows}`;
-    const page = await browser.newPage({ viewport: { width: size.cols, height: size.rows }, locale: browserLocale });
+    const page = await browser.newPage({ viewport: { width: size.cols, height: size.rows }, locale: browserLocale, ...touchOptions(plan.touch) });
     // a fresh copy of the folder per size: what one size wrote is not the start of the next
     const dropPick = plan.pick_dir ? await installPickDir(page, plan.pick_dir) : () => {};
     const where = { root: plan.root, out_dir: plan.out_dir, id: plan.id, tag };
@@ -674,7 +683,7 @@ function driver() {
         }
       }
       const { cols, rows } = cmd.size;
-      page = await browser.newPage({ viewport: { width: cols, height: rows }, locale: browserLocale });
+      page = await browser.newPage({ viewport: { width: cols, height: rows }, locale: browserLocale, ...touchOptions(cmd.options.touch) });
       if (cmd.options.pick_dir) dropPick = await installPickDir(page, cmd.options.pick_dir);
       if (Array.isArray(cmd.options.live_hosts)) {
         blocked = [];
