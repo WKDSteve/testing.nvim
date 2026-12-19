@@ -346,6 +346,27 @@ return function(H)
       false,
       "red kept: not for a partial run"
     )
+    -- the whole path: a red volatile step is not remembered, the same tree runs again (no `kept:`, a new snapshot)
+    do
+      local vol = S.project("vol", { ["gate.txt"] = "red\n" })
+      local vcfg = S.CFG:gsub("gate = { run =", "gate = { volatile = true, run =")
+      ok(vcfg ~= S.CFG, "volatile: the fixture's gate is volatile now")
+      S.commit(vol, { [".testing.lua"] = vcfg }, "a volatile gate")
+      local function vci(...)
+        return ci("--root=" .. vol, "--state-dir=" .. S.state_dir, ...)
+      end
+      created = 0
+      r = vci("--snapshot", "--profile=full")
+      eq(r.code, 1, "volatile: the first run is red")
+      eq(created, 1, "volatile: the first run made a snapshot")
+      r = vci("--snapshot", "--profile=full")
+      eq(r.code, 1, "volatile: the same tree again is red")
+      ok(
+        not r.out:find("kept", 1, true),
+        "volatile: a red volatile step is not answered from the record"
+      )
+      eq(created, 2, "volatile: the second run ran again (a new snapshot)")
+    end
     snap_mod.create, snap_mod.warm = saved_create, saved_warm
     snapshot_run.now = saved_now
   end
