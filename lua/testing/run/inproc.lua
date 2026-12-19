@@ -212,6 +212,7 @@ end
 ---@field skipped integer Cases with status `skip`, the n/a ones not counted.
 ---@field na integer Cases that do not apply here (`case.na`): never keep the run from green, red under `strict`.
 ---@field stopped boolean `--maxfail` stopped the run.
+---@field files_complete table<string, true> Files that ran every selected case: the stop came after them, not in them.
 ---@field wall_ms number Wall time of the file loop.
 ---@field exit_code integer 0 green, 1 at least one red case (or, under `strict`, a skip / a finding).
 ---@field notes string[] Diagnostics of the runner itself (a guard layer that failed), for stderr; never part of the verdict.
@@ -386,6 +387,7 @@ local function run_files(opts, holder)
   local stopped = false
   local files_run, files_unrun, files_unselected = 0, 0, 0
   local files_unrun_budget, over_budget = 0, false
+  local files_complete = {}
   local failed_files = {}
 
   -- the guard layer (optional): installed for the whole run, asked once per file
@@ -709,6 +711,10 @@ local function run_files(opts, holder)
         for _, c in ipairs(cases) do
           record(c)
         end
+        -- a stop inside the file (`--maxfail` in one of its cases) dropped the cases after it: not complete
+        if not stopped then
+          files_complete[rel] = true
+        end
         if opts.on_file_done then
           pcall(opts.on_file_done, rel)
         end
@@ -765,6 +771,7 @@ local function run_files(opts, holder)
     skipped = skipped,
     na = na,
     stopped = stopped,
+    files_complete = files_complete,
     wall_ms = wall_ms,
     exit_code = exit_code,
     notes = notes,

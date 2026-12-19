@@ -42,7 +42,7 @@ three drivers (this editor, a child per file, the warm pool) neither know about 
    valid entry leave the list the driver gets (their child editor is never started), the others run. A run in which
    every file hit starts no driver at all.
 3. **Merge.** The cached cases go back into the result in file order, marked `cached = true`; the summary is
-   recounted; the files that ran green are stored (`cache.put`), unless the run was stopped by `--maxfail`. The key is
+   recounted; the files that ran green are stored (`cache.put`), after a run stopped by `--maxfail` only the files that ran every one of their cases before the stop (a file the stop cut into is never stored). The key is
    computed again before a file is stored, and the file is stored only when it is still the key of the run's start:
    an input that was edited while the run was going (an editor that saves, a formatter, a checkout) is `an input
    changed while the run was going`, not a result stored under the old content's key.
@@ -60,7 +60,7 @@ key, because the missing module may be a helper the spec puts on `package.path` 
 Rules of a cached run: it is off unless asked for (`--cached`, `--cache-refresh`, or `cache.enabled`, which
 is ignored in CI); `--no-cache` always wins; a case selection (`--filter`, `--tags`, `--exclude-tags`, `--lf`) or
 `--strict` with discovery findings turns it off for that run, with a note; `--list` ignores it; a file with a
-discovery finding is never taken from the cache; nothing is stored after a stopped run. The terminal marks a
+discovery finding is never taken from the cache; after a stopped run only the files that finished before the stop are stored. The terminal marks a
 cached file `ok    TESTS/x_spec.lua (cached)`, the summary counts `N cached, not run`, a `cache (use): ...` line names
 how many files were not run and the most frequent reasons the others have no key, and `--profile` and the timing
 line show only what ran. Guard findings of severity `info` (the state guard noting that a spec loaded a module)

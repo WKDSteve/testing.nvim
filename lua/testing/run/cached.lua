@@ -20,7 +20,7 @@
 ---     a file that ran only some of its cases is not the file the entry describes;
 ---   * `--strict` with discovery findings turns it off (the strict verdict lives in the driver);
 ---   * a file with a discovery finding is never taken from the cache (its note would be lost);
----   * nothing is stored after a run that was stopped (`--maxfail`) or that hit an infrastructure error;
+---   * after a run that was stopped (`--maxfail`) only the files that ran every case before the stop are stored; nothing after an infrastructure error;
 ---   * `testing.cache.put` itself refuses everything that is not a clean pass (see docs/CACHE.md).
 ---
 --- AFFECTED. `M.select_affected` turns the changed files into the spec files that can reach them; the answer
@@ -561,14 +561,18 @@ function M.finish_inner(prep, report, opts)
     end
   end
 
-  -- store what ran green; never after a stopped run (a file may have lost cases to the stop)
-  if not report.stopped then
+  -- store what ran green. After a stopped run only the files that ran every case (`report.files_complete`): a file
+  -- the stop cut into lost cases and is never stored, one that finished before the stop is as good as in a whole run
+  do
     -- ONE fresh memo for the whole pass: the files are looked at again after the run (the memo of the start of the
     -- run is stale by definition), but a closure of 600 files is read once, not once per stored spec
     local fresh_ctx = prep.ctx and vim.tbl_extend("force", prep.ctx, { memo = {}, flipped = false })
       or nil
     for rel, key in pairs(prep.keys) do
       local frag = ran[rel]
+      if report.stopped and not (report.files_complete and report.files_complete[rel]) then
+        frag = nil
+      end
       -- the key was computed BEFORE the run: an input that was edited while the run was going (an editor that
       -- saves, a formatter, a checkout) would store the result for the new content under the old key
       local again = fresh_ctx and prep.infos[rel] and cache.key(prep.infos[rel], fresh_ctx)

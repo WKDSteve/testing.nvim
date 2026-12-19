@@ -860,6 +860,7 @@ end
 ---@field files_unrun integer
 ---@field files_unselected integer
 ---@field files_unrun_budget integer
+---@field files_complete table<string, true>
 ---@field failed_files table<string, true>
 
 ---@param slot Testing.Isolated.Slot
@@ -1604,8 +1605,11 @@ local function commit_ready(ctx)
       commit(ctx, slot)
       -- the ctx.slots of one file are consecutive: the file is done with its last slot
       local following = ctx.slots[ctx.next_commit + 1]
-      if opts.on_file_done and not (following and following.not_first) and not state.stopped then
-        pcall(opts.on_file_done, slot.entry.rel)
+      if not (following and following.not_first) and not state.stopped then
+        ctx.files_complete[slot.entry.rel] = true
+        if opts.on_file_done then
+          pcall(opts.on_file_done, slot.entry.rel)
+        end
       end
     end
     ctx.next_commit = ctx.next_commit + 1
@@ -1696,6 +1700,7 @@ function M.run(opts)
     files_unselected = 0,
     -- `--time-budget`: asked before a file's first child starts, never while one runs; a file that began finishes
     files_unrun_budget = 0,
+    files_complete = {},
     failed_files = {},
   } --[[@as Testing.Isolated.Ctx]]
 
@@ -1821,6 +1826,7 @@ function M.run(opts)
     skipped = skipped,
     na = na,
     stopped = state.stopped,
+    files_complete = ctx.files_complete,
     wall_ms = wall_ms,
     exit_code = (ctx.bad_total > 0 or (opts.strict and skipped + na > 0)) and 1 or 0,
     notes = notes,

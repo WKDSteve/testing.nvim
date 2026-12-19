@@ -522,4 +522,62 @@ return function(H)
     S.remove(root)
     S.remove(cdir)
   end
+  -- ---------------------------------------------------------------- a stopped run keeps the files that finished
+  -- `--maxfail` (or an overtaken CI run) stops the run: a file the stop cut into lost cases and is never stored, a
+  -- file that ran all its cases before the stop is stored like in a whole run.
+  do
+    local cached = require("testing.run.cached")
+    local result = require("testing.core.result")
+    local files = {}
+    for _, n in ipairs({ "a", "b", "c" }) do
+      files[("TESTS/proj/%s_spec.lua"):format(n)] = "return function(H) H.ok(true, 'x') end\n"
+    end
+    local root = S.project(files)
+    local cdir = vim.fs.normalize(vim.fn.tempname())
+    local c = ctx(root, { cache_dir = cdir, hasher = false })
+    local prep = {
+      mode = "use",
+      files = {},
+      run_files = {},
+      hits = {},
+      keys = {},
+      infos = {},
+      uncacheable = {},
+      stored = 0,
+      not_stored = {},
+      ctx = c,
+    }
+    local res = require("testing.run.inproc").begin_result(root, { argv = {}, jobs = 1 })
+    res.cases = {}
+    for _, n in ipairs({ "a", "b", "c" }) do
+      local file = ("TESTS/proj/%s_spec.lua"):format(n)
+      local info = { file = file }
+      prep.files[#prep.files + 1] = { rel = file }
+      prep.run_files[#prep.run_files + 1] = { rel = file }
+      prep.keys[file] = assert(cache.key(info, c))
+      prep.infos[file] = info
+      res.cases[#res.cases + 1] = S.case(file, n)
+    end
+    result.finalize(res)
+    cached.finish(prep, {
+      result = res,
+      stopped = true,
+      files_complete = { ["TESTS/proj/a_spec.lua"] = true, ["TESTS/proj/b_spec.lua"] = true },
+    }, { root = root, cache_dir = cdir })
+    H.eq(
+      prep.stored,
+      2,
+      "a stopped run stores the two files that finished: " .. vim.inspect(prep.not_stored)
+    )
+    -- without any file reported complete (a driver that does not say) nothing is stored, as before
+    local prep2 = vim.deepcopy(prep)
+    prep2.stored, prep2.not_stored = 0, {}
+    cache.reset()
+    S.remove(cdir)
+    cached.finish(prep2, { result = res, stopped = true }, { root = root, cache_dir = cdir })
+    H.eq(prep2.stored, 0, "a stopped run that names no complete file stores nothing")
+    cache.reset()
+    S.remove(root)
+    S.remove(cdir)
+  end
 end
