@@ -466,7 +466,8 @@ push (its clean result is the proof the hook takes); a red tip is narrowed down 
 selection of its own after `--` (`--affected`, `--changed`, `--since`, `--file`, `--only`). A commit whose diff reaches
 no spec file (a change of the workflow only) gets its own verdict, `nothing-affected` (exit `0`): the other steps ran
 and are green, the suite ran nothing (`ci commit abc1234 NOTHING-AFFECTED quick full 4 steps, the suite reached no spec
-file exit 0`). It is no proof of the tree either. A profile without a suite step (process steps only, see "Native
+file exit 0`). It is no proof of the tree either. In the editor `:Testing ci commit [--quick] [--wsl|--no-wsl] <rev>...`
+passes the options on to the child, and the notified verdict carries the word (`ci commit: abc1234 clean quick ...`). A profile without a suite step (process steps only, see "Native
 apps") has no spec files to select: `--quick` passes no `--affected` there and every step of the profile runs.
 
 Braces that got lost on the way in are put back: Git Bash (`bash.exe`) started by a program that is not itself an MSYS

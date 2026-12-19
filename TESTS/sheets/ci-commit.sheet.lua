@@ -55,6 +55,14 @@ return {
             end
           end
         end
+        ---The verdict of a `--quick` check: the same line with the word `quick` after the verdict.
+        function _G.quick_verdict()
+          for _, m in ipairs(_G.sheet_notes) do
+            if m:find("ci commit: %x%x%x%x%x%x%x %a+ quick") then
+              return m
+            end
+          end
+        end
       ]==],
     },
     {
@@ -98,6 +106,19 @@ return {
     {
       expect = [[_G.verdict():find(" clean", 1, true) ~= nil]],
       note = "a commit that only adds a text file breaks nothing: clean",
+    },
+    {
+      lua = [[vim.cmd("Testing ci commit HEAD --quick --no-wsl --force")]],
+      note = ":Testing ci commit HEAD --quick --no-wsl --force (the fixture has no suite step: every step runs)",
+    },
+    {
+      wait = [[_G.quick_verdict() ~= nil]],
+      timeout = 180000,
+      note = "the verdict of the quick run is notified",
+    },
+    {
+      expect = [[_G.quick_verdict():find(" clean quick", 1, true) ~= nil]],
+      note = "the quick run is clean and says quick",
     },
   },
 }

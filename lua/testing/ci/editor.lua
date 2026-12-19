@@ -1051,7 +1051,7 @@ function M.run_repos(o)
 end
 
 ---The arguments of a commit check (`testing ci commit ...`).
----@param o { root: string, json: string, revs?: string[], range?: string, since?: string, repos?: string[], base?: string, profile?: string, force?: boolean }
+---@param o { root: string, json: string, revs?: string[], range?: string, since?: string, repos?: string[], base?: string, profile?: string, force?: boolean, quick?: boolean, wsl?: boolean }
 ---@return string[]
 function M.commit_argv(o)
   local args = { "ci", "commit", "--no-agent", "--json=" .. o.json }
@@ -1071,6 +1071,15 @@ function M.commit_argv(o)
   end
   if o.force then
     args[#args + 1] = "--force"
+  end
+  if o.quick then
+    args[#args + 1] = "--quick"
+  end
+  -- `wsl = true` is `--wsl`, `wsl = false` is `--no-wsl`; nil leaves it to the CLI (quick goes to WSL2 by itself)
+  if o.wsl == true then
+    args[#args + 1] = "--wsl"
+  elseif o.wsl == false then
+    args[#args + 1] = "--no-wsl"
   end
   for _, rev in ipairs(o.revs or {}) do
     args[#args + 1] = rev
@@ -1136,7 +1145,11 @@ function M.commit_verdict(doc, code, root)
   local items = M.commit_items(doc, root)
   local parts = {}
   for _, r in ipairs(doc.commits) do
-    parts[#parts + 1] = ("%s %s"):format(tostring(r.sha):sub(1, 7), tostring(r.verdict))
+    parts[#parts + 1] = ("%s %s%s"):format(
+      tostring(r.sha):sub(1, 7),
+      tostring(r.verdict),
+      r.quick and " quick" or ""
+    )
   end
   local level = code == 0 and "info" or "error"
   if code == 0 then
@@ -1179,7 +1192,7 @@ end
 ---Check commits (`testing ci commit ...`) in a child, each in its own snapshot of the commit: the output streams into
 ---the view `<root>/commit`, and the document the child wrote gives the verdict and a quickfix list of the new findings
 ---(opened only when there are some). Returns false with a reason when one is already running or the child cannot start.
----@param o { root: string, revs?: string[], range?: string, since?: string, repos?: string[], base?: string, profile?: string, force?: boolean, on_done?: fun(verdict: Testing.Ci.Verdict) }
+---@param o { root: string, revs?: string[], range?: string, since?: string, repos?: string[], base?: string, profile?: string, force?: boolean, quick?: boolean, wsl?: boolean, on_done?: fun(verdict: Testing.Ci.Verdict) }
 ---@return boolean started
 ---@return string|nil err
 function M.run_commit(o)
@@ -1205,6 +1218,8 @@ function M.run_commit(o)
     base = o.base,
     profile = o.profile,
     force = o.force,
+    quick = o.quick,
+    wsl = o.wsl,
   })
   local view = M.open_view(o.root .. "/commit")
   local progress = M.progress({ title = "testing ci commit" })

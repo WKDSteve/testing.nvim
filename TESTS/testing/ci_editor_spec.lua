@@ -1748,6 +1748,8 @@ return function(H)
       base = "main",
       profile = "fast",
       force = true,
+      quick = true,
+      wsl = false,
     })
     local tail = vim.list_slice(argv, 10)
     eq(tail, {
@@ -1759,10 +1761,29 @@ return function(H)
       "--base=main",
       "--profile=fast",
       "--force",
+      "--quick",
+      "--no-wsl",
       "abc1234",
       "HEAD~1",
       "--root=/r",
     }, "commit_argv: the verb, the document, the options, the revisions, --root last")
+
+    eq(
+      vim.list_slice(
+        editor.commit_argv({ root = "/r", json = "/tmp/c.json", revs = { "HEAD" }, wsl = true }),
+        10
+      ),
+      { "ci", "commit", "--no-agent", "--json=/tmp/c.json", "--wsl", "HEAD", "--root=/r" },
+      "commit_argv: --wsl, and neither option when none is given"
+    )
+    eq(
+      editor.commit_verdict({
+        schema = "testing-ci-commit/1",
+        commits = { { sha = "abc1234def", verdict = "clean", quick = true } },
+      }, 0, "/r").message,
+      "ci commit: abc1234 clean quick (exit 0)",
+      "commit_verdict: a quick run says quick"
+    )
 
     local multi_argv = editor.commit_argv({
       root = "/r",

@@ -733,7 +733,7 @@ function M.sheet_step(ctx)
   end)
 end
 
----`:Testing ci commit [<rev>...] [--range=a..b] [--base=<rev>] [--profile=<name>] [--force]`: the commits in a child,
+---`:Testing ci commit [<rev>...] [--range=a..b] [--base=<rev>] [--profile=<name>] [--force] [--quick] [--wsl|--no-wsl]`: the commits in a child,
 ---each in its own snapshot, compared with its parent; live view, quickfix only for the findings that are new.
 ---No revision: HEAD.
 ---@param ctx { args: table<string, any>, flags: table<string, any>, rest?: string[] }
@@ -763,6 +763,13 @@ function M.ci_commit(ctx)
   elseif #revs == 0 and not ctx.flags.range and not ctx.flags.since then
     revs[1] = "HEAD"
   end
+  -- `--no-wsl` is false, `--wsl` true, neither nil (the CLI decides); both: `--no-wsl` wins like on the command line
+  local wsl
+  if ctx.flags["no-wsl"] then
+    wsl = false
+  elseif ctx.flags.wsl then
+    wsl = true
+  end
   local function launch()
     local started, err = editor.run_commit({
       root = root,
@@ -773,6 +780,8 @@ function M.ci_commit(ctx)
       base = ctx.flags.base,
       profile = ctx.flags.profile,
       force = ctx.flags.force,
+      quick = ctx.flags.quick,
+      wsl = wsl,
     })
     if not started then
       say.error("testing ci commit: " .. tostring(err))
@@ -1588,6 +1597,13 @@ function M.routes()
           desc = "The profile to run instead of ci.default",
         },
         { name = "force", bool = true, desc = "Run again even when a result is kept" },
+        {
+          name = "quick",
+          bool = true,
+          desc = "Only the spec files the diff reaches (no proof of the tree)",
+        },
+        { name = "wsl", bool = true, desc = "Run the check in WSL2 (Windows)" },
+        { name = "no-wsl", bool = true, desc = "Keep a --quick check on Windows, not in WSL2" },
         { name = "root", type = "DIR", desc = "The project root directory" },
       },
       run = function(ctx)
