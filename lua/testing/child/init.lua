@@ -166,9 +166,11 @@ end
 ---(`/var/folders/../T/nvim.runner/XXXXXX`) is that long already: `serverstart()` failed in a sheet child.
 M.SOCKET_BASE_MAX = 56
 
----The folder a sandbox goes below: `base`, or `/tmp` on POSIX when `base/name` would make the socket paths below
----it too long (`M.SOCKET_BASE_MAX`). Windows (named pipes) keeps `base`, and so does a child of a child (a base
----inside a sandbox): its writes are confined to that sandbox, and the outer one below /tmp leaves it room enough.
+---The folder a sandbox goes below: `base`, or on POSIX, when `base/name` would make the socket paths below it too
+---long (`M.SOCKET_BASE_MAX`), `/tmp`. A child of a child (a base inside a sandbox: a sheet run by a spec in its own
+---editor) goes directly below the OUTERMOST sandbox instead, never to /tmp: its writes stay confined to that one, and
+---the path stays short however deep the nesting goes (below the outer one's `tmp/nvim.<user>/XXXXXX` it was past 108
+---bytes on Linux: the sheet child had no server). Windows (named pipes) keeps `base`.
 ---@param base string
 ---@param name string
 ---@param windows? boolean default: this system
@@ -177,10 +179,11 @@ function M.sandbox_base(base, name, windows)
   if windows == nil then
     windows = is_windows
   end
-  if windows or base:find("/testing%-child%-") or #base + 1 + #name <= M.SOCKET_BASE_MAX then
+  if windows or #base + 1 + #name <= M.SOCKET_BASE_MAX then
     return base
   end
-  return "/tmp"
+  local outer = base:match("^(.-/testing%-child%-[^/]+)/")
+  return outer or "/tmp"
 end
 
 ---@class Testing.Child.Environment

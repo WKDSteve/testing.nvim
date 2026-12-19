@@ -260,9 +260,26 @@ return function(H)
       "/tmp",
       "/tmp/nvim.runner/AbCdEf",
       mac_tmp,
-      "/tmp/testing-child-4389-9/tmp/nvim.runner/AbCdEf",
+      "/tmp/testing-child-4389-9",
     },
-    "sandbox_base: a long POSIX base gives /tmp, a short one stays, Windows (named pipes) and a child of a child keep it"
+    "sandbox_base: a long POSIX base gives /tmp, a short one stays, Windows (named pipes) keeps it, a child of a child goes below the outermost sandbox"
+  )
+  -- deeper nesting stays flat below the outermost sandbox (a sheet child below a spec child: the sockets fit)
+  local deep = "/tmp/testing-child-4389-9/tmp/nvim.u/AbCdEf/testing-child-4400-1/tmp/nvim.u/GhIjKl"
+  local inner = child_mod.sandbox_base(deep, "testing-child-4411-1", false)
+  eq(
+    inner,
+    "/tmp/testing-child-4389-9",
+    "sandbox_base: three levels deep still go below the outermost sandbox"
+  )
+  ok(
+    #inner + 1 + #"testing-child-4411-1" + #"/run/nvim.1234567.0" <= 108,
+    "a server socket of that child fits a Linux socket path"
+  )
+  eq(
+    child_mod.sandbox_base("/tmp/testing-child-1-1/tmp", "testing-child-2-1", false),
+    "/tmp/testing-child-1-1/tmp",
+    "sandbox_base: a short nested base is kept"
   )
   local own = child_mod.environment({ parent_env = {}, base = mac_tmp, name = "testing-child-x-1" })
   eq(own.sandbox, mac_tmp .. "/testing-child-x-1", "a base the caller names is kept")
