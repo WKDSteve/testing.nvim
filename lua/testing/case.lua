@@ -42,6 +42,7 @@ M.ORDER = {
     "extension",
     "native_host",
     "media",
+    "touch",
     "pick_dir",
     "device",
     "clipboard",

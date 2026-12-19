@@ -49,6 +49,7 @@
         "extension": { "type": "string" },
         "native_host": { "type": "object" },
         "media": { "type": "array", "items": { "enum": ["camera", "microphone", "screen"] }, "minItems": 1 },
+        "touch": { "description": "The page runs on a phone-like touch screen (hasTouch, isMobile); a `tap` step needs it. Browser only.", "type": "boolean" },
         "pick_dir": { "type": "string" },
         "device": { "description": "Chrome on a real Android phone over adb instead of a browser of this machine.", "const": "android" },
         "clipboard": { "description": "Its clipboard steps write and read the clipboard of this machine; without it they are a reported skip.", "const": "real" },

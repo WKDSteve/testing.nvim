@@ -39,6 +39,8 @@ export interface TestingCase {
   extension?: string;
   native_host?: Record<string, unknown>;
   media?: ("camera" | "microphone" | "screen")[];
+  /** The page runs on a phone-like touch screen (hasTouch, isMobile); a `tap` step needs it. Browser only. */
+  touch?: boolean;
   pick_dir?: string;
   /** Chrome on a real Android phone over adb instead of a browser of this machine. */
   device?: "android";

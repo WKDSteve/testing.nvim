@@ -207,6 +207,31 @@ return function(H)
   local function load_err(path)
     return select(2, sheet.load(path)) or ""
   end
+  -- `touch` of a browser sheet is a field of a case too (a tap needs it)
+  local tp = write(
+    "TESTS/sheets/touch.case.json",
+    '{"schema":"testing-case/1","kind":"case","id":"touch","title":"t","engine":"browser","touch":true,"steps":[{"open":"x"},{"tap":"#b"}]}'
+  )
+  local ts, terr = sheet.load(tp)
+  ok(ts ~= nil and ts.touch == true, "a case with touch loads as a touch sheet: " .. tostring(terr))
+  -- ... and a known one: its place in the canonical form is that of `media`, `touch`, `pick_dir` (not after the unknown ones)
+  local tdoc = case.decode(
+    '{"schema":"testing-case/1","kind":"case","id":"t","title":"t","engine":"browser","zzz":1,"pick_dir":"d","touch":true,"steps":[{"open":"x"}]}',
+    "t.case.json"
+  )
+  local tenc = case.encode(tdoc)
+  local at_touch, at_pick, at_zzz =
+    tenc:find('"touch"', 1, true), tenc:find('"pick_dir"', 1, true), tenc:find('"zzz"', 1, true)
+  ok(
+    at_touch and at_pick and at_zzz and at_touch < at_pick and at_pick < at_zzz,
+    "touch is written before pick_dir and the unknown fields: " .. tenc
+  )
+  ok(
+    problems_of(
+      '{"schema":"testing-case/1","kind":"case","id":"a","title":"t","engine":"browser","touch":"yes","steps":[{"open":"x"}]}'
+    ) > 0,
+    "touch is a boolean"
+  )
   local p = case_with("a", "browser", '{"open":"x"},{"click":{"module":"login","target":"nope"}}')
   eq(load_err(p), p .. ": steps[2].click: module login has no target nope", "an unknown target")
   p = case_with("b", "browser", '{"click":{"module":"desk","target":"ok"}}')
