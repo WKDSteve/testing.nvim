@@ -49,6 +49,7 @@ M.USAGE = table.concat({
   "       testing ci list [--json] [--root=<dir>]",
   "       testing ci remote [<root>...] [--repos-root=<dir>] [--json] [--workflow=<name>] [--state-dir=<dir>]",
   "                         [--wait[=<duration>]]",
+  "       testing ci tag-check <repo>@<tag> [--repos-root=<dir>] [--workflow=<name>] [--state-dir=<dir>]",
   "       testing ci overview [<root>...] [--repos-root=<dir>] [--out=<file.html>] [--json] [--no-remote] ...",
   "       testing ci hook install|remove|status [--run=<profile>] [--verify=<profile>] [--auto-trust] [--no-snapshot] [--root=<dir>]",
   "       testing ci runner-guard check|install|remove|status [--runners=<dir>]",
@@ -1325,8 +1326,14 @@ M.internal = {
 }
 
 -- The subcommands that read `--state-dir`, and those that have none.
-local SUB_WITH_STATE_DIR =
-  { verify = true, commit = true, land = true, remote = true, overview = true }
+local SUB_WITH_STATE_DIR = {
+  verify = true,
+  commit = true,
+  land = true,
+  remote = true,
+  overview = true,
+  ["tag-check"] = true,
+}
 local SUB_WITHOUT_STATE_DIR = {
   hook = true,
   release = true,
@@ -1392,6 +1399,9 @@ function M.main(argv, sv)
   -- before the multi-repository run: `remote --repos-root` is not `testing ci --repos-root`
   if argv[1] == "remote" then
     return require("testing.ci.remote").main(vim.list_slice(argv, 2), sv)
+  end
+  if argv[1] == "tag-check" then
+    return require("testing.ci.tag_check").main(vim.list_slice(argv, 2), sv)
   end
   -- reads only, also with --repos-root: never the multi-repository run
   if argv[1] == "overview" then

@@ -1500,6 +1500,21 @@ until then the repository reads `running` with the note `the run completed, its 
 Exit codes: `0` nothing red, `1` a repository is `failure`, `rejected`, `cancelled` or `no_runner`, `2` usage, `3` a repository
 could not be fetched ([EXIT-CODES.md](EXIT-CODES.md)).
 
+## Was the commit of a tag green: `testing ci tag-check`
+
+```
+testing ci tag-check <repo>@<tag> [--repos-root=<dir>] [--workflow=<name>] [--state-dir=<dir>]
+```
+
+Resolves the tag (an annotated one to the commit it points at; a branch of the same name does not count) and puts two
+answers side by side: the verdict `testing ci commit` kept for that commit (a full run only, a `--quick` verdict is no
+proof; `clean`, `flaky`, `docs-only`, `empty` and `nothing-affected` are green, `known-red`, `regression` and
+`unclassified` are red), and the hosted runs of the CI workflow on that exact commit per system (the answer of
+`ci remote --sha`). `<repo>` is a directory or the name of a checkout below `--repos-root` (default `$REPOS_DIR`).
+It runs nothing and is allowed on the workstation. Exit `0` green on both sides, `1` red or missing (no kept full
+local verdict, no, a red or an unfinished hosted run, or the hosted answer could not be had), `2` an unknown tag or
+repository or a usage error.
+
 ## Fleet overview: `testing ci overview`
 
 ```

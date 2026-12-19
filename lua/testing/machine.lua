@@ -9,7 +9,7 @@
 --- refuses it. `TESTING_ALLOW_WORKSTATION=1` lifts the refusal where it is allowed on purpose (the same switch as
 --- `testing sheets run`).
 ---
---- The allowed commands (`docs/CLI.md`, section Workstation): `export`, `call`, `stats`, `callers`, `ci remote`, `ci overview`,
+--- The allowed commands (`docs/CLI.md`, section Workstation): `export`, `call`, `stats`, `callers`, `ci remote`, `ci overview`, `ci tag-check`,
 --- `ci verify --json`, `lint` without `--fix`, and the help. `sheets run` and `sheets step` pass here and refuse
 --- themselves unless every sheet of the run is a manual one (`testing.sheet.run.refused`).
 
@@ -56,7 +56,7 @@ function M.is_workstation(getenv)
 end
 
 ---The subcommands of `ci` that only read.
-local CI_READING = { remote = true, overview = true }
+local CI_READING = { remote = true, overview = true, ["tag-check"] = true }
 
 ---Whether the arguments of one command line are allowed on the workstation. The command is the first non-option
 ---argument; the help is allowed.
