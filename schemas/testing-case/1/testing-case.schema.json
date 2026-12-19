@@ -72,6 +72,17 @@
         },
         "live": { "type": "object" },
         "perf": { "description": "The case measures a headless way (a CLI) whose waiting is meant: `testing perf` counts its starts apart.", "const": "cli" },
+        "limits": {
+          "description": "The default limits of the steps in ms, as `limits` of a sheet (rpc only): a step's own `timeout` goes first.",
+          "type": "object",
+          "properties": {
+            "wait": { "type": "integer", "minimum": 1 },
+            "lua": { "type": "integer", "minimum": 1 },
+            "settle": { "type": "integer", "minimum": 1 },
+            "expect": { "type": "integer", "minimum": 1 }
+          },
+          "additionalProperties": false
+        },
         "steps": {
           "description": "The steps in the order they run.",
           "type": "array",

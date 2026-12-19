@@ -49,6 +49,8 @@ export interface TestingCase {
   setup?: { module: string; opts?: Record<string, unknown> };
   live?: Record<string, unknown>;
   perf?: "cli";
+  /** The default limits of the steps in ms (`wait`, `lua`, `settle`, `expect`), as `limits` of a sheet; rpc only. */
+  limits?: { wait?: number; lua?: number; settle?: number; expect?: number };
   steps: TestingCaseStep[];
   judge?: string[];
   manual?: string[];

@@ -50,6 +50,7 @@ M.ORDER = {
     "setup",
     "live",
     "perf",
+    "limits",
     "steps",
     "judge",
     "manual",

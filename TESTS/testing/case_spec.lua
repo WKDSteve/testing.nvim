@@ -262,6 +262,32 @@ return function(H)
     '{"schema":"testing-case/1","kind":"case","id":"g","title":"t","engine":"rpc","args":[],"judge":[],"steps":[{"ask":"ok?"}]}'
   )
   eq(load_err(p), "", "load_sheet: args [] and judge [] load as before")
+  -- limits: the defaults of the steps, as in a sheet (rpc only), four keys and no other
+  local function limits_case(id, limits)
+    return write(
+      "empty-object/" .. id .. ".case.json",
+      ('{"schema":"testing-case/1","kind":"case","id":"%s","title":"t","engine":"rpc","limits":%s,"steps":[{"ask":"ok?"}]}'):format(
+        id,
+        limits
+      )
+    )
+  end
+  p = limits_case("lim", '{"wait":5000,"expect":300}')
+  eq(load_err(p), "", "limits: a case with limits.wait loads")
+  eq(
+    (case.to_sheet(assert(case.read(p)), root .. "/TESTS/cases")).limits,
+    { wait = 5000, expect = 300 },
+    "limits: the sheet of the case has them"
+  )
+  eq(#valid(vim.json.decode(read(p))), 0, "limits: valid against testing-case/1")
+  p = limits_case("limbad", '{"nap":5}')
+  ok(#valid(vim.json.decode(read(p))) > 0, "limits: an unknown key is refused by the schema")
+  ok(load_err(p):find("limits.nap", 1, true) ~= nil, "limits: ... and by the loader")
+  eq(
+    case.encode(assert(case.decode(read(limits_case("canon", '{"wait":5000}')), "canon.case.json"))),
+    '{\n  "schema": "testing-case/1",\n  "kind": "case",\n  "id": "canon",\n  "title": "t",\n  "engine": "rpc",\n  "limits": {"wait":5000},\n  "steps": [\n    {"ask":"ok?"}\n  ]\n}\n',
+    "limits: written between perf and steps"
+  )
   p = case_with("d", "browser", '{"open":"x"},{"keys":"q"}')
   eq(
     load_err(p),
