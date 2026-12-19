@@ -17,7 +17,7 @@
 ---   later(pid, t) the process started more than `SLACK_S` after `t`: it is not the one of `t`; false when the start
 ---                 cannot be read (the caller keeps its old answer)
 ---   cpu(pid)      the CPU seconds the process has used (user and kernel), or nil (Windows and Linux only)
----   children(pid) the pids of its live children: the parent id is `pid` and the child did not start before it (a
+---   children(pid) the pids of its live children (not a Windows `conhost.exe`): the parent id is `pid` and the child did not start before it (a
 ---                 parent id can name an ended process whose pid went to `pid`); nil when the table cannot be read
 ---
 --- The queue asks `cpu` and `children` of a holder that may hang: a live process without a child whose CPU time does
@@ -244,6 +244,24 @@ function M.cpu(pid)
   return select(2, times(pid))
 end
 
+---The program name of a process (`nvim_get_proc`), nil when it cannot be read. A field: a spec replaces it.
+---@param pid integer
+---@return string|nil
+function M.name(pid)
+  local ok, p = pcall(vim.api.nvim_get_proc, pid)
+  return ok and type(p) == "table" and type(p.name) == "string" and p.name or nil
+end
+
+---Windows gives a process that was started without a console of its own (by a service, an editor, a Claude session)
+---a `conhost.exe` child: it is the console, not work, and it lives as long as the process does. A holder that only
+---sleeps would never be "without a child" with it.
+---@param pid integer
+---@return boolean
+local function is_console_host(pid)
+  local name = M.name(pid)
+  return name ~= nil and name:lower() == "conhost.exe"
+end
+
 ---The live children of `pid`: a process counts when its parent id is `pid` and it did not start before `pid` (a
 ---parent id can name an ended process whose number went to `pid`). Nil when the process table cannot be read.
 ---@param pid integer
@@ -255,9 +273,10 @@ function M.children(pid)
   end
   local mine = M.started(pid)
   local out = {}
+  local windows = platform.is_windows()
   for _, k in ipairs(kids) do
     local s = M.started(k)
-    if not (mine and s and s < mine) then
+    if not (mine and s and s < mine) and not (windows and is_console_host(k)) then
       out[#out + 1] = k
     end
   end

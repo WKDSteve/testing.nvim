@@ -3,6 +3,8 @@
 -- one that started before it, the CPU time grows with work, a started process is a child, and `ps -o etime=` is
 -- parsed.
 
+---@diagnostic disable: duplicate-set-field
+
 return function(H)
   local ok = H.ok
   local function eq(actual, expected, msg)
@@ -75,6 +77,39 @@ return function(H)
   job:wait()
   ok(found, "a started process is among the children")
   eq(proc_start.children(2147480000) or {}, {}, "a pid that does not exist has no children")
+
+  -- Windows: the `conhost.exe` child of a process without a console of its own is not work (a replaced reader)
+  do
+    local platform = require("testing.platform")
+    local saved_name, saved_get, saved_win =
+      proc_start.name, vim.api.nvim_get_proc_children, platform.is_windows
+    vim.api.nvim_get_proc_children = function()
+      return { 2147480001, 2147480002, 2147480003 }
+    end
+    proc_start.name = function(pid)
+      return ({
+        [2147480001] = "conhost.exe",
+        [2147480002] = "CONHOST.EXE",
+        [2147480003] = "node.exe",
+      })[pid]
+    end
+    platform.is_windows = function()
+      return true
+    end
+    local on_windows = proc_start.children(me)
+    platform.is_windows = function()
+      return false
+    end
+    local elsewhere = proc_start.children(me)
+    proc_start.name, vim.api.nvim_get_proc_children, platform.is_windows =
+      saved_name, saved_get, saved_win
+    eq(on_windows, { 2147480003 }, "Windows: conhost.exe (any case) is no child, node.exe is")
+    eq(
+      elsewhere,
+      { 2147480001, 2147480002, 2147480003 },
+      "elsewhere a process of that name is a child like any other"
+    )
+  end
 
   eq(proc_start.parse_etime("  05:07\n"), 307, "etime mm:ss")
   eq(proc_start.parse_etime("01:00:00"), 3600, "etime hh:mm:ss")

@@ -27,14 +27,6 @@ return function(H)
     return
   end
 
-  -- on Windows every console process has a conhost.exe child: a sleeper never counts as "without a child" there
-  if vim.fn.has("win32") == 1 then
-    print(
-      "n/a  a process that only sleeps has a child on Windows (conhost.exe): the rule cannot apply"
-    )
-    return
-  end
-
   -- a fresh module: the run that hosts this spec may hold the real queue in this very process
   local saved_mod = package.loaded["testing.queue"]
   package.loaded["testing.queue"] = nil
