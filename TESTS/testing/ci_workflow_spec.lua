@@ -1314,5 +1314,17 @@ return function(H)
     )
   end
 
+  -- the hand-written lib-suite workflow has a Windows leg with action-setup-vim too: same shim, same removal
+  do
+    local lines = vim.fn.readfile(here .. "/../../.github/workflows/lib-suite.yml")
+    local text = table.concat(lines, "\n")
+    local made = text:find("Set-Content -Path (Join-Path $dir 'unzip.cmd')", 1, true)
+    local setup = text:find("rhysd/action-setup-vim@", 1, true)
+    local gone =
+      text:find("Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'unzip')", 1, true)
+    ok(made and setup and made < setup, "lib-suite: the unzip shim is made before action-setup-vim")
+    ok(gone and setup and gone > setup, "lib-suite: and removed after it")
+  end
+
   vim.fn.delete(tmp, "rf")
 end
