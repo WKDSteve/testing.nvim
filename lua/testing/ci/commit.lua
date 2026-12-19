@@ -812,8 +812,10 @@ function M.timeout_ms(tree, extra)
     name = a:match("^%-%-profile=(.+)$") or name
   end
   local pipeline = load_pipeline(tree)
-  local set = pipeline and pipeline.commit_timeouts_ms
-  return set and set[name or pipeline.default] or M.TIMEOUT_MS
+  if not pipeline or not pipeline.commit_timeouts_ms then
+    return M.TIMEOUT_MS
+  end
+  return pipeline.commit_timeouts_ms[name or pipeline.default] or M.TIMEOUT_MS
 end
 
 ---Does the profile (nil: the pipeline's default) of the pipeline in `tree` run a suite step? `--quick` selects through

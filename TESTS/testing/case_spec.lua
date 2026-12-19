@@ -219,7 +219,7 @@ return function(H)
     '{"schema":"testing-case/1","kind":"case","id":"t","title":"t","engine":"browser","zzz":1,"pick_dir":"d","touch":true,"steps":[{"open":"x"}]}',
     "t.case.json"
   )
-  local tenc = case.encode(tdoc)
+  local tenc = case.encode(assert(tdoc))
   local at_touch, at_pick, at_zzz =
     tenc:find('"touch"', 1, true), tenc:find('"pick_dir"', 1, true), tenc:find('"zzz"', 1, true)
   ok(
