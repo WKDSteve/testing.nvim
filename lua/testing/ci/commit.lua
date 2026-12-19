@@ -51,7 +51,8 @@ M.SCHEMA = "testing-ci-commit/1"
 ---Most commits of one call (a range beyond it is a usage error: name a shorter one).
 M.MAX_COMMITS = 50
 
----The deadline of one child run (the pipeline of a whole repository).
+---The deadline of one child run (the pipeline of a whole repository): the default; a profile of `.testing.lua` can name
+---its own (`ci.commit_timeouts`, `M.timeout_ms`).
 M.TIMEOUT_MS = 60 * 60 * 1000
 
 ---The preset names of the suite step and of the surface gate that reads the suite's hits (`testing.ci.presets`).
@@ -391,6 +392,7 @@ end
 ---@return string|nil why Why the run gave no verdict of its own (`M.ended_why`): killed at the deadline, by a signal,
 ---or no readable document. Nil when it ended with one.
 function M.run_ci(snap, root, extra, suite_args)
+  local deadline = M.timeout_ms(snap.tree, extra)
   local json = snap.state .. "/ci-run.json"
   os.remove(json)
   local argv = {
@@ -421,7 +423,7 @@ function M.run_ci(snap, root, extra, suite_args)
         cwd = snap.tree,
         text = true,
         env = M.child_env(root, snap.tree),
-        timeout = M.TIMEOUT_MS,
+        timeout = deadline,
       })
       :wait()
   end)
@@ -435,7 +437,7 @@ function M.run_ci(snap, root, extra, suite_args)
   local timed_out = res.code == M.EXIT_TIMEOUT
   local code = (timed_out or (res.signal or 0) ~= 0) and M.EXIT_INFRA or res.code or M.EXIT_INFRA
   doc = okd and type(doc) == "table" and doc or nil
-  local why = M.ended_why(res, doc ~= nil, json)
+  local why = M.ended_why(res, doc ~= nil, json, deadline)
   return code, doc, tail, res.stdout or "", why
 end
 
@@ -465,13 +467,14 @@ end
 ---@param res {code?: integer, signal?: integer, stdout?: string}
 ---@param has_doc boolean
 ---@param json string Where the document was to be.
+---@param deadline? integer The deadline the run had in ms (default `M.TIMEOUT_MS`).
 ---@return string|nil
-function M.ended_why(res, has_doc, json)
+function M.ended_why(res, has_doc, json, deadline)
   local step = M.running_step(res.stdout)
   local during = step and (", during the step " .. step) or ""
   if res.code == M.EXIT_TIMEOUT then
     return ("testing ci was ended after %d min, the deadline of ci commit for one run%s: no verdict of its own"):format(
-      math.floor(M.TIMEOUT_MS / 60000),
+      math.floor((deadline or M.TIMEOUT_MS) / 60000),
       during
     )
   end
@@ -796,6 +799,21 @@ local function load_pipeline(tree)
   local okl, pipeline = pcall(require("testing.ci.schema").load, tree)
   trust.arm(prev)
   return okl and type(pipeline) == "table" and pipeline or nil
+end
+
+---The deadline of one run of the profile `extra` names (`--profile=<name>`, else the pipeline's default): the
+---`ci.commit_timeouts` of the pipeline in `tree`, or `M.TIMEOUT_MS`. A setting is only read, never raised here.
+---@param tree string
+---@param extra string[]
+---@return integer ms
+function M.timeout_ms(tree, extra)
+  local name
+  for _, a in ipairs(extra or {}) do
+    name = a:match("^%-%-profile=(.+)$") or name
+  end
+  local pipeline = load_pipeline(tree)
+  local set = pipeline and pipeline.commit_timeouts_ms
+  return set and set[name or pipeline.default] or M.TIMEOUT_MS
 end
 
 ---Does the profile (nil: the pipeline's default) of the pipeline in `tree` run a suite step? `--quick` selects through

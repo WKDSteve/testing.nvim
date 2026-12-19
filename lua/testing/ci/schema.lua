@@ -76,6 +76,7 @@ local NAME = "^[%a_][%w_%-]*$"
 ---@class Testing.Ci.Pipeline : Testing.Ci.Steps
 ---@field profiles table<string, string[]> Each profile expanded into step names, in order, without duplicates.
 ---@field default string
+---@field commit_timeouts_ms? table<string, integer> `ci.commit_timeouts`: the deadline of one `ci commit` run per profile.
 ---@field digest_input table What the pipeline hash is taken over (the resolved definition).
 ---@field container? { image?: string, network?: boolean } `ci.container` (`testing ci --on=...`, `testing.ci.on`).
 
@@ -385,6 +386,7 @@ function M.resolve(raw)
       and key ~= "steps"
       and key ~= "workflow"
       and key ~= "container"
+      and key ~= "commit_timeouts"
     then
       problems[#problems + 1] = ("unknown key 'ci.%s'"):format(tostring(key))
     end
@@ -488,6 +490,30 @@ function M.resolve(raw)
   elseif type(default) ~= "string" or raw.profiles[default] == nil then
     problems[#problems + 1] = ("ci.default: %s is not a profile"):format(show(default))
   end
+  -- the deadline of one run of `testing ci commit` per profile (not part of the hash: it changes no verdict)
+  local commit_timeouts_ms
+  if raw.commit_timeouts ~= nil then
+    if type(raw.commit_timeouts) ~= "table" then
+      problems[#problems + 1] = ("ci.commit_timeouts: expected a table of profile = duration, got %s"):format(
+        show(raw.commit_timeouts)
+      )
+    else
+      commit_timeouts_ms = {}
+      for name, value in pairs(raw.commit_timeouts) do
+        local ms = M.duration(value)
+        if type(name) ~= "string" or raw.profiles[name] == nil then
+          problems[#problems + 1] = ("ci.commit_timeouts: %s is not a profile"):format(show(name))
+        elseif not ms then
+          problems[#problems + 1] = ('ci.commit_timeouts.%s: expected milliseconds or "90m", "2h", got %s'):format(
+            name,
+            show(value)
+          )
+        else
+          commit_timeouts_ms[name] = ms
+        end
+      end
+    end
+  end
   if #problems > 0 then
     return nil, problems
   end
@@ -520,6 +546,7 @@ function M.resolve(raw)
     steps = steps,
     digest_input = digest_input,
     container = container,
+    commit_timeouts_ms = commit_timeouts_ms,
   }
   return pipeline, problems
 end
@@ -537,8 +564,14 @@ function M.check(v)
 end
 
 ---The keys of a section that adjusts the derived pipeline (no `profiles`).
-local DERIVED_KEYS =
-  { skip = true, steps = true, default = true, workflow = true, container = true }
+local DERIVED_KEYS = {
+  skip = true,
+  steps = true,
+  default = true,
+  workflow = true,
+  container = true,
+  commit_timeouts = true,
+}
 
 ---The pipeline of a project: its `ci` section, or the one derived from the repository (`testing.ci.derive`) when the
 ---section is absent or has no `profiles`. Such a section only adjusts what is derived: `skip` (names to leave out),
@@ -578,7 +611,7 @@ function M.load(root)
   local problems = {}
   for key in pairs(raw) do
     if not DERIVED_KEYS[key] then
-      problems[#problems + 1] = ("unknown key 'ci.%s' (a section without `profiles` takes skip, steps, default, container)"):format(
+      problems[#problems + 1] = ("unknown key 'ci.%s' (a section without `profiles` takes skip, steps, default, container, commit_timeouts)"):format(
         tostring(key)
       )
     end
@@ -644,6 +677,7 @@ function M.load(root)
     section.default = raw.default
   end
   section.container = raw.container
+  section.commit_timeouts = raw.commit_timeouts
   local pipeline, resolve_problems = M.resolve(section)
   if not pipeline then
     return nil, resolve_problems
