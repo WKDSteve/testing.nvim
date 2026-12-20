@@ -4,6 +4,7 @@
 // origin private file system refuses file:// pages, where most of the apps run. The handles answer as
 // FileSystemDirectoryHandle and FileSystemFileHandle do (their prototypes, `instanceof` holds) and survive IndexedDB:
 // put and add store a marker with the path, reading it back gives a handle on that path again.
+
 (() => {
   const call = (op, args) => window.__testingPickDir(op, args);
   // the name of the picked folder, filled in by the runner
