@@ -527,5 +527,6 @@ testing.nvim is released under the [MIT License](https://opensource.org/licenses
 **Used by**
 
 - [hub-desktop](https://github.com/WKDSteve/hub-desktop): The monitor of hub-desktop shows a light per repository, read from an export folder of testing.nvim (`testing-export/1`). ([picture](assets/graphs/pair/hub-desktop--testing.nvim.png))
+- [mdview.nvim](https://github.com/WKDSteve/mdview.nvim): `:MDView view testing` renders the last recorded test run of the working directory from the state of testing.nvim (`testing.state`); the view is offered only when testing.nvim can be loaded. ([picture](assets/graphs/pair/mdview.nvim--testing.nvim.png))
 - [testing-desktop](https://github.com/WKDSteve/testing-desktop): testing-desktop reads the versioned documents of testing.nvim (`testing-export/1`); the engine, pinned in `engine.lock`, writes every result. ([picture](assets/graphs/pair/testing-desktop--testing.nvim.png))
 <!-- connections:end -->
