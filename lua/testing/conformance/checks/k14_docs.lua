@@ -16,6 +16,10 @@
 ---                    registered, and that is fine).
 ---
 --- Without `docs/BINDINGS.md` the completeness half does not apply (the missing file is K15's, NEW-15).
+---
+---   help tags        every user command the plugin registers needs a `*:Name*` tag in `doc/*.txt` (wkd reads its
+---                    core line and its `:help` links from those tags only). A missing tag is a warning; a plugin
+---                    without a `doc/` directory is exempt. Independent of `docs/BINDINGS.md`.
 
 local util = require("testing.conformance.util")
 local common = require("testing.conformance.checks.common")
@@ -182,6 +186,64 @@ local function report(findings, kind, missing, level)
   end
 end
 
+---The `*:Name*` help tags of `doc/*.txt`; nil when the plugin has no `doc/*.txt`.
+---@param ctx Testing.Conformance.Ctx
+---@return table<string, true>?
+function M.help_tags(ctx)
+  local tags, any = {}, false
+  for _, e in ipairs(ctx.fs:list("doc")) do
+    if e.type == "file" and e.name:match("%.txt$") then
+      any = true
+      for _, line in ipairs(ctx.fs:lines("doc/" .. e.name) or {}) do
+        for tag in line:gmatch("%*(:[^%s*|]+)%*") do
+          tags[tag] = true
+        end
+      end
+    end
+  end
+  return any and tags or nil
+end
+
+---Findings for the commands of `facts` that no help tag names.
+---@param ctx Testing.Conformance.Ctx
+---@param facts table
+---@param own fun(name: string): boolean
+---@return Testing.Conformance.Finding[]
+local function tag_findings(ctx, facts, own)
+  local tags = M.help_tags(ctx)
+  if not tags then
+    return {}
+  end
+  local missing = {}
+  for _, c in ipairs(facts.commands or {}) do
+    if own(c.name) and not tags[":" .. c.name] then
+      missing[#missing + 1] = ":" .. c.name
+    end
+  end
+  table.sort(missing)
+  local findings = {}
+  for i, text in ipairs(missing) do
+    if i > MAX_PER_KIND then
+      findings[#findings + 1] = util.finding(
+        "K14",
+        "NEW-35",
+        "warn",
+        ("... and %d more user command(s) without a *:Name* help tag"):format(
+          #missing - MAX_PER_KIND
+        )
+      )
+      break
+    end
+    findings[#findings + 1] = util.finding(
+      "K14",
+      "NEW-35",
+      "warn",
+      ("%s is registered but has no *%s* tag in doc/*.txt"):format(text, text)
+    )
+  end
+  return findings
+end
+
 ---@param ctx Testing.Conformance.Ctx
 ---@return Testing.Conformance.Outcome
 function M.run(ctx)
@@ -232,24 +294,24 @@ function M.run(ctx)
       vim.list_extend(doc_lines, t)
     end
   end
+  local own = common.owned(ctx)
+  local facts, ferr = common.facts(data)
+  if not facts then
+    return ferr --[[@as Testing.Conformance.Outcome]]
+  end
+  vim.list_extend(findings, tag_findings(ctx, facts, own))
   if not bindings then
-    if generated then
+    if generated or #findings > 0 then
       return {
         findings = findings,
-        notes = { "no docs/BINDINGS.md: only the generated pages were compared" },
+        notes = { "no docs/BINDINGS.md: only the generated pages and the help tags were compared" },
       }
     end
     return { na = "no docs/BINDINGS.md (NEW-15 is reported by K15)" }
   end
   local corpus = table.concat(doc_lines, "\n")
   local index = M.doc_index(doc_lines)
-  local own = common.owned(ctx)
   local foreign = {}
-
-  local facts, ferr = common.facts(data)
-  if not facts then
-    return ferr --[[@as Testing.Conformance.Outcome]]
-  end
   local leader = type(facts.leader) == "string" and facts.leader or "\\"
   local missing_cmds, missing_keys, missing_autocmds = {}, {}, {}
   for _, c in ipairs(facts.commands or {}) do

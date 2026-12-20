@@ -252,8 +252,9 @@ return function(H)
     ok(k14.norm_key("<A-x>") == "<m-x>", "<A- is <M-")
     local docs_repo = S.new_repo()
     S.write(docs_repo .. "/lua/goodp/foo_cmd.lua", 'return { command = "Foo" }\n')
-    local function k14_run(doc_text)
+    local function k14_run(doc_text, help_text)
       S.write(docs_repo .. "/docs/BINDINGS.md", doc_text)
+      S.write(docs_repo .. "/doc/goodp.txt", help_text or "*goodp.txt*  x\n\n*:Foo*  the command\n")
       local facts = {
         leader = " ",
         commands = { { name = "Foo" } },
@@ -289,6 +290,15 @@ return function(H)
       S.check(r14, "K14").status == "pass",
       "a table of keys documents them (also <Bslash>): " .. S.messages(r14, "K14")
     )
+
+    -- a registered command without a `*:Name*` tag in doc/*.txt is a warning; with the tag it passes (FALLEN-04);
+    -- `:Foo-sub` documents the sub-verb only, not `:Foo`
+    r14 = k14_run(good14, "*goodp.txt*  x\n\n*:Foo-sub*  a verb\n")
+    ok(
+      S.messages(r14, "K14"):find(":Foo is registered but has no *:Foo* tag", 1, true) ~= nil,
+      "a command without a help tag is reported: " .. S.messages(r14, "K14")
+    )
+    ok(S.check(r14, "K14").status ~= "fail", "a missing help tag is a warning, not an error")
 
     -- ===================================================================
     -- 2d. the Markdown report is a document that GitHub renders: text of the repository is data in it
