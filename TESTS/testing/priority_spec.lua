@@ -52,6 +52,7 @@ return function(H)
     -- they wait on GitHub and somebody waits on them: BelowNormal under a full machine starved the `gh auth token`
     -- they start past its 5 s limit, and `ci land` waited for hours on a run that was long green
     { "ci", "land", "abc1234", "--root=." },
+    { "ci", "land-branch", "claude/x" },
     { "ci", "remote", ".", "--sha=abc1234" },
     -- a few git calls somebody waits on: lowered on a full machine they hit their 10 s limit (2026-12-08)
     { "ci", "hook", "status", "--root=." },

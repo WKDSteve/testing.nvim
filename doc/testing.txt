@@ -390,6 +390,11 @@ three rounds.
 With a luals stage in the hosted CI it runs the LuaLS step on the commit
 before the push; findings stop it (`--no-luals` skips that). It says where it
 differs from the hosted stage: the LuaLS version, and a worktree (docs/CI.md).
+`ci land-branch {branch}` replays a branch of a cloud session onto main in a
+worktree of its own, signed with the key of this device, checks every signature
+against the device registry, asks once, pushes and checks that it landed; for
+repositories without `ci.workflow.land` (docs/CI.md, "Land the branch of a
+cloud session").
 `ci reuse --job={key}={pathspecs}...` (in a GitHub workflow) says which jobs a
 push run of an ancestor already had green with those paths unchanged
 (`{key}=reuse|run`, in doubt `run`); `ci superseded` whether a newer commit on

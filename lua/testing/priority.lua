@@ -81,7 +81,8 @@ function M.heavy(args)
     -- waited for hours on a check run that had long been green.
     -- `ci hook` (install, remove, status) is a few git calls somebody waits on: lowered on a full machine they ran into
     -- their 10 s limit and the checkout was called no git checkout (2026-12-08, mdview.nvim)
-    return sub ~= "land" and sub ~= "remote" and sub ~= "hook"
+    -- `ci land-branch` is a few git calls and a question somebody answers
+    return sub ~= "land" and sub ~= "land-branch" and sub ~= "remote" and sub ~= "hook"
   end
   if cmd == "sheets" then
     return false

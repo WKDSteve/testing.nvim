@@ -553,7 +553,7 @@ translated path, and macOS would stay uncovered anyway. By hand it works: the sp
 
 From a repository with the template's `scripts/test.sh`: `scripts/test.sh ci commit HEAD`. The script hands every
 subcommand of `testing ci` on as its first argument (`verify`, `commit`, `remote`, `overview` and `land` with its
-`--state-dir` after it; `list`, `hook`, `runner-guard`, `trust` and `release` without), so `scripts/test.sh ci land`
+`--state-dir` after it; `list`, `hook`, `runner-guard`, `trust`, `land-branch` and `release` without), so `scripts/test.sh ci land`
 works as well; `testing init --update` brings an older copy of the script up to date.
 
 Since a time, and across repositories: `testing ci commit --since=<time>` checks every non-merge commit of `HEAD` newer
@@ -824,6 +824,34 @@ not "no token": `land` waits and asks again.
 The local proof is not needed for this: the pre-push hook runs only the `fast` profile (lint, seconds) for a commit
 without one. A private repository (hosted minutes are paid) lands with one local full run instead:
 `testing ci commit HEAD --base=@{upstream} -- --cached`, then a push.
+
+## Land the branch of a cloud session: `testing ci land-branch`
+
+```
+testing ci land-branch <branch> [--root=<dir>] [--remote=origin] [--branch=main] [--signers=<file>] [--yes]
+```
+
+A cloud session pushes to a branch of its own (`claude/...`), signed with no key of your devices or with none at all.
+This command lands such a branch from a machine of yours, in one step:
+
+1. It fetches the branch and the target, and works in a detached worktree of its own below `<root>/.claude/worktrees`,
+   which goes away afterwards. The checkout, its branch and uncommitted changes in it stay as they are.
+2. Each commit the target lacks is replayed with `git cherry-pick -S` and amended once with the same message
+   (`git commit --amend -S`): git runs no `commit-msg` hook for a cherry-pick, the amend does. A commit whose change is
+   on the target already is left out. A merge in the branch or a conflict stops it (exit 1).
+3. It prints `git log --show-signature` and checks every new commit: a good signature (`%G?` is `G`) of an SSH key in the
+   device registry, `--signers=<file>`, else `$TESTING_ALLOWED_SIGNERS`, else `allowed_signers` in the folder of the
+   runners. An unsigned commit, a key the registry lacks or an OpenPGP signature stops it (exit 1). Without a registry it
+   does nothing (exit 2). The registry is only read.
+4. It lists the commits and asks once before the push; anything but `y` is no. `--yes` skips the question, for example in
+   a script or an agent session, where no answer would come.
+5. The push is never forced: when the target moved meanwhile, git refuses it, and you run the command again. It says
+   `pushed` only after a fetch shows the commit on the target (`git merge-base --is-ancestor`); a push that reports no
+   error but is not seen there ends with exit 3.
+
+The tests are not run here: check the branch before (`testing ci commit <sha>`), the pre-push hook of the repository runs
+as with every push. A repository with `ci.workflow.land = true` is refused (exit 2), it lands with `testing ci land`.
+Exit codes: 0 landed (or nothing to land), 1 not landed, 2 usage, 3 git failed or the push is not seen on the target.
 
 ## One heavy run at a time: the queue
 
