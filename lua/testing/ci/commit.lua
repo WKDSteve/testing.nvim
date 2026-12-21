@@ -759,9 +759,23 @@ function M.base_steps(red_steps, head_doc)
   return steps, true
 end
 
----The process steps that ran before a red process step at the commit and were not red there themselves: the base runs
----them first, since a later step may need what they leave in the tree (an install before a browser check, a build
----before its tests). In-process steps (the suite, the conformance) leave nothing behind and are not repeated.
+---The in-process steps that start the apps of the tree (the presets `sheets` and `check-start`): they need what the
+---process steps before them leave there, as a process step does. At the base `sheets` ran alone in a fresh worktree, was
+---red for want of `ui/node_modules`, and that made the real findings of the commit "known" (testing-desktop@af5c896,
+---2026-12-21).
+local STARTS_APPS = { sheets = true, ["check-start"] = true }
+
+---May this step need what an earlier process step leaves in the tree?
+---@param def table|nil The step of the pipeline.
+---@return boolean
+local function needs_prepared_tree(def)
+  return type(def) == "table" and (not def.inprocess or STARTS_APPS[def.inprocess] == true)
+end
+
+---The process steps that ran before a red step at the commit and were not red there themselves: the base runs them
+---first, since a later step may need what they leave in the tree (an install before a browser check, a build before its
+---tests or its test sheets). Only a red process step or one that starts the apps of the tree (`STARTS_APPS`) asks for
+---them. In-process steps (the suite, the conformance) leave nothing behind and are not repeated.
 ---@param red_steps string[] The steps red at the commit.
 ---@param head_doc table The `testing-ci/1` document of the commit's run.
 ---@param pipeline table|nil The pipeline of the commit (`testing.ci.schema`), nil when it cannot be read.
@@ -776,7 +790,7 @@ function M.prereq_steps(red_steps, head_doc, pipeline)
   local ran = type(head_doc.steps) == "table" and head_doc.steps or {}
   local last = 0
   for i, s in ipairs(ran) do
-    if vim.tbl_contains(red_steps, s.name) and is_process(s.name) then
+    if vim.tbl_contains(red_steps, s.name) and needs_prepared_tree(defs[s.name]) then
       last = i
     end
   end
@@ -788,6 +802,74 @@ function M.prereq_steps(red_steps, head_doc, pipeline)
     end
   end
   return out
+end
+
+---The preparations of the base itself, for a base whose pipeline does not have every step of `prereqs` (the commit
+---renamed or added one): the process steps of its own profile before the last red step that needs them. Without them the
+---red step would run there unprepared.
+---@param red_steps string[]
+---@param prereqs string[] What `M.prereq_steps` gives for the commit.
+---@param pipeline table|nil The pipeline of the base.
+---@param profile string|nil
+---@return string[] own in the order of the base's profile, without those in `prereqs`; empty when the base has them all
+function M.base_own_prereqs(red_steps, prereqs, pipeline, profile)
+  local defs = type(pipeline) == "table" and type(pipeline.steps) == "table" and pipeline.steps
+  local names = defs
+    and type(pipeline.profiles) == "table"
+    and pipeline.profiles[profile or pipeline.default]
+  if not defs or type(names) ~= "table" then
+    return {}
+  end
+  local missing = false
+  for _, p in ipairs(prereqs) do
+    missing = missing or defs[p] == nil
+  end
+  if not missing then
+    return {}
+  end
+  local last = 0
+  for i, name in ipairs(names) do
+    if vim.tbl_contains(red_steps, name) and needs_prepared_tree(defs[name]) then
+      last = i
+    end
+  end
+  local out = {}
+  for i = 1, last - 1 do
+    local name = names[i]
+    if
+      not defs[name].inprocess
+      and not vim.tbl_contains(red_steps, name)
+      and not vim.tbl_contains(prereqs, name)
+    then
+      out[#out + 1] = name
+    end
+  end
+  return out
+end
+
+---`steps` in the order they ran at the commit: a red step may itself prepare a later one (an install that is red at the
+---commit too), so the preparations do not simply go first. Steps the commit did not run come before all others.
+---@param steps string[]
+---@param head_doc table The `testing-ci/1` document of the commit's run.
+---@return string[]
+function M.in_run_order(steps, head_doc)
+  local at = {}
+  for i, s in ipairs(type(head_doc.steps) == "table" and head_doc.steps or {}) do
+    at[s.name] = i
+  end
+  local rows = {}
+  for i, name in ipairs(steps) do
+    rows[i] = { name = name, at = at[name] or 0, i = i }
+  end
+  table.sort(rows, function(a, b)
+    if a.at ~= b.at then
+      return a.at < b.at
+    end
+    return a.i < b.i
+  end)
+  return vim.tbl_map(function(row)
+    return row.name
+  end, rows)
 end
 
 ---The pipeline in `tree`, read as trusted (see `M.profile_has_suite`); nil when it cannot be read.
@@ -1281,6 +1363,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       )
     )
     local base_snap, prereqs
+    local own = {}
     base_snap, problem = snapshot.create(root, base, { state_dir = args.state_dir })
     local base_doc
     if not base_snap then
@@ -1288,10 +1371,17 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     else
       snaps[#snaps + 1] = base_snap
       local steps, reads_suite = M.base_steps(cls0.red_steps, head_doc)
-      -- a red process step runs at the base after the process steps before it (it may need what they leave behind)
+      -- a red step that needs a prepared tree runs at the base after the process steps before it
       prereqs = M.prereq_steps(cls0.red_steps, head_doc, load_pipeline(head_snap.tree))
       if #prereqs > 0 then
-        steps = vim.list_extend(vim.deepcopy(prereqs), steps)
+        own = M.base_own_prereqs(
+          cls0.red_steps,
+          prereqs,
+          load_pipeline(base_snap.tree),
+          type(r.profile) == "string" and r.profile or nil
+        )
+        prereqs = vim.list_extend(vim.deepcopy(own), prereqs)
+        steps = M.in_run_order(vim.list_extend(vim.deepcopy(prereqs), steps), head_doc)
         say(
           ("ci commit %s: at the base first the steps before them (%s)"):format(
             sha:sub(1, 7),
@@ -1388,7 +1478,9 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
         at_base[s.name] = s.state
       end
       for _, p in ipairs(prereqs or {}) do
-        if at_base[p] ~= nil and at_base[p] ~= "green" then
+        -- a step only the base has may be skipped there (another system): it prepares nothing here anyway
+        local skipped = at_base[p] == "skipped" and vim.tbl_contains(own, p)
+        if at_base[p] ~= nil and at_base[p] ~= "green" and not skipped then
           broken[#broken + 1] = ("%s (%s)"):format(p, at_base[p])
         end
       end

@@ -10,7 +10,7 @@ return function(H)
     vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
       .. "/ci_commit_support.lua"
   ).new(H, "ci-commit-prereq")
-  local eq, has, call = S.eq, S.has, S.call
+  local ok, eq, has, call = H.ok, S.eq, S.has, S.call
   local commit = require("testing.ci.commit")
 
   -- the unit: which steps the base runs first
@@ -46,6 +46,65 @@ return function(H)
       "a red in-process step alone needs nothing before it"
     )
     eq(commit.prereq_steps({ "check" }, doc, nil), {}, "an unreadable pipeline: nothing is added")
+
+    -- the presets that start the apps of the tree run in process, but need its preparation
+    for _, preset in ipairs({ "sheets", "check-start" }) do
+      eq(
+        commit.prereq_steps({ preset }, {
+          steps = {
+            { name = "install", state = "green" },
+            { name = "suite", state = "green" },
+            { name = preset, state = "red" },
+          },
+        }, {
+          steps = {
+            install = {},
+            suite = { inprocess = "run" },
+            [preset] = { inprocess = preset },
+          },
+        }),
+        { "install" },
+        preset .. ": the process steps before it"
+      )
+    end
+
+    -- a base that lacks a preparation of the commit runs those of its own profile
+    local base = {
+      default = "app",
+      profiles = { app = { "old-install", "suite", "fmt", "check", "after" } },
+      steps = {
+        ["old-install"] = {},
+        suite = { inprocess = "run" },
+        fmt = {},
+        check = {},
+        after = {},
+      },
+    }
+    eq(
+      commit.base_own_prereqs({ "check" }, { "fmt", "install" }, base, "app"),
+      { "old-install" },
+      "base_own_prereqs: a preparation is missing: the base's own, not those named already"
+    )
+    eq(
+      commit.base_own_prereqs({ "check" }, { "fmt" }, base, nil),
+      {},
+      "base_own_prereqs: the base has them all: nothing more"
+    )
+    eq(
+      commit.base_own_prereqs({ "check" }, { "install" }, nil, "app"),
+      {},
+      "base_own_prereqs: an unreadable pipeline: nothing"
+    )
+    eq(
+      commit.base_own_prereqs({ "check" }, { "install" }, base, "nope"),
+      {},
+      "base_own_prereqs: a profile the base does not have: nothing"
+    )
+    eq(
+      commit.in_run_order({ "old", "install", "fmt", "check" }, doc),
+      { "old", "fmt", "install", "check" },
+      "in_run_order: the order of the commit's run, unknown steps first"
+    )
   end
 
   local nvim = vim.v.progpath
@@ -110,6 +169,93 @@ return function(H)
       "a step before the red ones did not pass at the base: install (red)",
       "... and the report says why"
     )
+  end
+
+  -- a commit that renames the preparation: the base prepares with its own step, and the check that turns red is new
+  do
+    local run_ci = commit.run_ci
+    local root = project("renamed", "green")
+    local renamed = CFG:gsub("'install', 'check'", "'setup', 'check'")
+      :gsub("install = {", "setup = {")
+    ok(renamed ~= CFG, "the fixture renames the step")
+    local c2 = S.commit(
+      root,
+      { [".testing.lua"] = renamed, ["gate.txt"] = "red\n" },
+      "rename install to setup, turn the check red"
+    )
+    local asked = {}
+    commit.run_ci = function(snap, _, extra)
+      if snap.sha == c2 then
+        return 1,
+          {
+            profile = "app",
+            steps = { { name = "setup", state = "green" }, { name = "check", state = "red" } },
+          },
+          ""
+      end
+      local names = vim.split(extra[#extra]:match("^%-%-step=(.+)$"), ",")
+      asked[#asked + 1] = table.concat(names, ",")
+      if vim.tbl_contains(names, "setup") then
+        return 2, { problems = { "unknown step setup (steps: check, install)" } }, ""
+      end
+      local prepared = names[1] == "install"
+      local steps = { { name = "check", state = prepared and "green" or "red" } }
+      if prepared then
+        table.insert(steps, 1, { name = "install", state = "green" })
+      end
+      return prepared and 0 or 1, { profile = "app", steps = steps }, ""
+    end
+    local r = call(root, c2, "--agent")
+    commit.run_ci = run_ci
+    eq(asked[#asked], "install,check", "a renamed preparation: the base runs its own first")
+    has(r.first, "REGRESSION 1 new", "... a regression, not known")
+    has(r.out, "not at the base: setup", "... and the report names the step the base lacks")
+  end
+
+  -- the preset `sheets` runs in process, but its apps need the tree the steps before it prepared
+  -- (testing-desktop@af5c896, 2026-12-21: the base ran `sheets` alone, was red for want of node_modules: KNOWN-RED)
+  do
+    local run_ci = commit.run_ci
+    local cfg = CFG:gsub("'install', 'check'", "'install', 'sheets'")
+    local root = S.project("sheets", {
+      [".testing.lua"] = cfg,
+      ["install.lua"] = INSTALL,
+      ["install.txt"] = "green\n",
+      ["gate.txt"] = "green\n",
+    })
+    local c2 = S.commit(root, { ["gate.txt"] = "red\n" }, "break a sheet")
+    local base_install, asked = "green", nil
+    commit.run_ci = function(snap, _, extra)
+      if snap.sha == c2 then
+        return 1,
+          {
+            profile = "app",
+            steps = {
+              { name = "install", state = "green" },
+              { name = "sheets", state = "red", findings = {} },
+            },
+          },
+          ""
+      end
+      local steps = {}
+      for _, a in ipairs(extra) do
+        asked = a:match("^%-%-step=(.+)$") or asked
+      end
+      local prepared = asked:find("install", 1, true) ~= nil and base_install == "green"
+      if asked:find("install", 1, true) then
+        steps[1] = { name = "install", state = base_install }
+      end
+      steps[#steps + 1] = { name = "sheets", state = prepared and "green" or "red", findings = {} }
+      return prepared and 0 or 1, { profile = "app", steps = steps }, ""
+    end
+    local r = call(root, c2, "--agent")
+    eq(asked, "install,sheets", "sheets: the base installs first")
+    has(r.first, "REGRESSION 1 new", "sheets: red at the commit only: a regression")
+    base_install = "red"
+    r = call(root, c2, "--agent", "--force")
+    has(r.first, "UNCLASSIFIED", "sheets: the base could not be prepared: not known-red")
+    has(r.out, "install (red)", "sheets: ... and says which step")
+    commit.run_ci = run_ci
   end
 
   S.cleanup()

@@ -1114,7 +1114,9 @@ first build is an incremental one; pnpm links from its store. The machine-wide q
 When a process step is red at the commit, `ci commit` runs it again at the base to tell new from known. A fresh base
 worktree has nothing an earlier step would have left there (`node_modules`, a build), so the base runs the process
 steps that came before the red one in the commit's run first (`page-install` before `page-check`), then the red step.
-In-process steps (the suite, the conformance) are not repeated for this. If one of those earlier steps does not pass at
+The same holds for a red step of the presets `sheets` and `check-start`, which start the apps of the tree. When the
+base's pipeline lacks one of those earlier steps (the commit renamed it), the base runs the earlier process steps of
+its own profile as well. In-process steps (the suite, the conformance) are not repeated for this. If one of those earlier steps does not pass at
 the base, the red step there says nothing about the commit: the verdict is `UNCLASSIFIED`, with the step named
 (`a step before the red ones did not pass at the base: page-install (red)`).
 
