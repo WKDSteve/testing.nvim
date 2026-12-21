@@ -728,7 +728,9 @@ result `sheet:<id>`; a list that does not read is exit 2 before any case
 starts. See docs/SHEETS.md, "Running a list". Every form keeps the last
 result of each sheet and case it ran in the project's state directory
 (`sheet-results.json`); `testing call cases` answers it for the cases
-(field `results`). `--live` (any form) lets live sheets (`live = { env,
+(field `results`). `testing call targets [--root=<dir>]` lists the functions,
+methods and classes of a Lua repository with the specs that touch them
+(testing-targets/1, needs docmap.nvim; docs/CLI.md). `--live` (any form) lets live sheets (`live = { env,
 hosts, cost }`) run with their real keys, only the named hosts and the cost
 said first; never on CI, a skip without it. See docs/SHEETS.md, "Live sheets".
 

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-targets/1/testing-targets.schema.json",
+  "title": "testing-targets/1",
+  "description": "`testing call targets`: the functions, methods and classes of a Lua repository that a test can name, with the specs that touch each and their last result (docs/CLI.md). One line of canonical JSON. A reader ignores unknown fields and refuses a higher schema.",
+  "type": "object",
+  "required": ["schema", "plugin", "root", "languages", "spec_files", "targets"],
+  "properties": {
+    "schema": { "const": "testing-targets/1" },
+    "plugin": { "const": "testing.nvim" },
+    "root": { "description": "The absolute root of the repository (a local document).", "type": "string", "minLength": 1 },
+    "languages": { "type": "array", "items": { "enum": ["lua"] } },
+    "spec_files": { "description": "How many spec files were looked at.", "type": "integer", "minimum": 0 },
+    "targets": {
+      "description": "Sorted by file and line.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/target" }
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "required": ["id", "file", "line", "line_end", "kind", "language", "module", "name", "public", "params", "specs"],
+      "properties": {
+        "id": { "description": "`<module>#<name>`, with `:<line>` when a module defines a name twice.", "type": "string", "minLength": 1 },
+        "file": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1 },
+        "line_end": { "type": "integer", "minimum": 1 },
+        "kind": { "enum": ["function", "method", "class"] },
+        "language": { "enum": ["lua"] },
+        "module": { "description": "The name `require` takes.", "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "public": { "description": "A member of the table the module returns and not `---@internal`.", "type": "boolean" },
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "optional"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "type": { "type": "string" },
+              "optional": { "type": "boolean" }
+            }
+          }
+        },
+        "specs": {
+          "description": "The specs that require the module and name the target.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file"],
+            "properties": {
+              "file": { "type": "string", "minLength": 1 },
+              "last": {
+                "description": "The last local result of the spec file; absent when it never ran.",
+                "type": "object",
+                "required": ["status", "stale"],
+                "properties": {
+                  "status": { "enum": ["pass", "fail", "skip"] },
+                  "ts": { "type": "integer" },
+                  "stale": { "description": "The file changed since it ran.", "type": "boolean" }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

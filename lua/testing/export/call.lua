@@ -1,11 +1,13 @@
 ---@module 'testing.export.call'
----@brief `testing call fleet|repo`: print a document of the contract `testing-export/1` on stdout.
+---@brief `testing call fleet|repo`: print a document of the contract `testing-export/1` on stdout (`targets`: of
+--- `testing-targets/1`).
 ---@description
 --- ```
 --- testing call fleet [<repo>...] [--repos-root=<dir>] [--include=<names>] [--exclude=<names>]
 ---                    [--export] [--remote] [--state-dir=<dir>]
 --- testing call repo [<dir>] [--export] [--remote] [--state-dir=<dir>]
 --- testing call cases [<dir>]
+--- testing call targets [--root=<dir>] [--state-dir=<dir>]
 --- ```
 ---
 --- One line of canonical JSON (keys sorted, no whitespace) on stdout, nothing else; a problem is one line on stderr.
@@ -34,7 +36,15 @@ local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE, M.EXIT_INFRA = 0, 2, 3
 
-M.METHODS = { fleet = true, repo = true, finding = true, cases = true, hello = true, steps = true }
+M.METHODS = {
+  fleet = true,
+  repo = true,
+  finding = true,
+  cases = true,
+  hello = true,
+  steps = true,
+  targets = true,
+}
 
 ---The variable that names the repositories root of a call without one (the hub sets it for its child).
 M.ROOT_VAR = "TESTING_REPOS_ROOT"
@@ -53,7 +63,7 @@ M.REMOTE_MAX_AGE_MAX = 86400
 M.PARAMS = {
   state_dir = {
     type = "string",
-    methods = { fleet = true, repo = true, finding = true, cases = true },
+    methods = { fleet = true, repo = true, finding = true, cases = true, targets = true },
   },
   areas = { type = "string", methods = { fleet = true, repo = true, finding = true } },
   metrics = { type = "string", methods = { fleet = true, repo = true } },
@@ -61,7 +71,10 @@ M.PARAMS = {
   remote = { type = "boolean", methods = { fleet = true, repo = true } },
   github_token = { type = "string", methods = { fleet = true, repo = true } },
   remote_max_age = { type = "number", methods = { fleet = true, repo = true } },
-  repo = { type = "string", methods = { repo = true, finding = true, cases = true } },
+  repo = {
+    type = "string",
+    methods = { repo = true, finding = true, cases = true, targets = true },
+  },
   fp = { type = "string", methods = { finding = true } },
   include = { type = "names", methods = { fleet = true } },
   exclude = { type = "names", methods = { fleet = true } },
@@ -73,9 +86,10 @@ M.USAGE = table.concat({
   "       testing call repo [<dir>] [--export] [--remote] [--state-dir=<dir>]",
   "       testing call finding [<dir>] [--fp=<16 hex>] [--state-dir=<dir>]",
   "       testing call cases [<dir>]",
+  "       testing call targets [--root=<dir>] [--state-dir=<dir>]",
   "       testing call hello",
   "       testing call steps",
-  "       testing call fleet|repo|finding|cases --params=-|<json>",
+  "       testing call fleet|repo|finding|cases|targets --params=-|<json>",
   "  hello               what this engine is: its build, the versions of the contract, what it answers",
   "  steps               the steps of a sheet per engine, with their fields (document testing-sheet-steps/1)",
   "  fleet               one row per repository (document testing-export/1, kind fleet)",
@@ -86,6 +100,9 @@ M.USAGE = table.concat({
   "  cases               the files of TESTS/cases that differ from the last commit: modified, new, deleted",
   "                      (kind cases; git status, read-only; outside git an empty list), and the last result",
   "                      of each case that testing sheets run ran (results; from the state directory)",
+  "  targets             the functions, methods and classes of a Lua repository (document testing-targets/1):",
+  "                      file, line, parameters, public or internal, the specs that touch each and their last",
+  "                      result. Needs docmap.nvim. --root=<dir> (default: the current directory); reads only",
   "  --repos-root=<dir>  the repositories below <dir> (workflows or a .testing.lua; no vault; repeatable)",
   "  --include=<names>   also these directory names below --repos-root (besides lib.nvim)",
   "  --exclude=<names>   leave these directory names out",
@@ -127,6 +144,7 @@ local VALUED = {
   exclude = true,
   ["state-dir"] = true,
   fp = true,
+  root = true,
 }
 local FLEET_ONLY = { ["repos-root"] = true, include = true, exclude = true }
 
@@ -151,7 +169,8 @@ function M.parse(argv)
     return args
   end
   if not M.METHODS[first] then
-    return nil, ("unknown method %s (fleet, repo, finding, cases, hello, steps)"):format(first)
+    return nil,
+      ("unknown method %s (fleet, repo, finding, cases, hello, steps, targets)"):format(first)
   end
   args.method = first
   -- `hello` takes nothing; `--params` stands alone (the request is the whole of it, not added to switches)
@@ -185,6 +204,9 @@ function M.parse(argv)
       if key == "fp" and args.method ~= "finding" then
         return nil, "--fp is an option of finding"
       end
+      if key == "root" and args.method ~= "targets" then
+        return nil, "--root is an option of targets"
+      end
       if FLEET_ONLY[key] and args.method ~= "fleet" then
         return nil, ("--%s is an option of fleet, not of %s"):format(key, args.method)
       end
@@ -200,6 +222,8 @@ function M.parse(argv)
       end
       if key == "repos-root" then
         args.repos_roots[#args.repos_roots + 1] = value
+      elseif key == "root" then
+        args.roots[#args.roots + 1] = value
       elseif key == "state-dir" then
         args.state_dir = value
       elseif key == "fp" then
@@ -228,8 +252,12 @@ function M.parse(argv)
     return nil, "--params stands alone: the request holds every option"
   end
   if
-    (args.method == "repo" or args.method == "finding" or args.method == "cases")
-    and #args.roots > 1
+    (
+      args.method == "repo"
+      or args.method == "finding"
+      or args.method == "cases"
+      or args.method == "targets"
+    ) and #args.roots > 1
   then
     return nil, args.method .. " takes one directory"
   end
@@ -474,6 +502,34 @@ function M.cases(args, sv, state_dir)
   return M.EXIT_OK
 end
 
+---`testing call targets [--root=<dir>]`: the functions, methods and classes of one repository as `testing-targets/1`
+---(`testing.targets`). Exit 3 without docmap.nvim: never an empty list that looks like "no targets".
+---@param args Testing.Export.Call.Args
+---@param sv { out: fun(s: string), err: fun(s: string) }
+---@param state_dir? string
+---@return integer exit_code
+function M.targets(args, sv, state_dir)
+  local dir = args.roots[1] or "."
+  if vim.fn.isdirectory(dir) ~= 1 then
+    sv.err(("testing call: %s is not a directory"):format(dir))
+    return M.EXIT_USAGE
+  end
+  dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("([^:/])/+$", "%1")
+  local targets = require("testing.targets")
+  local okd, doc, err = pcall(targets.document, dir, { state_dir = state_dir })
+  if not okd or not doc then
+    sv.err("testing call: " .. tostring(okd and err or doc))
+    return M.EXIT_INFRA
+  end
+  local oke, text = pcall(targets.encode, doc)
+  if not oke then
+    sv.err("testing call: " .. tostring(text))
+    return M.EXIT_INFRA
+  end
+  sv.out(text)
+  return M.EXIT_OK
+end
+
 ---`testing call ...`.
 ---@param argv string[] The arguments after `call`.
 ---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, env?: table<string, string|nil>, stdin?: fun(): string|nil } `stdin` replaces the read of the parameters (specs).
@@ -557,6 +613,9 @@ function M.main(argv, sv)
   end
   if args.method == "cases" then
     return M.cases(args, sv, state_dir)
+  end
+  if args.method == "targets" then
+    return M.targets(args, sv, state_dir)
   end
   ---@type Testing.Export.Opts
   local opts = {

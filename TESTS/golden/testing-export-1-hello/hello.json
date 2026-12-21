@@ -12,7 +12,8 @@
     "params",
     "remote_token",
     "repo",
-    "steps"
+    "steps",
+    "targets"
   ],
   "engine": {
     "git": "fixture",

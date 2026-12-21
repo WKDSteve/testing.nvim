@@ -27,6 +27,7 @@ return {
   -- Specs that start the runner on fixture projects of their own (`scripts/testing.lua <tmp>`) inherit the trust
   -- decision of `scripts/test.sh` (`TESTING_TRUST=1`); on CI the built-in `CI` does the same (docs/CONFIG.md).
   -- FILETREE_NVIM_DIR, UI_NVIM_DIR: where the tree drive spec finds filetree.nvim and what it needs.
+  -- DOCMAP_NVIM_DIR: where targets_spec finds docmap.nvim in a checkout that has none beside it (a worktree).
   -- TESTING_PROC_WATCH: app-proc-watch for the real part of sheet_procs_spec (a note where it is not named).
   -- TESTING_NOWIN_POSITIVE=1: the positive case of fleet_no_window_spec (a window for a second) off CI too.
   -- TESTING_REAL_CLIPBOARD=1: the real part of sheet_clipboard_spec (the machine's clipboard, saved and put back).
@@ -35,6 +36,7 @@ return {
   env_allow = {
     "TESTING_TRUST",
     "FILETREE_NVIM_DIR",
+    "DOCMAP_NVIM_DIR",
     "UI_NVIM_DIR",
     "TESTING_PROC_WATCH",
     "TESTING_NOWIN_POSITIVE",
@@ -160,6 +162,11 @@ return {
           repo = "WKDSteve/ui.nvim",
           ref = "ci-verified",
           why = "filetree.nvim needs it to set up; only that test sheet loads the two.",
+        },
+        {
+          repo = "WKDSteve/docmap.nvim",
+          ref = "ci-verified",
+          why = "testing call targets reads Lua sources through docmap.nvim; targets_spec is n/a without it.",
         },
       },
       publish = { why = "Every repository of the fleet checks testing.nvim out at ci-verified." },
