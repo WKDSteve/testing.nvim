@@ -90,6 +90,30 @@ return function(H)
       { "rev-parse", snapshot.GIT_LIMIT_MS },
       "other git calls keep the short limit"
     )
+
+    -- `wait` gives nil when git was killed at the limit but a process it started keeps the pipes open; its `tostring`
+    -- was the whole reason once ("INFRA nil", 2026-12-16). A timeout, said as one
+    snapshot.system = function()
+      return { wait = function() end }
+    end
+    local none
+    none, why = snapshot.changed_files(tmp .. "/repo", sha, ("c"):rep(40))
+    eq(none, nil, "no result of wait: no files")
+    eq(why, "git diff: timed out after 120 s (exit 124)", "no result of wait: a timeout")
+    none, why = snapshot.resolve(tmp .. "/repo", "main")
+    eq(none, nil, "no result of wait: no commit")
+    eq(
+      why,
+      "git rev-parse main: timed out after 120 s (exit 124)",
+      "resolve: a timeout is no unknown revision"
+    )
+    none, why = snapshot.create(tmp .. "/repo", sha, opts)
+    eq(none, nil, "no result of wait: no snapshot")
+    eq(
+      why,
+      "git worktree add aaaaaaaaaaaa: timed out after 300 s (exit 124)",
+      "create: the timeout is said once"
+    )
     snapshot.system = saved.system
   end
 

@@ -252,15 +252,7 @@ end
 ---@return string stdout
 ---@return string stderr
 local function git(argv, cwd)
-  local ok, res = pcall(function()
-    return snapshot
-      .system(vim.list_extend({ "git" }, argv), { cwd = cwd, text = true })
-      :wait(120000)
-  end)
-  if not ok or not res then
-    return 127, "", tostring(res)
-  end
-  return res.code or 1, res.stdout or "", res.stderr or ""
+  return snapshot.git(argv, cwd)
 end
 
 ---Is a changed file documentation (a commit of nothing else is not run)? A file that matches one of `as_code` (the
@@ -427,8 +419,20 @@ function M.run_ci(snap, root, extra, suite_args)
       })
       :wait()
   end)
-  if not ok or not res then
-    return M.EXIT_INFRA, nil, tostring(res)
+  if not ok then
+    return M.EXIT_INFRA, nil, "", nil, "testing ci could not be started: " .. tostring(res)
+  end
+  if not res then
+    -- `wait` gives nil when the run is killed at the deadline but a process it started keeps its pipes open: the
+    -- verdict read `INFRA nil` (2026-12-16)
+    return M.EXIT_INFRA,
+      nil,
+      "",
+      nil,
+      (
+        "testing ci was ended after %d min, the deadline of ci commit for one run, and gave no result: a process it "
+        .. "started still holds its output open"
+      ):format(math.floor(deadline / 60000))
   end
   local text = require("lib.nvim.fs.read")(json)
   local okd, doc = pcall(vim.json.decode, text or "", { luanil = { object = true, array = true } })
@@ -1179,7 +1183,7 @@ local function check(root, sha, args, say, snaps)
   local changed
   changed, problem = snapshot.changed_files(root, sha, base)
   if not changed then
-    r.verdict, r.problems = "infra", { problem }
+    r.verdict, r.problems, r.stage = "infra", { problem }, "reading the files the commit changes"
     return r
   end
   r.changed_files = changed
@@ -1222,7 +1226,8 @@ local function check(root, sha, args, say, snaps)
       r.superseded_verified =
         superseder_has_verdict(root, r.superseded_by, r.profile, args.state_dir)
     else
-      r.verdict, r.problems = "infra", { "queue: " .. tostring(waited_too_long) }
+      r.verdict, r.stage = "infra", "waiting in the queue of heavy runs"
+      r.problems = { waited_too_long and ("queue: " .. tostring(waited_too_long)) or nil }
     end
     return r
   end
@@ -1274,7 +1279,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
   local head_snap
   head_snap, problem = snapshot.create(root, sha, { state_dir = args.state_dir })
   if not head_snap then
-    r.verdict, r.problems = "infra", { problem }
+    r.verdict, r.problems, r.stage = "infra", { problem }, "the snapshot of the commit"
     return r
   end
   snaps[#snaps + 1] = head_snap
@@ -1335,6 +1340,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     end
   elseif code ~= M.EXIT_FAILED or not head_doc then
     r.verdict = code == M.EXIT_USAGE and "error" or "infra"
+    r.stage = ("testing ci at the commit (exit %d)"):format(code)
     if ended then
       -- the reason first: the tail below is only the last output before it, not a cause
       r.problems[#r.problems + 1] = ended
@@ -2017,6 +2023,30 @@ function M.name_memory_cause(r)
   end
 end
 
+---A check without a verdict (INFRA, ERROR) always names a reason: when its first problem is missing, blank or the
+---`tostring` of a nil, the step that failed is named instead (`INFRA nil exit 3`, 2026-12-16).
+---@param r table A result of `check` (`stage`: what was being done when it ended; removed)
+function M.ensure_reason(r)
+  local stage = r.stage
+  r.stage = nil
+  if r.verdict ~= "infra" and r.verdict ~= "error" then
+    return
+  end
+  local said = {}
+  for _, p in ipairs(r.problems or {}) do
+    local text = vim.trim(tostring(p))
+    if text ~= "" and text ~= "nil" then
+      said[#said + 1] = p
+    end
+  end
+  if #said == 0 then
+    said[1] = ("no reason was given; it failed at: %s"):format(
+      stage or "a step the check did not name"
+    )
+  end
+  r.problems = said
+end
+
 ---Check the commits of one repository.
 ---@param root string
 ---@param shas string[]
@@ -2040,6 +2070,7 @@ local function check_shas(root, shas, args, say)
       r = { sha = sha, verdict = "infra", problems = { "internal error: " .. tostring(r) } }
     end
     M.name_memory_cause(r)
+    M.ensure_reason(r)
     r.exit = exit_of(r.verdict)
     r.new, r.known, r.fixed, r.flaky = r.new or {}, r.known or {}, r.fixed or {}, r.flaky or {}
     r.problems = r.problems or {}

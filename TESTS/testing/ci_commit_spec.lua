@@ -1223,6 +1223,38 @@ return function(H)
     child = { code = 1, signal = 9, stdout = "== e2e: x\n", stderr = "" }
     r = commit.check(tmp, ("3"):rep(40), full_args, function() end)
     has(r.problems[1], "killed (signal 9), during the step e2e", "signal: says so")
+
+    -- `wait` gives nil when the killed run leaves a process that holds its pipes open: the verdict read `INFRA nil`
+    -- (2026-12-16, a loaded machine)
+    child = nil
+    r = commit.check(tmp, ("4"):rep(40), full_args, function() end)
+    eq(r.verdict, "infra", "no result of wait: infra")
+    has(r.problems[1], "ended after 60 min", "no result of wait: names the deadline")
+    has(r.problems[1], "holds its output open", "no result of wait: and why there is none")
+    snapshot.system = function()
+      error("ENOENT: no such file")
+    end
+    r = commit.check(tmp, ("5"):rep(40), full_args, function() end)
+    has(r.problems[1], "could not be started", "a run that does not start: says so")
+    has(r.problems[1], "ENOENT", "a run that does not start: and why")
+
+    -- whatever ends a check without a reason: the step is named
+    for _, problems in ipairs({ {}, { "nil" }, { " " } }) do
+      local bare = { verdict = "infra", problems = problems, stage = "the snapshot of the commit" }
+      commit.ensure_reason(bare)
+      eq(
+        bare.problems,
+        { "no reason was given; it failed at: the snapshot of the commit" },
+        "ensure_reason: " .. vim.inspect(problems)
+      )
+      eq(bare.stage, nil, "ensure_reason: the stage leaves the result")
+    end
+    local told = { verdict = "infra", problems = { "disk full" }, stage = "x" }
+    commit.ensure_reason(told)
+    eq(told.problems, { "disk full" }, "ensure_reason: a reason stays as it is")
+    local judged = { verdict = "regression", problems = {} }
+    commit.ensure_reason(judged)
+    eq(judged.problems, {}, "ensure_reason: a verdict needs none")
     snapshot.system = system_before
     eq(
       commit.running_step("== a: x\n-- a: green\n== b: y\n-- b: red (1 s)\n"),

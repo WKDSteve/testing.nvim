@@ -39,26 +39,40 @@ M.GIT_LIMIT_MS = 120000
 ---5000 files) on a loaded machine took longer than the limit of the other calls, which ended it with an empty message.
 M.WORKTREE_ADD_LIMIT_MS = 300000
 
+---The code of a call that was ended at its limit (`vim.system`).
+local TIMED_OUT = 124
+
+---Run git. A call that was ended at its limit gives code 124 and says so on `stderr` when git itself said nothing.
+---`wait` returns nil when the program is killed but a process it started keeps its pipes open: a timeout as well (a
+---`tostring` of it ended checks as `INFRA nil`, 2026-12-16).
 ---@param argv string[]
 ---@param cwd string
 ---@param limit_ms? integer Default `M.GIT_LIMIT_MS`.
 ---@return integer code
 ---@return string stdout
 ---@return string stderr
-local function git(argv, cwd, limit_ms)
+function M.git(argv, cwd, limit_ms)
   local ok, res = pcall(function()
     return M.system(vim.list_extend({ "git" }, argv), { cwd = cwd, text = true })
       :wait(limit_ms or M.GIT_LIMIT_MS)
   end)
-  if not ok or not res then
+  if not ok then
     return 127, "", tostring(res)
   end
-  return res.code or 1, res.stdout or "", res.stderr or ""
+  local code = res and (res.code or 1) or TIMED_OUT
+  local err = res and res.stderr or ""
+  if code == TIMED_OUT and vim.trim(err) == "" then
+    err = ("timed out after %d s (exit %d)"):format(
+      math.floor((limit_ms or M.GIT_LIMIT_MS) / 1000),
+      TIMED_OUT
+    )
+  end
+  return code, res and res.stdout or "", err
 end
+local git = M.git
 
----What a failed `git worktree add` says: the exit code, a timeout as such (`vim.system` gives 124 with nothing on
----stderr, which read as an empty message: "git worktree add a3b0cb0bbf10:", UNCLASSIFIED, 2026-12-07), and stdout
----when stderr is empty.
+---What a failed `git worktree add` says: the exit code, a timeout as such (`M.git` names it; an empty message read
+---as "git worktree add a3b0cb0bbf10:", UNCLASSIFIED, 2026-12-07), and stdout when stderr is empty.
 ---@param sha string
 ---@param code integer
 ---@param out string
@@ -69,9 +83,14 @@ local function add_failed(sha, code, out, err)
   if why == "" then
     why = vim.trim(out)
   end
-  local head = code == 124
-      and ("timed out after %d s (exit 124)"):format(math.floor(M.WORKTREE_ADD_LIMIT_MS / 1000))
-    or ("exit %d"):format(code)
+  local head = ("exit %d"):format(code)
+  if code == TIMED_OUT then
+    local said = ("timed out after %d s (exit %d)"):format(
+      math.floor(M.WORKTREE_ADD_LIMIT_MS / 1000),
+      TIMED_OUT
+    )
+    head, why = said, why ~= said and why or ""
+  end
   return ("git worktree add %s: %s%s"):format(
     sha:sub(1, 12),
     head,
@@ -184,6 +203,9 @@ function M.resolve(root, rev)
   rev = M.unbrace(root, rev)
   local code, out, err = git({ "rev-parse", "--verify", "--quiet", rev .. "^{commit}" }, root)
   local sha = vim.trim(out)
+  if code == TIMED_OUT then
+    return nil, ("git rev-parse %s: %s"):format(rev, vim.trim(err))
+  end
   if code ~= 0 or not sha:match("^%x+$") then
     return nil, ("unknown revision %s%s"):format(rev, err ~= "" and (": " .. vim.trim(err)) or "")
   end
@@ -211,7 +233,8 @@ function M.changed_files(root, sha, base)
     or { "ls-tree", "-r", "--name-only", "-z", sha }
   local code, out, err = git(argv, root)
   if code ~= 0 then
-    return nil, "git " .. argv[1] .. ": " .. vim.trim(err)
+    local why = vim.trim(err)
+    return nil, ("git %s: %s"):format(argv[1], why ~= "" and why or ("exit %d"):format(code))
   end
   local files = vim.split(out, "\0", { trimempty = true })
   table.sort(files)
