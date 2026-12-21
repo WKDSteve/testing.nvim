@@ -1422,7 +1422,8 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       )
       local base_ended
       local function at_base()
-        for _ = 1, 2 do
+        -- a run names only the first step the base does not have: one more run for each of them
+        for _ = 1, #steps + 1 do
           local argv =
             vim.list_extend(vim.deepcopy(profile), { "--step=" .. table.concat(steps, ",") })
           local chosen = {}

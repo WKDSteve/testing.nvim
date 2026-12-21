@@ -176,7 +176,8 @@ return function(H)
     local run_ci = commit.run_ci
     local root = project("renamed", "green")
     local renamed = CFG:gsub("'install', 'check'", "'setup', 'check'")
-      :gsub("install = {", "setup = {")
+      :gsub("install = {", "['setup-more'] = { run = { 'git', '--version' } }, setup = {")
+      :gsub("'setup', 'check'", "'setup', 'setup-more', 'check'")
     ok(renamed ~= CFG, "the fixture renames the step")
     local c2 = S.commit(
       root,
@@ -189,14 +190,21 @@ return function(H)
         return 1,
           {
             profile = "app",
-            steps = { { name = "setup", state = "green" }, { name = "check", state = "red" } },
+            steps = {
+              { name = "setup", state = "green" },
+              { name = "setup-more", state = "green" },
+              { name = "check", state = "red" },
+            },
           },
           ""
       end
       local names = vim.split(extra[#extra]:match("^%-%-step=(.+)$"), ",")
       asked[#asked + 1] = table.concat(names, ",")
-      if vim.tbl_contains(names, "setup") then
-        return 2, { problems = { "unknown step setup (steps: check, install)" } }, ""
+      -- as `testing ci`: only the first unknown step is named
+      for _, name in ipairs({ "setup", "setup-more" }) do
+        if vim.tbl_contains(names, name) then
+          return 2, { problems = { ("unknown step %s (steps: check, install)"):format(name) } }, ""
+        end
       end
       local prepared = names[1] == "install"
       local steps = { { name = "check", state = prepared and "green" or "red" } }
@@ -210,6 +218,7 @@ return function(H)
     eq(asked[#asked], "install,check", "a renamed preparation: the base runs its own first")
     has(r.first, "REGRESSION 1 new", "... a regression, not known")
     has(r.out, "not at the base: setup", "... and the report names the step the base lacks")
+    has(r.out, "not at the base: setup-more", "... and the second one, found by a run of its own")
   end
 
   -- the preset `sheets` runs in process, but its apps need the tree the steps before it prepared
