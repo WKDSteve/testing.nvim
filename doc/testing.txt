@@ -416,7 +416,8 @@ run only and stores nothing; `testing trust list|check|add|revoke [{root}]`
 manages the store. From the editor, |:Testing| and `:Testing ci` ask once
 (`vim.ui.select`) instead: "No" leaves the refusal, "Only this time" runs
 again with `--trust-once`, "Yes, trust it and save that" stores the root and
-runs again; a headless nvim is never asked, `:Testing ci repos` never asks.
+runs again; a headless nvim is never asked. `:Testing ci repos` asks once for
+all repositories of the run (docs/BINDINGS.md).
 Details: docs/CONFIG.md, "Workspace trust".
 
 Selection ~
