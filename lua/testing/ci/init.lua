@@ -57,6 +57,8 @@ M.USAGE = table.concat({
   "                  [--junit=<file>] [--state-dir=<dir>] [--root=<dir>] [-- <suite options>]",
   "  --profile=<name>  the profile to run (default: ci.default)",
   "  --step=<a,b>      only these steps (a partial run: no proof, no sentinel)",
+  '  --step-args=<json>  with --step: words appended to the command of a process step, as {"<step>": [..]}',
+  "                    (`ci commit` names the red browser tests of the base this way)",
   "  --keep-going      run every step even after a red one",
   "  --on=<a,b>        where the pipeline runs, one after the other: host (this machine, the default), linux (a",
   "                    container of containers/ci/Containerfile, Podman), devcontainer (the repository's image)",
@@ -81,6 +83,7 @@ M.USAGE = table.concat({
 ---@class Testing.Ci.Args
 ---@field profile? string
 ---@field steps? string[]
+---@field step_args? table<string, string[]> `--step-args`: words appended to the command of a process step.
 ---@field keep_going boolean
 ---@field reuse boolean
 ---@field snapshot? boolean `--snapshot`: run on the snapshot of HEAD and keep the proof in the real state.
@@ -101,6 +104,7 @@ M.USAGE = table.concat({
 local VALUED = {
   profile = true,
   step = true,
+  ["step-args"] = true,
   json = true,
   junit = true,
   ["state-dir"] = true,
@@ -111,6 +115,29 @@ local VALUED = {
   with = true,
   on = true,
 }
+
+---The value of `--step-args`: a JSON object of step names to lists of words.
+---@param text string
+---@return table<string, string[]>|nil step_args
+---@return string|nil problem
+function M.parse_step_args(text)
+  local bad = '--step-args needs a JSON object of word lists, e.g. {"e2e": ["a.spec.ts:3"]}'
+  local ok, doc = pcall(vim.json.decode, text)
+  if not ok or type(doc) ~= "table" then
+    return nil, bad
+  end
+  for name, words in pairs(doc) do
+    if type(name) ~= "string" or type(words) ~= "table" or not vim.islist(words) then
+      return nil, bad
+    end
+    for _, w in ipairs(words) do
+      if type(w) ~= "string" then
+        return nil, bad
+      end
+    end
+  end
+  return doc
+end
 
 ---@param argv string[] The arguments after `ci`.
 ---@return Testing.Ci.Args|nil args
@@ -153,6 +180,12 @@ function M.parse(argv)
       end
       if key == "step" then
         args.steps = vim.split(value, ",", { trimempty = true })
+      elseif key == "step-args" then
+        local step_args, bad = M.parse_step_args(value)
+        if not step_args then
+          return nil, bad
+        end
+        args.step_args = step_args
       elseif key == "state-dir" then
         args.state_dir = value
       elseif key == "with" then
@@ -354,6 +387,33 @@ local function luals_config(p, pipeline, root, state_dir)
   p.write = { path = path, text = luarc.encode(built.config) }
   p.notes = { ("%s (%s)"):format(built.note, path) }
   return {}, false
+end
+
+---Append the words of `--step-args` to the commands of the selected process steps.
+---@param planned Testing.Ci.Planned[]
+---@param step_args table<string, string[]>
+---@return string|nil problem A step that is not selected, is no process step, or a word cmd.exe would interpret.
+function M.append_step_args(planned, step_args)
+  local by_name = {}
+  for _, p in ipairs(planned) do
+    by_name[p.step.name] = p
+  end
+  for name, words in pairs(step_args) do
+    local p = by_name[name]
+    if not p or p.step.inprocess then
+      return ("--step-args: %s is no selected process step"):format(name)
+    end
+    for _, w in ipairs(words) do
+      if w:find(CMD_META) then
+        return ("--step-args: %q contains a character cmd.exe interprets"):format(w)
+      end
+    end
+    -- a step skipped on this system has no command
+    if p.argv then
+      p.argv = vim.list_extend(vim.deepcopy(p.argv), words)
+    end
+  end
+  return nil
 end
 
 ---Prepare the selected steps: placeholders, interpreters, the `needs` check. The path the check finds is the path
@@ -1645,6 +1705,15 @@ function M.main(argv, sv)
   local planned, code, why = plan(pipeline, names, root, { state_dir = state_dir })
   if not planned then
     return stop_early(code --[[@as integer]], why, profile, nil, #partial_why > 0)
+  end
+  if args.step_args then
+    if not args.steps then
+      return stop_early(M.EXIT_USAGE, { "--step-args needs --step" }, profile)
+    end
+    local bad = M.append_step_args(planned, args.step_args)
+    if bad then
+      return stop_early(M.EXIT_USAGE, { bad }, profile)
+    end
   end
 
   -- a run with the whole suite is a heavy run: one at a time on this machine (testing.queue). Lint alone (the `fast`

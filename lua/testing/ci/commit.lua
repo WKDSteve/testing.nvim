@@ -903,6 +903,51 @@ function M.base_suite_args(items, suite_args, base_tree)
   return out, true
 end
 
+---The `--step-args` of the run at the base (`testing.ci.base_select`), with one line per step that says what runs.
+---@param items Testing.Ci.Baseline.Item[] The findings of the red steps at the commit.
+---@param head_doc table
+---@param pipeline table|nil
+---@param head_tree string
+---@param base_tree string
+---@param note fun(text: string)
+---@return table<string, string[]> step_args
+function M.base_select_args(items, head_doc, pipeline, head_tree, base_tree, note)
+  local args, selected, whole =
+    require("testing.ci.base_select").plan(items, head_doc, pipeline, head_tree, base_tree)
+  local names = vim.tbl_keys(selected)
+  table.sort(names)
+  for _, name in ipairs(names) do
+    note(
+      ("%s at the base runs only the red tests (%s)"):format(
+        name,
+        table.concat(selected[name], " ")
+      )
+    )
+  end
+  for _, w in ipairs(whole) do
+    note(("%s runs whole at the base: %s"):format(w.step, w.why))
+  end
+  return args
+end
+
+---Why the narrowed run at the base cannot be used, or nil: it did not end with a document, or a narrowed step is red
+---without a finding (it ran no test, or died).
+---@param step_args table<string, string[]>
+---@param code integer
+---@param doc table|nil
+---@return string|nil why
+function M.narrowing_failed(step_args, code, doc)
+  if code == M.EXIT_USAGE then
+    return "the testing.nvim of the base does not take them"
+  end
+  for _, s in ipairs(doc and type(doc.steps) == "table" and doc.steps or {}) do
+    if step_args[s.name] and baseline.is_red(s) and #(s.findings or {}) == 0 then
+      return ("%s is red without a finding"):format(s.name)
+    end
+  end
+  return nil
+end
+
 ---The `unknown step <name>` problems of a run (a step the base does not have yet).
 ---@param doc table|nil
 ---@return string[]
@@ -1268,28 +1313,62 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
           ("ci commit %s: the suite at the base runs only the red spec files"):format(sha:sub(1, 7))
         )
       end
+      -- a red browser step runs only its red tests (`testing.ci.base_select`); the others run whole
+      local step_args = M.base_select_args(
+        cls0.new,
+        head_doc,
+        load_pipeline(head_snap.tree),
+        head_snap.tree,
+        base_snap.tree,
+        function(text)
+          say(("ci commit %s: %s"):format(sha:sub(1, 7), text))
+        end
+      )
       local base_ended
-      for _ = 1, 2 do
-        base_code, base_doc, tail, _, base_ended = M.run_ci(
-          base_snap,
-          root,
-          vim.list_extend(vim.deepcopy(profile), { "--step=" .. table.concat(steps, ",") }),
-          base_suite_args
+      local function at_base()
+        for _ = 1, 2 do
+          local argv =
+            vim.list_extend(vim.deepcopy(profile), { "--step=" .. table.concat(steps, ",") })
+          local chosen = {}
+          for name, words in pairs(step_args) do
+            if vim.tbl_contains(steps, name) then
+              chosen[name] = words
+            end
+          end
+          if next(chosen) then
+            argv[#argv + 1] = "--step-args=" .. vim.json.encode(chosen)
+          end
+          base_code, base_doc, tail, _, base_ended =
+            M.run_ci(base_snap, root, argv, base_suite_args)
+          -- a step the base does not have yet is new as a whole: run the others
+          local missing = base_code == M.EXIT_USAGE and unknown_steps(base_doc) or {}
+          if #missing == 0 then
+            break
+          end
+          steps = vim.tbl_filter(function(s)
+            return not vim.tbl_contains(missing, s)
+          end, steps)
+          r.problems[#r.problems + 1] = ("not at the base: %s"):format(table.concat(missing, ", "))
+          base_doc = { steps = {} }
+          if #steps == 0 then
+            base_code = M.EXIT_OK
+            break
+          end
+        end
+      end
+      at_base()
+      -- the narrowed run says nothing (an older testing.nvim without `--step-args`, a command that did not take the
+      -- words, no test matched): the steps run whole
+      local why = next(step_args) and M.narrowing_failed(step_args, base_code, base_doc)
+      if why then
+        say(
+          ("ci commit %s: the selected tests did not run at the base (%s): the steps run whole"):format(
+            sha:sub(1, 7),
+            why
+          )
         )
-        -- a step the base does not have yet is new as a whole: run the others
-        local missing = base_code == M.EXIT_USAGE and unknown_steps(base_doc) or {}
-        if #missing == 0 then
-          break
-        end
-        steps = vim.tbl_filter(function(s)
-          return not vim.tbl_contains(missing, s)
-        end, steps)
-        r.problems[#r.problems + 1] = ("not at the base: %s"):format(table.concat(missing, ", "))
-        base_doc = { steps = {} }
-        if #steps == 0 then
-          base_code = M.EXIT_OK
-          break
-        end
+        step_args = {}
+        at_base()
       end
       if base_code ~= M.EXIT_OK and base_code ~= M.EXIT_FAILED then
         r.problems[#r.problems + 1] = ("the base did not run (exit %d)%s%s"):format(

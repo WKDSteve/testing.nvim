@@ -371,6 +371,17 @@ instead of reading every entry the other specs reach as a regression. With `--ca
 snapshot is a `git worktree` of the repository, and the cache folder of a worktree is that of its main checkout (see
 [CACHE.md](CACHE.md)). A spec file whose inputs did not change between them does not run again.
 
+Nor is a red browser step (Playwright). When its red tests are known (the findings of the summary name file and line),
+its command at the base gets `<file>:<line>` for each of them and `--shard=1/1` (a shard set by the configuration would
+split the selection again). The line is used only when the spec file is the same at the base and at the commit; a
+changed spec file runs as a whole file. This works for a step that runs `pnpm`, `yarn` or `npm` with a script ending in
+`playwright test`, or that names `playwright test` itself. The step runs whole at the base, and one line says why, when
+the command is another one, a red finding names no test, the list of findings was cut, a red file is not at the base or
+its name is more than letters, digits, `.`, `_`, `-` and `/`, or when the narrowed run is red without a finding (no test
+matched, or the testing.nvim of the base knows no `--step-args`). Only the findings of the commit are compared, so a
+test that did not run at the base can never count as fixed. `testing ci --step=<name> --step-args='{"<name>":[...]}'`
+runs a step this way by hand.
+
 **`--wsl`: the same check in WSL2, about ten times faster.** On Windows, starting processes, the file system and the
 virus scanner make a suite whose spec files start editors slow: testing.nvim's whole suite took 64 s in WSL2 against
 about 650 s on Windows on the same PC (2026-11-09). `testing ci commit <rev>... --wsl` keeps a mirror below
