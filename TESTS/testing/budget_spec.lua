@@ -498,6 +498,51 @@ return function(H)
     vim.fn.delete(ram, "rf")
   end
 
+  -- a case starts on a collected heap and can ask for more samples than the default; `--runs` still wins
+  do
+    local collected, calls = false, 0
+    local function probe(over)
+      collected, calls = false, 0
+      local seen
+      budget.run(vim.tbl_extend("force", {
+        warmup = 0,
+        cases = {
+          {
+            name = "probe",
+            desc = "probe",
+            kind = "inproc",
+            runs = 7,
+            setup = function()
+              -- unreachable as soon as the block ends
+              do
+                local garbage = newproxy(true)
+                getmetatable(garbage).__gc = function()
+                  collected = true
+                end
+              end
+              return function()
+                calls = calls + 1
+                if seen == nil then
+                  seen = collected
+                end
+              end
+            end,
+          },
+        },
+      }, over or {}))
+      return seen
+    end
+    eq(probe(), true, "the garbage of the setup is collected before the first sample")
+    eq(calls, 7, "the case's own number of runs")
+    probe({ runs = 2 })
+    eq(calls, 2, "`runs` of the caller wins")
+    eq(
+      require("testing.budget.cases").find("history_append").runs,
+      51,
+      "the short case takes more samples"
+    )
+  end
+
   -- the reference of the nightly job: the median of the medians of earlier baselines
   do
     local function bl(a, b)

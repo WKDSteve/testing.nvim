@@ -6,8 +6,9 @@ target is not adjusted to fit.
 
 ## Method
 
-* **Harness** (`lua/testing/budget/harness.lua`): `vim.uv.hrtime` only, no dependency. One untimed warm-up
-  call, then N timed calls (5; 3 for a case that starts a process; `--runs` changes it). The **median** is the
+* **Harness** (`lua/testing/budget/harness.lua`): `vim.uv.hrtime` only, no dependency. A full garbage collection
+  (so that no case pays for the one before it), one untimed warm-up call, then N timed calls (5; 3 for a case that
+  starts a process; a very short case sets more: `history_append` 51; `--runs` changes it). The **median** is the
   number that counts: it ignores one antivirus scan or one GC pause. Minimum and maximum are stored so that a
   noisy run is visible. A sample is wall time, what a user waits for.
 * **Check** (`testing budget`): a case fails when `median > baseline x factor` **and** `median - baseline > 1 ms`.

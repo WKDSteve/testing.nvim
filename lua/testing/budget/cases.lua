@@ -42,6 +42,7 @@ local M = {}
 ---@field name string
 ---@field desc string
 ---@field kind "inproc"|"process"
+---@field runs? integer Timed runs, for a case too short for the default to settle.
 ---@field setup fun(ctx: Testing.Budget.Ctx): fun(), (fun())?
 
 ---@type Testing.Budget.Sizes
@@ -158,6 +159,7 @@ M.ALL = {
     name = "history_append",
     desc = "appending a run to a full history",
     kind = "inproc",
+    runs = 51,
     setup = function(ctx)
       -- in RAM where possible: on a disk, `fsync` and the rename are about four fifths of an append and their
       -- latency swings by a factor of ten on a shared runner, which is the disk's figure, not the code's

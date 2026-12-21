@@ -332,7 +332,7 @@ end
 ---@class Testing.Budget.RunOpts
 ---@field cases? Testing.Budget.Case[] Default: `testing.budget.cases.ALL`.
 ---@field filter? string[] Keep the cases whose name contains one of these (plain substring).
----@field runs? integer Timed runs per case (default: 3 for a process case, 5 otherwise).
+---@field runs? integer Timed runs per case (default: the case's own `runs`, else 3 for a process case, 5 otherwise).
 ---@field warmup? integer
 ---@field clock? fun(): number
 ---@field self_dir? string
@@ -390,13 +390,16 @@ function M.run(opts)
       end
       ---@type Testing.Budget.Result
       local result = { name = case.name, desc = case.desc }
-      local runs = opts.runs or (case.kind == "process" and 3 or harness.RUNS)
+      local runs = opts.runs or case.runs or (case.kind == "process" and 3 or harness.RUNS)
       local warmup = opts.warmup or harness.WARMUP
       ctx.calls = warmup + runs
       local ok, fn, teardown = pcall(case.setup, ctx)
       if not ok then
         result.error = "setup failed: " .. tostring(fn)
       else
+        -- a case must not pay for the garbage of the one before it: its collection steps would fall into the
+        -- samples (after `ir_encode_10k`, a history append then reads 0.3 ms or 1 ms)
+        collectgarbage("collect")
         local m, err = harness.measure(fn, {
           clock = opts.clock,
           warmup = warmup,
