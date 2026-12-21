@@ -24,6 +24,7 @@ return function(H)
   ok(lb.parse({ "a", "b" }) == nil, "parse: one branch at a time")
   ok(lb.parse({ "main" }) == nil, "parse: the target cannot land on itself")
   ok(lb.parse({ "a", "--force" }) == nil, "parse: there is no --force")
+  ok(lb.parse({ "a", "--remote=--upload-pack=x" }) == nil, "parse: an option is no remote")
   ok(lb.parse({ "a", "--signers" }) == nil, "parse: --signers needs a value")
 
   local kg = vim.fn.exepath("ssh-keygen")
@@ -230,7 +231,9 @@ return function(H)
     end
 
     -- the clean land
+    g("config", "log.showSignature", "true")
     code, said, asked = land({ "claude/one" }, true)
+    g("config", "--unset", "log.showSignature")
     eq(code, lb.EXIT_OK, "clean: exit 0: " .. said)
     eq(asked, 1, "clean: asked once")
     ok(said:find("land-branch: pushed", 1, true), "clean: says pushed")

@@ -120,6 +120,10 @@ function M.parse(argv)
         or "name the one branch to land"
   end
   args.cloud = names[1]
+  -- git would read a leading "-" as an option of its own
+  if not require("testing.ci.snapshot").valid_rev(args.remote) then
+    return nil, ("not a remote: %s"):format(args.remote)
+  end
   if args.cloud == args.branch then
     return nil, ("%s cannot land on itself"):format(args.cloud)
   end
@@ -136,8 +140,9 @@ end
 ---@param cfg string[] The `-c` arguments.
 ---@return string|nil problem Nil: all good.
 function M.unsigned(git, dir, range, count, cfg)
-  local c, out, e =
-    git(dir, vim.list_extend(vim.list_slice(cfg), { "log", "--format=%h|%G?|%GF|%s", range }))
+  -- log.showSignature would mix the words of ssh-keygen into the lines read here
+  local query = { "log", "--no-show-signature", "--format=%h|%G?|%GF|%s", range }
+  local c, out, e = git(dir, vim.list_extend(vim.list_slice(cfg), query))
   if c ~= 0 then
     return "  git log: " .. trim(e)
   end
@@ -210,7 +215,7 @@ local function land_in(args, say, at)
   end
 
   local target = ("%s/%s"):format(args.remote, args.branch)
-  local _, list = git(at.wt, { "log", "--oneline", "--no-decorate", range })
+  local _, list = git(at.wt, { "log", "--no-show-signature", "--oneline", "--no-decorate", range })
   say(("land-branch: %d commit(s) go to %s:"):format(#at.commits, target))
   say(trim(list))
   if not args.yes and not M.deps.confirm(("push %s to %s?"):format(head:sub(1, 7), target)) then
