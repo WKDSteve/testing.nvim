@@ -1029,6 +1029,110 @@ return function(H)
     ok(not plain:find("matrix.nvim", 1, true), "min_nvim: ... and no matrix.nvim")
   end
 
+  -- extra_nvim: more hosted ubuntu legs on other releases ("stable" included), only the suite ------------------
+  do
+    local function refused(wf, needle, msg)
+      local cfg, problems = workflow.validate(wf)
+      eq(cfg, nil, msg .. ": refused")
+      has(table.concat(problems, "\n"), needle, msg)
+    end
+    local function with(extra, more)
+      return vim.tbl_extend(
+        "force",
+        { name = "x", layout = "hosted", extra_nvim = extra },
+        more or {}
+      )
+    end
+    local stable = { version = "stable", why = "new sort order" }
+    refused(with(stable), ".extra_nvim: expected a list", "extra_nvim: a list")
+    refused(with({}), ".extra_nvim: expected a list", "extra_nvim: not empty")
+    refused(with({ "stable" }), ".extra_nvim[1]: expected", "extra_nvim: tables")
+    refused(
+      with({ { version = "v0.13.0", why = "a" } }),
+      ".extra_nvim[1].version",
+      "extra_nvim: no v"
+    )
+    refused(
+      with({ { version = "nightly", why = "a" } }),
+      ".extra_nvim[1].version",
+      "extra_nvim: no nightly"
+    )
+    refused(with({ { version = "stable" } }), ".extra_nvim[1].why", "extra_nvim: a reason")
+    refused(
+      with({ { version = "stable", why = "a", x = 1 } }),
+      "unknown key x",
+      "extra_nvim: no other key"
+    )
+    refused(with({ stable, stable }), "already runs", "extra_nvim: no version twice")
+    refused(
+      with({ { version = workflow.TOOLS.nvim, why = "a" } }),
+      "the pinned version",
+      "extra_nvim: not the pin"
+    )
+    refused(
+      with({ { version = "0.11.4", why = "a" } }, { min_nvim = { version = "0.11.4", why = "b" } }),
+      "ci.workflow.min_nvim",
+      "extra_nvim: not the minimum again"
+    )
+    local many = {}
+    for i = 1, workflow.MAX_EXTRA_NVIM + 1 do
+      many[i] = { version = "0.13." .. i, why = "a" }
+    end
+    refused(with(many), ".extra_nvim: at most", "extra_nvim: at most MAX_EXTRA_NVIM")
+    refused(
+      with({ stable }, { layout = "public" }),
+      'only with layout = "hosted"',
+      "extra_nvim: hosted only"
+    )
+
+    local function render(name, wf)
+      local text, problems = workflow.render(project(name, "{ 'suite', 'conformance' }", wf))
+      eq(problems, {}, name .. ": no problem")
+      return text
+    end
+    local text = render(
+      "extra-stable",
+      '{ name = "demo.nvim", layout = "hosted", extra_nvim = { { version = "stable", why = "sort order" } } }'
+    )
+    has(
+      text,
+      ',{"name":"ubuntu-stable","runs-on":"ubuntu-latest","hosted":true,"steps":"--step=suite","nvim":"stable"}]\') }}\n',
+      "extra_nvim: the leg ends the matrix"
+    )
+    has(
+      text,
+      "ubuntu-stable: the suite also on nvim: stable (sort order)",
+      "extra_nvim: a comment names it"
+    )
+    has(
+      text,
+      "version: ${{ matrix.nvim == 'stable' && 'stable' || format('v{0}', matrix.nvim || '"
+        .. workflow.TOOLS.nvim
+        .. "') }}\n",
+      "extra_nvim: stable is not written with a v"
+    )
+    has(text, "nvim${{ matrix.nvim || '", "extra_nvim: the cache keys carry the leg's version")
+    ok(
+      not text:find("nvim" .. workflow.TOOLS.nvim .. "-", 1, true),
+      "extra_nvim: no cache key is left on the fixed version"
+    )
+    local both = render(
+      "extra-release-and-min",
+      '{ name = "demo.nvim", layout = "hosted", min_nvim = { version = "0.11.4", why = "badge" }, '
+        .. 'extra_nvim = { { version = "0.13.0", why = "a" } } }'
+    )
+    has(
+      both,
+      '"nvim":"0.11.4"},{"name":"ubuntu-0.13.0","runs-on":"ubuntu-latest","hosted":true,"steps":"--step=suite","nvim":"0.13.0"}]\')',
+      "extra_nvim: after the minimum leg"
+    )
+    has(
+      both,
+      "version: v${{ matrix.nvim || '" .. workflow.TOOLS.nvim .. "' }}\n",
+      "extra_nvim: releases only keep the plain v expression"
+    )
+  end
+
   -- the unzip shim of the Windows leg is for action-setup-vim only: removed after it, so the specs that look for an
   -- `unzip` (and call it with -Z1, -o -d, which the shim does not know) take their tar fallback as before
   do

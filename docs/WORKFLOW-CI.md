@@ -160,6 +160,7 @@ ci = {
     land = true,                                   -- optional: `testing ci land` (layouts public and hosted);
                                                    -- { also = { "native" } }: land waits for that workflow too
     min_nvim = { version = "0.11.4", why = "<what promises it>" },   -- optional (hosted): a leg on the minimum
+    extra_nvim = { { version = "stable", why = "<what it checks>" } },  -- optional (hosted): more legs
     timeout = 30,                                  -- optional: minutes of a leg
   },
 }
@@ -257,6 +258,12 @@ testing init --workflow=public --check    # compare byte for byte, print a diff,
   minimum Neovim (`version` without a "v"). The setup step and the cache keys then take the version of the leg
   (`matrix.nvim`), and a comment above the matrix names it (`nvim: v0.11.4`, which a spec of the repository can look
   for). `testing ci remote` puts the leg in the ubuntu column. Without the key the file is byte for byte what it was.
+- **`extra_nvim`** (layout `hosted`): the same kind of leg for other releases, at most three: `version` is `"stable"`
+  (the newest stable Neovim) or a release without a "v", `why` one line. Each entry gives one ubuntu leg
+  `ubuntu-<version>` that runs only the suite, beside the pinned one (`ubuntu`, `windows`, `macos`); with `stable` the
+  setup step reads `stable` as it is and writes a "v" only before a release. The pipeline is green only when every leg
+  is, so `ci-verified` and `testing ci land` also wait for these legs: add one only to a repository whose suite is
+  green on that release. A version that already runs (the pin, `min_nvim`) is refused.
 - **Kept in sync.** The preset step `workflow-in-sync` runs the `--check`: a repository that names it in a profile is red
   as soon as the file and `.testing.lua` disagree. It is opt-in: a repository without `ci.workflow` is not generated and
   not checked.

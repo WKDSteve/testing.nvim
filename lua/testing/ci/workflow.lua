@@ -53,6 +53,9 @@ M.WIDTH = 120
 ---The versions the self-hosted runner has on its PATH; the hosted legs install exactly these.
 M.TOOLS = { nvim = "0.12.2", stylua = "2.5.2", luacheck = "1.2.0" }
 
+---How many legs `ci.workflow.extra_nvim` may add.
+M.MAX_EXTRA_NVIM = 3
+
 ---The sha256 of the release files the hosted legs download (the same as scripts/wsl-tools.sh). luacheck: the Linux binary
 ---of lunarmodules/luacheck v1.2.0, checked on 2026-11-12 against its signature (Caleb Maclennan, 63CC496475267693).
 ---`luals`: per version, the sum of `lua-language-server-<version>-linux-x64.tar.gz` of LuaLS/lua-language-server (the
@@ -174,6 +177,7 @@ end
 local KEYS = {
   name = true,
   min_nvim = true,
+  extra_nvim = true,
   layout = true,
   platform = true,
   node = true,
@@ -212,6 +216,7 @@ local KEYS = {
 ---@field land_also string[] Other workflows (by name) `testing ci land` waits for besides CI; the file is the same.
 ---@field timeout integer
 ---@field min_nvim? { version: string, why: string } An extra hosted ubuntu leg on that Neovim release (layout hosted).
+---@field extra_nvim? { version: string, why: string }[] More hosted ubuntu legs, each on `stable` or a release (layout hosted).
 ---@field layout "public"|"private"|"hosted"
 ---@field name string The repository's name, for the header (never the directory's: a worktree or a clone is named
 ---otherwise).
@@ -730,6 +735,48 @@ function M.validate(raw)
         bad('.min_nvim: only with layout = "hosted" (the extra leg is a hosted ubuntu runner)')
       else
         cfg.min_nvim = { version = m.version, why = m.why }
+      end
+    end
+  end
+  if raw.extra_nvim ~= nil then
+    local list = raw.extra_nvim
+    if not is_list(list) or #list == 0 then
+      bad('.extra_nvim: expected a list like { { version = "stable", why = "<what it checks>" } }')
+    elseif #list > M.MAX_EXTRA_NVIM then
+      bad(".extra_nvim: at most %d legs", M.MAX_EXTRA_NVIM)
+    elseif (raw.layout or "public") ~= "hosted" then
+      bad('.extra_nvim: only with layout = "hosted" (the extra legs are hosted ubuntu runners)')
+    else
+      local seen = { [M.TOOLS.nvim] = "the pinned version" }
+      if cfg.min_nvim then
+        seen[cfg.min_nvim.version] = "ci.workflow.min_nvim"
+      end
+      local out = {}
+      for i, e in ipairs(list) do
+        local at = (".extra_nvim[%d]"):format(i)
+        if type(e) ~= "table" then
+          bad('%s: expected { version = "stable", why = "<what it checks>" }', at)
+        else
+          for k in pairs(e) do
+            if k ~= "version" and k ~= "why" then
+              bad("%s: unknown key %s", at, tostring(k))
+            end
+          end
+          local v = e.version
+          if type(v) ~= "string" or not (v == "stable" or v:match("^%d+%.%d+%.%d+$")) then
+            bad('%s.version: "stable" or a release like "0.13.0" (no "v")', at)
+          elseif seen[v] then
+            bad("%s.version: %s already runs (%s)", at, v, seen[v])
+          elseif not is_text(e.why) then
+            bad("%s.why: one line of text, what that leg checks", at)
+          else
+            seen[v] = at
+            out[#out + 1] = { version = v, why = e.why }
+          end
+        end
+      end
+      if #out > 0 then
+        cfg.extra_nvim = out
       end
     end
   end
@@ -1456,45 +1503,79 @@ function M.render_cfg(cfg, deps, opts)
   if not text then
     return nil, { tostring(err) }
   end
-  if cfg.min_nvim then
-    text = M.with_min_nvim(text, cfg.min_nvim)
+  if cfg.min_nvim or cfg.extra_nvim then
+    text = M.with_nvim_legs(text, cfg.min_nvim, cfg.extra_nvim)
   end
   return text, {}
 end
 
----`ci.workflow.min_nvim`: one more hosted ubuntu leg, `ubuntu-min`, runs the suite on the promised minimum version.
----Only the text of a workflow WITH the key changes: the leg joins the matrix, the setup step and the cache key take the
----version of the leg (`matrix.nvim`, unset on the other legs), and a comment line names the version
----(`nvim: v0.11.4`, which a spec of the repository can look for).
+---`ci.workflow.min_nvim` and `ci.workflow.extra_nvim`: more hosted ubuntu legs that run only the suite, `ubuntu-min`
+---on the promised minimum, `ubuntu-<version>` on each extra one. Only the text of a workflow WITH such a key changes:
+---the legs join the matrix, the setup step and the cache keys take the version of the leg (`matrix.nvim`, unset on the
+---other legs), and a comment line names the version (`nvim: v0.11.4`, `nvim: stable`, which a spec of the repository
+---can look for).
 ---@param text string The rendered workflow (layout hosted).
----@param min { version: string, why: string }
+---@param min? { version: string, why: string }
+---@param extra? { version: string, why: string }[]
 ---@return string
-function M.with_min_nvim(text, min)
-  local leg = ('{"name":"ubuntu-min","runs-on":"ubuntu-latest","hosted":true,"steps":"--step=suite","nvim":"%s"}'):format(
-    min.version
-  )
+function M.with_nvim_legs(text, min, extra)
+  local legs, notes, stable = {}, {}, false
+  local function add(name, version, note)
+    legs[#legs + 1] = ('{"name":"%s","runs-on":"ubuntu-latest","hosted":true,"steps":"--step=suite","nvim":"%s"}'):format(
+      name,
+      version
+    )
+    notes[#notes + 1] = M.wrap(note, "        # ")
+  end
+  if min then
+    add(
+      "ubuntu-min",
+      min.version,
+      ("ubuntu-min: the suite on the promised minimum, nvim: v%s (%s). It runs only the suite: the tools come from the full leg."):format(
+        min.version,
+        min.why
+      )
+    )
+  end
+  for _, e in ipairs(extra or {}) do
+    local name = "ubuntu-" .. e.version
+    stable = stable or e.version == "stable"
+    add(
+      name,
+      e.version,
+      ("%s: the suite also on nvim: %s (%s). It runs only the suite: the tools come from the full leg."):format(
+        name,
+        e.version == "stable" and e.version or "v" .. e.version,
+        e.why
+      )
+    )
+  end
   local version = ("${{ matrix.nvim || '%s' }}"):format(M.TOOLS.nvim)
+  -- "stable" is a tag of its own for the setup action, a release is written with a "v"
+  local setup = stable
+      and ("${{ matrix.nvim == 'stable' && 'stable' || format('v{0}', matrix.nvim || '%s') }}"):format(
+        M.TOOLS.nvim
+      )
+    or "v" .. version
   ---Replace the first plain `old` at or after `from`; it must be there.
   local function swap(old, new, what, from)
     local at = text:find(old, from or 1, true)
-    assert(at, "min_nvim: " .. what .. " was not found")
+    assert(at, "nvim legs: " .. what .. " was not found")
     text = text:sub(1, at - 1) .. new .. text:sub(at + #old)
     return at
   end
-  -- the leg joins the end of the matrix line, a comment above it names the version
+  -- the legs join the end of the matrix line, a comment above it names the versions
   local include = swap("        include: ", "        include: ", "the matrix line")
-  swap("]') }}\n", "," .. leg .. "]') }}\n", "the end of the matrix line", include)
-  local note = M.wrap(
-    ("ubuntu-min: the suite on the promised minimum, nvim: v%s (%s). It runs only the suite: the tools come from the full leg."):format(
-      min.version,
-      min.why
-    ),
-    "        # "
+  swap(
+    "]') }}\n",
+    "," .. table.concat(legs, ",") .. "]') }}\n",
+    "the end of the matrix line",
+    include
   )
-  swap("        include: ", note .. "        include: ", "the matrix line")
+  swap("        include: ", table.concat(notes) .. "        include: ", "the matrix line")
   swap(
     "\n          version: v" .. M.TOOLS.nvim .. "\n",
-    "\n          version: v" .. version .. "\n",
+    "\n          version: " .. setup .. "\n",
     "the setup step"
   )
   -- every cache key (restore, restore-keys, save) carries the version of the leg
@@ -1503,6 +1584,14 @@ function M.with_min_nvim(text, min)
     swap(plain, "nvim" .. version .. "-", "a cache key")
   end
   return text
+end
+
+---The legs of `min_nvim` alone (`with_nvim_legs`).
+---@param text string The rendered workflow (layout hosted).
+---@param min { version: string, why: string }
+---@return string
+function M.with_min_nvim(text, min)
+  return M.with_nvim_legs(text, min)
 end
 
 ---A unified diff of two texts (`have` the file, `want` the generated one).
