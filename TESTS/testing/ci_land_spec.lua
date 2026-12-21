@@ -13,6 +13,12 @@ return function(H)
       ("%s: expected %s, got %s"):format(msg, vim.inspect(b), vim.inspect(a))
     )
   end
+  local function lacks(s, part, msg)
+    return ok(
+      type(s) == "string" and s:find(part, 1, true) == nil,
+      ("%s: %s in %s"):format(msg, part, vim.inspect(s))
+    )
+  end
   local function has(s, part, msg)
     return ok(
       type(s) == "string" and s:find(part, 1, true) ~= nil,
@@ -276,6 +282,40 @@ return function(H)
   ok(#w.tokens >= 3, "token: several looks")
   for i = 2, #w.tokens do
     eq(w.tokens[i], "tok-1", "token: look " .. i .. " is handed the token of the first")
+  end
+
+  -- no GitHub token: said once, early, with the variable and the command; exit 3 (not red), no wait, the check
+  -- branch stays
+  do
+    local nt = scenario({
+      states = {
+        {
+          overall = "unknown",
+          owner = "o",
+          repo = "r",
+          error = "no GitHub token: $TESTING_GITHUB_TOKEN is not set (workstation: no gh auth token)",
+          note = "could not ask: no GitHub token",
+        },
+      },
+    })
+    eq(nt.code, 3, "no token: no verdict, not red")
+    eq(nt.looks, 1, "no token: one look after the push, no polling")
+    eq(#nt.pushes, 1, "no token: only the check branch is pushed; main stays, the check branch too")
+    has(nt.text, "set $TESTING_GITHUB_TOKEN (read-only)", "no token: names the variable")
+    has(
+      nt.text,
+      "gh run list -R o/r --branch " .. CHECK,
+      "no token: names the command that reads the run"
+    )
+    lacks(nt.text, "within 90 min", "no token: the deadline is not waited for")
+    ok(
+      require("testing.ci.land").no_token({ error = "no GitHub token: x" }),
+      "no_token: the record of the adapter"
+    )
+    ok(
+      not require("testing.ci.land").no_token({ error = "gh did not answer in time: exit 124" }),
+      "no_token: a timed out lookup is waited for"
+    )
   end
 
   -- a push that ran out of time (or failed) but arrived: land asks the remote and goes on

@@ -729,6 +729,14 @@ the wait (exit 3) only when after 300 s there is no run of the commit at all (`d
 ci/**?`) or only the older red one (`GitHub started no run ... the only run of the commit is an older one ...: rerun it
 (gh run rerun <id>) or land again`); a queued or running run is waited for until `--timeout`.
 
+`land` reads the run through the same adapter as `testing ci remote`: the token is `$TESTING_GITHUB_TOKEN`
+(read-only), else `gh auth token` (on the workstation only the variable, the rule of `lua/testing/ci/main_red.lua`
+too: no access to the account's login there). Without any token nothing could ever be read, so `land` does not wait:
+right after the push it says `land: no verdict: no GitHub token: ...`, names `TESTING_GITHUB_TOKEN` and
+`gh run list -R <repo> --branch ci/<repo>-<sha12>`, keeps the check branch and ends with exit `3` (no verdict, not
+red). The hosted run goes on; land again with a token and its verdict counts. A `gh auth token` that only timed out is
+not "no token": `land` waits and asks again.
+
 - `<remote>/<branch>` (fetched) must be an ancestor of the commit. When another session landed meanwhile, `land`
   rebases the commits of `<merge-base>..<sha>` onto it itself, in a detached worktree of their own (the checkout, its
   branch and its working tree stay as they are; another session's edits never come into it), and lands the new tip (a

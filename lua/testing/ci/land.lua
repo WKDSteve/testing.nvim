@@ -36,7 +36,7 @@
 ---
 --- It waits (default up to 90 minutes, a look every 30 s) and is meant to run in the background: the machine stays free.
 --- Exit codes: 0 landed (or already there), 1 red or `<branch>` moved, 2 usage (no land in the workflow), 3 git, GitHub
---- or the wait failed (no run appeared, the deadline passed).
+--- or the wait failed (no run appeared, the deadline passed, no GitHub token: said at once, without the wait).
 
 local M = {}
 
@@ -93,6 +93,16 @@ end
 ---@return string
 local function on_branch(run)
   return type(run) == "table" and type(run.branch) == "string" and (" on " .. run.branch) or ""
+end
+
+---Was the CI not asked because there is no GitHub token at all (`testing ci remote` puts it in the record's `error`)?
+---A `gh auth token` that only ran out of time is another word (`gh did not answer in time`): a token may well be there.
+---@param rec table A record of `testing ci remote`.
+---@return boolean
+function M.no_token(rec)
+  return type(rec) == "table"
+    and type(rec.error) == "string"
+    and vim.startswith(rec.error, "no GitHub token:")
 end
 
 ---How long a git call of land may take: a push runs the pre-push hook (the fast pipeline of the commit), which may
@@ -1298,6 +1308,21 @@ local function land_once(args, say, state_dir)
       for i, wf in ipairs(workflows) do
         local state, rec = look(wf, i)
         recs[i] = rec
+        -- without a token the run can never be read: waiting out the deadline would learn nothing. The check branch
+        -- stays (the hosted CI goes on there and a later land takes its verdict)
+        if M.no_token(rec) then
+          local slug = rec.owner and (rec.owner .. "/" .. rec.repo) or "<owner>/<repo>"
+          say(("land: no verdict: %s; not waiting, %s does not move"):format(rec.error, upstream))
+          say(
+            ("land: the check branch %s stays; read its run with `gh run list -R %s --branch %s`, or set $%s (read-only) and land again"):format(
+              check,
+              slug,
+              check,
+              require("testing.ci.remote").TOKEN_ENV
+            )
+          )
+          return M.EXIT_INFRA
+        end
         if state ~= last[i] then
           say(
             ("land: %s on %s: %s%s"):format(
