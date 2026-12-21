@@ -43,7 +43,7 @@ The first run has no reference and only records one. A case the reference does n
 | `doctor_startup` | `nvim -l scripts/testing.lua doctor` as a process: editor start to exit |
 | `discover_100` | `testing.discover` over 100 spec files in 10 directories |
 | `ir_encode_10k` | `testing.core.result.encode` of an IR with 10 000 cases |
-| `history_append` | `testing.history.record` into a history that already holds 20 runs of 1 000 cases |
+| `history_append` | `testing.history.record` into a history that already holds 20 runs of 1 000 cases; the state directory is on `/dev/shm` on Linux, so the disk is not timed |
 | `cache_hash_500` | read and `vim.fn.sha256` of 500 files of 2 KB: the work of a cache key, **without** the cache module's stat pre-check (which exists to avoid exactly this) |
 | `child_spawn_cold` | `testing.rpc.spawn`: a new embedded editor to its first answer (the kill is not timed) |
 | `child_kill` | `child.kill()`: ending an embedded editor with its whole process tree |

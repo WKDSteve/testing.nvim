@@ -1,4 +1,5 @@
 ---@module 'testing.budget'
+-- @cache-allow outside (`M.RAM_ROOT`: only fresh scratch directories are made there, no result depends on it)
 ---@brief `testing budget`: measure the hot paths, compare them with a stored baseline, fail on a regression.
 ---@description
 --- The D.7 performance budgets are estimates until they are measured on the machine that matters. This
@@ -37,6 +38,8 @@ M.VERSION = 1
 M.SLACK_MS = 1
 ---Largest accepted baseline file (bytes).
 M.MAX_BYTES = 262144
+---The RAM file system a case uses that must not time the disk (`ctx.ram_tmp`); Linux only.
+M.RAM_ROOT = "/dev/shm"
 
 M.EXIT_OK = 0
 M.EXIT_EXCEEDED = 1
@@ -334,6 +337,7 @@ end
 ---@field clock? fun(): number
 ---@field self_dir? string
 ---@field sizes? Testing.Budget.Sizes
+---@field ram_root? string Where `ctx.ram_tmp` makes its directories (default: `M.RAM_ROOT` on Linux; specs).
 ---@field progress? fun(line: string)
 
 ---Measure the cases. Scratch directories are removed afterwards, also when a case raises.
@@ -344,8 +348,11 @@ function M.run(opts)
   local cases_mod = require("testing.budget.cases")
   local list = opts.cases or cases_mod.ALL
   local made = {}
+  local ram_root = opts.ram_root
+    or ((vim.uv.os_uname() or {}).sysname == "Linux" and M.RAM_ROOT or nil)
   ---@type Testing.Budget.Ctx
-  local ctx = {
+  local ctx
+  ctx = {
     calls = 0,
     self_dir = opts.self_dir or require("testing.deps").self_dir(),
     sizes = vim.tbl_extend("force", cases_mod.SIZES, opts.sizes or {}),
@@ -354,6 +361,16 @@ function M.run(opts)
       vim.fn.mkdir(dir, "p")
       made[#made + 1] = dir
       return dir
+    end,
+    ram_tmp = function(name)
+      -- `mkdtemp`: the RAM file system is shared with every user of the machine
+      local dir = ram_root
+        and vim.uv.fs_mkdtemp(("%s/testing-budget-%s-XXXXXX"):format(ram_root, name))
+      if not dir then
+        return ctx.tmp(name)
+      end
+      made[#made + 1] = dir
+      return vim.fs.normalize(dir)
     end,
   }
   local results = {}

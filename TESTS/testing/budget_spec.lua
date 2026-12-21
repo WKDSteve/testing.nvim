@@ -442,6 +442,62 @@ return function(H)
     eq(#after_dirs, #before_dirs, "the scratch directories are removed")
   end
 
+  -- `ctx.ram_tmp`: under the RAM root where there is one, else the temp dir; removed with the other scratch
+  -- directories. The history case uses it, so that it does not time the disk.
+  do
+    local ram = vim.fs.normalize(vim.fn.tempname()) .. "-ram"
+    vim.fn.mkdir(ram, "p")
+    local function ram_dir_of(base)
+      local got
+      budget.run({
+        runs = 1,
+        warmup = 0,
+        ram_root = base,
+        cases = {
+          {
+            name = "probe",
+            desc = "probe",
+            kind = "inproc",
+            setup = function(ctx)
+              got = ctx.ram_tmp("probe")
+              ok(vim.uv.fs_stat(got) ~= nil, "the directory exists while the case runs")
+              return function() end
+            end,
+          },
+        },
+      })
+      return got
+    end
+    local under = ram_dir_of(ram)
+    ok(vim.startswith(under, ram .. "/"), "under the RAM root: " .. under)
+    ok(vim.uv.fs_stat(under) == nil, "and removed afterwards")
+    local fallback = ram_dir_of(ram .. "/missing")
+    ok(not vim.startswith(fallback, ram .. "/"), "no RAM root: the temp dir: " .. fallback)
+    ok(vim.uv.fs_stat(fallback) == nil, "and removed afterwards too")
+
+    local budget_cases = require("testing.budget.cases")
+    local asked = {}
+    local function dir(name)
+      local path = ("%s/%s"):format(ram, name)
+      vim.fn.mkdir(path, "p")
+      return path
+    end
+    local append = budget_cases.find("history_append").setup({
+      self_dir = "",
+      calls = 1,
+      sizes = vim.tbl_extend("force", budget_cases.SIZES, { history_cases = 2 }),
+      tmp = dir,
+      ram_tmp = function(name)
+        asked[#asked + 1] = name
+        return dir("ram-" .. name)
+      end,
+    })
+    append()
+    eq(asked, { "history" }, "the history state directory is the RAM one")
+    eq(#H.glob(ram .. "/ram-history/testing/*/runs.jsonl"), 1, "and the history is written there")
+    vim.fn.delete(ram, "rf")
+  end
+
   -- the reference of the nightly job: the median of the medians of earlier baselines
   do
     local function bl(a, b)

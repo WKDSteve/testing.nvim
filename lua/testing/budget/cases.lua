@@ -27,6 +27,7 @@ local M = {}
 ---@class Testing.Budget.Ctx
 ---@field self_dir string The testing.nvim checkout that is running.
 ---@field tmp fun(name: string): string A fresh scratch directory (removed after the case).
+---@field ram_tmp fun(name: string): string Like `tmp`, on the RAM file system where there is one (else `tmp`).
 ---@field sizes Testing.Budget.Sizes
 ---@field calls integer How many times the timed function is called (warm-up included).
 
@@ -158,7 +159,9 @@ M.ALL = {
     desc = "appending a run to a full history",
     kind = "inproc",
     setup = function(ctx)
-      local state = ctx.tmp("history")
+      -- in RAM where possible: on a disk, `fsync` and the rename are about four fifths of an append and their
+      -- latency swings by a factor of ten on a shared runner, which is the disk's figure, not the code's
+      local state = ctx.ram_tmp("history")
       local root = ctx.tmp("history-project")
       local history = require("testing.history")
       local res = build_result(ctx.sizes.history_cases)
