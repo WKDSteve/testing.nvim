@@ -53,9 +53,14 @@ return function(H)
     "an empty step"
   )
   ok(
-    problems_of('{"schema":"testing-case/1","kind":"module","id":"m","engine":"rpc","targets":{}}')
+    problems_of('{"schema":"testing-case/1","kind":"module","id":"m","engine":"pty","targets":{}}')
       > 0,
-    "a module is for an engine that finds elements"
+    "a module is for an engine that finds elements or functions"
+  )
+  eq(
+    problems_of('{"schema":"testing-case/1","kind":"module","id":"m","engine":"rpc","targets":{}}'),
+    0,
+    "an rpc module names functions"
   )
   ok(
     problems_of('{"schema":"testing-case/1","kind":"list","id":"l","title":"t","cases":[]}') > 0,

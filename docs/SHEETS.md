@@ -48,6 +48,7 @@ functions, counting loops (`for i = 1, #steps do`), `#`, `..`, and the methods o
 | `keys = s` | typed through `child.feed` (mappings apply, returns when the typeahead is empty; the RPC limit of the keys is 60 s or `timeout` ms) | the keys left an error message (`v:errmsg`, e.g. `E492`); `ignore_errmsg = true` for keys that run `silent! cmd` on purpose (it still sets `v:errmsg`) |
 | `input = s` | queued through `child.input` (returns at once); the way into insert mode (`input = "A"`, then a `wait` for the mode): `keys` feeds with `x`, which ends insert mode again | never |
 | `lua = s` (`timeout` ms, default the RPC limit of 10 s) | runs in the child; `timeout` is the limit of this one call, for a command that computes before it returns (`:checkhealth`) or starts programs and waits for them: each `git` call takes 50 ms alone but up to seconds on a busy machine, so a step with ten of them needs a `timeout` of its own. A call that times out while the child waits on a program names it (`it was waiting on git.exe`): a slow program, not a hang of the child | it raises, or does not return in time |
+| `call = target` (`args`, `returns`, `matcher`, `save`, `timeout` ms) | calls a function of the project in the child and compares its **first** result ([Calling a function](#calling-a-function-call)); `rpc` sheets | the result does not hold, it raises (without `matcher = "error"`), there is no such function |
 | `settle = ms` | waits until the child is idle (at least the sheet's `limits.settle`). `ms` is a limit, not a pause: the child counts as idle after two quiet probes in a row, and on a loaded machine two probes need more than a short limit such as 50 ms even when the child has nothing to do. So a short settle is no filler step; for slow machines a sheet raises `limits.settle` | it is not idle in time |
 | `steady = ms` (`timeout` ms, default `ms` + 2000) | waits until the screen the attached UI was told has not changed for `ms` (no cell, no colour, no cursor): what a `screen` needs when parts of the UI draw debounced after the lines (decorators), or a file watcher keeps `settle` from ever being idle. Read from the redraw events, no call into the child | the screen still changes (the line says how long ago it last did), or the UI drew nothing |
 | `wait = expr` (`timeout` ms, default 2000) | polls a Lua expression in the child; one poll may wait as long as the step (a child still busy with the command before answers it only then) | it is not truthy in time |
@@ -156,6 +157,30 @@ A global the child already has (one of a repository's own `_helpers.lua`, loaded
 `require("testing.sheet.words").noted(...)` works without the globals. Their names, arguments and descriptions are data in
 `testing call steps` (`words`), for an editor's dropdown.
 
+### Calling a function (`call`)
+
+```lua
+{ call = { require = "mylib.math", fn = "add" }, args = { 2, 3 }, returns = 5 },
+{ call = { require = "mylib.math", fn = "add" }, args = { 2, "x" }, matcher = "error", returns = "number" },
+{ call = { require = "mylib", fn = "parse.line" }, args = { "a=1" }, returns = { a = "1" }, save = "R" },
+```
+
+`call` names the function: `require` the module, `fn` the function in it (a dotted path). `args` is a list of plain
+values without `nil` (a trailing `null` of a JSON list is dropped). What must hold is in `returns` and `matcher`:
+
+| `matcher` | holds when |
+|---|---|
+| `deep_eq` (default with `returns`) | the first result equals `returns`, tables compared by content |
+| `eq` | `result == returns` (a table never does: refused when the sheet loads) |
+| `error` | the call raises; `returns`, when given, is a part of the message |
+| `type` | `type(result)` is `returns` (`"nil"`, `"table"`, ...) |
+
+Without `returns` and `matcher` the call only must not raise. `returns` is `expect` under another name, as `expect` is a
+step of its own. A `nil` result is written `matcher = "type", returns = "nil"` or `matcher = "deep_eq"` without
+`returns`. `save = "R"` keeps the first result as the global `R` for later `lua` and `expect` steps (never over a global
+that is not one of an earlier `save`). The module is found on the child's `runtimepath`, which the `minit` of the
+sheet sets (default `TESTS/minimal_init.lua`, which puts the project root there).
+
 ## The steps as data (`testing call steps`)
 
 ```
@@ -172,7 +197,7 @@ One line of canonical JSON, the document `testing-sheet-steps/1`
 - a short description.
 
 `note` closes the fields of every step. The types are named in `types`: `keys`, `selector`, `element`, `lua`, `js`,
-`want`, `ms`, `enum` and the rest. An editor builds its controls from it (a dropdown of actions, a value field per
+`want`, `call_target`, `json`, `ms`, `enum` and the rest. An editor builds its controls from it (a dropdown of actions, a value field per
 type) instead of copying them. The document comes from the catalog (`testing.sheet.catalog`) that the loading of a
 sheet takes its actions from, so the two cannot drift apart. Nothing runs, and no repository is needed.
 
@@ -189,7 +214,7 @@ The files are documents of `testing-case/1`
 | File | `kind` | Holds |
 |---|---|---|
 | `TESTS/cases/<id>.case.json` | `case` | a sheet: `id`, `title`, `engine` (required, no default), the other fields of a sheet as above, `steps` |
-| `TESTS/cases/<id>.module.json` | `module` | named targets of one engine (`browser`, `desktop` or `webview`): `targets = { name: target }` |
+| `TESTS/cases/<id>.module.json` | `module` | named targets of one engine (`rpc`, `browser`, `desktop` or `webview`): `targets = { name: target }` |
 | `TESTS/cases/<id>.list.json` | `list` | cases to run, in order: `cases = [ id, ... ]` |
 
 ```json
@@ -208,7 +233,9 @@ The files are documents of `testing-case/1`
 ```
 
 **Modules.** Where a step takes a target (a selector, `{ role, name }`, `{ text }`, an accessible name on the
-desktop), `{"module": "<id>", "target": "<name>"}` takes it from `targets` of `<id>.module.json` next to the case. A
+desktop, the function of a `call`), `{"module": "<id>", "target": "<name>"}` takes it from `targets` of
+`<id>.module.json` next to the case. An `rpc` module names functions (`{"add": {"require": "mylib.math", "fn":
+"add"}}`); in a `call` step only `call` is resolved, `args` and `returns` are data whatever their shape. A
 module is for one engine, the case's. The step stays one step: a case runs as the sheet it stands for, with the step
 numbers of the file, so an error names the step you see in the file (`steps[2].click: module login has no target nope`).
 

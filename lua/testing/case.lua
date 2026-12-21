@@ -433,7 +433,15 @@ function M.to_sheet(doc, dir)
   if type(doc.steps) == "table" then
     local steps = {}
     for i, step in ipairs(doc.steps) do
-      local r, err = resolve(step, ("steps[%d]"):format(i), ctx)
+      local at = ("steps[%d]"):format(i)
+      local r, err
+      if type(step) == "table" and step.call ~= nil then
+        -- only the function of a call names a module: its arguments and what it returns are data, whatever their shape
+        r = vim.deepcopy(step)
+        r.call, err = resolve(step.call, at .. ".call", ctx)
+      else
+        r, err = resolve(step, at, ctx)
+      end
       if err then
         return nil, err
       end

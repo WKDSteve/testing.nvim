@@ -65,8 +65,8 @@ export interface TestingCaseModule {
   kind: "module";
   id: string;
   title?: string;
-  engine: "browser" | "desktop" | "webview";
-  /** Name to target: a selector or an accessible name, or `{ role, name }` / `{ text }`. */
+  engine: "rpc" | "browser" | "desktop" | "webview";
+  /** Name to target: a selector or an accessible name, or `{ role, name }` / `{ text }` / `{ require, fn }` (rpc). */
   targets: Record<string, string | Record<string, unknown>>;
   [field: string]: unknown;
 }

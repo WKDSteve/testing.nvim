@@ -109,6 +109,10 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field steady? integer Milliseconds the screen the UI was told must stay unchanged.
 ---@field wait? string|table A text, or a target of the engine (desktop: `{ name, state, value, text, contains, window }`).
 ---@field timeout? integer Milliseconds of a `wait` (one poll may take as long), the RPC limit of a `lua` or `keys` step, how long a `close` waits for its window, or the limit of one reading of a `measure`.
+---@field call? { require: string, fn: string } A function of the project to call in the child (rpc).
+---@field returns? any What a `call` must return (matcher `error`: a part of the message, `type`: a Lua type name).
+---@field matcher? "deep_eq"|"eq"|"error"|"type"
+---@field save? string Keep the first result of a `call` as this global.
 ---@field expect? string|table A text, or a target of the engine (desktop: `{ name, state, value, text, contains, window }`).
 ---@field screen? string
 ---@field open? string
@@ -155,7 +159,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field max? number
 ---@field unit? string
 ---@field runs? integer
----@field args? string[] The command line of a `restart` (else the sheet's `args`).
+---@field args? any[] Arguments of a `call`; the command line of a `restart` (strings; else the sheet's `args`).
 ---@field hl? table How a place on the screen is drawn (`testing.screen.hl_check`).
 ---@field groups? boolean A `screen` step also compares the highlight groups of the cells.
 ---@field copy? string What a `copy` step puts on the real clipboard as plain text (`""`: none).
@@ -317,6 +321,10 @@ local STEP_KEYS = {
   html = "string",
   image = "string",
   match = "string",
+  call = "table",
+  returns = "table",
+  matcher = "string",
+  save = "string",
 }
 ---The fields a step may have and their Lua type (the catalog's fields are checked against it: `sheet_catalog_spec`).
 M.STEP_KEYS = STEP_KEYS
@@ -720,6 +728,11 @@ local function check_step(step, i, engine)
       if type(v) ~= "number" and type(v) ~= "string" then
         return at .. ".value must be a number (set) or a text (fill)"
       end
+    elseif k == "returns" then
+      -- any JSON value: what a call returns (`check_call` checks it against the matcher)
+      if not plain(v, 0) then
+        return at .. ".returns must be a JSON value (string, number, boolean or table)"
+      end
     elseif k == "frame" then
       if v ~= false and (type(v) ~= "string" or v == "") then
         return at .. ".frame must be a CSS selector of an iframe, or false (back to the window)"
@@ -779,9 +792,10 @@ local function check_step(step, i, engine)
     and action ~= "stream"
     and action ~= "clipboard"
     and action ~= "window"
+    and action ~= "call"
   then
     return at
-      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, expect, control, clipboard or window step"
+      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, expect, call, control, clipboard or window step"
       .. " (in a pty sheet also see, cell, send or stream)"
   end
   if (step.row ~= nil or step.col ~= nil) and action ~= "cell" and action ~= "stream" then
@@ -928,13 +942,108 @@ local function check_step(step, i, engine)
   if action == "blur" and step.blur ~= true then
     return at .. ".blur must be true"
   end
-  if step.args ~= nil then
+  if action == "call" then
+    local cerr2 = M.check_call(step, at)
+    if cerr2 then
+      return cerr2
+    end
+  elseif step.returns ~= nil or step.matcher ~= nil or step.save ~= nil then
+    return at .. ": returns, matcher and save belong to a call step"
+  end
+  if step.args ~= nil and action ~= "call" then
     if action ~= "restart" then
       return at .. ": args belongs to a restart step"
     end
     local aerr = M.check_args(step.args, at .. ".args")
     if aerr then
       return aerr
+    end
+  end
+  return nil
+end
+
+---How a call step compares (`matcher`); `deep_eq` without one.
+M.MATCHERS = { deep_eq = true, eq = true, error = true, type = true }
+local LUA_TYPES = {
+  ["nil"] = true,
+  boolean = true,
+  number = true,
+  string = true,
+  table = true,
+  ["function"] = true,
+  userdata = true,
+  thread = true,
+}
+local LUA_KEYWORDS = {}
+for _, w in ipairs({
+  "and",
+  "break",
+  "do",
+  "else",
+  "elseif",
+  "end",
+  "false",
+  "for",
+  "function",
+  "goto",
+  "if",
+  "in",
+  "local",
+  "nil",
+  "not",
+  "or",
+  "repeat",
+  "return",
+  "then",
+  "true",
+  "until",
+  "while",
+}) do
+  LUA_KEYWORDS[w] = true
+end
+
+---The fields of a `call` step: the function, its arguments, what it must return and what keeps it.
+---@param step table
+---@param at string
+---@return string|nil err
+function M.check_call(step, at)
+  local t = step.call
+  for k in pairs(t) do
+    if k ~= "require" and k ~= "fn" then
+      return ("%s.call: unknown field %s (require and fn)"):format(at, tostring(k))
+    end
+  end
+  if type(t.require) ~= "string" or not t.require:match("^[%a_][%w_.%-]*$") then
+    return at .. ".call.require: the name of a Lua module"
+  end
+  if type(t.fn) ~= "string" or not t.fn:match("^[%a_][%w_.]*$") then
+    return at .. ".call.fn: the name of a function of the module (a dotted path)"
+  end
+  if step.args ~= nil and not is_list(step.args) then
+    return at .. ".args: a list of values without nil (JSON array)"
+  end
+  if step.args ~= nil and not plain(step.args, 0) then
+    return at .. ".args: plain data (strings, numbers, booleans, tables)"
+  end
+  local matcher = step.matcher
+  if matcher ~= nil and not M.MATCHERS[matcher] then
+    return at .. '.matcher: "deep_eq", "eq", "error" or "type"'
+  end
+  if matcher == "eq" and type(step.returns) == "table" then
+    return at .. '.matcher: eq compares a table by identity and can never hold, use "deep_eq"'
+  end
+  if matcher == "error" and step.returns ~= nil and type(step.returns) ~= "string" then
+    return at .. ".returns of matcher error is a part of the message, a string"
+  end
+  if matcher == "type" and not LUA_TYPES[step.returns] then
+    return at .. ".returns of matcher type names a Lua type (nil, string, number, table, ...)"
+  end
+  if step.save ~= nil then
+    if not step.save:match("^[%a_][%w_]*$") or LUA_KEYWORDS[step.save] then
+      return at .. ".save: a Lua name (letters, digits, '_', from a letter, no keyword)"
+    end
+    if matcher == "error" then
+      return at .. ".save: a call that must raise returns nothing to keep"
     end
   end
   return nil
@@ -1716,6 +1825,10 @@ end
 function M.value_text(v)
   if type(v) ~= "table" then
     return v
+  end
+  if v.require ~= nil and v.fn ~= nil then
+    -- the function of a `call` step
+    return ("%s.%s"):format(tostring(v.require), tostring(v.fn))
   end
   if v.from ~= nil and v.to ~= nil then
     -- a `drag` step: where from, where to

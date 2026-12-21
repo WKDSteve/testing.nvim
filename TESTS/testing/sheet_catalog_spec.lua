@@ -61,6 +61,9 @@ return function(H)
     boolean = true,
     ["true"] = true,
     selector_or_false = "#f",
+    call_target = { require = "x", fn = "y" },
+    json = "x",
+    json_list = { 1 },
   }
   local TABLES = {
     drag = { from = "#a", to = "#b" },

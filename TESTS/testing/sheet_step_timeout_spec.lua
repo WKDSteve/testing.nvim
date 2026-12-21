@@ -94,7 +94,7 @@ return function(H)
     sheet.validate({ id = "a", title = "T", steps = { { input = "x", timeout = 100 } } })
   ok(
     tostring(err):find(
-      "timeout belongs to a wait, prompt, close, lua, keys, steady, measure, expect, control, clipboard or window step",
+      "timeout belongs to a wait, prompt, close, lua, keys, steady, measure, expect, call, control, clipboard or window step",
       1,
       true
     ) ~= nil,

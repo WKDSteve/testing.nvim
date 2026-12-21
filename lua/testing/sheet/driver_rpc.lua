@@ -204,6 +204,22 @@ local function run_step(child, step, ctx)
     end
   elseif step.input then
     child.input(step.input)
+  elseif step.call then
+    -- the same way as `lua` and `expect`: one RPC call, its limit from the step. The comparison runs in the child,
+    -- so results that cannot cross RPC (functions, userdata) can be checked
+    return child.request("nvim_exec_lua", {
+      M.CALL,
+      {
+        {
+          require = step.call.require,
+          fn = step.call.fn,
+          args = step.args,
+          returns = step.returns,
+          matcher = step.matcher,
+          save = step.save,
+        },
+      },
+    }, step.timeout or limits.lua) or nil
   elseif step.lua then
     -- `timeout` is the RPC limit of this one call: a command that computes in the child (`:checkhealth`) answers
     -- only when it is done, and under load that is past the default limit
@@ -372,6 +388,64 @@ local function run_step(child, step, ctx)
   end
   return nil
 end
+
+-- In the child: call the function of a `call` step, compare its first result; nil or why it does not hold.
+M.CALL = [[
+local c = ...
+local name = c.require .. "." .. c.fn
+local function shown(v)
+  local s = vim.inspect(v):gsub("%s*\n%s*", " ")
+  return #s > 200 and (s:sub(1, 200) .. "...") or s
+end
+local value = require(c.require)
+for part in c.fn:gmatch("[^.]+") do
+  if type(value) ~= "table" then
+    value = nil
+    break
+  end
+  value = value[part]
+end
+if type(value) ~= "function" then
+  return ("call %s: no function of that name (%s)"):format(name, type(value))
+end
+local ok, got = pcall(value, unpack(c.args or {}))
+local matcher = c.matcher or (c.returns ~= nil and "deep_eq" or nil)
+if matcher == "error" then
+  if ok then
+    return ("call %s: expected an error, it returned %s"):format(name, shown(got))
+  end
+  if c.returns and not tostring(got):find(c.returns, 1, true) then
+    return ("call %s: the error %s does not hold %s"):format(name, shown(tostring(got)), shown(c.returns))
+  end
+  return nil
+end
+if not ok then
+  return ("call %s raised: %s"):format(name, tostring(got))
+end
+local holds = true
+if matcher == "type" then
+  holds = type(got) == c.returns
+  got = holds and got or type(got)
+elseif matcher == "eq" then
+  holds = got == c.returns
+elseif matcher == "deep_eq" then
+  holds = vim.deep_equal(got, c.returns)
+end
+if not holds then
+  local what = matcher == "type" and ("type " .. tostring(c.returns)) or shown(c.returns)
+  return ("call %s: want %s, got %s"):format(name, what, shown(got))
+end
+if c.save then
+  local mine = rawget(_G, "__testing_saved") or {}
+  if rawget(_G, c.save) ~= nil and not mine[c.save] then
+    return ("call %s: save: the global %s exists already"):format(name, c.save)
+  end
+  mine[c.save] = true
+  rawset(_G, "__testing_saved", mine)
+  rawset(_G, c.save, got)
+end
+return nil
+]]
 
 -- In the child: the group `...` ends in after its links, nil when it is not defined.
 M.RESOLVE_GROUP = [[

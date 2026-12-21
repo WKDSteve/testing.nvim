@@ -95,7 +95,7 @@
       }
     },
     "step": {
-      "description": "A step of `testing-sheet-steps/1`: its action field first (`click`, `expect`, ...), then the fields the action takes, `note` last. Where a field takes a target (`target`, `element`, `js_or_target`, `want`), a `use` names one of a module instead.",
+      "description": "A step of `testing-sheet-steps/1`: its action field first (`click`, `expect`, ...), then the fields the action takes, `note` last. Where a field takes a target (`target`, `element`, `js_or_target`, `want`, `call_target`), a `use` names one of a module instead.",
       "type": "object",
       "properties": { "note": { "type": "string" } },
       "not": { "type": "object", "additionalProperties": false }
@@ -119,9 +119,9 @@
         "kind": { "const": "module" },
         "id": { "$ref": "#/$defs/id" },
         "title": { "type": "string" },
-        "engine": { "description": "A module is for one engine, one that finds elements.", "enum": ["browser", "desktop", "webview"] },
+        "engine": { "description": "A module is for one engine, one that finds elements or functions (`rpc`).", "enum": ["rpc", "browser", "desktop", "webview"] },
         "targets": {
-          "description": "Name to target: a CSS selector or an accessible name (a string), or `{ role, name }` / `{ text }` (an object), as the step takes it.",
+          "description": "Name to target: a CSS selector or an accessible name (a string), or `{ role, name }` / `{ text }` / `{ require, fn }` (an object, the function of a `call` step), as the step takes it.",
           "type": "object",
           "additionalProperties": { "type": ["string", "object"] }
         }

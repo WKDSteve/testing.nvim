@@ -8,6 +8,7 @@
 --- `nvim_input` notation in an rpc sheet, a key chord such as `Control+k` in a page), `selector` (CSS), `element` (an
 --- accessible name in a desktop sheet), `lua` (an expression or a chunk in the child editor), `js` (an expression in
 --- the page), `want` (a desktop `wait`/`expect`: an accessible name, or `{ name|contains, state, value, text, window }`),
+--- `call_target` (a function of the project: `{ require = module, fn = name }`), `json` and `json_list` (JSON values),
 --- `ms` (whole milliseconds), `integer`, `number`, `boolean`, `enum` (one of `values`), `true` (only `true`),
 --- `selector_or_false`, `table` (a structure of its own, described in `summary`).
 
@@ -58,6 +59,12 @@ M.TYPES = {
   ["true"] = { lua = "boolean", summary = "only true" },
   selector_or_false = { lua = "string|boolean", summary = "a CSS selector, or false" },
   table = { lua = "table", summary = "a structure, see the field" },
+  call_target = {
+    lua = "table",
+    summary = 'a function: { require = "mylib.math", fn = "add" } (fn may be a dotted path)',
+  },
+  json = { lua = "string|number|boolean|table", summary = "a JSON value" },
+  json_list = { lua = "table", summary = "a JSON array (no null)" },
 }
 
 ---@class Testing.Sheet.Catalog.Field
@@ -120,6 +127,32 @@ M.STEPS = {
     fields = {
       { name = "lua", type = "lua", required = true, summary = "a Lua chunk" },
       ms("timeout", "the RPC limit of the chunk"),
+    },
+  },
+  {
+    action = "call",
+    engines = { "rpc" },
+    summary = "call a function of the project in the child editor and check what it returns",
+    fields = {
+      { name = "call", type = "call_target", required = true, summary = "the function" },
+      { name = "args", type = "json_list", summary = "its arguments, in order" },
+      {
+        name = "returns",
+        type = "json",
+        summary = "what its first result must be (matcher error: a part of the message)",
+      },
+      {
+        name = "matcher",
+        type = "enum",
+        values = { "deep_eq", "eq", "error", "type" },
+        summary = "how it is compared (default deep_eq; eq is ==; type: returns names a Lua type)",
+      },
+      {
+        name = "save",
+        type = "string",
+        summary = "keep the first result as a global of this name for later steps",
+      },
+      ms("timeout", "the RPC limit of the call"),
     },
   },
   {
