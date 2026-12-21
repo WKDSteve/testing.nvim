@@ -212,12 +212,17 @@ function M.resolve(root, rev)
   return sha
 end
 
----The first parent of a commit, nil for a root commit.
+---The first parent of a commit, nil for a root commit. A git that was ended at its limit is no root commit: it gives
+---the problem as well.
 ---@param root string
 ---@param sha string
----@return string|nil
+---@return string|nil parent
+---@return string|nil problem
 function M.parent(root, sha)
-  local code, out = git({ "rev-parse", "--verify", "--quiet", sha .. "^1^{commit}" }, root)
+  local code, out, err = git({ "rev-parse", "--verify", "--quiet", sha .. "^1^{commit}" }, root)
+  if code == TIMED_OUT then
+    return nil, ("git rev-parse %s^1: %s"):format(sha:sub(1, 12), vim.trim(err))
+  end
   local p = vim.trim(out)
   return code == 0 and p:match("^%x+$") and p or nil
 end

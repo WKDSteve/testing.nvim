@@ -107,6 +107,24 @@ return function(H)
       "git rev-parse main: timed out after 120 s (exit 124)",
       "resolve: a timeout is no unknown revision"
     )
+    none, why = snapshot.parent(tmp .. "/repo", sha)
+    eq(none, nil, "no result of wait: no parent")
+    eq(
+      why,
+      "git rev-parse aaaaaaaaaaaa^1: timed out after 120 s (exit 124)",
+      "parent: a timeout is no root commit"
+    )
+    local res = require("testing.ci.commit").check(
+      tmp .. "/repo",
+      sha,
+      { state_dir = opts.state_dir, suite_args = {} },
+      function() end
+    )
+    eq(
+      { res.verdict, res.problems[1] },
+      { "infra", why },
+      "ci commit: a parent that cannot be read ends the check with that reason"
+    )
     none, why = snapshot.create(tmp .. "/repo", sha, opts)
     eq(none, nil, "no result of wait: no snapshot")
     eq(

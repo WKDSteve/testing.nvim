@@ -1161,7 +1161,10 @@ local function check(root, sha, args, say, snaps)
       return { sha = sha, verdict = "error", problems = { problem } }
     end
   else
-    base = snapshot.parent(root, sha)
+    base, problem = snapshot.parent(root, sha)
+    if problem then
+      return { sha = sha, verdict = "infra", problems = { problem } }
+    end
   end
   local r = {
     sha = sha,
