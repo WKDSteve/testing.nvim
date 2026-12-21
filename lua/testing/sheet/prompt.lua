@@ -60,7 +60,7 @@ check into steps (wait/expect/screen) and only the judgement into judge.]]
 ---@param vault string|nil
 ---@param roots string[]
 ---@return string|nil refusal
-local function confidential(vault, roots)
+function M.confidential(vault, roots)
   for _, p in ipairs(vim.list_extend({ vault }, roots)) do
     -- the path as written, absolute and real: `--vault .` inside the vault, a link to it
     local abs = p and vim.fn.fnamemodify(p, ":p")
@@ -177,7 +177,7 @@ function M.draft(argv, sv, deps)
   else
     vault = o.vault
   end
-  local refusal = confidential(vault, { repo })
+  local refusal = M.confidential(vault, { repo })
   if refusal then
     sv.err("testing sheets: refused: " .. refusal)
     return 2
@@ -258,7 +258,7 @@ function M.explain(argv, sv, deps)
     return 2
   end
   ---@cast roots string[]
-  local refusal = confidential(o.vault, roots)
+  local refusal = M.confidential(o.vault, roots)
   if refusal then
     sv.err("testing sheets: refused: " .. refusal)
     return 2
@@ -301,7 +301,7 @@ function M.explain(argv, sv, deps)
     sv.err("testing sheets: no sheet of " .. o.id .. " is red; nothing to explain")
     return 0
   end
-  local refusal2 = confidential(
+  local refusal2 = M.confidential(
     nil,
     vim.tbl_map(function(e)
       return e.root

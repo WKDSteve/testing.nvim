@@ -715,6 +715,25 @@ What the model sees is exactly the document: the task's title and body, the shee
 as written, made absolute or resolved (a link, `--vault .`), is refused (exit 2): its tasks may carry customer data,
 and nothing of them is handed to an AI.
 
+### Test cases for one function (`prompt cases`, `accept --cases`)
+
+```
+testing sheets prompt cases --target <id> [--root <dir>] [--out <file>]
+testing sheets accept --cases --from <file> [--root <dir>]
+```
+
+* `prompt cases`: for one target of `testing call targets` (`<module>#<name>`). The document holds the function with
+  its annotations (cut at 32 KiB), its parameters, the case files under `TESTS/cases` that call it, the specs that
+  touch it with their last result, and the format of the step `call`; the answer asked for is one ```json block with a
+  list of cases. Only a public function: a method, a class or a local function is refused (a case cannot call it).
+* `accept --cases`: the cases of the answer's last ```json block (or the whole text) become
+  `TESTS/cases/<id>.case.json`, all or none: every case must pass the check of a case file, ids must be new and
+  differ by more than letter case, and an existing file is never overwritten. A written case is marked `DRAFT` in its
+  notes; read its steps before you commit it, they run code.
+
+Here the model also sees source code. `prompt cases` is therefore refused on the workstation
+(`NVIM_MACHINE_ROLE=workstation`, or a value that is no role), and both refuse a root whose path names `tricentis`.
+
 ## Step by step (`testing sheets step`)
 
 ```

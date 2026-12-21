@@ -563,6 +563,15 @@ function M.main(argv, sv, deps)
   if argv[1] == "scan" then
     return require("testing.sheet.scan").main(vim.list_slice(argv, 2), sv, deps)
   end
+  if argv[1] == "accept" and vim.tbl_contains(argv, "--cases") then
+    local rest = vim.tbl_filter(function(a)
+      return a ~= "--cases"
+    end, vim.list_slice(argv, 2))
+    return require("testing.sheet.prompt_cases").accept(rest, sv)
+  end
+  if argv[1] == "prompt" and argv[2] == "cases" then
+    return require("testing.sheet.prompt_cases").prompt(vim.list_slice(argv, 3), sv, deps)
+  end
   if argv[1] == "accept" then
     return require("testing.sheet.prompt").accept(vim.list_slice(argv, 2), sv, deps)
   end
@@ -582,6 +591,8 @@ function M.main(argv, sv, deps)
         .. require("testing.sheet.scan").USAGE
         .. "\n"
         .. require("testing.sheet.prompt").USAGE
+        .. "\n"
+        .. require("testing.sheet.prompt_cases").USAGE
     )
     return 2
   end

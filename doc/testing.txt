@@ -761,6 +761,11 @@ run). `testing sheets accept --task {id} --from <file>` writes the AI's sheet
 only when it loads and names the task. A vault or root naming tricentis is
 refused. See docs/SHEETS.md, "Hand over to an AI".
 
+`testing sheets prompt cases --target {id}` does the same for one function of
+`testing call targets` (not on the workstation: its source goes to the model);
+`testing sheets accept --cases --from <file>` writes the answer's cases to
+`TESTS/cases`, all or none, never over a file.
+
 ==============================================================================
 11. Dialects                                                      *testing-dialects*
 
