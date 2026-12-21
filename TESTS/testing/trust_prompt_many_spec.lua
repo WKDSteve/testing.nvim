@@ -73,39 +73,64 @@ return function(H)
   eq(stored, nil, "no: nothing stored")
   ok(not decide(a), "and a stays untrusted")
 
-  -- only this time: trusted for the next run of each repository, nothing stored, spent by that run
+  -- only this time: trusted for the run `on_done` starts, nothing stored, gone once that returned
   os.remove(store)
   asked, answer = 0, prompt.ONCE_ALL
-  prompt.ask_many(dirs, function() end)
+  local taken_a, taken_again, argv_c
+  prompt.ask_many(dirs, function()
+    local rargv = require("testing.ci.repos").child_argv(a, { "--json" })
+    taken_a = vim.tbl_contains(rargv, "--trust-once")
+    taken_again =
+      vim.tbl_contains(require("testing.ci.repos").child_argv(a, { "--json" }), "--trust-once")
+    argv_c = require("testing.ci.repos").child_argv(c, { "--json" })
+  end)
   eq(asked, 1, "only this time: asked")
   ok(not decide(a) and not decide(c), "only this time: nothing stored")
-  local rargv = require("testing.ci.repos").child_argv(a, { "--json" })
+  ok(taken_a, "only this time: the child of a repository gets --trust-once")
+  eq(taken_again, false, "only this time: spent by that run")
   ok(
-    vim.tbl_contains(rargv, "--trust-once"),
-    "only this time: the child of a repository gets --trust-once"
-  )
-  ok(
-    not vim.tbl_contains(require("testing.ci.repos").child_argv(a, { "--json" }), "--trust-once"),
-    "only this time: spent by that run"
-  )
-  ok(
-    vim.tbl_contains(require("testing.ci.repos").child_argv(c, { "--json" }), "--trust-once"),
+    vim.tbl_contains(argv_c, "--trust-once"),
     "only this time: every repository of the question has its own"
   )
-  -- the children of a multi-repository run start one after the other: a grant outlives the single question's 60 s
-  local real_clock, now = prompt.clock, 100
-  prompt.clock = function()
-    return now
-  end
-  prompt.ask_many({ a }, function() end)
-  now = now + prompt.ONCE_TTL_S + 600
-  ok(prompt.take_once(a), "only this time: a repository later in the run still has its grant")
-  prompt.clock = real_clock
+
+  -- a grant the run did not take is dropped when `on_done` returns: no later run of the same root (with a changed
+  -- .testing.lua) finds it, and the next run asks again
+  prompt.ask_many(dirs, function() end)
+  vim.fn.writefile({ "return { ci = { default = 'full' } }" }, a .. "/.testing.lua")
+  ok(not prompt.take_once(a), "only this time: an unused grant does not outlive the run")
+  ok(not prompt.take_once(c), "only this time: none of them")
   asked = 0
   prompt.ask_many(dirs, function() end)
   eq(asked, 1, "only this time: the next run asks again")
-  require("testing.bindings.trust_prompt").take_once(a)
-  require("testing.bindings.trust_prompt").take_once(c)
+
+  -- an `on_done` that fails leaves none either, and its error is passed on
+  local passed, err = pcall(prompt.ask_many, dirs, function()
+    error("launch failed", 0)
+  end)
+  eq({ passed, err }, { false, "launch failed" }, "a failed launch: the error is passed on")
+  ok(not prompt.take_once(a), "a failed launch: no grant left")
+
+  -- the multi-repository run takes no --root, also when the cwd got its own "only this time" grant
+  local run_argv
+  local real_system, real_view = editor.system, editor.open_view
+  prompt.allow_once(a)
+  editor.open_view = function()
+    return { header = function() end }
+  end
+  editor.system = function(argv)
+    run_argv = argv
+    return nil
+  end
+  editor.run_repos({ args = { "--repos-root=" .. base .. "/repos" }, cwd = a })
+  editor.system, editor.open_view = real_system, real_view
+  ok(run_argv ~= nil, "run_repos: a child was asked for")
+  ok(
+    vim.tbl_contains(run_argv or {}, "--trust-once"),
+    "run_repos: the grant of the cwd is passed on"
+  )
+  eq(#vim.tbl_filter(function(x)
+    return vim.startswith(x, "--root=")
+  end, run_argv or {}), 0, "run_repos: no --root")
 
   -- no UI: no question, the run goes on
   asked, ui = 0, false

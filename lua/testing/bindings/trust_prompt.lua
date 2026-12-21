@@ -18,15 +18,13 @@ M.ONCE_ALL = "Only this time"
 
 ---The roots a "only this time" answer was given for and no run has used yet (normalized). The run that follows the
 ---answer takes it (`M.take_once`) and its child gets `--trust-once`: trusted for that run, nothing stored.
----Each with the time it was given: a run that never started must not leave a grant for a later, different run.
----@type table<string, { at: number, ttl: number }>
+---Each with the time it was given: a run that never started must not leave a grant for a later, different run (a
+---multi-repository question drops its grants as soon as the run it asked for has started, see `M.ask_many`).
+---@type table<string, number>
 local once = {}
 
 ---How long an "only this time" waits for its run to build the child's arguments (seconds).
 M.ONCE_TTL_S = 60
----The same for the repositories of one multi-repository run: its children start one after the other, the last one
----possibly an hour after the question.
-M.ONCE_REPOS_TTL_S = 4 * 3600
 
 ---Seam for specs: seconds on a monotonic clock.
 ---@return number
@@ -42,9 +40,8 @@ end
 
 ---Grant `root` one run without storing anything.
 ---@param root string
----@param ttl? number Seconds the grant waits for its run (default `M.ONCE_TTL_S`).
-function M.allow_once(root, ttl)
-  once[key(root)] = { at = M.clock(), ttl = ttl or M.ONCE_TTL_S }
+function M.allow_once(root)
+  once[key(root)] = M.clock()
 end
 
 ---Did the user say "only this time" for `root` and has no child used it yet? Taking it spends it: the next run is asked
@@ -54,9 +51,9 @@ end
 ---@return boolean
 function M.take_once(root)
   local k = key(root)
-  local grant = once[k]
+  local at = once[k]
   once[k] = nil
-  return grant ~= nil and M.clock() - grant.at <= grant.ttl
+  return at ~= nil and M.clock() - at <= M.ONCE_TTL_S
 end
 
 ---Seam for specs: is there a UI that can answer?
@@ -145,6 +142,9 @@ end
 ---Ask once for all the roots of a multi-repository run that are not trusted, then `on_done()`. Yes stores them all
 ---(`trust.add`), no (or no UI, or an escape) leaves them as they are: the run starts anyway, and the child reports an
 ---untrusted repository as an `error` row, as it does from the command line.
+---
+---"Only this time" grants are for the run `on_done` starts: it builds the argument list of its child before it returns,
+---and whatever it did not take then is dropped, so that no later run (maybe of a changed `.testing.lua`) finds it.
 ---@param dirs string[] The repositories of the run.
 ---@param on_done fun(trusted?: string[]) Called once, after the answer.
 function M.ask_many(dirs, on_done)
@@ -165,9 +165,15 @@ function M.ask_many(dirs, on_done)
   }, function(choice)
     if choice == M.ONCE_ALL then
       for _, dir in ipairs(pending) do
-        M.allow_once(dir, M.ONCE_REPOS_TTL_S)
+        M.allow_once(dir)
       end
-      on_done(pending)
+      local ran, err = pcall(on_done, pending)
+      for _, dir in ipairs(pending) do
+        once[key(dir)] = nil
+      end
+      if not ran then
+        error(err, 0)
+      end
       return
     end
     if choice ~= M.YES_ALL then

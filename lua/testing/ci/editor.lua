@@ -997,7 +997,14 @@ function M.run_repos(o)
   local feed, flush = M.feeder(view, on_line)
   local json = vim.fn.tempname() .. ".testing-ci-repos.json"
   local argv = M.child_argv(o.cwd, vim.list_extend({ "ci", "--json=" .. json }, o.args))
-  table.remove(argv) -- the multi-repository run takes no --root: it works on the repositories it is told about
+  -- the multi-repository run takes no --root: it works on the repositories it is told about. By name, not the last
+  -- argument: after an "only this time" for the cwd, `--trust-once` follows it
+  for i = #argv, 1, -1 do
+    if vim.startswith(argv[i], "--root=") then
+      table.remove(argv, i)
+      break
+    end
+  end
   entry.running = true
   local ok, started = pcall(M.system, argv, {
     cwd = o.cwd,
