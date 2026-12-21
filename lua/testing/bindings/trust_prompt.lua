@@ -14,12 +14,11 @@ M.YES = "Yes, trust it and save that"
 M.ONCE = "Only this time"
 M.NO = "No"
 M.YES_ALL = "Yes, trust them and save that"
-M.ONCE_ALL = "Only this time"
 
 ---The roots a "only this time" answer was given for and no run has used yet (normalized). The run that follows the
 ---answer takes it (`M.take_once`) and its child gets `--trust-once`: trusted for that run, nothing stored.
----Each with the time it was given: a run that never started must not leave a grant for a later, different run (a
----multi-repository question drops its grants as soon as the run it asked for has started, see `M.ask_many`).
+---Each with the time it was given: a run that never started must not leave a grant for a later, different run
+---(`M.ask_many` drops its grant as soon as the run it asked for has started).
 ---@type table<string, number>
 local once = {}
 
@@ -143,11 +142,14 @@ end
 ---(`trust.add`), no (or no UI, or an escape) leaves them as they are: the run starts anyway, and the child reports an
 ---untrusted repository as an `error` row, as it does from the command line.
 ---
----"Only this time" grants are for the run `on_done` starts: it builds the argument list of its child before it returns,
----and whatever it did not take then is dropped, so that no later run (maybe of a changed `.testing.lua`) finds it.
+---"Only this time" is offered only with `opts.once`, for a run of one repository. A run over several works on them in
+---processes of its own, which a grant of this editor does not reach (or, given to the whole process, would also trust
+---repositories nobody was asked about). The grant is for the run `on_done` starts: that builds the argument list of its
+---child before it returns, and a grant it did not take is dropped, so that no later run finds it.
 ---@param dirs string[] The repositories of the run.
 ---@param on_done fun(trusted?: string[]) Called once, after the answer.
-function M.ask_many(dirs, on_done)
+---@param opts? { once?: boolean } `once`: offer "only this time" (a run of one repository).
+function M.ask_many(dirs, on_done, opts)
   local pending = M.interactive() and M.untrusted(dirs) or {}
   if #pending == 0 then
     on_done()
@@ -156,14 +158,15 @@ function M.ask_many(dirs, on_done)
   local names = vim.tbl_map(function(d)
     return vim.fs.basename(d)
   end, pending)
-  vim.ui.select({ M.NO, M.ONCE_ALL, M.YES_ALL }, {
+  local once_offered = opts ~= nil and opts.once == true
+  vim.ui.select(once_offered and { M.NO, M.ONCE, M.YES_ALL } or { M.NO, M.YES_ALL }, {
     prompt = ("testing: %d of the repositories are not trusted (%s); running them executes their .testing.lua, TESTS/minimal_init.lua and specs. Trust them?"):format(
       #pending,
       #names > 5 and (table.concat(vim.list_slice(names, 1, 5), ", ") .. ", ...")
         or table.concat(names, ", ")
     ),
   }, function(choice)
-    if choice == M.ONCE_ALL then
+    if once_offered and choice == M.ONCE then
       for _, dir in ipairs(pending) do
         M.allow_once(dir)
       end

@@ -1976,9 +1976,9 @@ return function(H)
     local usrcmds = require("testing.bindings.usrcmds")
     local trust_prompt = require("testing.bindings.trust_prompt")
     local real_ask, real_run = trust_prompt.ask_many, editor.run_commit
-    local asked, ran
-    trust_prompt.ask_many = function(dirs, on_done)
-      asked = dirs
+    local asked, ran, once
+    trust_prompt.ask_many = function(dirs, on_done, opts)
+      asked, once = dirs, opts and opts.once
       on_done()
     end
     editor.run_commit = function(o)
@@ -1986,9 +1986,16 @@ return function(H)
       return true
     end
     usrcmds.ci_commit({ args = {}, flags = { root = root } })
-    trust_prompt.ask_many, editor.run_commit = real_ask, real_run
     eq(asked, { root }, "ci_commit: the root of a single check is asked about")
     ok(ran ~= nil and ran.revs[1] == "HEAD", "ci_commit: ... and the check starts after the answer")
+    eq(once, true, "ci_commit: one repository can be trusted for this run only")
+    usrcmds.ci_commit({
+      args = {},
+      flags = { root = root, ["repos-root"] = vim.fs.dirname(root), since = "1.day.ago" },
+    })
+    trust_prompt.ask_many, editor.run_commit = real_ask, real_run
+    ok(ran ~= nil and ran.repos ~= nil, "ci_commit: several repositories start too")
+    eq(once, false, "ci_commit: several repositories are not offered that")
   end
 
   -- one real run, end to end (its own state directory: the child writes a document there)

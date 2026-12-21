@@ -24,17 +24,14 @@ return function(H)
   local real = { select = vim.ui.select, interactive = prompt.interactive, ctx = prompt.ctx }
   prompt.ctx = { env = {}, store = store }
   local ui, answer, asked, shown = true, prompt.YES_ALL, 0, nil
+  local offered
   prompt.interactive = function()
     return ui
   end
   vim.ui.select = function(items, opts, cb)
     asked = asked + 1
     shown = opts.prompt
-    eq(
-      items,
-      { prompt.NO, prompt.ONCE_ALL, prompt.YES_ALL },
-      "select: no first, only this time, yes"
-    )
+    offered = items
     cb(answer)
   end
   local function decide(dir)
@@ -51,6 +48,7 @@ return function(H)
     stored = s
   end)
   eq(asked, 1, "asked once for all of them")
+  eq(offered, { prompt.NO, prompt.YES_ALL }, "several repositories: no first, yes, no once")
   has(shown, "2 of the repositories", "the question counts them")
   has(shown, "a.nvim, c.nvim", "and names them")
   eq(done, 1, "the run goes on once")
@@ -73,40 +71,35 @@ return function(H)
   eq(stored, nil, "no: nothing stored")
   ok(not decide(a), "and a stays untrusted")
 
-  -- only this time: trusted for the run `on_done` starts, nothing stored, gone once that returned
+  -- only this time (one repository, `once`): trusted for the run `on_done` starts, nothing stored, gone once that
+  -- returned
   os.remove(store)
-  asked, answer = 0, prompt.ONCE_ALL
-  local taken_a, taken_again, argv_c
-  prompt.ask_many(dirs, function()
-    local rargv = require("testing.ci.repos").child_argv(a, { "--json" })
-    taken_a = vim.tbl_contains(rargv, "--trust-once")
-    taken_again =
-      vim.tbl_contains(require("testing.ci.repos").child_argv(a, { "--json" }), "--trust-once")
-    argv_c = require("testing.ci.repos").child_argv(c, { "--json" })
-  end)
+  asked, answer = 0, prompt.ONCE
+  local one = { once = true }
+  local taken, taken_again
+  prompt.ask_many({ a }, function()
+    taken = vim.tbl_contains(editor.child_argv(a, { "ci" }), "--trust-once")
+    taken_again = vim.tbl_contains(editor.child_argv(a, { "ci" }), "--trust-once")
+  end, one)
   eq(asked, 1, "only this time: asked")
-  ok(not decide(a) and not decide(c), "only this time: nothing stored")
-  ok(taken_a, "only this time: the child of a repository gets --trust-once")
+  eq(offered, { prompt.NO, prompt.ONCE, prompt.YES_ALL }, "one repository: once is offered")
+  ok(not decide(a), "only this time: nothing stored")
+  ok(taken, "only this time: the child gets --trust-once")
   eq(taken_again, false, "only this time: spent by that run")
-  ok(
-    vim.tbl_contains(argv_c, "--trust-once"),
-    "only this time: every repository of the question has its own"
-  )
 
   -- a grant the run did not take is dropped when `on_done` returns: no later run of the same root (with a changed
   -- .testing.lua) finds it, and the next run asks again
-  prompt.ask_many(dirs, function() end)
+  prompt.ask_many({ a }, function() end, one)
   vim.fn.writefile({ "return { ci = { default = 'full' } }" }, a .. "/.testing.lua")
   ok(not prompt.take_once(a), "only this time: an unused grant does not outlive the run")
-  ok(not prompt.take_once(c), "only this time: none of them")
   asked = 0
-  prompt.ask_many(dirs, function() end)
+  prompt.ask_many({ a }, function() end, one)
   eq(asked, 1, "only this time: the next run asks again")
 
   -- an `on_done` that fails leaves none either, and its error is passed on
-  local passed, err = pcall(prompt.ask_many, dirs, function()
+  local passed, err = pcall(prompt.ask_many, { a }, function()
     error("launch failed", 0)
-  end)
+  end, one)
   eq({ passed, err }, { false, "launch failed" }, "a failed launch: the error is passed on")
   ok(not prompt.take_once(a), "a failed launch: no grant left")
 

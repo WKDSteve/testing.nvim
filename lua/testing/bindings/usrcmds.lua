@@ -789,9 +789,10 @@ function M.ci_commit(ctx)
     end
     say.info("testing ci commit: " .. (repos and "several repositories" or root))
   end
-  -- one question for all the repositories that are not trusted, before the child is started
+  -- one question for all the repositories that are not trusted, before the child is started; "only this time" is an
+  -- answer for the one repository of a plain run, not for several
   local dirs = repos and editor.repos_dirs(repos) or { root }
-  require("testing.bindings.trust_prompt").ask_many(dirs, launch)
+  require("testing.bindings.trust_prompt").ask_many(dirs, launch, { once = repos == nil })
 end
 
 ---`:Testing ci status`: the last document of the project as lines in a viewer.

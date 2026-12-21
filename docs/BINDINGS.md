@@ -123,8 +123,7 @@ question) leaves the refusal as the verdict; *Only this time* starts the same ru
 that run, nothing stored, the next run asks again); *Yes, trust it and save that* stores the root like
 `testing trust add <root>` and starts the same run again. A second refusal of the run that follows is not asked about again,
 and a headless nvim (no UI) is never asked. `:Testing ci repos` asks once for all of them before it starts (*Yes, trust them and save that*
-stores every untrusted repository of the run, *Only this time* stores nothing and is dropped as soon as the run has started (in
-`ci repos` it reaches only the repository the editor works in today, the others end like after *No*); *No* starts the run anyway, and an untrusted repository is then an
+stores every untrusted repository of the run; *Only this time* is not offered for several repositories; *No* starts the run anyway, and an untrusted repository is then an
 `error` row of its table, as on the command line: `testing trust add <dir>`, or list the parent in `TESTING_TRUST_ROOTS`).
 
 No subcommand takes a range or a count: there is no text to act on and nothing
