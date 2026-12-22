@@ -394,6 +394,20 @@ f:close()
       winproc.load, app.STOP_MS = saved_load, saved_stop
     end
 
+    -- an app a signal ended is no success: libuv says code 0 for it, the app object 128 and the signal
+    do
+      local hit, hit_err = app.start("good", root)
+      ok(hit ~= nil, "signal: it starts: " .. tostring(hit_err))
+      if hit then
+        eq(hit.exit_code(), nil, "signal: no exit code while it runs")
+        vim.uv.kill((last_pid()), 9)
+        vim.wait(5000, hit.ended, 20)
+        -- Windows knows no signals: the process is ended with code 1
+        eq(hit.exit_code(), jit.os == "Windows" and 1 or 137, "signal: the exit code says so")
+        hit.stop()
+      end
+    end
+
     local _, e1 = app.start("nosuch", root)
     has(e1, "no app nosuch", "an app that is not described")
     local _, e2 = app.start("bad", root)
