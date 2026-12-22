@@ -1,4 +1,5 @@
 -- @cache-allow outside
+-- @cache-env REPOS_DIR
 -- (the absolute paths here, below `/proc` among them, are read by the bash in WSL; this process never reads them)
 ---@module 'testing.ci.wsl'
 ---@brief `testing ci commit --wsl`: the same check in WSL2, about ten times faster than on Windows.
@@ -10,7 +11,9 @@
 --- From Windows, `ci commit <rev>... --wsl` keeps a mirror below `~/.cache/testing-wsl/` in WSL (the Linux file
 --- system: a checkout below `/mnt/c` would be as slow as Windows): the repository and its dependencies are cloned once
 --- and fetched from the Windows checkouts each time; the dependencies are checked out at their committed HEAD (their
---- uncommitted changes are not seen). In there the ordinary `testing ci commit` runs with the mirror's testing.nvim,
+--- uncommitted changes are not seen). A run sees the repositories it needs and no other: its dependencies, the
+--- checkouts of the hosted CI at `ci-verified`, and what `ci.reads` of its `.testing.lua` names (`M.script`). In there
+--- the ordinary `testing ci commit` runs with the mirror's testing.nvim,
 --- and its document `testing-ci-commit/1` comes back to Windows, where the report is printed as without `--wsl`.
 ---
 --- The Windows process writes the metrics line (`os = "wsl"`); it takes no turn in the queue (a check in WSL takes about
@@ -21,6 +24,17 @@ local M = {}
 
 ---The mirror folder inside WSL (`$HOME` there).
 M.MIRROR = ".cache/testing-wsl"
+
+---The folder of the checkouts below the mirror folder: the `REPOS_DIR` of a run. (Up to 2026-12 they lay in the mirror
+---folder itself; a testing.nvim of that time still uses those, and both take the same lock.)
+M.REPOS = ".repos"
+
+---Replaced by a spec: the folder of the Windows checkouts, nil when the environment does not name it.
+---@return string|nil
+M.repos_dir = function()
+  local dir = vim.env.REPOS_DIR
+  return dir and dir ~= "" and vim.fs.normalize(dir) or nil
+end
 
 ---How long a run in WSL may take once it holds the mirror lock, in milliseconds. The wait for the lock does not count:
 ---behind a few full checks of other sessions it took two hours (2026-12-07), and a limit that counted it ended the
@@ -97,9 +111,8 @@ M.run_bash = function(script, timeout_ms)
 end
 
 ---Hand the lines of the run's stderr that say it waits for the mirror lock (`M.lock_lines`) to `out` now, not when the
----run is over: a wait of an hour must be visible while it lasts; so are the lines about the mirrors of other
----repositories (`refresh_others`). The unfinished last line is returned (to be continued
----by the next chunk), and whether a whole line said the run waits for the lock or has taken it.
+---run is over: a wait of an hour must be visible while it lasts; so are the lines about the mirrors
+---(`testing: wsl: mirror ...`). The unfinished last line is returned (to be continued by the next chunk), and whether a whole line said the run waits for the lock or has taken it.
 ---@param text string
 ---@param out { write: fun(self: any, s: string) }
 ---@return string rest
@@ -113,7 +126,7 @@ function M.forward_waiting(text, out)
     elseif line:find("testing: wsl: lock waited ", 1, true) then
       lock_said = true
     elseif line:find("testing: wsl: mirror", 1, true) then
-      -- a mirror of another repository brought up, or left old (`refresh_others`): said before the verdict
+      -- what concerns the mirrors is said before the verdict
       out:write(line .. "\n")
     end
     rest = text:sub(after)
@@ -312,6 +325,43 @@ function M.pins(root)
   return pins
 end
 
+---The repositories a run of `root` reads besides its dependencies: `ci.reads` of its `.testing.lua`, and the checkouts
+---the hosted CI lays out for it at a branch (`ci.workflow.checkouts`; the pinned ones are `M.pins`).
+---@param root string The repository (Windows path).
+---@return string[] declared `ci.reads`.
+---@return string[] hosted The names of the unpinned checkouts.
+function M.reads(root)
+  local ok, loaded = pcall(require("testing.config.project").load, root)
+  local ci = ok and not loaded.error and loaded.config.ci
+  if type(ci) ~= "table" then
+    return {}, {}
+  end
+  local declared = require("testing.ci.schema").reads(ci.reads) or {}
+  local cfg = type(ci.workflow) == "table" and require("testing.ci.workflow").validate(ci.workflow)
+  local hosted = {}
+  for _, c in ipairs(cfg and cfg.checkouts or {}) do
+    if not c.ref:match("^" .. ("%x"):rep(40) .. "$") then
+      hosted[#hosted + 1] = c.repo:match("/(.+)$")
+    end
+  end
+  return declared, hosted
+end
+
+---The checkouts directly below the Windows `REPOS_DIR` (a `.git` folder; a linked worktree is a copy and left out).
+---@return table<string, string> name -> Windows path
+function M.checkouts()
+  local dir, found = M.repos_dir(), {}
+  if dir then
+    for name in vim.fs.dir(dir) do
+      local stat = vim.uv.fs_stat(dir .. "/" .. name .. "/.git")
+      if stat and stat.type == "directory" and require("testing.deps").is_valid_name(name) then
+        found[name] = dir .. "/" .. name
+      end
+    end
+  end
+  return found
+end
+
 ---The commit ids among the options of the inner `ci commit` (before a `--`): the revisions, `--base`, both ends of
 ---`--range`, as the Windows side resolved them. Each once, in order.
 ---@param argv string[]
@@ -337,6 +387,26 @@ end
 M.PHASE_SYNC = "testing: wsl: phase: mirror sync"
 M.PHASE_CHECK = "testing: wsl: phase: check"
 
+---What the script says after the run, followed by the names: repositories the run read below `REPOS_DIR` that are
+---neither dependencies nor named in `ci.reads`.
+M.UNDECLARED = "testing: wsl: undeclared read: "
+
+---The repositories a run read without declaring them, from what it printed.
+---@param err string
+---@return string[]
+function M.undeclared(err)
+  local names = ("\n" .. (err or "")):match("\n" .. vim.pesc(M.UNDECLARED) .. "([^\n]*)")
+  return names and vim.split(vim.trim(names), "%s+") or {}
+end
+
+---How long the sync of the mirrors took and how many there were, from what the run printed.
+---@param err string
+---@return { seconds: integer, mirrors: integer }|nil
+function M.sync_of(err)
+  local secs, n = (err or ""):match("the mirror sync took (%d+) s, (%d+) mirror")
+  return secs and { seconds = tonumber(secs), mirrors = tonumber(n) } or nil
+end
+
 ---The phase a run in WSL ended in, from what it printed: `waiting for the lock` (nothing said yet), `mirror sync` or
 ---`check`.
 ---@param err string
@@ -352,10 +422,12 @@ function M.phase_of(err)
 end
 
 ---The bash script that syncs the mirror and runs `ci commit` there.
----@param o { repo: string, root: string, deps: table<string, string>, argv: string[], json: string, worktrees?: table<string, { src: string, head: string }>, pins?: { repo: string, ref: string, name: string }[] }
+---@param o { repo: string, root: string, deps: table<string, string>, argv: string[], json: string, worktrees?: table<string, { src: string, head: string }>, reads?: table<string, string>, others?: string[], own?: string, pins?: { repo: string, ref: string, name: string }[] }
 ---`repo` the directory name, `root` its Windows path, `deps` name -> Windows path, `argv` the arguments of the inner
 ---`ci commit`, `json` where the document goes (a Windows path), `worktrees` name -> `M.worktree_of` of the checkouts
----that are linked worktrees, `pins` the pinned third-party checkouts (`M.pins`).
+---that are linked worktrees, `reads` name -> Windows path of the repositories the run only reads, `others` the names of
+---the repositories it did not declare, `own` the name of the repository `root` is a worktree of, `pins` the pinned
+---third-party checkouts (`M.pins`).
 ---@return string
 function M.script(o)
   local worktrees = o.worktrees or {}
@@ -364,6 +436,7 @@ function M.script(o)
     -- tools installed for the user without sudo (stylua, luacheck): a shell started by wsl.exe reads no profile
     'export PATH="$HOME/.local/bin:$PATH"',
     'M="$HOME/' .. M.MIRROR .. '"',
+    'W="$M/' .. M.REPOS .. '"',
     'mkdir -p "$M"',
   }
   -- one check at a time per mirror: a second one would check the dependencies out under the running suite
@@ -375,38 +448,38 @@ function M.script(o)
     'echo "' .. M.PHASE_SYNC .. '" >&2',
     "fetch_win() {",
     -- HEAD too: a detached HEAD of the Windows checkout is on no branch
-    '  git -C "$M/$1" -c core.autocrlf=false fetch -q --force "$2" "+refs/heads/*:refs/remotes/win/*" '
+    '  git -C "$W/$1" -c core.autocrlf=false fetch -q --force "$2" "+refs/heads/*:refs/remotes/win/*" '
       .. '"+HEAD:refs/remotes/win/HEAD"',
     "}",
     "sync() {",
-    '  if [ ! -d "$M/$1/.git" ]; then git -c core.autocrlf=false clone -q "$2" "$M/$1" || return 1; fi',
+    '  if [ ! -d "$W/$1/.git" ]; then git -c core.autocrlf=false clone -q "$2" "$W/$1" || return 1; fi',
     -- a mirror that cannot fetch (seen: "possible repository corruption" of fzf-lua, 2026-11-25) is cloned again,
     -- not left to end every check with "cannot mirror"; it is a cache of the Windows checkout, nothing is lost
     '  fetch_win "$1" "$2" && return 0',
     '  echo "testing: wsl: the mirror of $1 could not fetch: cloned again" >&2',
-    '  rm -rf "$M/$1" && git -c core.autocrlf=false clone -q "$2" "$M/$1" && fetch_win "$1" "$2" || return 1',
+    '  rm -rf "$W/$1" && git -c core.autocrlf=false clone -q "$2" "$W/$1" && fetch_win "$1" "$2" || return 1',
     "}",
     -- HEAD is read BEFORE the fetch: another session committing in between would else name a commit not fetched
     "head_of() {",
     '  h="$(git -C "$2" rev-parse HEAD)" || return 1',
     '  sync "$1" "$2" || return 1',
-    '  git -C "$M/$1" -c core.autocrlf=false checkout -q --force --detach "$h" || return 1',
+    '  git -C "$W/$1" -c core.autocrlf=false checkout -q --force --detach "$h" || return 1',
     "}",
     -- a linked worktree: the shared repository as the source, the HEAD the Windows side read (a commit on no
     -- branch is fetched by its id)
     "head_at() {",
     '  sync "$1" "$2" || return 1',
-    '  git -C "$M/$1" cat-file -e "$3^{commit}" 2>/dev/null '
-      .. '|| git -C "$M/$1" -c core.autocrlf=false fetch -q "$2" "$3" || return 1',
-    '  git -C "$M/$1" -c core.autocrlf=false checkout -q --force --detach "$3" || return 1',
+    '  git -C "$W/$1" cat-file -e "$3^{commit}" 2>/dev/null '
+      .. '|| git -C "$W/$1" -c core.autocrlf=false fetch -q "$2" "$3" || return 1',
+    '  git -C "$W/$1" -c core.autocrlf=false checkout -q --force --detach "$3" || return 1',
     "}",
     -- a commit the inner check names (`--base`, `--range`, a revision): the Windows side resolved it there, but the
     -- mirror fetches only the branches and HEAD, so a commit only on a remote-tracking ref (`origin/main` fetched,
     -- the local main not pulled: hover.nvim, 2026-11-30) is fetched by its id
     "have() {",
-    '  git -C "$M/$1" cat-file -e "$3^{commit}" 2>/dev/null && return 0',
-    '  git -C "$M/$1" -c core.autocrlf=false fetch -q "$2" "$3" 2>/dev/null '
-      .. '&& git -C "$M/$1" cat-file -e "$3^{commit}" 2>/dev/null && return 0',
+    '  git -C "$W/$1" cat-file -e "$3^{commit}" 2>/dev/null && return 0',
+    '  git -C "$W/$1" -c core.autocrlf=false fetch -q "$2" "$3" 2>/dev/null '
+      .. '&& git -C "$W/$1" cat-file -e "$3^{commit}" 2>/dev/null && return 0',
     '  echo "testing: wsl: commit $3 is not in the checkout of $1 ($2), the mirror cannot fetch it;'
       .. ' git fetch there, or check with --no-wsl" >&2',
     "  return 1",
@@ -425,49 +498,64 @@ function M.script(o)
     '  rm -rf "$d"; git -C "$c" worktree prune',
     '  git -C "$c" -c core.autocrlf=false worktree add -q --detach "$d" "$2" || return 1',
     "}",
-    -- every other mirror below `$M` (`$1`: the names already mirrored, blank-separated): the run gets `REPOS_DIR=$M`,
-    -- and a build that reads the checkouts of other repositories there (wkd's pages from the plugins) read mirrors left
-    -- behind by the last check of those repositories, days old (wkd, 2026-12-09: red `dist-words` on old plugin
-    -- texts). Each is brought to the HEAD of the checkout it was cloned from, as a dependency is; only when it differs
-    -- (one rev-parse per mirror otherwise). Mirrors whose checkout is gone or cannot be read stay; they are named once
-    -- in one line (`$M/.unreadable-<name>` marks one already named, until its checkout can be read again), not in
-    -- every run.
-    "refresh_others() {",
-    '  gone=""; wt=0',
-    '  for d in "$M"/*/; do',
-    '    n="${d%/}"; n="${n##*/}"',
+    -- a repository the run only reads (`ci.reads`, a `ci-verified` checkout): fetched only when its HEAD moved
+    "read_of() {",
+    '  h="$(git -C "$2" rev-parse HEAD)" || return 1',
+    '  [ "$(git -C "$W/$1" rev-parse HEAD 2>/dev/null)" = "$h" ] '
+      .. '&& git -C "$W/$1" -c core.autocrlf=false checkout -q --force --detach "$h" && return 0',
+    '  head_of "$1" "$2"',
+    "}",
+    -- the folder the run sees as `REPOS_DIR`: only the checkouts it needs (`$1`, blank-separated). Whatever another
+    -- check left there goes to `$M/.idle` and comes back by a rename when it is needed again. A run used to see (and
+    -- bring up to date, over the slow mount) every copy any check had ever made: 504 of them on 2026-12-22.
+    "place() {",
+    '  mkdir -p "$W" "$M/.idle"',
+    '  for d in "$W"/*; do',
+    '    if [ -L "$d" ]; then rm -f "$d"; continue; fi',
+    '    [ -d "$d" ] || continue',
+    '    n="${d##*/}"',
     '    case " $1 " in *" $n "*) continue;; esac',
-    -- a copy of a worktree of another session (`<repo>-wt-<name>`): no build reads it through REPOS_DIR, and a run
-    -- brought some hundred of them up to date over the slow mount (75 min, 2026-12-15)
-    '    case "$n" in *-wt-*) wt=$((wt+1)); continue;; esac',
-    '    [ -d "$d.git" ] || continue',
-    '    o="$(git -C "$d" rev-parse HEAD 2>/dev/null)"',
-    '    src="$(git -C "$d" remote get-url origin 2>/dev/null)"',
-    '    if [ -z "$src" ] || [ ! -d "$src" ] || ! h="$(git -C "$src" rev-parse HEAD 2>/dev/null)"; then',
-    '      [ -e "$M/.unreadable-$n" ] || { : > "$M/.unreadable-$n"; gone="$gone${gone:+, }$n at ${o:0:7}"; }',
-    "      continue",
-    "    fi",
-    '    rm -f "$M/.unreadable-$n"',
-    '    [ "$h" = "$o" ] && continue',
-    '    if head_at "$n" "$src" "$h"; then',
-    '      echo "testing: wsl: mirror $n brought from ${o:0:7} to ${h:0:7} (the HEAD of $src; REPOS_DIR of the run)" >&2',
-    "    else",
-    '      echo "testing: wsl: mirror $n stays at ${o:0:7}: it could not be brought to ${h:0:7} of $src" >&2',
-    "    fi",
+    '    rm -rf "$M/.idle/$n"; mv "$d" "$M/.idle/$n"',
     "  done",
-    '  [ "$wt" = 0 ] || echo "testing: wsl: $wt mirror(s) of worktree copies (*-wt-*) are not brought up to date" >&2',
-    '  [ -z "$gone" ] || echo "testing: wsl: mirror(s) whose checkout cannot be read stay as they are: $gone'
-      .. ' (said once; remove them below $M if the repositories are gone)" >&2',
+    "  for n in $1; do",
+    '    if [ ! -e "$W/$n" ] && [ -d "$M/.idle/$n" ]; then mv "$M/.idle/$n" "$W/$n"; fi',
+    "  done",
+    "}",
+    -- every other repository of the machine (`$1`) is a link to nowhere: a build that reads one finds nothing there,
+    -- never an old copy, and the kernel notes the read in the access time of the link (following it does, listing the
+    -- folder does not; relatime: a link younger than its last access is always noted). `undeclared` names them after
+    -- the run. The probe says whether the file system notes it at all.
+    "watch_others() {",
+    '  for n in $1; do [ -e "$W/$n" ] || ln -s "$M/.undeclared/$n" "$W/$n"; done',
+    '  rm -f "$M/.probe"; ln -s "$M/.undeclared/probe" "$M/.probe"; sleep 0.05; [ -e "$M/.probe" ]',
+    '  [ -n "$(followed "$M/.probe" -maxdepth 0)" ] '
+      .. '|| echo "testing: wsl: mirror: this file system does not note a read of a link:'
+      .. ' a repository missing in ci.reads would not be named" >&2',
+    "}",
+    -- the links that were followed since they were made, one name per line
+    "followed() {",
+    '  find "$@" -type l -lname "$M/.undeclared/*" -printf \'%A@ %T@ %f\\n\' '
+      .. '| awk \'($1 "") > ($2 "") { print $3 }\' | sort',
+    "}",
+    "undeclared() {",
+    '  u="$(followed "$W" -maxdepth 1 | tr "\\n" " ")"',
+    '  [ -z "$u" ] || echo "' .. M.UNDECLARED .. '${u% }" >&2',
     "}",
   })
   ---@param name string
   ---@param path string Windows path of the checkout.
-  local function mirror(name, path)
+  ---@param how? string The shell function for an ordinary checkout (default `head_of`).
+  local function mirror(name, path, how)
     local wt = worktrees[name]
     local fail = ("{ echo 'testing: wsl: cannot mirror %s' >&2; exit 3; }"):format(name)
     -- `9>&-`: git may leave a background `gc --auto` behind, which must not hold the lock
     if not wt then
-      lines[#lines + 1] = ("head_of %s %s 9>&- || %s"):format(q(name), q(M.wsl_path(path)), fail)
+      lines[#lines + 1] = ("%s %s %s 9>&- || %s"):format(
+        how or "head_of",
+        q(name),
+        q(M.wsl_path(path)),
+        fail
+      )
       return
     end
     local src = M.wsl_path(wt.src)
@@ -479,18 +567,20 @@ function M.script(o)
   end
   local names = vim.tbl_keys(o.deps)
   table.sort(names)
+  local reads = vim.tbl_filter(function(name)
+    return not o.deps[name] and name ~= o.repo
+  end, vim.tbl_keys(o.reads or {}))
+  table.sort(reads)
+  local wanted = vim.list_extend(vim.list_extend(vim.deepcopy(names), reads), { o.repo })
+  lines[#lines + 1] = ("place %s"):format(q(table.concat(wanted, " ")))
   for _, name in ipairs(names) do
     mirror(name, o.deps[name])
   end
+  for _, name in ipairs(reads) do
+    mirror(name, o.reads[name], "read_of")
+  end
   -- the repository at the Windows HEAD as well: `--since` and the worktrees start from the mirror's HEAD
   mirror(o.repo, o.root)
-  -- the mirrors of the other repositories, which the run may read through `REPOS_DIR` (`refresh_others`): only for a
-  -- whole run, which builds what reads them (wkd's pages); a quick run lints and runs the specs the diff reaches, and
-  -- one rev-parse per mirror over the slow mount of each would cost it seconds for nothing
-  if not vim.tbl_contains(o.argv, "--quick") then
-    local mirrored = vim.list_extend(vim.deepcopy(names), { o.repo })
-    lines[#lines + 1] = ("refresh_others %s 9>&-"):format(q(table.concat(mirrored, " ")))
-  end
   local repo_src = worktrees[o.repo] and M.wsl_path(worktrees[o.repo].src) or M.wsl_path(o.root)
   for _, sha in ipairs(M.commit_ids(o.argv)) do
     lines[#lines + 1] = ("have %s %s %s 9>&- || exit 3"):format(q(o.repo), q(repo_src), q(sha))
@@ -517,9 +607,16 @@ function M.script(o)
   for _, a in ipairs(o.argv) do
     args[#args + 1] = q(a)
   end
-  lines[#lines + 1] =
-    'echo "testing: wsl: phase: check (the mirror sync took $(( $(date +%s) - t_sync )) s)" >&2'
-  lines[#lines + 1] = ('cd "$M/%s" || exit 3'):format(o.repo)
+  -- a worktree is the repository it belongs to, for a build that looks itself up below REPOS_DIR
+  if o.own and not vim.tbl_contains(wanted, o.own) then
+    lines[#lines + 1] = ('ln -s "$W"/%s "$W"/%s'):format(q(o.repo), q(o.own))
+  end
+  lines[#lines + 1] = ("watch_others %s"):format(q(table.concat(o.others or {}, " ")))
+  lines[#lines + 1] = ('echo "%s (the mirror sync took $(( $(date +%%s) - t_sync )) s, %d mirror(s))" >&2'):format(
+    M.PHASE_CHECK,
+    #wanted
+  )
+  lines[#lines + 1] = ('cd "$W/%s" || exit 3'):format(o.repo)
   -- the queue and the metrics are the Windows process's, and so is the export the hubs read: written from in here it
   -- would see only the WSL state (a handful of runs, no cases) and replace the full export of Windows (WSLENV can
   -- hand the variables down); the Windows process exports after the check, from its own state
@@ -531,11 +628,14 @@ function M.script(o)
   -- no `exec`: the shell holds the lock and ends what the run left behind (`M.lock_lines`)
   lines[#lines + 1] = M.run_line(
     (
-      'env -u REPOS_DIR -u TESTING_EXPORT_DIR -u TESTING_EXPORT_REPOS_ROOT TESTING_QUEUE=off TESTING_METRICS=off TESTING_TRUST=1 REPOS_DIR="$M" XDG_CONFIG_HOME="$M/.xdg-config" '
-      .. 'nvim -n -i NONE --headless -u NONE -l "$M/testing.nvim/scripts/testing.lua" ci commit '
+      'env -u REPOS_DIR -u TESTING_EXPORT_DIR -u TESTING_EXPORT_REPOS_ROOT TESTING_QUEUE=off TESTING_METRICS=off TESTING_TRUST=1 REPOS_DIR="$W" XDG_CONFIG_HOME="$M/.xdg-config" '
+      .. 'nvim -n -i NONE --headless -u NONE -l "$W/testing.nvim/scripts/testing.lua" ci commit '
       .. '--root=. --no-agent --json="$(wslpath -u %s)" %s'
     ):format(q(o.json), table.concat(args, " "))
   )
+  lines[#lines + 1] = "rc=$?"
+  lines[#lines + 1] = "undeclared"
+  lines[#lines + 1] = "exit $rc"
   return table.concat(lines, "\n") .. "\n"
 end
 
@@ -589,9 +689,28 @@ end
 ---@param deps table<string, string> name -> Windows path of every dependency, testing.nvim and lib.nvim included.
 ---@return table|nil doc `testing-ci-commit/1`
 ---@return string|nil problem
+---@return integer|nil lock_ms How long the run waited for the mirror lock.
+---@return { sync?: { seconds: integer, mirrors: integer }, undeclared: string[] }|nil info
 function M.run(root, argv, deps)
   local json = vim.fs.normalize(vim.fn.tempname()) .. "-wsl-commit.json"
   local repo = vim.fs.basename(root)
+  local checkouts = M.checkouts()
+  local declared, hosted = M.reads(root)
+  local reads = {}
+  for _, name in ipairs(hosted) do
+    reads[name] = checkouts[name]
+  end
+  for _, name in ipairs(declared) do
+    reads[name] = checkouts[name]
+    if not checkouts[name] and not deps[name] and name ~= repo then
+      io.stderr:write(
+        ("testing: wsl: ci.reads names %s, but there is no such checkout below REPOS_DIR (%s): the run goes without it\n"):format(
+          name,
+          M.repos_dir() or "not set"
+        )
+      )
+    end
+  end
   local worktrees = {}
   for name, path in pairs(vim.tbl_extend("force", deps, { [repo] = root })) do
     local wt, problem = M.worktree_of(path)
@@ -600,6 +719,22 @@ function M.run(root, argv, deps)
     end
     worktrees[name] = wt
   end
+  -- the repository a worktree belongs to: `<own>/.git` is the shared repository
+  local own = worktrees[repo]
+    and vim.fs.basename(worktrees[repo].src) == ".git"
+    and vim.fs.basename(vim.fs.dirname(worktrees[repo].src))
+  own = own and require("testing.deps").is_valid_name(own) and own or nil
+  -- a declared name without a checkout is watched too: the run then says that it did read it
+  local known = vim.tbl_keys(checkouts)
+  for _, name in ipairs(declared) do
+    if not checkouts[name] then
+      known[#known + 1] = name
+    end
+  end
+  local others = vim.tbl_filter(function(name)
+    return not deps[name] and not reads[name] and name ~= repo and name ~= own
+  end, known)
+  table.sort(others)
   local script = M.script({
     repo = repo,
     root = root,
@@ -607,6 +742,9 @@ function M.run(root, argv, deps)
     argv = argv,
     json = json,
     worktrees = worktrees,
+    reads = reads,
+    others = others,
+    own = own,
     pins = M.pins(root),
   })
   -- before the run: a stale dependency is named first, not found later behind a REGRESSION
@@ -629,7 +767,7 @@ function M.run(root, argv, deps)
         err ~= "" and (": " .. vim.trim(err):sub(-600)) or ""
       )
   end
-  return doc, nil, M.lock_wait_ms(err)
+  return doc, nil, M.lock_wait_ms(err), { sync = M.sync_of(err), undeclared = M.undeclared(err) }
 end
 
 return M

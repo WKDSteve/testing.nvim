@@ -50,6 +50,12 @@ commit being checked, applies only to the profile it names (an unknown profile o
 pipeline) and is not part of the pipeline hash, since it changes no verdict. The default is never raised by the tool:
 a repository sets it on purpose.
 
+`ci.reads = { "ui.nvim", "tasks.nvim" }` (optional) names the repositories a step reads below `$REPOS_DIR` beyond the
+dependencies (`deps`), by folder name: a site that takes its pages from the checkouts of the plugins, a build that
+bundles an engine. Only a check in WSL2 needs it, which mirrors these and no others
+([below](#check-a-commit-testing-ci-commit)); the mirrors follow the HEAD of the checkouts. The checkouts of
+`ci.workflow.checkouts` need no entry.
+
 | Key of a step | Type | Meaning |
 | --- | --- | --- |
 | `preset` | name | A built-in step (below). Excludes `run`. |
@@ -404,14 +410,14 @@ third-party checkouts the hosted CI pins (`ci.workflow.checkouts` with a full co
 are laid out at their pins too: one clone per repository from GitHub below `~/.cache/testing-wsl/.pins/<owner>/<name>`,
 one worktree per pin beside it (`<name>@<sha>`, kept for the next check), handed to the run as `$<NAME>_DIR`
 (`NEO_TREE_NVIM_DIR`); a pin that cannot be fetched is named, and the check runs without it. A checkout at
-`ci-verified` is not mirrored. The run gets `REPOS_DIR` set to the mirror folder, so a build that reads the checkouts
-of other repositories (wkd's pages from the plugins, through `PLUGINS_DIR` or `REPOS_DIR`) reads their mirrors: every
-other mirror below `~/.cache/testing-wsl/` (one an earlier check of that repository left there) is brought to the HEAD
-of the Windows checkout it was cloned from before a whole run (not `--quick`, which builds nothing that reads them), as
-a dependency is, and each one brought up is named (`testing: wsl: mirror ui.nvim brought from <old> to <new> ...`);
-mirrors whose checkout cannot be read stay and are named once, in one line (`testing: wsl: mirror(s) whose checkout
-cannot be read stay as they are: <name> at <sha>, ...`; `.unreadable-<name>` below the mirror folder marks one
-already named). Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
+`ci-verified` is mirrored like a dependency. The run gets `REPOS_DIR` set to a folder (`~/.cache/testing-wsl/.repos`)
+that holds what this repository needs and nothing else: its dependencies, those checkouts, and what `ci.reads` of its
+`.testing.lua` names, each at the HEAD of its Windows checkout. Copies another check left there are set aside
+(`.idle`) and come back by a rename when they are needed again. Every other repository below the Windows `REPOS_DIR` is
+a link to nowhere in that folder: a build that reads one finds nothing, never an old copy, and the run names it after
+the verdict (`ci commit WARNING undeclared read: this run read ui.nvim below REPOS_DIR and found nothing there ...`).
+The verdict itself does not change: what a build leaves out without failing shows only in that line. A name in
+`ci.reads` without a checkout is said before the run. Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
 `--cache-dir` of the suite: Windows paths). It takes no turn in the queue (a minute must not wait behind a Windows run
 of ten) and writes its metrics line with `os = "wsl"`; two `--wsl` checks at once wait for each other on a lock of
 the mirror (`flock`), since the second would check the dependencies out under the first one's suite. The lock is held
@@ -423,7 +429,9 @@ longer than a minute for the lock says so, with the holder (`testing: wsl: waiti
 <pid> <state> <command> (<n> other check(s) waiting)`), and waits on, without a limit: the time limit of a check in
 WSL (two hours) counts from the moment it holds the lock, not while it waits its turn. A check past the limit is ended
 and says so (`ci commit INFRA --wsl: the run in WSL left no document (exit 124, in the phase <phase>): ... held the mirror lock longer than
-120 min and was stopped`, exit 3); any run in WSL that leaves no document ends that way, never with exit 0. The `<phase>` is `waiting for the lock`, `mirror sync` or `check` (the script says `testing: wsl: phase: ...` when each begins, and how long the sync took); the mirrors of other repositories that are copies of worktrees (`*-wt-*`) are not brought up to date, the count is said. A holder in state `T` whose check is over is
+120 min and was stopped`, exit 3); any run in WSL that leaves no document ends that way, never with exit 0. The `<phase>` is `waiting for the lock`, `mirror sync` or `check`;
+a check that came to its end says how long each took (`ci commit: in WSL2 40 s waiting for the lock, 6 s mirror sync
+(5 mirrors), 90 s check`). A holder in state `T` whose check is over is
 such a leftover: ending that pid (`kill -CONT <pid>; kill -9 <pid>`) frees the lock. The export folder
 (`TESTING_EXPORT_DIR`) is not written from inside WSL either (the variables are unset there, also when `WSLENV` hands them
 down): it would see only the WSL state and replace the full export of Windows; the Windows process writes it afterwards.

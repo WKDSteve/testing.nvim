@@ -99,7 +99,7 @@ return function(H)
       git(src, "commit", "-q", "--allow-empty", "-m", "one")
       local sh = base .. "/run.sh"
       local f = assert(io.open(sh, "wb"))
-      f:write('M="$1"\n' .. (fns or "") .. '\nsync dep "$2" || { echo FAILED; exit 3; }\necho OK\n')
+      f:write('W="$1"\n' .. (fns or "") .. '\nsync dep "$2" || { echo FAILED; exit 3; }\necho OK\n')
       f:close()
       local function run()
         return vim.system({ bash, sh, mirror, src }, { text = true }):wait(60000)
@@ -207,7 +207,7 @@ return function(H)
       local sh = dir .. "/run.sh"
       local f = assert(io.open(sh, "wb"))
       f:write(
-        'M="$1"\n'
+        'W="$1"\n'
           .. (fns or "")
           .. "\n"
           .. (have_fn or "")
@@ -228,39 +228,46 @@ return function(H)
     end
   end
 
-  -- the mirrors of other repositories are brought to the HEAD of their checkouts before the run: the run reads them
-  -- through REPOS_DIR, and wkd's build read plugin mirrors days old (red `dist-words` on texts long fixed, 2026-12-09)
+  -- a run sees the repositories it needs and no other: the dependencies, the `ci-verified` checkouts and `ci.reads`. It
+  -- used to bring every mirror any check had left up to date (about 100 on 2026-12-15: 75 min, then no verdict), and a
+  -- build that read one nobody had declared read a copy days old (wkd's red `dist-words`, 2026-12-09)
   do
-    local s = wsl.script({
-      repo = "wkd",
-      root = "E:/repos/wkd",
-      deps = { ["lib.nvim"] = "E:/repos/lib.nvim" },
-      argv = {},
-      json = "C:/o",
-    })
-    local refresh_at = s:find("refresh_others 'lib.nvim wkd' 9>&-", 1, true)
-    local repo_at = s:find("head_of 'wkd'", 1, true)
-    local run_at = s:find("ci commit --root=", 1, true)
-    ok(
-      refresh_at and repo_at and run_at and repo_at < refresh_at and refresh_at < run_at,
-      "script: the other mirrors are brought up after the repository, before the run"
-    )
-    -- a quick run lints and runs the specs the diff reaches: it reads no other mirror, and one rev-parse per mirror
-    -- over the slow mount would cost it seconds (review of b814d4c)
-    local quick_s = wsl.script({
-      repo = "wkd",
-      root = "E:/repos/wkd",
-      deps = {},
-      argv = { "--quick" },
-      json = "C:/o",
-    })
-    ok(
-      not quick_s:find("refresh_others '", 1, true),
-      "script: a quick run does not bring the other mirrors up"
+    local function script_of(argv)
+      return wsl.script({
+        repo = "wkd-copy",
+        root = "E:/repos/wkd-copy",
+        deps = { ["lib.nvim"] = "E:/repos/lib.nvim" },
+        reads = { ["ui.nvim"] = "E:/repos/ui.nvim", ["lib.nvim"] = "E:/repos/lib.nvim" },
+        others = { "hover.nvim", "tasks.nvim" },
+        own = "wkd",
+        argv = argv,
+        json = "C:/o",
+      })
+    end
+    local s = script_of({})
+    local at = 1
+    for _, line in ipairs({
+      "place 'lib.nvim ui.nvim wkd-copy'\n",
+      "head_of 'lib.nvim' '/mnt/e/repos/lib.nvim' 9>&- ||",
+      "read_of 'ui.nvim' '/mnt/e/repos/ui.nvim' 9>&- ||",
+      "head_of 'wkd-copy' '/mnt/e/repos/wkd-copy' 9>&- ||",
+      "ln -s \"$W\"/'wkd-copy' \"$W\"/'wkd'\n",
+      "watch_others 'hover.nvim tasks.nvim'\n",
+      wsl.PHASE_CHECK,
+      'REPOS_DIR="$W" ',
+      "\nundeclared\nexit $rc\n",
+    }) do
+      local found = s:find(line, at, true)
+      ok(found, "script: in this order: " .. line)
+      at = found or at
+    end
+    has(
+      script_of({ "--quick" }),
+      "read_of 'ui.nvim'",
+      "script: a quick run reads no old copy either"
     )
     -- an end without a verdict names its phase
     has(s, wsl.PHASE_SYNC, "script: the phase of the mirror sync is said")
-    has(s, wsl.PHASE_CHECK, "script: the phase of the check is said")
     eq(wsl.phase_of(""), "waiting for the lock", "phase: nothing said yet")
     eq(wsl.phase_of(wsl.PHASE_SYNC .. "\nmirror x brought"), "mirror sync", "phase: the sync")
     eq(
@@ -268,116 +275,171 @@ return function(H)
       "check",
       "phase: the check"
     )
-    local said = {}
-    wsl.forward_waiting(
-      "testing: wsl: mirror ui.nvim brought from aaaaaaa to bbbbbbb (x)\nother\n",
-      {
-        write = function(_, line)
-          said[#said + 1] = line
-        end,
-      }
+    eq(
+      wsl.sync_of(wsl.PHASE_CHECK .. " (the mirror sync took 12 s, 4 mirror(s))\n"),
+      { seconds = 12, mirrors = 4 },
+      "sync_of: the time of the sync and the number of mirrors"
     )
+    eq(wsl.sync_of("x"), nil, "sync_of: a run that did not say")
+    eq(
+      wsl.undeclared("a\n" .. wsl.UNDECLARED .. "hover.nvim tasks.nvim\nb"),
+      { "hover.nvim", "tasks.nvim" },
+      "undeclared: the names"
+    )
+    eq(wsl.undeclared("a\nb"), {}, "undeclared: none")
+    local said = {}
+    wsl.forward_waiting("testing: wsl: mirror: this file system x\nother\n", {
+      write = function(_, line)
+        said[#said + 1] = line
+      end,
+    })
     eq(
       said,
-      { "testing: wsl: mirror ui.nvim brought from aaaaaaa to bbbbbbb (x)\n" },
+      { "testing: wsl: mirror: this file system x\n" },
       "forward_waiting: the mirror lines are shown while the run lasts"
     )
-    local bash = vim.fn.has("win32") == 1 and "C:/Program Files/Git/bin/bash.exe"
-      or vim.fn.exepath("bash")
-    if bash == "" or vim.fn.executable(bash) ~= 1 then
-      print("n/a  no bash to run the mirror functions")
+    if vim.fn.has("linux") ~= 1 then
+      print("n/a  the folder of a run needs symbolic links and GNU find: checked on Linux")
     else
-      local fns = s:match("(fetch_win%(%) {\n.-\n}\nsync%(%) {\n.-\n})")
-      local head_at = s:match("(head_at%(%) {\n.-\n})")
-      local refresh = s:match("(refresh_others%(%) {\n.-\n  done\n.-\n})")
-      ok(fns and head_at and refresh, "script: fetch_win, sync, head_at and refresh_others")
-      local dir = vim.fs.normalize(vim.fn.tempname()) .. "-others"
-      local src, mirror = dir .. "/ui.nvim", dir .. "/M"
+      local fns = s:match("(fetch_win%(%) {\n.-\n}\nsync%(%) {\n.-\n}\nhead_of%(%) {\n.-\n})")
+      local folder = s:match(
+        "(read_of%(%) {\n.-\n}\nplace%(%) {\n.-\n}\nwatch_others.-\nundeclared%(%) {\n.-\n})"
+      )
+      ok(fns and folder, "script: the functions of the run's folder")
+      local dir = vim.fs.normalize(vim.fn.tempname()) .. "-folder"
+      local src, mirror = dir .. "/src", dir .. "/M"
       vim.fn.mkdir(src, "p")
       vim.fn.mkdir(mirror, "p")
       local function g(cwd, ...)
-        local res = vim
-          .system({
-            "git",
-            "-C",
-            cwd,
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "-c",
-            "commit.gpgsign=false",
-            ...,
-          }, { text = true })
-          :wait()
-        return vim.trim(res.stdout or "")
+        local argv = { "git", "-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t" }
+        vim.list_extend(argv, { "-c", "commit.gpgsign=false", ... })
+        return vim.trim(vim.system(argv, { text = true }):wait().stdout or "")
+      end
+      local function commit_text(text)
+        vim.fn.writefile({ text }, src .. "/page.md")
+        g(src, "add", "page.md")
+        g(src, "commit", "-q", "-m", text)
       end
       g(src, "init", "-q")
-      g(src, "commit", "-q", "--allow-empty", "-m", "one")
-      local old = g(src, "rev-parse", "HEAD")
-      -- the mirrors as an earlier check left them: ui.nvim (another repository), lib.nvim (mirrored by this run)
-      g(mirror, "clone", "-q", src, mirror .. "/ui.nvim")
-      g(mirror, "clone", "-q", src, mirror .. "/lib.nvim")
-      g(mirror, "clone", "-q", src, mirror .. "/gone.nvim")
-      g(mirror .. "/gone.nvim", "remote", "set-url", "origin", dir .. "/nowhere")
-      -- a copy of another session's worktree: not brought up to date (a run did some hundred of them, 75 min)
-      g(mirror, "clone", "-q", src, mirror .. "/ui.nvim-wt-other")
-      g(src, "commit", "-q", "--allow-empty", "-m", "two")
-      local new = g(src, "rev-parse", "HEAD")
-      local sh = dir .. "/run.sh"
-      local f = assert(io.open(sh, "wb"))
-      f:write(
-        ('M="$1"\n%s\n%s\n%s\nrefresh_others "lib.nvim wkd"\necho OK\n'):format(
-          fns or "",
-          head_at or "",
-          refresh or ""
+      commit_text("one")
+      local function run(needed, others, body)
+        local sh = dir .. "/run.sh"
+        local f = assert(io.open(sh, "wb"))
+        f:write(
+          ('M="$1"; W="$M/.repos"\n%s\n%s\nplace "%s"\nfor n in %s; do read_of "$n" "$2" || exit 3; done\nwatch_others "%s"\ncd "$W"\n%s\nundeclared\n'):format(
+            fns or "",
+            folder or "",
+            needed,
+            needed,
+            others,
+            body
+          )
         )
-      )
-      f:close()
-      local res = vim.system({ bash, sh, mirror }, { text = true }):wait(60000)
-      has(res.stdout, "OK", "refresh_others: runs (" .. tostring(res.stderr) .. ")")
+        f:close()
+        return vim.system({ "bash", sh, mirror, src }, { text = true }):wait(60000)
+      end
+      local read_all = 'for n in *; do echo "$n:$(cat $n/page.md 2>/dev/null)"; done'
+      local first = run("ui.nvim hover.nvim", "", read_all)
+      eq(first.stdout, "hover.nvim:one\nui.nvim:one\n", "folder: what is needed is mirrored")
+      eq(first.stderr, "", "folder: ... and nothing is said")
+      commit_text("two")
+      -- hover.nvim is not declared this time: the copy of the last run holds the old text
+      local second =
+        run("ui.nvim", "hover.nvim tasks.nvim", "cat ui.nvim/page.md; cat hover.nvim/page.md; ls")
       eq(
-        g(mirror .. "/ui.nvim", "rev-parse", "HEAD"),
-        new,
-        "refresh_others: a mirror behind its checkout is brought to the checkout's HEAD"
-      )
-      has(
-        res.stderr,
-        ("testing: wsl: mirror ui.nvim brought from %s to %s"):format(old:sub(1, 7), new:sub(1, 7)),
-        "refresh_others: ... and it says so"
-      )
-      eq(
-        g(mirror .. "/lib.nvim", "rev-parse", "HEAD"),
-        old,
-        "refresh_others: a mirror this run syncs itself is left to it"
+        second.stdout,
+        "two\nhover.nvim\ntasks.nvim\nui.nvim\n",
+        "folder: a read of an undeclared repository finds nothing, not the old copy"
       )
       eq(
-        g(mirror .. "/ui.nvim-wt-other", "rev-parse", "HEAD"),
-        old,
-        "refresh_others: the copy of a worktree (*-wt-*) is not fetched"
+        wsl.undeclared(second.stderr),
+        { "hover.nvim" },
+        "folder: ... and it is named; one that was only listed is not"
       )
+      local third = run("ui.nvim hover.nvim", "tasks.nvim", read_all)
       has(
-        res.stderr,
-        "1 mirror(s) of worktree copies (*-wt-*) are not brought up to date",
-        "refresh_others: ... and the count is said"
+        third.stdout,
+        "hover.nvim:two\n",
+        "folder: declared again, it comes back at the checkout's HEAD"
       )
-      has(
-        res.stderr,
-        "testing: wsl: mirror(s) whose checkout cannot be read stay as they are: gone.nvim at "
-          .. old:sub(1, 7),
-        "refresh_others: a mirror whose checkout is gone is named with its state, in one line"
-      )
-      local again = vim.system({ bash, sh, mirror }, { text = true }):wait(60000)
-      ok(
-        not (again.stderr or ""):find("mirror ui.nvim", 1, true),
-        "refresh_others: a mirror at its checkout's HEAD is not fetched again"
-      )
-      ok(
-        not (again.stderr or ""):find("gone.nvim", 1, true),
-        "refresh_others: ... and a mirror already named is not named again"
+      eq(
+        vim.fn.isdirectory(mirror .. "/.idle/hover.nvim"),
+        0,
+        "folder: ... by a move, no second copy"
       )
       vim.fn.delete(dir, "rf")
     end
+  end
+
+  -- what a run reads comes from its `.testing.lua`, and every other checkout of the machine is watched
+  do
+    local base = vim.fs.normalize(vim.fn.tempname()) .. "-reads"
+    local function checkout(name)
+      vim.fn.mkdir(base .. "/" .. name .. "/.git", "p")
+    end
+    for _, name in ipairs({ "x.nvim", "ui.nvim", "open.nvim", "hover.nvim" }) do
+      checkout(name)
+    end
+    vim.fn.mkdir(base .. "/ui.nvim-wt", "p")
+    vim.fn.writefile({ "gitdir: elsewhere" }, base .. "/ui.nvim-wt/.git")
+    vim.fn.writefile({
+      "return { ci = {",
+      '  reads = { "ui.nvim", "missing.nvim" },',
+      '  workflow = { name = "x", checkouts = {',
+      '    { repo = "WKDSteve/open.nvim", ref = "ci-verified", why = "y" } } },',
+      "} }",
+    }, base .. "/x.nvim/.testing.lua")
+    local saved_dir, saved_bash = wsl.repos_dir, wsl.run_bash
+    local got
+    local function fake_dir()
+      return base
+    end
+    local function capture(s)
+      got = s
+      return 3, "", "fake"
+    end
+    wsl.repos_dir, wsl.run_bash = fake_dir, capture
+    wsl.run(base .. "/x.nvim", {}, {})
+    wsl.repos_dir, wsl.run_bash = saved_dir, saved_bash
+    has(got, "place 'open.nvim ui.nvim x.nvim'\n", "run: ci.reads and the ci-verified checkouts")
+    has(
+      got,
+      "watch_others 'hover.nvim missing.nvim'\n",
+      "run: the other checkouts are watched (no worktree), and a declared one that is not there"
+    )
+    vim.fn.delete(base, "rf")
+    local schema = require("testing.ci.schema")
+    eq(schema.reads(nil), {}, "ci.reads: absent")
+    eq(schema.reads({ "a.nvim" }), { "a.nvim" }, "ci.reads: a list of names")
+    for _, bad in ipairs({ "a.nvim", { "../a" }, { a = true }, { 1 } }) do
+      local names, problem = schema.reads(bad)
+      ok(
+        names == nil and has(problem, "ci.reads", "ci.reads: refused"),
+        "ci.reads: " .. vim.inspect(bad)
+      )
+    end
+    local _, problems = schema.resolve({
+      profiles = { full = { "a" } },
+      steps = { a = { run = { "true" } } },
+      reads = "ui.nvim",
+    })
+    has(
+      table.concat(problems, "\n"),
+      "ci.reads: expected a list",
+      "ci.reads: a problem of the pipeline"
+    )
+    eq(
+      select(
+        2,
+        schema.resolve({
+          profiles = { full = { "a" } },
+          steps = { a = { run = { "true" } } },
+          reads = { "ui.nvim" },
+        })
+      ),
+      {},
+      "ci.reads: a key of the pipeline"
+    )
   end
 
   -- the pinned third-party checkouts of `ci.workflow.checkouts` are laid out at their pins and handed to the run as
@@ -502,8 +564,8 @@ return function(H)
     "head_of 'lib.nvim' '/mnt/e/repos/lib.nvim' 9>&- ||",
     "script: git runs without the lock's fd"
   )
-  local run_line = script:match("\n(env TESTING_WSL_RUN=[^\n]*)\n$")
-  ok(run_line ~= nil, "script: the run is the last line and carries the run marker")
+  local run_line = script:match("\n(env TESTING_WSL_RUN=[^\n]*)\nrc=%$%?\nundeclared\nexit %$rc\n$")
+  ok(run_line ~= nil, "script: the run carries the run marker, and its exit code is the script's")
   ok(run_line and run_line:sub(-5) == " 9>&-", "script: the run starts without the lock's fd")
   has(script, "trap testing_wsl_sweep EXIT", "script: leftovers of the run are ended when it exits")
 
@@ -749,7 +811,13 @@ return function(H)
     }))
     f:close()
     -- the lock lines say how long the run waited for the mirror's lock
-    return 0, "", "testing: wsl: lock waited 4200 ms\n"
+    return 0,
+      "",
+      "testing: wsl: lock waited 4200 ms\n"
+        .. wsl.PHASE_CHECK
+        .. " (the mirror sync took 7 s, 3 mirror(s))\n"
+        .. wsl.UNDECLARED
+        .. "ui.nvim\n"
   end
   wsl.run_bash = record_bash
   local doc = wsl.run("E:/repos/x.nvim", { "HEAD" }, { ["lib.nvim"] = "E:/repos/lib.nvim" })
@@ -807,6 +875,16 @@ return function(H)
   local text = table.concat(lines, "\n")
   has(text, "in WSL2", "ci commit --wsl: says where it ran")
   has(text, "CLEAN", "ci commit --wsl: the verdict as without --wsl")
+  has(
+    text,
+    "4 s waiting for the lock, 7 s mirror sync (3 mirrors), ",
+    "ci commit --wsl: the time of the sync is told apart from the check"
+  )
+  has(
+    text,
+    "ci commit WARNING undeclared read: this run read ui.nvim below REPOS_DIR and found nothing there",
+    "ci commit --wsl: a repository read without a declaration is named"
+  )
   local inner2 = seen:match("ci commit (.-)\n")
   ok(not inner2:find("--wsl", 1, true), "ci commit --wsl: --wsl does not go into WSL")
   ok(

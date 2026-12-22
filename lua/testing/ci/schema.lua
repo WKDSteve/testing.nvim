@@ -369,6 +369,27 @@ local function container_of(raw, problems)
   return { image = raw.image, network = raw.network }
 end
 
+---`ci.reads`: the repositories a step reads below `$REPOS_DIR` beyond the dependencies, by folder name. A check in WSL2
+---(`ci commit --wsl`) mirrors these; it says which ones a run read without naming them here.
+---@param raw any
+---@return string[]|nil names nil when the value is invalid.
+---@return string|nil problem
+function M.reads(raw)
+  if raw == nil then
+    return {}
+  end
+  if type(raw) ~= "table" or not vim.islist(raw) and next(raw) ~= nil then
+    return nil, ("ci.reads: expected a list of repository names, got %s"):format(show(raw))
+  end
+  for _, name in ipairs(raw) do
+    if not require("testing.deps").is_valid_name(name) then
+      return nil,
+        ("ci.reads: %s is no repository name (a folder below $REPOS_DIR)"):format(show(name))
+    end
+  end
+  return raw
+end
+
 ---Validate a `ci` section and resolve it into a pipeline.
 ---@param raw any The value of `ci` in `.testing.lua`.
 ---@return Testing.Ci.Pipeline|nil pipeline
@@ -387,10 +408,12 @@ function M.resolve(raw)
       and key ~= "workflow"
       and key ~= "container"
       and key ~= "commit_timeouts"
+      and key ~= "reads"
     then
       problems[#problems + 1] = ("unknown key 'ci.%s'"):format(tostring(key))
     end
   end
+  problems[#problems + 1] = select(2, M.reads(raw.reads))
   local raw_steps = raw.steps == nil and {} or raw.steps
   if type(raw_steps) ~= "table" then
     problems[#problems + 1] = ("ci.steps: expected a table, got %s"):format(show(raw_steps))
@@ -571,6 +594,7 @@ local DERIVED_KEYS = {
   workflow = true,
   container = true,
   commit_timeouts = true,
+  reads = true,
 }
 
 ---The pipeline of a project: its `ci` section, or the one derived from the repository (`testing.ci.derive`) when the
@@ -611,11 +635,12 @@ function M.load(root)
   local problems = {}
   for key in pairs(raw) do
     if not DERIVED_KEYS[key] then
-      problems[#problems + 1] = ("unknown key 'ci.%s' (a section without `profiles` takes skip, steps, default, container, commit_timeouts)"):format(
+      problems[#problems + 1] = ("unknown key 'ci.%s' (a section without `profiles` takes skip, steps, default, container, commit_timeouts, reads)"):format(
         tostring(key)
       )
     end
   end
+  problems[#problems + 1] = select(2, M.reads(raw.reads))
   local section, why = require("testing.ci.derive").section(root, loaded.config)
   if not section then
     local only = #problems == 0

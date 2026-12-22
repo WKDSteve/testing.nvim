@@ -2653,7 +2653,8 @@ function M.main_wsl(argv, args, sv)
   -- queue is for the slow runs that make each other flaky). The Windows side writes the metrics line.
   out(("ci commit: in WSL2 (mirror ~/%s)"):format(require("testing.ci.wsl").MIRROR))
   local started = vim.uv.hrtime()
-  local doc, problem, lock_ms = require("testing.ci.wsl").run(root, inner, dirs)
+  local doc, problem, lock_ms, info = require("testing.ci.wsl").run(root, inner, dirs)
+  local total_s = (vim.uv.hrtime() - started) / 1e9
   local agent = args.agent
   if agent == nil then
     agent = require("testing.report.agent").choose(nil, sv.env) == "agent"
@@ -2695,6 +2696,24 @@ function M.main_wsl(argv, args, sv)
   pcall(M.keep_wsl_results, root, args.state_dir, commits)
   for _, line in ipairs(M.wsl_proof_lines(wsl_kept, wsl_refused)) do
     out(line)
+  end
+  if info and info.sync then
+    out(
+      ("ci commit: in WSL2 %d s waiting for the lock, %d s mirror sync (%d mirrors), %d s check"):format(
+        (lock_ms or 0) / 1000,
+        info.sync.seconds,
+        info.sync.mirrors,
+        math.max(0, total_s - (lock_ms or 0) / 1000 - info.sync.seconds)
+      )
+    )
+  end
+  if info and #info.undeclared > 0 then
+    -- the run found nothing in their place (`testing.ci.wsl`), so a build may have left something out without failing
+    out(
+      ("ci commit WARNING undeclared read: this run read %s below REPOS_DIR and found nothing there. "):format(
+        table.concat(info.undeclared, ", ")
+      ) .. "Name what it needs in `ci.reads` of .testing.lua (docs/CI.md)"
+    )
   end
   out("ran in WSL2: what is Windows-specific is checked by the windows leg of the hosted CI")
   if args.json then
