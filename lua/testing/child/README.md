@@ -132,6 +132,12 @@ helper the spec left behind (a language server) holds the inherited pipe ends, a
 would turn a green file into a timeout or hang the run. A process that is still alive
 `REAP_MS` (10 s) after the kill is abandoned (`abandon`): the file is a `timeout` case that says so.
 
+A spec that runs in the runner's own editor beside a child can close the child's process handle (`uv.walk` over every
+process, to tidy up). libuv then never reports the exit. The supervisor notices the closed handle (`check_lost`) and asks
+the process itself (`gone`; on POSIX with `waitpid`, which also gives the exit code), so the file ends when its child
+does, not at the file deadline. A note of the run names the spec. On Windows the exit code is lost: a file with its
+`done` record keeps its own cases, with a note; without that record it is a `crash`, a `script` file an `error`.
+
 ## Killing
 
 A timeout kills the whole **process tree** (a spec that started language servers or other editors must

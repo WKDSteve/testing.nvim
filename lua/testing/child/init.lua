@@ -393,7 +393,10 @@ end
 ---@field ended? boolean The process itself ended (the pipes may still be drained).
 ---@field abandoned? boolean The process did not end after the kill; the pool stopped waiting.
 ---@field finish? fun() Internal: completes the handle once.
----@field exit? { code?: integer, signal?: integer } Set when the process ended (`{}` when abandoned).
+---@field exit? { code?: integer, signal?: integer, lost?: boolean } Set when the process ended (`{}` when abandoned; `lost`: libuv never said so, `check_lost` found it gone).
+---@field check_lost? fun(): boolean For the supervisor's round: does somebody else hold the exit back? (see `M.spawn`)
+---@field lost_ms? number Monotonic ms when `check_lost` found the process gone (the pipes drain from there).
+---@field handle_lost? boolean Somebody closed the process handle while the process ran.
 ---@field kill_requested_ms? number
 ---@field kill_pending? boolean `kill_tree_async` booked the kill and has not carried it out yet (a waiting kill then still takes the whole tree).
 ---@field first_kill_ms? number Monotonic ms of the FIRST kill request (the pool's upper bound counts from it).
@@ -821,6 +824,43 @@ function M.spawn(plan, on_exit, popts)
   end
   h.uv_handle = handle
   h.pid = pid
+  ---A spec that runs in this editor beside the child can close handles that are not its own (`uv.walk` over every
+  ---process, to tidy up). The callback above then never comes, and the run waited for a child that had long ended
+  ---until its file deadline (nvim-config's sheets_spec.lua: done after 280 s, a timeout after 1800 s, 2026-12-08 to
+  ---2026-12-19). Asked in every round of the supervisor: once the handle is closed without an exit, the process itself
+  ---is asked. True the first time the handle is found closed.
+  h.check_lost = function()
+    if finished then
+      return false
+    end
+    if h.exit and h.exit.lost then
+      if eof >= 2 or uv.hrtime() / 1e6 - h.lost_ms >= M.DRAIN_MS then
+        finish()
+      end
+      return false
+    end
+    if h.ended then
+      return false
+    end
+    -- (a handle that is closed for good may refuse the question: closed as well)
+    local asked, closing = pcall(handle.is_closing, handle)
+    if asked and not closing then
+      return false
+    end
+    local first = not h.handle_lost
+    h.handle_lost = true
+    local gone, code, signal = M.gone(h.pid --[[@as integer]])
+    if gone then
+      h.ended = true
+      h.exit = { code = code, signal = signal, lost = true }
+      h.lost_ms = uv.hrtime() / 1e6
+      live[h.pid] = nil
+      if not is_windows then
+        pcall(uv.kill, -h.pid, "sigkill")
+      end
+    end
+    return first
+  end
   spawned = spawned + 1
   h.seq = spawned
   unsettled[h] = true
@@ -1259,6 +1299,50 @@ function M.alive(pid)
   return r == 0 or name == "EPERM"
 end
 
+---`waitpid(pid, status, WNOHANG)`, or nil without FFI. Under a name of its own (`asm`): another plugin may have declared
+---the function with other types.
+---@return (fun(pid: integer): integer, integer)|nil
+local function posix_wait()
+  local has_ffi, ffi = pcall(require, "ffi")
+  if not has_ffi then
+    return nil
+  end
+  -- (a second load declares it again: that raises and is fine, the first one stands)
+  pcall(ffi.cdef, 'int testing_child_waitpid(int pid, int *status, int options) asm("waitpid");')
+  local found, waitpid = pcall(function()
+    return ffi.C.testing_child_waitpid
+  end)
+  if not found then
+    return nil
+  end
+  return function(pid)
+    local status = ffi.new("int[1]")
+    return waitpid(pid, status, 1), status[0]
+  end
+end
+
+---Has a child of this editor ended that libuv no longer watches (its handle was closed)? On POSIX nobody else collects
+---it, and an ended child that nobody collected still answers `kill(pid, 0)`: it is collected here, which gives its exit
+---status too. Windows says only that it is gone. Never for a child whose handle is open: that one is libuv's.
+---@param pid integer
+---@return boolean gone
+---@return integer|nil code nil when nobody can say.
+---@return integer|nil signal
+function M.gone(pid)
+  local wait = not is_windows and posix_wait() or nil
+  if not wait then
+    return not M.alive(pid)
+  end
+  local r, status = wait(pid)
+  if r == 0 then
+    return false
+  elseif r ~= pid then
+    return true -- no child of this process any more: somebody else collected it
+  end
+  local signal = bit.band(status, 0x7f)
+  return true, signal == 0 and bit.band(bit.rshift(status, 8), 0xff) or 0, signal
+end
+
 ---Names of signals worth naming in a crash message.
 local SIGNALS = {
   [1] = "SIGHUP",
@@ -1275,9 +1359,12 @@ local SIGNALS = {
 }
 
 ---Describe how a process ended, for a crash message.
----@param exit { code?: integer, signal?: integer }
+---@param exit { code?: integer, signal?: integer, lost?: boolean }
 ---@return string
 function M.describe_exit(exit)
+  if exit.lost and not exit.code then
+    return "exit code unknown (its process handle was closed by somebody else)"
+  end
   local parts = { ("exit code %d"):format(exit.code or -1) }
   if exit.signal and exit.signal ~= 0 then
     parts[#parts + 1] = ("signal %d (%s)"):format(exit.signal, SIGNALS[exit.signal] or "?")

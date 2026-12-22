@@ -205,6 +205,7 @@ end
 ---@field grace_ms integer
 ---@field describe_exit string Text for "how it ended".
 ---@field abandoned? boolean The process did not end after the kill and was given up on.
+---@field exit_unknown? boolean The process ended, but its handle was closed by a spec and nobody can say how.
 ---@field guard_cfg? table The guard configuration the child got (for the "not measured" notes of a `script` case).
 ---@field case_id? string CASE mode: the id the child was started for; a synthetic case (timeout, crash) takes it.
 
@@ -323,6 +324,10 @@ function M.timeouts_of(timeouts, root, rel)
   return select_mod.timeouts_for(timeouts or {}, root .. "/" .. rel)
 end
 
+---Note on the first case of a file whose child finished, but whose exit nobody saw.
+M.EXIT_UNKNOWN =
+  "the exit code of this file's child editor is unknown: a spec closed the process handle the runner waits on"
+
 ---Turn what a child left behind into the cases of its file. Pure: inputs in, cases out.
 ---@param input Testing.Isolated.ClassifyInput
 ---@return Testing.Result.Case[] cases
@@ -388,6 +393,12 @@ function M.classify(input)
     extra = synthetic(rel, free_name(rel, {}), "error", problem)
     if input.reason == nil and (input.code ~= 0 or (input.signal or 0) ~= 0) then
       extra.status = "crash"
+    end
+  elseif input.exit_unknown and input.frag.done ~= nil then
+    -- the file reported its last record, only the exit code after it is missing: its own cases stand, and one says so
+    if cases[1] then
+      cases[1].notes = cases[1].notes or {}
+      cases[1].notes[#cases[1].notes + 1] = M.EXIT_UNKNOWN
     end
   elseif input.frag.done == nil or input.code ~= 0 or (input.signal or 0) ~= 0 then
     local why
@@ -891,7 +902,7 @@ end
 ---Everything the parent needs to turn a finished (or dead) child into the cases of its file.
 ---@class Testing.Isolated.Ended
 ---@field h Testing.Child.Handle
----@field exit { code?: integer, signal?: integer }
+---@field exit { code?: integer, signal?: integer, lost?: boolean }
 ---@field fragment string
 ---@field out string
 ---@field stdout string
@@ -930,6 +941,7 @@ local function conclude(ctx, slot, kind, ended)
     grace_ms = grace,
     describe_exit = ended.describe,
     abandoned = h.abandoned,
+    exit_unknown = ended.exit.lost and ended.exit.code == nil or nil,
     case_id = slot.case_id,
     guard_cfg = guard_for_child(ctx, true),
   })
@@ -1111,9 +1123,26 @@ local function run_child(ctx, slot)
   child.cleanup(plan)
 end
 
+---The children whose process handle a spec closed (`testing.child`, `check_lost`): their end is found out here, and the
+---run says once per child whose handle it was, naming the spec that ran in this editor just before.
+---@param ctx Testing.Isolated.Ctx
+---@param by? string The file that ran in this editor.
+local function check_lost(ctx, by)
+  for _, slot in ipairs(ctx.live) do
+    local h = slot.handle
+    if h and h.check_lost and h.check_lost() then
+      ctx.notes[#ctx.notes + 1] = ("%s closed the process handle of the child editor of %s, which is the runner's: close only the handles the spec opened (`uv.walk` finds every one)"):format(
+        by or "a spec",
+        slot.entry.rel
+      )
+    end
+  end
+end
+
 ---@param ctx Testing.Isolated.Ctx
 local function supervise(ctx)
   local child, live, state = ctx.child, ctx.live, ctx.state
+  check_lost(ctx)
   local hrtime = vim.uv.hrtime
   local t = hrtime() / 1e6
   for _, slot in ipairs(live) do
@@ -1598,6 +1627,7 @@ local function commit_ready(ctx)
     else
       if slot.kind == "inproc" and slot.state ~= "done" then
         run_inproc(ctx, slot)
+        check_lost(ctx, slot.entry.rel)
       end
       if slot.state ~= "done" then
         return
