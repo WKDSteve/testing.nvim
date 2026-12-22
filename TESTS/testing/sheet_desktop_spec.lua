@@ -42,7 +42,17 @@ return function(H)
     [[
 if _G.arg[1] == "handover" then os.exit(0) end
 if _G.arg[1] == "crash" then os.exit(1) end
-vim.wait(120000)
+-- a key of the fake driver ends it: the file holds the exit code
+os.remove("quit.txt")
+local code
+vim.wait(120000, function()
+  local f = io.open("quit.txt", "rb")
+  code = f and tonumber(f:read("*a"))
+  if f then f:close() end
+  return code ~= nil
+end, 20)
+if code == 3 then io.stderr:write("the state could not be saved") end
+if code then os.exit(code) end
 ]]
   )
   local function app_entry(mode, extra)
@@ -61,6 +71,10 @@ vim.wait(120000)
     "fake_driver.lua",
     [[
 local log = _G.arg[1]
+local level = tonumber(_G.arg[2]) or 2
+local function quit(code)
+  local f = assert(io.open(vim.fs.dirname(log) .. "/quit.txt", "wb")); f:write(code); f:close()
+end
 local function say(t)
   t.schema = "testing-sheet-driver/1"
   io.stdout:write(vim.json.encode(t), "\n")
@@ -73,6 +87,7 @@ while true do
   local cmd = vim.json.decode(line)
   if cmd.cmd == "open" then say({ ok = true })
   elseif cmd.cmd == "close" then say({ ok = true }); break
+  elseif cmd.cmd == "version" then say({ ok = true, level = level })
   elseif cmd.cmd == "scan" then
     say({ ok = true, title = "demo", problems = {}, elements = {
       { id = 1, depth = 0, role = "window", name = "demo", unique = false, matches = 0 },
@@ -80,6 +95,8 @@ while true do
         unique = true, matches = 1 },
     } })
   elseif cmd.step.toggle == "nope" then say({ ok = false, reason = "no element is called nope" })
+  elseif cmd.step.press == "Escape" then quit("0"); say({ ok = true })
+  elseif cmd.step.press == "F12" then quit("3"); say({ ok = true })
   elseif cmd.step.shot then say({ ok = true, shot = "out/x.png" })
   else say({ ok = true }) end
 end
@@ -93,10 +110,11 @@ end
     return loaded({ id = "d.x", title = "T", engine = "desktop", app = app, steps = steps })
   end
   local log = root .. "/driver.log"
-  local function opts()
+  ---@param level? integer The level the driver names (default 2).
+  local function opts(level)
     return {
       root = root,
-      driver_argv = { nvim, "--headless", "-u", "NONE", "-l", fake, log },
+      driver_argv = { nvim, "--headless", "-u", "NONE", "-l", fake, log, tostring(level or 2) },
       driver_margin_ms = 20000,
       driver_stop_ms = 2000,
     }
@@ -126,6 +144,9 @@ end
       { expect = { name = "Note:", text = "Grün & more" } },
       { shot = "desk" },
       { close = "clip.mkv - Media Player", timeout = 3000 },
+      { press = "Shift+ArrowLeft" },
+      { exit = 0 },
+      { exit = 4294967295, timeout = 3000 },
     })
     eq(s.sizes, { { rows = 700, cols = 1000 } }, "its default size is a window in pixels")
     for _, c in ipairs({
@@ -150,9 +171,17 @@ end
       { { toggle = "a", value = 1 }, "takes a value" },
       { { close = "" }, "must not be empty" },
       { { close = { window = "a" } }, "close must be a string" },
+      { { press = "" }, "must not be empty" },
+      { { press = { "a" } }, "press must be a string" },
+      { { press = "a", timeout = 10 }, "timeout belongs to" },
+      { { exit = "0" }, "exit must be a number" },
+      { { exit = -1 }, "a whole number from 0 to 4294967295" },
+      { { exit = 1.5 }, "a whole number from 0 to 4294967295" },
+      { { exit = 4294967296 }, "a whole number from 0 to 4294967295" },
+      { { exit = 0, press = "a" }, "two actions" },
       {
         { click = "a", timeout = 10 },
-        "timeout belongs to a wait, prompt, close, lua, keys, steady, measure, expect, call, control, clipboard or window step",
+        "timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard or window step",
       },
     }) do
       local none, why = sheet.validate({
@@ -178,6 +207,16 @@ end
       steps = { { toggle = "a" } },
     })
     has(e_browser, "toggle is not a step of a browser sheet", "toggle is not for a browser")
+    local _, e_webview = sheet.validate({
+      id = "x",
+      title = "T",
+      engine = "webview",
+      app = "a",
+      steps = { { exit = 0 } },
+    })
+    has(e_webview, "exit is not a step of a webview sheet", "its driver starts the app there")
+    eq(sheet._describe({ press = "Shift+j" }), "press Shift+j", "a press names its key")
+    eq(sheet._describe({ exit = 0 }), "exit 0", "an exit names its code")
     eq(
       sheet._describe({ wait = { name = "mute", state = "on" }, note = nil }),
       "wait mute state=on",
@@ -292,6 +331,80 @@ end
       end
     end
     eq(steps[1], { toggle = "mute" }, "the driver gets the target of the module")
+  end
+
+  -- 2c. a key, and the end of the program ------------------------------------------------------------------------------
+  do
+    ---The commands the driver got: `{ cmd, step }`, without the question for its level.
+    local function commands()
+      local out, asked = {}, 0
+      for _, line in ipairs(vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}) do
+        local doc = vim.json.decode(line)
+        eq(
+          select(2, schema.validate(driver_schema, doc)),
+          {},
+          "a command fits the schema: " .. line
+        )
+        asked = asked + (doc.cmd == "version" and 1 or 0)
+        out[#out + 1] = doc
+      end
+      return out, asked
+    end
+
+    vim.fn.delete(log)
+    local two = desktop("window", { { press = "Shift+j" }, { press = "Escape" }, { exit = 0 } })
+    two.sizes = { { rows = 700, cols = 1000 }, { rows = 500, cols = 600 } }
+    local res = sheet.run(two, opts())
+    eq({ res.status, res.failures }, { "pass", {} }, "a key ends the app, the step sees its code")
+    local pids, steps = {}, {}
+    local cmds, asked = commands()
+    for _, doc in ipairs(cmds) do
+      if doc.cmd == "open" then
+        pids[#pids + 1] = doc.options.pid
+      elseif doc.cmd == "step" then
+        steps[#steps + 1] = doc.step
+      end
+    end
+    eq(asked, 1, "the driver is asked for its level once")
+    eq(
+      steps,
+      { { press = "Shift+j" }, { press = "Escape" }, { press = "Shift+j" }, { press = "Escape" } },
+      "the driver gets the keys as they stand, and no exit"
+    )
+    ok(#pids == 2 and pids[1] ~= pids[2], "after an exit the next size has an app of its own")
+    ok(gone(pids[2]), "... which is gone too")
+
+    local other = sheet.run(desktop("window", { { press = "F12" }, { exit = 0 } }), opts())
+    eq(other.failures, {
+      "1000x700 step 2, exit 0: the app window ended with exit code 3, not 0: the state could not be saved",
+    }, "another code is red, with what the app said")
+    eq(
+      sheet.run(desktop("window", { { press = "F12" }, { exit = 3 } }), opts()).status,
+      "pass",
+      "a code other than 0 can be what is wanted"
+    )
+    local runs = sheet.run(desktop("window", { { exit = 0, timeout = 100 } }), opts())
+    eq(
+      runs.failures,
+      { "1000x700 step 1, exit 0: the app window still runs after 100 ms" },
+      "an app that runs on is red"
+    )
+
+    -- a driver from before `press`: a skip with the reason, before anything starts
+    vim.fn.delete(log)
+    local old = sheet.run(desktop("window", { { click = "a" }, { press = "j" } }), opts(1))
+    eq({ old.ok, old.status, old.failures }, { true, "skip", {} }, "a driver without press: a skip")
+    has(old.skipped, "does not know the step press (level 1, needs 2)", "... says why")
+    for _, doc in ipairs(commands()) do
+      ok(doc.cmd ~= "open" and doc.cmd ~= "step", "... and nothing ran: " .. doc.cmd)
+    end
+    vim.fn.delete(log)
+    eq(
+      sheet.run(desktop("window", { { click = "a" } }), opts(1)).status,
+      "pass",
+      "a sheet without press runs on such a driver"
+    )
+    eq(select(2, commands()), 0, "... which is not asked for its level")
   end
 
   -- 3. no driver, a second instance -----------------------------------------------------------------------------------

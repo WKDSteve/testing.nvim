@@ -108,7 +108,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field settle? integer
 ---@field steady? integer Milliseconds the screen the UI was told must stay unchanged.
 ---@field wait? string|table A text, or a target of the engine (desktop: `{ name, state, value, text, contains, window }`).
----@field timeout? integer Milliseconds of a `wait` (one poll may take as long), the RPC limit of a `lua` or `keys` step, how long a `close` waits for its window, or the limit of one reading of a `measure`.
+---@field timeout? integer Milliseconds of a `wait` or an `exit` (one poll may take as long), the RPC limit of a `lua` or `keys` step, how long a `close` waits for its window, or the limit of one reading of a `measure`.
 ---@field call? { require: string, fn: string } A function of the project to call in the child (rpc).
 ---@field returns? any What a `call` must return (matcher `error`: a part of the message, `type`: a Lua type name).
 ---@field matcher? "deep_eq"|"eq"|"error"|"type"
@@ -129,6 +129,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field toggle? string
 ---@field set? string
 ---@field close? string A part of the title of the one window of another program to close (desktop).
+---@field exit? integer The app has ended by itself with this exit code (desktop), within `timeout` (default 5000).
 ---@field procs? "clean" No shell and no console window of the app up to this step, by app-proc-watch (desktop; webview: of the driver process, which starts tauri-driver and the app).
 ---@field control? string A route of the app's control interface (`/api/pult/state`) whose answer holds a number
 ---(`testing.sheet.control`; desktop, webview).
@@ -284,6 +285,7 @@ local STEP_KEYS = {
   toggle = "string",
   set = "string",
   close = "string",
+  exit = "number",
   procs = "string",
   control = "string",
   at = "string",
@@ -780,6 +782,7 @@ local function check_step(step, i, engine)
     and action ~= "wait"
     and action ~= "prompt"
     and action ~= "close"
+    and action ~= "exit"
     and action ~= "lua"
     and action ~= "keys"
     and action ~= "steady"
@@ -795,7 +798,7 @@ local function check_step(step, i, engine)
     and action ~= "call"
   then
     return at
-      .. ": timeout belongs to a wait, prompt, close, lua, keys, steady, measure, expect, call, control, clipboard or window step"
+      .. ": timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard or window step"
       .. " (in a pty sheet also see, cell, send or stream)"
   end
   if (step.row ~= nil or step.col ~= nil) and action ~= "cell" and action ~= "stream" then
@@ -917,6 +920,15 @@ local function check_step(step, i, engine)
     then
       return at .. '.state: "visible", "front" or "minimized"'
     end
+  end
+  if
+    action == "exit"
+    and (step.exit < 0 or step.exit > catalog.MAX_EXIT or step.exit ~= math.floor(step.exit))
+  then
+    return ("%s.exit: the exit code of the app, a whole number from 0 to %d"):format(
+      at,
+      catalog.MAX_EXIT
+    )
   end
   if action == "procs" and step.procs ~= "clean" then
     return at .. '.procs: "clean" (no shell, no console window of the app up to here)'

@@ -20,6 +20,8 @@ M.SCHEMA = "testing-sheet-steps/1"
 M.MAX_MS = 10 * 60 * 1000
 ---The most runs of a `measure` step.
 M.MAX_RUNS = 20
+---The highest exit code of an `exit` step (Windows: 32 bits, `0xC0000005` is an access violation).
+M.MAX_EXIT = 4294967295
 
 M.ENGINES = { "rpc", "pty", "browser", "webview", "desktop" }
 
@@ -29,7 +31,7 @@ M.TYPES = {
   name = { lua = "string", summary = "letters, digits, '_' and '-' (a part of a file name)" },
   keys = {
     lua = "string",
-    summary = "keys: nvim_input notation (rpc), Vim notation as terminal bytes (pty), a chord such as Control+k (page)",
+    summary = "keys: nvim_input notation (rpc), Vim notation as terminal bytes (pty), a chord such as Control+k (page, desktop)",
   },
   selector = { lua = "string", summary = "a CSS selector" },
   target = {
@@ -236,7 +238,7 @@ M.STEPS = {
   },
   {
     action = "press",
-    engines = { "browser", "webview" },
+    engines = { "browser", "webview", "desktop" },
     summary = "press a key chord",
     fields = {
       { name = "press", type = "keys", required = true, summary = "the chord, e.g. Control+k" },
@@ -386,6 +388,22 @@ M.STEPS = {
     fields = {
       { name = "close", type = "string", required = true, summary = "a part of its title" },
       ms("timeout", "how long to wait for the window"),
+    },
+  },
+  {
+    action = "exit",
+    engines = { "desktop" },
+    summary = "wait until the app has ended by itself with this exit code",
+    fields = {
+      {
+        name = "exit",
+        type = "integer",
+        required = true,
+        min = 0,
+        max = M.MAX_EXIT,
+        summary = "the exit code (0: success)",
+      },
+      ms("timeout", "how long it may take to end (default 5000)"),
     },
   },
   {

@@ -7,13 +7,20 @@
 --- the sheet is a reported skip, never green. The program comes from `sheets.apps` of `.testing.lua`, the driver gets
 --- its process and `window` (a part of the title). A driver whose `level` (command `version`) is below `M.LEVEL` is
 --- older than what testing.nvim expects (shots with a frame, missing steps): the run warns once per driver file and
---- goes on.
+--- goes on. A sheet with a step of `M.STEP_LEVELS` (`press`) is a reported skip on a driver that is too old for it.
+--- The step `exit` is not the driver's: this process started the app and sees it end (`testing.sheet.driver_proc`).
 
 local M = {}
 
 ---The level of `sheet-driver` this engine expects (appkit `crates/sheet-driver/src/protocol.rs`, `LEVEL`). 1: a shot
 ---of the client area to its bottom edge (appkit@8e32a85), `scan`, `fill`, `contains`, `close`.
 M.LEVEL = 1
+
+---The steps that need a newer driver than `M.LEVEL`, with the level that knows them: a sheet with such a step is a
+---reported skip on an older driver. Not a reason to raise `M.LEVEL`, which would warn about every other sheet too. 2:
+---`press` (appkit@5c6a2ff).
+---@type table<string, integer>
+M.STEP_LEVELS = { press = 2 }
 
 ---What a driver can: its `level`, 0 for one from before the command `version`; nil and why when it gave no answer.
 ---@param argv string[]
@@ -52,6 +59,33 @@ function M.stale(argv, label)
     .. "frame and steps may be missing; install it anew (cargo install --path crates/sheet-driver in appkit on "
     .. "origin/main) or point $TESTING_DESKTOP_DRIVER at a new build"
   ):format(label or argv[1], level, M.LEVEL)
+end
+
+---Why a sheet cannot run with this driver: it has a step the driver is too old for. Nil when it can, and for a driver
+---that does not answer (the run says why). The driver is asked only when the sheet has such a step.
+---@param s Testing.Sheet
+---@param argv string[]
+---@return string|nil
+function M.lacks(s, argv)
+  local action, need
+  for _, step in ipairs(s.steps or {}) do
+    for a, level in pairs(M.STEP_LEVELS) do
+      if step[a] ~= nil and level > (need or 0) then
+        action, need = a, level
+      end
+    end
+  end
+  if not need then
+    return nil
+  end
+  local level = M.level(argv)
+  if not level or level >= need then
+    return nil
+  end
+  return (
+    "the desktop driver %s does not know the step %s (level %d, needs %d): build sheet-driver of appkit anew and "
+    .. "install it, or point $TESTING_DESKTOP_DRIVER at the new build"
+  ):format(argv[#argv], action, level, need)
 end
 
 ---The drivers already looked at in this editor, by argv and the time of change of the program: one warning each.
@@ -97,6 +131,9 @@ function M.driver(s, opts, ctx)
       end
       M.warn_if_stale({ exe })
       return { exe }, nil
+    end,
+    lacks = function(argv)
+      return M.lacks(s, argv)
     end,
     options = function(app)
       return {

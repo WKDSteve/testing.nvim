@@ -476,6 +476,9 @@ end
 ---@field window_ms? integer How long the desktop engine waits for that window (its driver's default: 30 s).
 ---@field stop fun() The whole process tree and the folder go away. Safe to call twice.
 ---@field ended? fun(): boolean Has the app's process ended (its exit seen)? Not with `prepare_only`.
+---@field exit_code? fun(): integer|nil The exit code of the app's process once it has ended; one that a signal ended
+---gives 128 and the signal, as a shell says it. Not with `prepare_only`.
+---@field stderr? fun(): string What the app wrote on stderr so far (its first pieces). Not with `prepare_only`.
 ---@field argv? string[] With `prepare_only`: the program and its arguments, filled in, the program resolved.
 ---@field env? table<string, string> With `prepare_only`: its environment, filled in.
 ---@field control? string The folder of its control interface (`hub.json`, `control.secret`), filled in.
@@ -665,7 +668,7 @@ function M.start(name, root, opts)
     end
   end
   local proc
-  local exit_code
+  local exit_code, exit_signal
   local stopped = false
 
   local function stop()
@@ -757,7 +760,7 @@ function M.start(name, root, opts)
     end
   end
   local function on_exit(done)
-    exit_code = done.code
+    exit_code, exit_signal = done.code, done.signal
   end
   local ok, obj
   if through then
@@ -867,6 +870,16 @@ function M.start(name, root, opts)
     stop = stop,
     ended = function()
       return exit_code ~= nil
+    end,
+    exit_code = function()
+      -- libuv says code 0 for a process a signal ended: that is no success
+      if exit_code == 0 and (exit_signal or 0) > 0 then
+        return 128 + exit_signal
+      end
+      return exit_code
+    end,
+    stderr = function()
+      return table.concat(stderr)
     end,
     pid = pid,
     window = spec.window,

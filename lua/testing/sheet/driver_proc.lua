@@ -18,10 +18,15 @@
 
 local M = {}
 
+---How long an `exit` step waits for the end of the app by default (ms): a program that closes its window still ends its
+---threads and saves its state.
+M.EXIT_MS = 5000
+
 ---@class Testing.Sheet.DriverHow
 ---@field label string What the messages call it: `browser driver`.
 ---@field prepare fun(): string[]|nil, string|nil, string|nil The argv of the driver, or nil and the reason of a
 ---skip, or nil, nil and the reason of a failure.
+---@field lacks? fun(argv: string[]): string|nil Why this driver cannot run the sheet (too old for a step): a skip.
 ---@field cleanup? fun() What the engine set up for the run goes, after the driver ended.
 ---@field options fun(app: Testing.Sheet.App|nil): table The `options` of an `open` command.
 ---@field driver_starts_app? boolean The driver starts the app itself (webview): it is built and filled in, not started.
@@ -35,6 +40,8 @@ function M.new(s, opts, ctx, how)
   local margin = opts.driver_margin_ms or 60000
   local stop_ms = opts.driver_stop_ms or 6000
   local proc, exit_code, app
+  ---An `exit` step saw the app end: the next size starts a new one.
+  local app_done = false
   ---The watch of the app's processes while the sheet has a `procs` step (`testing.sheet.proc_watch`).
   ---@type Testing.Sheet.ProcWatch|nil
   local watch
@@ -81,6 +88,10 @@ function M.new(s, opts, ctx, how)
         return skip_why, fail_why
       end
       argv = prepared
+    end
+    local lacking = how.lacks and how.lacks(argv)
+    if lacking then
+      return lacking, nil
     end
     local ok, obj = pcall(vim.system, argv, {
       stdin = true,
@@ -204,7 +215,15 @@ function M.new(s, opts, ctx, how)
         return { failure = ("%s: %s"):format(tag, fail_why) }
       end
     end
-    -- one app for all sizes, as one browser
+    if app and app_done then
+      if watch then
+        watch.stop()
+        watch = nil
+      end
+      app.stop()
+      app, app_done = nil, false
+    end
+    -- one app for all sizes, as one browser (but a new one after an `exit` step)
     if s.app and not app then
       local started, aerr, skip = require("testing.sheet.app").start(
         s.app,
@@ -264,10 +283,47 @@ function M.new(s, opts, ctx, how)
     return out
   end
 
+  ---The app ends by itself, with the code of the step. It is not asked to end here: a step before did (a key, a click),
+  ---or it ends on its own.
+  ---@param step Testing.Sheet.Step
+  ---@return { reason?: string }
+  local function run_exit(step)
+    if not app or not app.exit_code then
+      return { reason = "an exit step needs an app this harness starts (its process)" }
+    end
+    local limit = step.timeout or M.EXIT_MS
+    vim.wait(limit, function()
+      return app.exit_code() ~= nil or ctx.cancelled()
+    end, 10)
+    local code = app.exit_code()
+    if code == nil then
+      return {
+        reason = ctx.cancelled() and "aborted"
+          or ("the app %s still runs after %d ms"):format(s.app, limit),
+      }
+    end
+    app_done = true
+    if code ~= step.exit then
+      local said = vim.trim(app.stderr()):sub(-300)
+      return {
+        reason = ("the app %s ended with exit code %d, not %d%s"):format(
+          s.app,
+          code,
+          step.exit,
+          said ~= "" and (": " .. said) or ""
+        ),
+      }
+    end
+    return {}
+  end
+
   ---@param step Testing.Sheet.Step
   ---@param n integer
   ---@return table
   function D.run_step(step, n)
+    if step.exit then
+      return run_exit(step)
+    end
     if step.procs then
       if not watch then
         return { reason = "no watch of the app's processes runs" }
@@ -280,7 +336,8 @@ function M.new(s, opts, ctx, how)
       for i = n + 1, #(s.steps or {}) do
         later = later or s.steps[i].procs ~= nil
       end
-      if later then
+      -- (after an `exit` step the next size watches its own app from the start)
+      if later and not app_done then
         again = select(2, watch_app())
       end
       return { reason = err or reason or again }

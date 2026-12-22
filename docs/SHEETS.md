@@ -1205,6 +1205,8 @@ return {
 | `click = name` | invokes a button or selects a tab; a menu button opens its menu, whose items are then buttons of their own (`click = "Scene"`, `click = "Abend"`) | it can do neither |
 | `set = name`, `value = n` | sets a slider | it has no settable range |
 | `fill = name`, `value = "text"` | puts the whole text into a field (UI Automation `ValuePattern.SetValue`, as a screen reader's edit does: no keys, no focus) | no element of that name takes text, or two do, or it is read only |
+| `press = key` | presses a key in the app's window, which needs no focus for it: `Space`, `Enter`, `Escape`, `Tab`, `Backspace`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `ArrowLeft` (`Right`, `Up`, `Down`), `F1` to `F12`, or one character (`j`, `#`, `?`); before it `Shift+`, `Control+`, `Alt+` | the driver does not know the key, or the keyboard layout of the window has no key for the character |
+| `exit = code` (`timeout` ms, default 5000) | waits until the app has ended by itself with this exit code (`press = "Escape"`, then `exit = 0`) | it still runs, or it ended with another code: the line names the code and the end of what the app wrote on stderr |
 | `shot = name` | a picture of the window, `TESTS/sheets/out/<id>.<name>.<w>x<h>.png` | never |
 | `control = "/route"`, `at = "a.1.b"`, `min`, `max` (`timeout` ms, default 2000) | reads a number through the app's control interface until it holds ([below](#the-control-interface-of-an-app-control)) | it does not hold in time; a skip without an interface |
 | `procs = "clean"` | asks app-proc-watch about the app's process tree up to here: no shell (cmd, powershell, ...) as a descendant, no console window; a later `procs` judges from this step on | it found one: the line names the program, its PID and command line, or the window |
@@ -1239,6 +1241,13 @@ return {
   the start of a desktop sheet warns once per driver file (`vim.notify`, stderr in a headless run) and runs on: an
   old driver installed with `cargo install` stays on the PATH and its shots show a frame without anything going red.
   A driver from before the command counts as level 0.
+* `press` needs a driver of level 2 (appkit `5c6a2ff`). A sheet with a `press` step is a reported skip with an older
+  one, before the app starts; the other sheets run on with it.
+* `press` is green when the key went to the window, whatever the app makes of it: check the effect with a step after it
+  (`wait`, `expect`, `control`, `exit`). A key that ends the app is pressed all the same.
+* `exit` is not the driver's: testing.nvim started the app and sees it end. It does not ask the app to end, a step before
+  it does. After it only what is not in the app's window can be checked (`close`, a `wait` with `window`); with several
+  `sizes` the next size starts the app anew. An app that a signal ended (Linux, macOS) has the code 128 and the signal.
 * `ended_early` in the app's entry is the text of a skip for a program that ends at once with success, like a second
   instance that hands over to a running one. Without it that is a failure. "At once" is 1.5 s after the start on a
   machine without load; behind the starter of `start = "link"` the watch grows with the load (the starter's own time to
@@ -1250,8 +1259,8 @@ return {
   0.37 on (its source says so); measured against a Win32 field, not yet against an egui app (pult has no text field).
   It needs a driver that knows it (appkit's `sheet-driver` from `054c268` on).
 * What a desktop sheet cannot do: drag as a real gesture (that needs the mouse, the foreground and the hit test; a
-  fader or a knob is set with `set`, which egui's widgets take through AccessKit), type keys, or open a context menu
-  of the right mouse button. Measured against `pult-app --demo` (2026-12-07): `click = "Scene"` opens the scene menu,
+  fader or a knob is set with `set`, which egui's widgets take through AccessKit), type a text key by key (`press` is
+  one key, `fill` a whole text), or open a context menu of the right mouse button. Measured against `pult-app --demo` (2026-12-07): `click = "Scene"` opens the scene menu,
   its items `Abend` and `Laut` come into the tree as buttons and `click = "Abend"` closes it again; `set` on a fader
   holds (`expect` reads -12).
 * The window does not need the focus and may be covered, but starting the program takes the focus. A minimized window or
