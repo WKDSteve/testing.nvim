@@ -817,11 +817,15 @@ end
 ---@param profile string|nil
 ---@return string[] own in the order of the base's profile, without those in `prereqs`; empty when the base has them all
 function M.base_own_prereqs(red_steps, prereqs, pipeline, profile)
-  local defs = type(pipeline) == "table" and type(pipeline.steps) == "table" and pipeline.steps
-  local names = defs
-    and type(pipeline.profiles) == "table"
-    and pipeline.profiles[profile or pipeline.default]
-  if not defs or type(names) ~= "table" then
+  if
+    type(pipeline) ~= "table"
+    or type(pipeline.steps) ~= "table"
+    or type(pipeline.profiles) ~= "table"
+  then
+    return {}
+  end
+  local defs, names = pipeline.steps, pipeline.profiles[profile or pipeline.default]
+  if type(names) ~= "table" then
     return {}
   end
   local missing = false

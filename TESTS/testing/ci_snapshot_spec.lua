@@ -114,12 +114,10 @@ return function(H)
       "git rev-parse aaaaaaaaaaaa^1: timed out after 120 s (exit 124)",
       "parent: a timeout is no root commit"
     )
-    local res = require("testing.ci.commit").check(
-      tmp .. "/repo",
-      sha,
-      { state_dir = opts.state_dir, suite_args = {} },
-      function() end
-    )
+    local commit = require("testing.ci.commit")
+    local args = assert(commit.parse({ sha }))
+    args.state_dir = opts.state_dir
+    local res = commit.check(tmp .. "/repo", sha, args, function() end)
     eq(
       { res.verdict, res.problems[1] },
       { "infra", why },

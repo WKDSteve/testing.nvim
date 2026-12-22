@@ -3,7 +3,7 @@
 -- so a check that turns red is a regression rather than "known" because it cannot run alone at the base; and when such
 -- a step does not pass at the base, the comparison is unclassified instead of known.
 
----@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields
+---@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields, duplicate-set-field
 
 return function(H)
   local S = dofile(
@@ -233,7 +233,7 @@ return function(H)
       ["gate.txt"] = "green\n",
     })
     local c2 = S.commit(root, { ["gate.txt"] = "red\n" }, "break a sheet")
-    local base_install, asked = "green", nil
+    local base_install, asked = "green", ""
     commit.run_ci = function(snap, _, extra)
       if snap.sha == c2 then
         return 1,
