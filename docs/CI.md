@@ -417,7 +417,8 @@ that holds what this repository needs and nothing else: its dependencies, those 
 a link to nowhere in that folder: a build that reads one finds nothing, never an old copy, and the run names it after
 the verdict (`ci commit WARNING undeclared read: this run read ui.nvim below REPOS_DIR and found nothing there ...`).
 The verdict itself does not change: what a build leaves out without failing shows only in that line. A name in
-`ci.reads` without a checkout is said before the run. Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
+`ci.reads` without a checkout is said before the run, and so is a checkout that lies behind its remote, as for a
+dependency. Options of this side never go into WSL (`--root`, `--json`, `--state-dir`, a
 `--cache-dir` of the suite: Windows paths). It takes no turn in the queue (a minute must not wait behind a Windows run
 of ten) and writes its metrics line with `os = "wsl"`; two `--wsl` checks at once wait for each other on a lock of
 the mirror (`flock`), since the second would check the dependencies out under the first one's suite. The lock is held

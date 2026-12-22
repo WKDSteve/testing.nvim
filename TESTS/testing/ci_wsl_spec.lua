@@ -389,7 +389,12 @@ return function(H)
       '    { repo = "WKDSteve/open.nvim", ref = "ci-verified", why = "y" } } },',
       "} }",
     }, base .. "/x.nvim/.testing.lua")
-    local saved_dir, saved_bash = wsl.repos_dir, wsl.run_bash
+    local saved_dir, saved_bash, saved_behind = wsl.repos_dir, wsl.run_bash, wsl.behind
+    local asked
+    local function record_behind(dirs)
+      asked = dirs
+      return {}
+    end
     local got
     local function fake_dir()
       return base
@@ -398,10 +403,19 @@ return function(H)
       got = s
       return 3, "", "fake"
     end
-    wsl.repos_dir, wsl.run_bash = fake_dir, capture
-    wsl.run(base .. "/x.nvim", {}, {})
-    wsl.repos_dir, wsl.run_bash = saved_dir, saved_bash
-    has(got, "place 'open.nvim ui.nvim x.nvim'\n", "run: ci.reads and the ci-verified checkouts")
+    wsl.repos_dir, wsl.run_bash, wsl.behind = fake_dir, capture, record_behind
+    wsl.run(base .. "/x.nvim", {}, { ["dep.nvim"] = base .. "/dep.nvim" })
+    wsl.repos_dir, wsl.run_bash, wsl.behind = saved_dir, saved_bash, saved_behind
+    eq(asked, {
+      ["dep.nvim"] = base .. "/dep.nvim",
+      ["open.nvim"] = base .. "/open.nvim",
+      ["ui.nvim"] = base .. "/ui.nvim",
+    }, "run: a stale checkout is named for what the run only reads too")
+    has(
+      got,
+      "place 'dep.nvim open.nvim ui.nvim x.nvim'\n",
+      "run: ci.reads and the ci-verified checkouts"
+    )
     has(
       got,
       "watch_others 'hover.nvim missing.nvim'\n",

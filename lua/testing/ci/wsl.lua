@@ -747,8 +747,9 @@ function M.run(root, argv, deps)
     own = own,
     pins = M.pins(root),
   })
-  -- before the run: a stale dependency is named first, not found later behind a REGRESSION
-  for _, line in ipairs(M.behind(deps)) do
+  -- before the run: a stale checkout (a dependency, or one the run only reads) is named first, not found later behind
+  -- a REGRESSION
+  for _, line in ipairs(M.behind(vim.tbl_extend("force", reads, deps))) do
     io.stderr:write(line .. "\n")
   end
   local code, _, err = M.run_bash(script, M.RUN_LIMIT_MS)
