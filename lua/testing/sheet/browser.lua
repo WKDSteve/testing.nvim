@@ -55,7 +55,9 @@ function M.playwright_dir(root)
   local uv = vim.uv or vim.loop
   local looked = M.playwright_candidates(root)
   for _, dir in ipairs(looked) do
-    if uv.fs_stat(dir .. "/node_modules/playwright-core/package.json") then
+    -- the look beside the checkout is optional: in a check in WSL2 it is no read of a repository nobody declared
+    local undeclared = require("testing.ci.wsl").is_undeclared(dir)
+    if not undeclared and uv.fs_stat(dir .. "/node_modules/playwright-core/package.json") then
       return dir, looked
     end
   end

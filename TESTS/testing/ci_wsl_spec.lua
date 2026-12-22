@@ -356,6 +356,32 @@ return function(H)
         { "hover.nvim" },
         "folder: ... and it is named; one that was only listed is not"
       )
+      -- the runner's own optional look for playwright-core beside the checkout is no read
+      local folder_of_run = dir .. "/" .. wsl.MIRROR .. "/" .. wsl.REPOS
+      vim.fn.mkdir(folder_of_run .. "/proj", "p")
+      local link = folder_of_run .. "/mdview.nvim"
+      assert(vim.uv.fs_symlink(dir .. "/nowhere/mdview.nvim", link))
+      local function read_at()
+        local a = vim.uv.fs_lstat(link).atime
+        return { a.sec, a.nsec }
+      end
+      local made = read_at()
+      vim.uv.sleep(50)
+      local saved_pw = vim.env.TESTING_PLAYWRIGHT_DIR
+      vim.env.TESTING_PLAYWRIGHT_DIR = nil
+      local pw, looked = require("testing.sheet.browser").playwright_dir(folder_of_run .. "/proj")
+      vim.env.TESTING_PLAYWRIGHT_DIR = saved_pw
+      eq(
+        { pw, looked[2] },
+        { nil, link },
+        "folder: playwright-core is looked for beside the checkout"
+      )
+      eq(read_at(), made, "folder: ... without following the link of an undeclared repository")
+      ok(wsl.is_undeclared(link), "is_undeclared: a link in the folder of a run")
+      ok(not wsl.is_undeclared(folder_of_run .. "/proj"), "is_undeclared: not a checkout there")
+      ok(not wsl.is_undeclared(dir .. "/mdview.nvim"), "is_undeclared: nothing outside of it")
+      vim.uv.fs_stat(link)
+      ok(not vim.deep_equal(read_at(), made), "folder: following the link does show")
       local third = run("ui.nvim hover.nvim", "tasks.nvim", read_all)
       has(
         third.stdout,

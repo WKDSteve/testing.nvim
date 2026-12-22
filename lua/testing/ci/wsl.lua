@@ -399,6 +399,18 @@ function M.undeclared(err)
   return names and vim.split(vim.trim(names), "%s+") or {}
 end
 
+---Is `dir` a repository the run in WSL did not declare (a link in the run's `REPOS_DIR`, `watch_others`)? Asked without
+---following the link: a look of the runner's own that can do without the folder must not count as a read.
+---@param dir string
+---@return boolean
+function M.is_undeclared(dir)
+  if not dir:find("/" .. M.MIRROR .. "/" .. M.REPOS .. "/", 1, true) then
+    return false
+  end
+  local stat = vim.uv.fs_lstat(dir)
+  return stat ~= nil and stat.type == "link"
+end
+
 ---How long the sync of the mirrors took and how many there were, from what the run printed.
 ---@param err string
 ---@return { seconds: integer, mirrors: integer }|nil
