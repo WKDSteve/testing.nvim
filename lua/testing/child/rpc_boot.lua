@@ -163,9 +163,11 @@ end
 ---@return table
 local function snapshot()
   local autocmds = {}
+  local idle_hook = require("testing.isolation.idle_hook")
   for _, a in ipairs(vim.api.nvim_get_autocmds({})) do
-    -- the editor's own groups (`nvim.treesitter.query_cache_reset`, ...) appear lazily: not the spec's
-    if not tostring(a.group_name or ""):find("^nvim%.") then
+    -- the editor's own groups (`nvim.treesitter.query_cache_reset`, ...) appear lazily: not the spec's; nor is the
+    -- one-shot idle hook of its matchparen
+    if not tostring(a.group_name or ""):find("^nvim%.") and not idle_hook.is(a) then
       autocmds[a.id or 0] = ("%s in group %s (pattern %s)"):format(
         a.event,
         a.group_name or "<none>",
@@ -310,6 +312,14 @@ function M.settle_state()
   end
   return busy
 end
+
+M.internal = {
+  ---The autocmds a snapshot holds, as `leaks` names them (specs).
+  ---@return string[]
+  autocmd_texts = function()
+    return vim.tbl_values(snapshot().autocmds)
+  end,
+}
 
 ---Differences to the baseline, as readable sentences ("spec leaves autocmd X in group Y").
 ---@return string[]

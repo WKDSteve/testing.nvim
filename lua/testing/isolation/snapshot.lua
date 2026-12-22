@@ -32,6 +32,7 @@
 
 local M = {}
 
+local idle_hook = require("testing.isolation.idle_hook")
 local is_windows = require("testing.platform").is_windows()
 
 ---Name prefixes that are never unloaded: the editor's own modules, the Lua runtime, this tool and its
@@ -202,10 +203,9 @@ function M.capture()
       if group then
         snap.groups[group] = true
       end
-      -- a groupless `once` autocmd on `SafeState` is the editor's own idle hook (the runtime's
-      -- matchparen registers one at every cursor move): it removes itself at the next idle moment,
-      -- which a request that does not return to the main loop merely has not reached yet
-      local transient = a.once == true and not group and a.event == "SafeState"
+      -- the runtime's one-shot idle hook (matchparen) removes itself at the next idle moment, which a
+      -- request that does not return to the main loop merely has not reached yet
+      local transient = idle_hook.is(a)
       -- the editor's own lazily created groups (`nvim.diagnostic.buf_wipeout`, ...): the runtime
       -- module that made one keeps its id in an upvalue, so deleting the group breaks that module
       -- for the rest of the process ("Invalid 'group': 47")

@@ -366,9 +366,11 @@ parent. The one adapter from the run options to this configuration is
 
 The state guard and the soft isolation both ignore the editor's own lazily created autocmd groups
 (`nvim.*`, for example `nvim.diagnostic.buf_wipeout`): the runtime module that made one keeps its id,
-so deleting it breaks that module for the rest of the process. They also ignore a groupless `once`
-autocmd on `SafeState` (the runtime's matchparen registers one at every cursor move; it removes
-itself at the next idle moment).
+so deleting it breaks that module for the rest of the process. They also ignore the one-shot idle
+hook of the runtime's matchparen, a `once` autocmd on `SafeState` that removes itself at the next
+idle moment: without a group up to Neovim 0.12, in the group `matchparen` from 0.13. There it is
+recognised by its callback (`lua/nvim/matchparen.lua`), so an autocmd a spec puts into that group
+is still a finding.
 
 ## Notes for integrators
 

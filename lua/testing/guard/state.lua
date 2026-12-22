@@ -37,6 +37,7 @@
 --- Cost: roughly the editor's autocmd / keymap / option tables read twice per case (see
 --- docs/GUARDS.md for the measured numbers); the heavier categories can be switched off.
 
+local idle_hook = require("testing.isolation.idle_hook")
 local ledger = require("testing.core.ledger")
 
 local M = {}
@@ -179,13 +180,9 @@ function CAPTURE.autocmds(_self)
     return res
   end
   for _, a in ipairs(list) do
-    -- a groupless `once` autocmd on `SafeState` is the editor's own idle hook (the runtime's matchparen
-    -- registers one at every cursor move); it removes itself at the next idle moment
+    -- the runtime's one-shot idle hook (matchparen) removes itself at the next idle moment
     local runtime_descs = not a.group_name and M.RUNTIME_AUTOCMDS[a.event] or nil
-    if
-      not (a.once == true and not a.group_name and a.event == "SafeState")
-      and not (runtime_descs and runtime_descs[a.desc or ""])
-    then
+    if not idle_hook.is(a) and not (runtime_descs and runtime_descs[a.desc or ""]) then
       local key = a.id and tostring(a.id)
         or table.concat(
           { a.event, a.group_name or "", a.pattern or "", a.command or "", a.desc or "" },

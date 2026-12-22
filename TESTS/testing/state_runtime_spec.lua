@@ -2,7 +2,7 @@
 -- TESTS/testing/state_runtime_spec.lua -- what the state guard and the soft isolation see and do NOT touch of the editor's own
 -- machinery, found while running a fleet suite in a warm pool: `package.preload` is state (a spec that
 -- stubs a module and "restores" it from a table that skips nil values leaves a stub behind), the
--- runtime's own `nvim.*` autocmd groups and the groupless `once` hook on `SafeState` are not a spec's
+-- runtime's own `nvim.*` autocmd groups and matchparen's `once` hook on `SafeState` are not a spec's
 -- (deleting a group breaks the runtime module that cached its id), and a session can be told to leave
 -- buffers, windows and tabs to someone who puts them back and checks.
 
@@ -153,6 +153,111 @@ return function(H)
     pcall(vim.api.nvim_del_augroup_by_name, "nvim.zz_runtime_group2")
     pcall(vim.api.nvim_del_augroup_by_name, "nvim.zz_runtime_group")
     pcall(vim.api.nvim_del_augroup_by_name, "zz_spec_group") -- the soft restore already removed it
+  end
+
+  -- ===================================================================
+  -- matchparen's one-shot idle hook since Neovim 0.13: in the group `matchparen`, with a callback of the runtime's
+  -- file. It is ignored, what a spec puts into the same group is not (in all three places that look at autocmds)
+  do
+    local rpc_boot = require("testing.child.rpc_boot")
+    local existed = pcall(vim.api.nvim_get_autocmds, { group = "matchparen" })
+    local group = vim.api.nvim_create_augroup("matchparen", { clear = false })
+    -- a function whose source is the runtime's file, whatever version runs this spec
+    local function sourced(path)
+      return assert(loadstring("return function() end", "@" .. path))()
+    end
+    local runtime_cb = sourced("/usr/share/nvim/runtime/lua/nvim/matchparen.lua")
+    local windows_cb = sourced([[C:\nvim\share\nvim\runtime\lua\nvim\matchparen.lua]])
+
+    ---What each of the three places finds after `make` registered its autocmd.
+    ---@param make fun(): integer
+    ---@return table<string, integer> found
+    local function found_by(make)
+      local h = guard.install(only_state({ autocmds = "error" }))
+      h:begin_case({ id = "s::matchparen", file = "s.lua" })
+      local before = snapshot.capture()
+      local texts = #rpc_boot.internal.autocmd_texts()
+      local id = make()
+      local out = {
+        rpc = #rpc_boot.internal.autocmd_texts() - texts,
+        soft = #of_kind(snapshot.diff(before, snapshot.capture(), {}), "autocmd"),
+        guard = 0,
+      }
+      for _, f in ipairs(h:end_case().findings) do
+        out.guard = out.guard + (f.id == "state.autocmd" and 1 or 0)
+      end
+      h:uninstall()
+      pcall(vim.api.nvim_del_autocmd, id)
+      return out
+    end
+    ---@param event string
+    ---@param opts table
+    ---@return fun(): integer
+    local function autocmd(event, opts)
+      return function()
+        return vim.api.nvim_create_autocmd(event, vim.tbl_extend("force", { group = group }, opts))
+      end
+    end
+
+    local NONE, ONE = { rpc = 0, soft = 0, guard = 0 }, { rpc = 1, soft = 1, guard = 1 }
+    eq(
+      found_by(autocmd("SafeState", { once = true, callback = runtime_cb })),
+      NONE,
+      "matchparen 0.13: the runtime's idle hook is no finding"
+    )
+    eq(
+      found_by(autocmd("SafeState", { once = true, callback = windows_cb })),
+      NONE,
+      "matchparen 0.13: ... nor with a Windows path"
+    )
+    eq(
+      found_by(autocmd("SafeState", { once = true, callback = function() end })),
+      ONE,
+      "matchparen: a spec's own hook in the group is a finding"
+    )
+    eq(
+      found_by(autocmd("SafeState", { callback = runtime_cb })),
+      ONE,
+      "matchparen: a hook that stays is a finding"
+    )
+    eq(
+      found_by(autocmd("CursorMoved", { once = true, callback = runtime_cb })),
+      ONE,
+      "matchparen: another event of the group is a finding"
+    )
+    local other = vim.api.nvim_create_augroup("zz_spec_idle", { clear = true })
+    eq(
+      found_by(autocmd("SafeState", { group = other, once = true, callback = runtime_cb })),
+      ONE,
+      "SafeState: a hook in a group of the spec is a finding"
+    )
+    pcall(vim.api.nvim_del_augroup_by_name, "zz_spec_idle")
+
+    -- the matchparen of the Neovim that runs this spec: a buffer enters a window
+    local loaded = vim.g.loaded_matchparen
+    if loaded == nil then
+      vim.cmd("runtime! plugin/matchparen.vim plugin/matchparen.lua")
+    end
+    local hooks = 0
+    local real = found_by(function()
+      vim.cmd("new")
+      for _, a in ipairs(vim.api.nvim_get_autocmds({ event = "SafeState" })) do
+        hooks = hooks + (a.once and 1 or 0)
+      end
+      return -1
+    end)
+    vim.cmd("bwipeout!")
+    ok(hooks > 0, "matchparen: opening a buffer registers its hook (else this proves nothing)")
+    eq(real, NONE, "matchparen: the hook of this Neovim is no finding")
+    if loaded == nil then
+      vim.cmd("NoMatchParen")
+      for _, name in ipairs({ "DoMatchParen", "NoMatchParen" }) do
+        pcall(vim.api.nvim_del_user_command, name)
+      end
+    end
+    if not existed then
+      pcall(vim.api.nvim_del_augroup_by_name, "matchparen")
+    end
   end
 
   -- ===================================================================
