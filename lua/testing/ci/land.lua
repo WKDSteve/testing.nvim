@@ -23,8 +23,10 @@
 ---    checked locally does not hold it (the hosted CI still checks it).
 --- 2. The workflow file of the commit must run on `ci/**` (else: set `land = true`, regenerate).
 --- 3. A commit whose push runs are green and completed already (every awaited workflow) lands at once, no check branch.
----    Else push to `refs/heads/ci/<repo>-<sha12>`, then wait for the run of the CI workflow for that commit (and of every
----    workflow of `ci.workflow.land.also` / `--also`: a red one holds `<branch>` as well). Every system green:
+---    Is that check branch there already (an earlier land of the commit) and its run still going, that run is waited
+---    for, nothing is pushed. Else push to `refs/heads/ci/<repo>-<sha12>`, then wait for the run of the CI workflow for
+---    that commit (and of every workflow of `ci.workflow.land.also` / `--also`: a red one holds `<branch>` as well).
+---    Every system green:
 ---    fetch again, push `<sha>:<branch>` (no force: a branch that moved meanwhile refuses it). Red: `<branch>` stays, the
 ---    report names the systems. The check branch is deleted either way (`--keep` leaves it).
 ---    Green, but `<branch>` moved while the run went: the green tip is rebased onto it as in 1. and checked anew (a new
@@ -1079,13 +1081,33 @@ local function land_once(args, say, state_dir)
       )
     )
   end
+  -- The check branch of an earlier land of this commit is still there at the commit (killed, `--keep`, or given up on a
+  -- job without a runner): while its run goes (the rerun land itself asked for), that run is the verdict, waited for
+  -- like one of this land. A new push would start a second full run and make the first one count for nothing
+  -- (2026-12-22, rules.nvim@fd66459). Every awaited workflow has to go or be green there: a completed run that is not
+  -- green, or none, needs the new push below.
+  local left_here, waits = false, false
+  if not all_green_before then
+    local lc, lout = git("ls-remote", args.remote, "refs/heads/" .. check)
+    left_here = lc == 0 and (lout or ""):match("^(%x+)") == sha
+    waits = left_here
+    for _, wf in ipairs(left_here and workflows or {}) do
+      local r
+      r, token = d.remote(root, sha, state_dir, wf or nil, token, check)
+      local run = type(r.run) == "table" and r.run or nil
+      if not (done_green(r) or (run and run.status and run.status ~= "completed")) then
+        waits = false
+        break
+      end
+    end
+  end
   local red_wf
   -- LuaLS before the check branch goes out: the hosted luals stage of a land once found what no local quick run had
   -- looked at (2026-12-07, two `duplicate-set-field` and a type warning outside the diff), and each round cost ~15 min
   -- of hosted CI. The commit itself, in a worktree of it, the whole workspace. A finding holds the land when the base
   -- (<remote>/<branch>) does not have it already, in whatever file (decided 2026-12-12): a change can make LuaLS
   -- report in a file it does not touch, and a main that is red already must not hold every land.
-  if not all_green_before and not args.no_luals then
+  if not all_green_before and not waits and not args.no_luals then
     local step, why, pinned = d.luals_step(root)
     if not step then
       if why then
@@ -1168,49 +1190,58 @@ local function land_once(args, say, state_dir)
     end
   end
   if not all_green_before then
-    -- the check branch of an earlier land of this commit (killed, red, or given up on a job without a runner) is still
-    -- there at the commit: a push of it changes nothing, git hands the pre-push hook no refs, the hook refuses, and no
-    -- new run starts (2026-12-07). It goes first, and the push below makes it anew for a run of this land.
-    local lc, lout = git("ls-remote", args.remote, "refs/heads/" .. check)
-    local left = lc == 0 and (lout or ""):match("^(%x+)") or nil
-    if left == sha then
-      local dc, _, de = push(
-        { ref = "refs/heads/" .. check },
+    if waits then
+      say(
+        ("land: %s is there already from an earlier land and its run still goes: waiting for it, no new run"):format(
+          check
+        )
+      )
+    else
+      -- the check branch of an earlier land is still at the commit, without a run to wait for: a push of it changes
+      -- nothing, git hands the pre-push hook no refs, the hook refuses, and no new run starts (2026-12-07). It goes
+      -- first, and the push below makes it anew for a run of this land.
+      if left_here then
+        local dc, _, de = push(
+          { ref = "refs/heads/" .. check },
+          "--quiet",
+          args.remote,
+          "--delete",
+          "refs/heads/" .. check
+        )
+        if dc == 0 then
+          say(
+            ("land: %s is there already from an earlier land: it goes and is pushed anew, for a new run"):format(
+              check
+            )
+          )
+        else
+          say(
+            ("land: %s is there already, and could not be deleted: %s"):format(
+              check,
+              reason(dc, de)
+            )
+          )
+        end
+      end
+      say(("land: %s -> %s, the hosted CI checks it"):format(short, check))
+      code, _, err = push(
+        { ref = "refs/heads/" .. check, sha = sha },
         "--quiet",
         args.remote,
-        "--delete",
-        "refs/heads/" .. check
+        sha .. ":refs/heads/" .. check
       )
-      if dc == 0 then
+      if code ~= 0 and arrived(check) then
         say(
-          ("land: %s is there already from an earlier land: it goes and is pushed anew, for a new run"):format(
-            check
+          ("land: the push of %s reported %s, but %s is there: the hosted CI checks it"):format(
+            check,
+            reason(code, err),
+            short
           )
         )
-      else
-        say(
-          ("land: %s is there already, and could not be deleted: %s"):format(check, reason(dc, de))
-        )
+      elseif code ~= 0 then
+        say(("land: the push of %s failed: %s"):format(check, reason(code, err)))
+        return M.EXIT_INFRA
       end
-    end
-    say(("land: %s -> %s, the hosted CI checks it"):format(short, check))
-    code, _, err = push(
-      { ref = "refs/heads/" .. check, sha = sha },
-      "--quiet",
-      args.remote,
-      sha .. ":refs/heads/" .. check
-    )
-    if code ~= 0 and arrived(check) then
-      say(
-        ("land: the push of %s reported %s, but %s is there: the hosted CI checks it"):format(
-          check,
-          reason(code, err),
-          short
-        )
-      )
-    elseif code ~= 0 then
-      say(("land: the push of %s failed: %s"):format(check, reason(code, err)))
-      return M.EXIT_INFRA
     end
     pushed = true
     -- the hosted CI takes minutes: rule CI-10, the next small task meanwhile
@@ -1247,7 +1278,8 @@ local function land_once(args, say, state_dir)
       rec, token = d.remote(root, sha, state_dir, wf or nil, token, check)
       local state = rec.overall or "unknown"
       local run = type(rec.run) == "table" and rec.run or nil
-      if run and earlier(run, before[i]) then
+      -- (a run of the check branch this land waits for instead of pushing is its own run, whatever its age)
+      if run and not waits and earlier(run, before[i]) then
         -- a run of the same commit from before this push: green and completed it is the verdict (the same commit, the
         -- same workflow file); still going, it is waited for (no `no_run`: the commit is being checked); red, it is no
         -- answer for this push (an earlier land that was red) until the run of the check branch exists
@@ -1433,7 +1465,7 @@ local function land_once(args, say, state_dir)
       say("  run: " .. run.url)
     end
     say(
-      ("land: rerun it (gh run rerun %s --failed), then land again: it waits for that run"):format(
+      ("land: rerun it (gh run rerun %s --failed), then land again: it waits for that run while it goes and lands once it is green (without the rerun it starts a new run)"):format(
         tostring(run.id or "<run id>")
       )
     )

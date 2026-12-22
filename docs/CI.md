@@ -706,8 +706,9 @@ A job that got no runner (`no_runner`: GitHub cancelled it before a step ran) is
 2026-12-07), as long as nothing else failed: `land: no verdict for <sha>: no runner for <system>, nothing failed;
 <remote>/<branch> does not move, the check branch ci/... stays`, then the rerun to start (`gh run rerun <id> --failed`)
 and exit `3`, the code `land` already has for "no verdict" (git, GitHub, a timeout); no new exit code. The check branch
-stays, so a second `land` of the same commit waits for the rerun (`an earlier run of this commit ... still runs`) and
-lands on its verdict. A `no_runner` next to a real failure stays red, also across workflows (`ci.workflow.land.also`):
+stays: a second `land` of the same commit waits for the rerun while it goes (`land: ci/<repo>-<sha> is there already
+from an earlier land and its run still goes: waiting for it, no new run`) and takes its verdict, and lands at once when
+the rerun is green already; without a rerun it pushes anew, for a new run. A `no_runner` next to a real failure stays red, also across workflows (`ci.workflow.land.also`):
 a job without a runner in one workflow does not end the wait while another workflow still runs, and a red one wins
 (exit `1`, the red workflow named), whatever the order. Only when no workflow is red and none still runs is it no
 verdict. Inside one run the same holds: a job without a runner while other jobs of the run still go is waited for.
@@ -822,9 +823,10 @@ not "no token": `land` waits and asks again.
 - The check branch is deleted afterwards, green or red (`--keep` leaves it). At the start (after fetching `<branch>`),
   land also deletes every `ci/<repo>-<sha>` branch an earlier land left behind (killed before its cleanup) whose commit
   is on `<branch>` already, one line each (`land: ci/<repo>-<sha> is on origin/main already, its check branch goes`);
-  one whose commit is not there (a land still waiting, a red one) stays. `--keep` skips this too. When land is about to
-  push its check branch and the branch of this very commit is still there (an earlier land of the same commit), it
-  deletes it first and pushes it anew, so that a new run starts (`land: ci/<repo>-<sha> is there already from an
+  one whose commit is not there (a land still waiting, a red one) stays. `--keep` skips this too. When the check branch
+  of this very commit is still there (an earlier land of the same commit), its run decides: while the run of every
+  awaited workflow still goes or is green, land waits for them, pushes no check branch and runs no LuaLS. When one is
+  completed and not green, or there is none, land deletes the branch first and pushes it anew, so that a new run starts (`land: ci/<repo>-<sha> is there already from an
   earlier land: it goes and is pushed anew, for a new run`); a push of it as it was would change nothing, start no run,
   and the pre-push hook would refuse it for handing no refs.
 - It waits up to 90 minutes, a look every 30 s; a run that does not appear within 5 minutes means the pushed workflow

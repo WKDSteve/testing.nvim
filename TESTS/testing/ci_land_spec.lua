@@ -141,7 +141,18 @@ return function(H)
     end
     -- `o.before` (`o.before_also[name]`): the answer before the check branch is pushed, default no run
     w.before_looks = 0
-    local function land_remote(_, sha, _, wf)
+    -- `o.left` (`o.left_also[name]`): the answers for the run of a check branch an earlier land left, one per look (the
+    -- looks at that branch before this land pushed it; default no run)
+    w.left_looks = {}
+    local function land_remote(_, sha, _, wf, branch)
+      if branch and not w.checked[sha] then
+        local list = wf and (o.left_also or {})[wf]
+          or not wf and o.left
+          or { { overall = "no_run" } }
+        local n = (w.left_looks[wf or "ci"] or 0) + 1
+        w.left_looks[wf or "ci"] = n
+        return list[math.min(n, #list)]
+      end
       if not w.checked[sha] then
         w.before_looks = w.before_looks + 1
         if wf then
@@ -174,7 +185,7 @@ return function(H)
     local function token_remote(dir, sha, state_dir, wf, tok, branch)
       w.tokens[#w.tokens + 1] = tok or "-"
       w.branches[#w.branches + 1] = branch or "-"
-      return look(dir, sha, state_dir, wf), tok or "tok-1"
+      return look(dir, sha, state_dir, wf, branch), tok or "tok-1"
     end
     land.deps.remote = token_remote
     land.deps.sleep = function() end
@@ -399,6 +410,109 @@ return function(H)
       CHECK .. " is there already from an earlier land",
       "left check branch: says so in a line"
     )
+
+    -- its run still goes (a job got no runner and was rerun, 2026-12-22): that run is the verdict, no second one starts
+    local going = {
+      overall = "running",
+      run = { id = 47, status = "in_progress", created_at = "1970-01-01T00:00:00Z" },
+    }
+    local function ended(overall, os)
+      return {
+        overall = overall,
+        os = os,
+        run = {
+          id = 47,
+          status = "completed",
+          created_at = "1970-01-01T00:00:00Z",
+          url = "https://x/run/47",
+        },
+      }
+    end
+    local MAIN = "push --quiet origin " .. SHA .. ":refs/heads/main"
+    local GONE = "push --quiet origin --delete refs/heads/" .. CHECK
+    local ANEW = { GONE, "push --quiet origin " .. SHA .. ":refs/heads/" .. CHECK, MAIN, GONE }
+    local there = { [CHECK] = SHA }
+    local green = { { overall = "success", run = { id = 48, status = "completed" } } }
+    local rerun = scenario({
+      before = going,
+      left = { going, going, ended("success") },
+      states = green,
+      remote_refs = there,
+      luals_step = "luals",
+    })
+    eq(rerun.code, 0, "left run going: landed on its verdict")
+    eq(rerun.pushes, { MAIN, GONE }, "left run going: no deletion before, no new push, no new run")
+    eq(rerun.luals_runs, {}, "left run going: nothing goes out, so no LuaLS before it")
+    has(rerun.text, "waiting for it, no new run", "left run going: says so")
+    has(rerun.text, "https://x/run/47", "left run going: names the run it landed on")
+
+    -- it ends red: that is the verdict of this land, at once (not `no run` after NO_RUN_S)
+    local red = scenario({
+      before = going,
+      left = { going, going, ended("failure", { macos = { state = "failure" } }) },
+      states = green,
+      remote_refs = there,
+    })
+    eq(red.code, land.EXIT_RED, "left run going, then red: red")
+    eq(red.pushes, { GONE }, "left run going, then red: main does not move, the check branch goes")
+
+    -- again no runner: no verdict again, the check branch stays for the next rerun
+    local idle = scenario({
+      before = going,
+      left = { going, going, ended("no_runner", { macos = { state = "no_runner" } }) },
+      states = green,
+      remote_refs = there,
+    })
+    eq(idle.code, land.EXIT_INFRA, "left run going, again no runner: no verdict")
+    eq(idle.pushes, {}, "left run going, again no runner: the check branch stays")
+    has(idle.text, "gh run rerun 47 --failed", "left run going, again no runner: names the rerun")
+    has(
+      idle.text,
+      "it waits for that run while it goes and lands once it is green (without the rerun it starts a new run)",
+      "no runner: the hint says what a second land does"
+    )
+
+    -- the run is completed and not green (no rerun was started): pushed anew, as with no run at all
+    for _, state in ipairs({ "no_runner", "failure", "cancelled" }) do
+      local over = scenario({
+        before = ended(state),
+        left = { ended(state) },
+        states = green,
+        remote_refs = there,
+      })
+      eq({ over.code, over.pushes }, { 0, ANEW }, "left run over (" .. state .. "): pushed anew")
+    end
+
+    -- another awaited workflow: waited for with it when each goes or is green there, else both start anew
+    local both = scenario({
+      also = { "native" },
+      before = going,
+      left = { going, going, ended("success") },
+      left_also = { native = { ended("success") } },
+      states = green,
+      also_states = { native = green },
+      remote_refs = there,
+    })
+    eq(
+      { both.code, both.pushes },
+      { 0, { MAIN, GONE } },
+      "left run going, native green: waited for"
+    )
+    local half = scenario({
+      also = { "native" },
+      before = going,
+      left = { going },
+      left_also = { native = { ended("failure") } },
+      states = green,
+      also_states = { native = green },
+      remote_refs = there,
+    })
+    eq({ half.code, half.pushes }, { 0, ANEW }, "left run going, native red: pushed anew")
+
+    -- a run that goes, but the check branch is not there: nothing left to wait on, the push as ever
+    local elsewhere_run = scenario({ before = going, left = { going }, states = green })
+    eq(#elsewhere_run.pushes, 3, "a run going without the check branch: pushed")
+
     local elsewhere = scenario({
       states = { { overall = "success", run = { url = "https://x/run/8" } } },
       remote_refs = { [CHECK] = ("f"):rep(40) },
