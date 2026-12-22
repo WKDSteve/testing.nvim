@@ -43,7 +43,8 @@
 --- detached (own process group); the root is frozen (SIGSTOP), its descendants are read from one
 --- `ps` call, the group and every descendant get SIGKILL (a `jobstart`ed helper has a process group of
 --- its own, the group kill alone would miss it). If the OS call fails the root is killed
---- directly. A parent that is itself killed cannot clean up after itself (documented limit).
+--- directly. A parent that is itself killed cannot clean up after itself (documented limit), except for the
+--- roots it had frozen: a watchdog process kills those (`watch_frozen`).
 --- A grandchild a spec left behind AFTER the child ended normally is killed on POSIX (the process
 --- group outlives its leader); on Windows it is not (no job objects from Lua; documented limit), but
 --- it can no longer delay the run or turn a green file into a timeout. A process that is still there
@@ -55,8 +56,9 @@ local M = {}
 
 local is_windows = require("testing.platform").is_windows()
 
----The platform switch of the kill path (a spec flips it to drive the Windows branch from anywhere).
-M.platform = { windows = is_windows }
+---The platform switch of the kill path (a spec flips it to drive the Windows branch from anywhere). `watchdog`: a
+---process of its own stands by while a root is frozen (`watch_frozen`); off for a spec that freezes made-up pids.
+M.platform = { windows = is_windows, watchdog = not is_windows }
 
 ---The native process functions of the Windows kill (`testing.child.winproc`): nil = load them (they are used where they
 ---exist), false = the PowerShell table and `taskkill` (a spec that drives that path), a table = a spec's stand-ins.
@@ -473,9 +475,35 @@ local unsettled = {}
 ---POSIX roots a kill froze (SIGSTOP) and has not killed yet, by pid. The kill reads the process table between the two
 ---signals; a killer that ends in that window (its own `os.exit`, a deadly signal) would leave the root stopped for
 ---good: it is detached, no group kill of the killer reaches it, and an orphaned stopped process is never continued.
----`kill_all` (the `VimLeavePre` reaper) takes these too, and `os.exit` is wrapped while one is frozen (`freeze`).
+---`kill_all` (the `VimLeavePre` reaper) takes these too, and `os.exit` is wrapped while one is frozen (`freeze`). A
+---killer that gets SIGKILL itself can do neither: that is what the watchdog is for (`watch_frozen`).
 ---@type table<integer, Testing.Child.Handle>
 local frozen = {}
+
+---Run `fn` outside a guard that is installed (the processes started here are the driver's, not the spec's).
+---@param fn fun(): any
+---@return any
+local function unguarded(fn)
+  local guard = package.loaded["testing.guard"]
+  if type(guard) == "table" and guard.suspended then
+    return guard.suspended(fn)
+  end
+  return fn()
+end
+
+---The watchdog of a batch of frozen roots (`watch_frozen`): the pipe it waits on and the roots still to be thawed.
+---@class Testing.Child.Watch
+---@field pipe uv.uv_pipe_t
+---@field left integer
+
+---@type table<Testing.Child.Handle, Testing.Child.Watch>
+local watches = {}
+
+---What the watchdog runs (the roots are its arguments): a line on stdin says they were killed; the end of the pipe
+---without one says that the killer is gone, and the roots and their groups get SIGKILL. `kill -s KILL --`: the form
+---that takes a negative number in every `sh`.
+local WATCH_SCRIPT =
+  'read -r _ || for p in "$@"; do kill -s KILL -- "-$p"; kill -s KILL -- "$p"; done'
 
 ---Kill the process trees of all children that are still running, and of every root a kill froze.
 function M.kill_all()
@@ -579,6 +607,68 @@ local function reap_frozen()
   end
 end
 
+---Start the watchdog of the roots that are about to be frozen. A killer that gets SIGKILL itself between the two
+---signals (the runner ends the process group of every finished child: a `sheets step` session of a spec dies that way)
+---runs no line of its own any more; the kernel closes its end of the pipe, and the watchdog kills the roots. It is
+---started before the first SIGSTOP and detached, so the kill of the killer's group does not reach it. Where it cannot
+---start (no `sh`), the kill goes on without it.
+---@param hs Testing.Child.Handle[]
+local function watch_frozen(hs)
+  local args, watched = { "-c", WATCH_SCRIPT, "testing-frozen-watch" }, {}
+  for _, h in ipairs(hs) do
+    -- a root an earlier kill still holds frozen has its watchdog already
+    if not watches[h] then
+      watched[#watched + 1] = h
+      args[#args + 1] = tostring(h.pid)
+    end
+  end
+  local pipe = #watched > 0 and vim.uv.new_pipe(false) or nil
+  if not pipe then
+    return
+  end
+  local proc
+  local ok, handle = pcall(unguarded, function()
+    ---@diagnostic disable-next-line: missing-fields -- uid/gid/verbatim are optional in libuv
+    return (
+      vim.uv.spawn("sh", {
+        args = args,
+        cwd = "/", -- the killer's own directory may be deleted already
+        stdio = { pipe, nil, nil },
+        detached = true,
+      }, function()
+        if proc and not proc:is_closing() then
+          proc:close()
+        end
+      end)
+    )
+  end)
+  if not ok or not handle then
+    pipe:close()
+    return
+  end
+  proc = handle
+  local watch = { pipe = pipe, left = #watched }
+  for _, h in ipairs(watched) do
+    watches[h] = watch
+  end
+end
+
+---The root of `h` is killed: when it was the last one of its watchdog, the watchdog is told and ends.
+---@param h Testing.Child.Handle
+local function unwatch(h)
+  local watch = watches[h]
+  if not watch then
+    return
+  end
+  watches[h] = nil
+  watch.left = watch.left - 1
+  if watch.left == 0 and not watch.pipe:is_closing() then
+    -- libuv writes at once when nothing is queued, so the line is out although the editor may be quitting
+    pcall(watch.pipe.write, watch.pipe, "done\n")
+    watch.pipe:close()
+  end
+end
+
 ---POSIX: freeze the root of `h` (SIGSTOP) and remember it until `thaw` (see `frozen`). The first frozen root hooks the
 ---reaper and puts a wrapper in front of `os.exit` that kills the frozen roots first.
 ---@param h Testing.Child.Handle
@@ -600,6 +690,7 @@ end
 ---The root of `h` is killed (or the kill gave up): forget it; the last one takes the `os.exit` wrapper out again.
 ---@param h Testing.Child.Handle
 local function thaw(h)
+  unwatch(h)
   if frozen[h.pid] == h then
     frozen[h.pid] = nil
   end
@@ -811,17 +902,6 @@ end
 
 ---@alias Testing.Child.Exec fun(argv: string[], ms: integer, cb: fun(res: table|nil))
 
----Run `fn` outside a guard that is installed (the processes started here are the driver's, not the spec's).
----@param fn fun(): any
----@return any
-local function unguarded(fn)
-  local guard = package.loaded["testing.guard"]
-  if type(guard) == "table" and guard.suspended then
-    return guard.suspended(fn)
-  end
-  return fn()
-end
-
 ---Synchronous execution: waits for the answer (`nil` when the command could not run or did not answer in time).
 ---@type Testing.Child.Exec
 local function exec_sync(argv, ms, cb)
@@ -1018,6 +1098,9 @@ local function kill_trees(hs, exec, pause, done)
       end)
     end)
     return
+  end
+  if M.platform.watchdog then
+    watch_frozen(hs)
   end
   for _, h in ipairs(hs) do
     freeze(h)

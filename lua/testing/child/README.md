@@ -143,9 +143,12 @@ the helper's pid), so the group kill alone leaves a spec's `jobstart`ed helper a
 directly if that fails. A frozen root stays remembered until it is killed: when the killer ends before the
 table is read (`os.exit`, which runs no `VimLeavePre`, is wrapped while a root is frozen; a deadly signal runs
 `VimLeavePre`), the root is killed first instead of being left stopped for good (an orphaned stopped process is
-never continued). The children are also killed when the editor quits (`VimLeavePre`; the
+never continued). A killer that gets SIGKILL in that window runs nothing any more (the runner ends the process group
+of every finished child, and a `testing sheets step` session a spec left behind is in it): a detached `sh`, started
+before the freeze, reads a pipe of the killer and kills the root when the pipe ends without the word that it is done.
+The children are also killed when the editor quits (`VimLeavePre`; the
 autocmd exists only while a child does). **Limits:** a parent that is itself killed
-cannot clean up; a descendant that was reparented before the walk (its parent died on its own) is
+cannot clean up (apart from the roots it had frozen); a descendant that was reparented before the walk (its parent died on its own) is
 not found by the walk (POSIX: unless it kept the group); without `ps` only the group dies; on
 Windows a grandchild that broke away from its parent's job and whose parent is already dead is not
 found by `/T`, and a helper left behind by a child that ended normally is not killed at all (POSIX: the
