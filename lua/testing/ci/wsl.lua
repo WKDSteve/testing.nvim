@@ -732,10 +732,12 @@ function M.run(root, argv, deps)
     worktrees[name] = wt
   end
   -- the repository a worktree belongs to: `<own>/.git` is the shared repository
-  local own = worktrees[repo]
-    and vim.fs.basename(worktrees[repo].src) == ".git"
-    and vim.fs.basename(vim.fs.dirname(worktrees[repo].src))
-  own = own and require("testing.deps").is_valid_name(own) and own or nil
+  local own ---@type string|nil
+  local shared = worktrees[repo] and worktrees[repo].src
+  if shared and vim.fs.basename(shared) == ".git" then
+    local name = vim.fs.basename(vim.fs.dirname(shared))
+    own = require("testing.deps").is_valid_name(name) and name or nil
+  end
   -- a declared name without a checkout is watched too: the run then says that it did read it
   local known = vim.tbl_keys(checkouts)
   for _, name in ipairs(declared) do

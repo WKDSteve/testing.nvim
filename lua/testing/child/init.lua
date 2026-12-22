@@ -629,18 +629,17 @@ local function watch_frozen(hs)
   local proc
   local ok, handle = pcall(unguarded, function()
     ---@diagnostic disable-next-line: missing-fields -- uid/gid/verbatim are optional in libuv
-    return (
-      vim.uv.spawn("sh", {
-        args = args,
-        cwd = "/", -- the killer's own directory may be deleted already
-        stdio = { pipe, nil, nil },
-        detached = true,
-      }, function()
-        if proc and not proc:is_closing() then
-          proc:close()
-        end
-      end)
-    )
+    local started = vim.uv.spawn("sh", {
+      args = args,
+      cwd = "/", -- the killer's own directory may be deleted already
+      stdio = { pipe, nil, nil },
+      detached = true,
+    }, function()
+      if proc and not proc:is_closing() then
+        proc:close()
+      end
+    end)
+    return started
   end)
   if not ok or not handle then
     pipe:close()

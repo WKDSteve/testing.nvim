@@ -217,9 +217,15 @@ vim.wait(3000)
       return n
     end
     local handle, pid
+    ---@diagnostic disable-next-line: missing-fields -- the rest is optional in libuv
     handle, pid = vim.uv.spawn("sh", { args = { "-c", "sleep 60; :" }, detached = true }, function()
-      handle:close()
+      if handle then
+        handle:close()
+      end
     end)
+    assert(handle and type(pid) == "number", "sh did not start")
+    ---@cast pid integer
+    ---@diagnostic disable-next-line: missing-fields -- what the kill reads
     child.kill_tree({ pid = pid, uv_handle = handle, ended = false })
     ok(
       vim.wait(3000, function()
