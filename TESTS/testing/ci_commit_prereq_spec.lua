@@ -18,6 +18,7 @@ return function(H)
     local pipeline = {
       steps = {
         fmt = {},
+        stylua = { preset = "stylua" },
         install = {},
         suite = { inprocess = "run" },
         check = {},
@@ -28,6 +29,7 @@ return function(H)
     local doc = {
       steps = {
         { name = "fmt", state = "green" },
+        { name = "stylua", state = "green" },
         { name = "gone", state = "skipped" },
         { name = "suite", state = "red" },
         { name = "install", state = "green" },
@@ -38,16 +40,16 @@ return function(H)
     eq(
       commit.prereq_steps({ "suite", "check" }, doc, pipeline),
       { "fmt", "install" },
-      "the process steps before the last red process step, not skipped, not red, not in process"
+      "the process steps before the last red step: not skipped, not red, not in process, no linter"
     )
     eq(
       commit.prereq_steps({ "suite" }, doc, pipeline),
-      {},
-      "a red in-process step alone needs nothing before it"
+      { "fmt" },
+      "a red suite: the process steps before it (mdview.nvim@a9927d3: its sheets need what `relay` builds)"
     )
     eq(commit.prereq_steps({ "check" }, doc, nil), {}, "an unreadable pipeline: nothing is added")
 
-    -- the presets that start the apps of the tree run in process, but need its preparation
+    -- the presets that start the apps of the tree run in process too
     for _, preset in ipairs({ "sheets", "check-start" }) do
       eq(
         commit.prereq_steps({ preset }, {

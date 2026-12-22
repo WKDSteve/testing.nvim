@@ -763,23 +763,20 @@ function M.base_steps(red_steps, head_doc)
   return steps, true
 end
 
----The in-process steps that start the apps of the tree (the presets `sheets` and `check-start`): they need what the
----process steps before them leave there, as a process step does. At the base `sheets` ran alone in a fresh worktree, was
----red for want of `ui/node_modules`, and that made the real findings of the commit "known" (testing-desktop@af5c896,
----2026-12-21).
-local STARTS_APPS = { sheets = true, ["check-start"] = true }
-
----May this step need what an earlier process step leaves in the tree?
+---May this step leave something in the tree that a later one needs? A process step of the repository (an install, a
+---build) may; the steps in process (the suite, the conformance) and the presets that are processes, all of them linters,
+---do not.
 ---@param def table|nil The step of the pipeline.
 ---@return boolean
-local function needs_prepared_tree(def)
-  return type(def) == "table" and (not def.inprocess or STARTS_APPS[def.inprocess] == true)
+local function prepares_tree(def)
+  return type(def) == "table" and not def.inprocess and def.preset == nil
 end
 
----The process steps that ran before a red step at the commit and were not red there themselves: the base runs them
----first, since a later step may need what they leave in the tree (an install before a browser check, a build before its
----tests or its test sheets). Only a red process step or one that starts the apps of the tree (`STARTS_APPS`) asks for
----them. In-process steps (the suite, the conformance) leave nothing behind and are not repeated.
+---The steps that ran before a red step at the commit, may have prepared the tree for it (`prepares_tree`) and were not
+---red there themselves: the base runs them first. A red step in process needs them as a process step does: the sheets
+---start the apps an install or a build prepared (testing-desktop@af5c896: `sheets` ran alone at the base, was red for
+---want of `ui/node_modules`, and the findings of the commit became "known"), and so do the sheets a suite runs
+---(mdview.nvim@a9927d3: without the step `relay` they were n/a at the base, and a known failure counted as new).
 ---@param red_steps string[] The steps red at the commit.
 ---@param head_doc table The `testing-ci/1` document of the commit's run.
 ---@param pipeline table|nil The pipeline of the commit (`testing.ci.schema`), nil when it cannot be read.
@@ -787,21 +784,21 @@ end
 function M.prereq_steps(red_steps, head_doc, pipeline)
   local defs = type(pipeline) == "table" and type(pipeline.steps) == "table" and pipeline.steps
     or {}
-  local function is_process(name)
-    local def = defs[name]
-    return type(def) == "table" and not def.inprocess
-  end
   local ran = type(head_doc.steps) == "table" and head_doc.steps or {}
   local last = 0
   for i, s in ipairs(ran) do
-    if vim.tbl_contains(red_steps, s.name) and needs_prepared_tree(defs[s.name]) then
+    if vim.tbl_contains(red_steps, s.name) and defs[s.name] then
       last = i
     end
   end
   local out = {}
   for i = 1, last - 1 do
     local s = ran[i]
-    if s.state ~= "skipped" and not vim.tbl_contains(red_steps, s.name) and is_process(s.name) then
+    if
+      s.state ~= "skipped"
+      and not vim.tbl_contains(red_steps, s.name)
+      and prepares_tree(defs[s.name])
+    then
       out[#out + 1] = s.name
     end
   end
@@ -809,8 +806,8 @@ function M.prereq_steps(red_steps, head_doc, pipeline)
 end
 
 ---The preparations of the base itself, for a base whose pipeline does not have every step of `prereqs` (the commit
----renamed or added one): the process steps of its own profile before the last red step that needs them. Without them the
----red step would run there unprepared.
+---renamed or added one): the steps of its own profile before the last red step that may prepare the tree. Without them
+---the red step would run there unprepared.
 ---@param red_steps string[]
 ---@param prereqs string[] What `M.prereq_steps` gives for the commit.
 ---@param pipeline table|nil The pipeline of the base.
@@ -837,7 +834,7 @@ function M.base_own_prereqs(red_steps, prereqs, pipeline, profile)
   end
   local last = 0
   for i, name in ipairs(names) do
-    if vim.tbl_contains(red_steps, name) and needs_prepared_tree(defs[name]) then
+    if vim.tbl_contains(red_steps, name) then
       last = i
     end
   end
@@ -845,7 +842,7 @@ function M.base_own_prereqs(red_steps, prereqs, pipeline, profile)
   for i = 1, last - 1 do
     local name = names[i]
     if
-      not defs[name].inprocess
+      prepares_tree(defs[name])
       and not vim.tbl_contains(red_steps, name)
       and not vim.tbl_contains(prereqs, name)
     then
@@ -1384,7 +1381,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     else
       snaps[#snaps + 1] = base_snap
       local steps, reads_suite = M.base_steps(cls0.red_steps, head_doc)
-      -- a red step that needs a prepared tree runs at the base after the process steps before it
+      -- a red step runs at the base after the steps before it that may have prepared the tree for it
       prereqs = M.prereq_steps(cls0.red_steps, head_doc, load_pipeline(head_snap.tree))
       if #prereqs > 0 then
         own = M.base_own_prereqs(
