@@ -314,6 +314,17 @@ return function(H)
     local r = baseline.classify(head, base)
     eq(r.exact, false, "cut: inexact")
     eq({ #r.new, #r.known, #r.fixed }, { 1, 1, 0 }, "cut: the rest is new, nothing is called fixed")
+    eq(
+      r.cut,
+      { { step = "lint", n = 498 } },
+      "cut: how many findings of the commit nobody compared"
+    )
+    r = baseline.classify({ steps = { step("lint", "red", { f("a", 1, "x") }) } }, base)
+    eq(
+      { r.exact, r.cut },
+      { false, {} },
+      "cut at the base only: inexact, the commit's list is whole"
+    )
   end
 
   do
@@ -713,6 +724,57 @@ return function(H)
     red_again = "whole"
     r = commit.check(tmp, ("a"):rep(40), args, function() end)
     eq(r.verdict, "regression", "the step red again without findings: still a regression")
+
+    -- a cut list of the commit: what is behind the cut may be new, so nothing new before it is no `known-red`
+    local plain, listed = commit.run_ci, { { file = "lua/a.lua", line = 1, text = "unused x" } }
+    local head_total, head_list = 201, listed
+    commit.run_ci = function(snap)
+      local at_base = snap.sha:sub(1, 1) == "b"
+      return 1,
+        {
+          profile = "full",
+          steps = {
+            {
+              name = "lint",
+              state = "red",
+              findings = at_base and listed or head_list,
+              findings_total = at_base and 1 or head_total,
+            },
+          },
+        },
+        ""
+    end
+    r = commit.check(tmp, ("a"):rep(40), args, function() end)
+    eq({ r.verdict, r.exit, #r.known }, { "unclassified", 1, 1 }, "cut: not known-red")
+    has(
+      table.concat(commit.lines(r, true), "\n"),
+      "note  lint: 200 more finding(s) at the commit are not listed and were not compared",
+      "cut: the report says why"
+    )
+    head_total = 1
+    r = commit.check(tmp, ("a"):rep(40), args, function() end)
+    eq({ r.verdict, r.exit }, { "known-red", 0 }, "cut: a whole list with nothing new is known-red")
+    head_total = 201
+    head_list = { listed[1], { file = "lua/b.lua", line = 1, text = "unused y" } }
+    r = commit.check(tmp, ("a"):rep(40), args, function() end)
+    eq(r.verdict, "regression", "cut: something new before the cut is a regression")
+    commit.run_ci = plain
+
+    -- more red spec files than a command line takes: the base runs the whole suite, nothing is run again
+    local many = {}
+    for i = 1, commit.MAX_FILE_ARGS + 1 do
+      many[i] = { step = "suite", file = ("TESTS/f%d_spec.lua"):format(i), text = "boom" }
+      vim.fn.mkdir(tmp .. "/many/TESTS", "p")
+      vim.fn.writefile({}, tmp .. "/many/" .. many[i].file)
+    end
+    local sel, narrowed = commit.base_suite_args(many, { "--cached" }, tmp .. "/many")
+    eq({ sel, narrowed }, { { "--cached" }, false }, "many files: the base runs the whole suite")
+    confirm_args = nil
+    local still, flaky = commit.confirm({ sha = "a" }, tmp, "full", many, {})
+    eq({ #still, #flaky, confirm_args }, { #many, 0, nil }, "many files: not run again, all new")
+    many[#many] = nil
+    sel, narrowed = commit.base_suite_args(many, {}, tmp .. "/many")
+    eq({ #sel, narrowed }, { 2 * #many, true }, "many files: one less is still a selection")
 
     local mem = commit.internal.memory_path
     local p1 = mem(tmp, ("a"):rep(40), args, ("b"):rep(40))

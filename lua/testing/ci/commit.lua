@@ -645,6 +645,11 @@ end
 ---@type integer
 M.CONFIRM_ATTEMPTS = 3
 
+---Most spec files named with `--file` on the command line of one run (the base's, a rerun's): Windows takes about 32000
+---characters. More red files than that are no selection: the base runs the whole suite, and nothing is run again (so
+---many new red files are not the load of the machine).
+M.MAX_FILE_ARGS = 200
+
 ---Run the spec files of new findings again at the commit, up to `M.CONFIRM_ATTEMPTS` times: a finding whose
 ---spec file is not red on any of those reruns is flaky (red under load, green once load eases), not a
 ---regression. A file that is red on every rerun keeps all its new findings, and so does a step that is red
@@ -689,6 +694,9 @@ function M.confirm(snap, root, profile, new_items, suite_args)
           seen[spec] = true
           vim.list_extend(sel, { "--file", spec })
         end
+      end
+      if vim.tbl_count(seen) > M.MAX_FILE_ARGS then
+        break
       end
       local code, doc = M.run_ci(snap, root, extra, sel)
       -- 2: the step takes no file selection (not the suite) or another usage problem: nothing is confirmed
@@ -944,8 +952,8 @@ end
 ---at the commit, so the base runs those files and not the whole suite (a finding of the commit is in one of them, and
 ---the base is asked about exactly the findings of the commit). The whole suite runs when that cannot be said for sure:
 ---the options already select (`--file`, `--changed`, `--only`), a red suite step has no finding with a file (the step
----itself is red), a red file does not exist at the base (a renamed spec file: its old name is the base's), or no
----suite finding is red at all.
+---itself is red), a red file does not exist at the base (a renamed spec file: its old name is the base's), more files
+---are red than one command line takes (`M.MAX_FILE_ARGS`), or no suite finding is red at all.
 ---@param items Testing.Ci.Baseline.Item[] The findings of the red steps at the commit (`baseline.classify(doc).new`).
 ---@param suite_args string[]
 ---@param base_tree string The base's snapshot.
@@ -979,7 +987,7 @@ function M.base_suite_args(items, suite_args, base_tree)
       end
     end
   end
-  if #files == 0 then
+  if #files == 0 or #files > M.MAX_FILE_ARGS then
     return suite_args, false
   end
   table.sort(files)
@@ -1515,6 +1523,16 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       r.verdict = "unclassified"
     else
       r.verdict = #still > 0 and "regression" or #flaky > 0 and "flaky" or "known-red"
+      if r.verdict ~= "regression" and #cls.cut > 0 then
+        -- nothing new among the findings that were kept says nothing about the ones that were not
+        r.verdict = "unclassified"
+        for _, c in ipairs(cls.cut) do
+          r.problems[#r.problems + 1] = ("%s: %d more finding(s) at the commit are not listed and were not compared"):format(
+            c.step,
+            c.n
+          )
+        end
+      end
     end
   end
   cleanup()

@@ -21,7 +21,8 @@ local util = require("testing.report.util")
 
 local M = {}
 
----Most findings kept per step (a formatter on a whole tree can report thousands); the total is still counted.
+---Most findings kept of a tool's output (a formatter on a whole tree can report thousands) and most findings of a step
+---the reports print; the total is still counted. The suite's findings are all kept (`M.ir_findings`).
 M.MAX_FINDINGS = 200
 
 ---@class Testing.Ci.Finding
@@ -207,7 +208,8 @@ end
 local RED_STATUS = { fail = true, error = true, timeout = true, crash = true, xpass = true }
 
 ---The findings of a suite run, from its Result-IR: one per case that is not green, at the failed assertion (else
----the case), the text naming the case and the first line of what went wrong.
+---the case), the text naming the case and the first line of what went wrong. Every red case is listed, never the first
+---`MAX_FINDINGS`: `testing ci commit` decides by this list, and a red case missing from it was missing from the verdict.
 ---@param ir table|nil The decoded IR.
 ---@return Testing.Ci.Finding[] findings
 ---@return integer total
@@ -216,30 +218,28 @@ function M.ir_findings(ir)
   for _, case in ipairs(type(ir) == "table" and type(ir.cases) == "table" and ir.cases or {}) do
     if RED_STATUS[case.status] then
       total = total + 1
-      if #list < M.MAX_FINDINGS then
-        local failed
-        for _, a in ipairs(case.assertions or {}) do
-          if a.ok == false then
-            failed = a
-            break
-          end
+      local failed
+      for _, a in ipairs(case.assertions or {}) do
+        if a.ok == false then
+          failed = a
+          break
         end
-        local why = failed and (failed.msg or failed.kind)
-          or (type(case.error) == "table" and case.error.message)
-          or case.status
-        local name = case.name or case.id or "?"
-        -- the IR normalizes the repository to `<REPO>`; a finding is relative to the root
-        local file = tostring(failed and failed.file or case.file or "?"):gsub("^<REPO>[/\\]", "")
-        -- the spec file of the case: the failed assertion can sit in a helper (`lua/testing/sheet/init.lua`), and
-        -- what reruns the case (`--file`) is the spec file, never the helper
-        local spec = type(case.file) == "string" and (case.file:gsub("^<REPO>[/\\]", "")) or nil
-        list[#list + 1] = {
-          file = file,
-          spec = spec,
-          line = failed and failed.line or case.line,
-          text = ("%s %s: %s"):format(case.status, name, (tostring(why):match("[^\n]*"))),
-        }
       end
+      local why = failed and (failed.msg or failed.kind)
+        or (type(case.error) == "table" and case.error.message)
+        or case.status
+      local name = case.name or case.id or "?"
+      -- the IR normalizes the repository to `<REPO>`; a finding is relative to the root
+      local file = tostring(failed and failed.file or case.file or "?"):gsub("^<REPO>[/\\]", "")
+      -- the spec file of the case: the failed assertion can sit in a helper (`lua/testing/sheet/init.lua`), and
+      -- what reruns the case (`--file`) is the spec file, never the helper
+      local spec = type(case.file) == "string" and (case.file:gsub("^<REPO>[/\\]", "")) or nil
+      list[#list + 1] = {
+        file = file,
+        spec = spec,
+        line = failed and failed.line or case.line,
+        text = ("%s %s: %s"):format(case.status, name, (tostring(why):match("[^\n]*"))),
+      }
     end
   end
   return list, total
@@ -284,6 +284,14 @@ function M.seconds(ms)
   -- not agree on it (1.2 on Windows and glibc, 1.3 in the darwin-like image), so one document printed differently
   local tenths = math.floor((tonumber(ms) or 0) / 100 + 0.5)
   return ("%d.%d s"):format(math.floor(tenths / 10), tenths % 10)
+end
+
+---The findings of a step a report prints: the first `MAX_FINDINGS`.
+---@param step table
+---@return table[]
+local function printed(step)
+  local findings = step.findings or {}
+  return #findings > M.MAX_FINDINGS and vim.list_slice(findings, 1, M.MAX_FINDINGS) or findings
 end
 
 ---@param doc table testing-ci/1
@@ -395,7 +403,7 @@ function M.agent(doc)
         s.state,
         reason and (": " .. clean(reason)) or ""
       )
-      local findings = s.findings or {}
+      local findings = printed(s)
       for _, f in ipairs(findings) do
         lines[#lines + 1] = "  " .. M.finding_line(f)
       end
@@ -449,7 +457,7 @@ function M.junit(doc)
     end
     local reason = val(s.reason)
     local n_fail, n_err, n_skip = 0, 0, 0
-    local findings = s.findings or {}
+    local findings = printed(s)
     if s.state == "skipped" then
       case(s.name, "skipped", reason or "skipped")
       n_skip = 1

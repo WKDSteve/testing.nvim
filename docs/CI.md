@@ -513,8 +513,10 @@ and Playwright (the `failed` block of the summary of its list, line and dot repo
 not the `flaky` block), so a test that turns red behind a step that was red already is new. A red step whose output
 names no test (an exit code, a crash, a runner not in that list such as TAP) is compared as a whole; the headline then
 says `1 known (1 compared as a whole)` and its line adds `(compared as a whole: a new failure inside it is not seen)`:
-`known-red` is weaker there, give the step an `efm` of its own. When a list of findings was cut, the rest counts as new
-and the result says `inexact`: a false alarm rather than a false green.
+`known-red` is weaker there, give the step an `efm` of its own. The suite's list holds every red case (the reports print
+the first 200). Of a tool's output the first 200 findings are kept: when such a list was cut the result says `inexact`,
+and it is a false alarm rather than a false green: cut at the base, what found no partner counts as new; cut at the
+commit with nothing new among the kept ones, the verdict is `unclassified` and a note says how many were not compared.
 
 | Verdict | Meaning | Exit |
 | --- | --- | --- |
@@ -525,7 +527,7 @@ and the result says `inexact`: a false alarm rather than a false green.
 | `nothing-affected` | the pipeline is green and the suite's selection (`--quick`) reached no spec file: lint and the other steps ran, no spec did | `0` |
 | `docs-only` / `empty` | the commit changes only documentation (`*.md`, `doc/`, `docs/`, `LICENSE*`, `CHANGELOG*`) or nothing; not run (`--include-docs` runs it). A file that matches a glob of `ci_commit.docs_as_code` in the `.testing.lua` the commit carries counts as code (a spec checks it, e.g. `{ "docs/NOTES/CDX/**" }`): a commit of such files runs, and `ci land` does not take it for documentation either | `0` |
 | `regression` | at least one finding is new | `1` |
-| `unclassified` | red, and there is no base (a root commit) or the base did not run | `1` |
+| `unclassified` | red, and there is no base (a root commit), the base did not run, or a cut list of findings hides whether something is new | `1` |
 | `error` / `infra` | a usage or pipeline error / git, the snapshot or a tool failed; a run of `testing ci` that gave no verdict of its own names why first: ended at the deadline of one run (60 min, or the profile's `ci.commit_timeouts`), killed by a signal, or no readable document, with the step that was running (`testing ci was ended after 60 min, the deadline of ci commit for one run, during the step web-e2e: ...`), then its last output | `2` / `3` |
 
 Several commits (`<a> <b>`, `--range=<a>..<b>`, oldest first, at most 50): one report each, a tally line first, the

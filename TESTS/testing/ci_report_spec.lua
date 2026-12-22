@@ -135,6 +135,32 @@ return function(H)
     eq(#capped, report.MAX_FINDINGS, "the list is capped")
     eq(total, report.MAX_FINDINGS + 5, "the total is not")
 
+    -- the suite: every red case is in the list (the verdict of `ci commit` is made of it), the reports print the first
+    local cases = {}
+    for i = 1, report.MAX_FINDINGS + 5 do
+      cases[i] = { name = "c" .. i, file = "<REPO>/TESTS/a_spec.lua", line = i, status = "fail" }
+    end
+    local all, all_total = report.ir_findings({ cases = cases })
+    eq({ #all, all_total }, { #cases, #cases }, "ir: every red case is listed")
+    eq(all[#all].text, ("fail c%d: fail"):format(#cases), "ir: ... the last one too")
+    local doc = {
+      profile = "full",
+      exit = 1,
+      deciding = "suite",
+      steps = {
+        { name = "suite", state = "red", ms = 1, findings = all, findings_total = all_total },
+      },
+    }
+    local printed = report.agent(doc)
+    eq(printed[#printed], "  ... 5 more", "agent: a long complete list is cut when it is printed")
+    eq(#printed, report.MAX_FINDINGS + 3, "agent: ... after the first ones")
+    local xml = report.junit(doc)
+    ok(
+      xml:find('<testcase name="5 more finding(s)"', 1, true) ~= nil,
+      "junit: a long complete list is cut when it is printed"
+    )
+    eq(#doc.steps[1].findings, #cases, "the document keeps its list")
+
     -- lua-language-server's pretty output can list a file's block twice: the same finding counts once, also for
     -- the `matched` count `testing lint` reads; a different column or text is another finding
     local luals = presets.get("luals").efm

@@ -19,8 +19,10 @@
 --- verdict stays `known-red`, the report says "with another failure". A head item of that file without a partner is
 --- new: a second failure in a file that was red already is still found.
 ---
---- When a list of findings was cut (`findings_total` above the number kept), the comparison is not exact: what is
---- left over counts as new (a false alarm rather than a false green) and `exact` is false.
+--- When a list of findings was cut (`findings_total` above the number kept), the comparison is not exact and `exact` is
+--- false. Cut at the base: what is left over at `head` counts as new (a false alarm rather than a false green). Cut at
+--- `head`: nobody compared the findings behind the cut, `cut` names the step and how many they are, and the caller must
+--- not call the commit free of new findings.
 
 local M = {}
 
@@ -39,6 +41,7 @@ local M = {}
 ---@field known Testing.Ci.Baseline.Item[]
 ---@field fixed Testing.Ci.Baseline.Item[]
 ---@field exact boolean False when a cut list made the comparison incomplete.
+---@field cut { step: string, n: integer }[] The steps whose list was cut at `head`, with how many findings were not compared.
 ---@field red_steps string[] The steps red at `head`, in run order.
 
 ---@param s any
@@ -79,7 +82,7 @@ end
 ---The items of one step: its findings, or the step itself when it has none.
 ---@param step table
 ---@return Testing.Ci.Baseline.Item[] items
----@return boolean cut The list of findings was cut.
+---@return integer cut How many findings the list does not hold (0: it is complete).
 local function items_of(step)
   local items = {}
   local findings = type(step.findings) == "table" and step.findings or {}
@@ -102,7 +105,7 @@ local function items_of(step)
     }
   end
   local total = tonumber(nonnil(step.findings_total)) or #findings
-  return items, total > #findings
+  return items, math.max(0, total - #findings)
 end
 
 ---@param item Testing.Ci.Baseline.Item
@@ -141,7 +144,7 @@ end
 ---@return Testing.Ci.Baseline.Result
 function M.classify(head, base)
   ---@type Testing.Ci.Baseline.Result
-  local res = { new = {}, known = {}, fixed = {}, exact = true, red_steps = {} }
+  local res = { new = {}, known = {}, fixed = {}, exact = true, cut = {}, red_steps = {} }
   local base_steps = steps_by_name(base)
   for _, hs in ipairs(type(head.steps) == "table" and head.steps or {}) do
     if M.is_red(hs) then
@@ -153,7 +156,7 @@ function M.classify(head, base)
       if bs and M.is_red(bs) then
         local cut
         b_items, cut = items_of(bs)
-        if cut then
+        if cut > 0 then
           res.exact = false
         end
         for _, it in ipairs(b_items) do
@@ -161,8 +164,9 @@ function M.classify(head, base)
           pool[k] = (pool[k] or 0) + 1
         end
       end
-      if h_cut then
+      if h_cut > 0 then
         res.exact = false
+        res.cut[#res.cut + 1] = { step = hs.name, n = h_cut }
       end
       local unmatched = {}
       for _, it in ipairs(h_items) do
@@ -204,7 +208,7 @@ function M.classify(head, base)
         end
       end
       -- what is left of the base is fixed (not when the head's list was cut: the rest may be in its tail)
-      if not h_cut then
+      if h_cut == 0 then
         for _, it in ipairs(b_items) do
           local k = key_of(it)
           if (pool[k] or 0) > 0 then
