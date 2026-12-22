@@ -1420,6 +1420,7 @@ function M.run(o)
   end)
   local stop_status = M.live_status(view, live)
   local err_head = ""
+  local t0 = vim.uv.hrtime()
   local function finish(res)
     vim.schedule(function()
       flush()
@@ -1449,7 +1450,11 @@ function M.run(o)
         if #verdict.items > 0 then
           require("lib.nvim.ui.list").qf(verdict.items, "testing ci: findings", { open = "auto" })
         end
-        M.refresh(o.root)
+        -- after the refresh, so the component shows the new result and its tree when the event is heard
+        M.refresh(o.root, function()
+          local announce = require("testing.bindings.announce")
+          announce.done("ci", o.root, announce.of_ci(doc), t0)
+        end)
         if o.on_done then
           o.on_done(verdict)
         end

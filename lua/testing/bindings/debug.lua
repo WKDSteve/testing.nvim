@@ -128,6 +128,7 @@ function M.start(opts, label, on_done)
   local finish = on_done or function(verdict)
     child.show(verdict, "testing debug")
   end
+  local t0 = vim.uv.hrtime()
   local ok, started = pcall(M.system, argv, {
     cwd = opts.root,
     text = true,
@@ -154,6 +155,8 @@ function M.start(opts, label, on_done)
         verdict.message = "testing debug: the child never listened for a debugger\n"
           .. verdict.message
       end
+      local announce = require("testing.bindings.announce")
+      announce.done("run", opts.root, announce.of_run(res), t0)
       finish(verdict)
     end)
   end)

@@ -138,6 +138,15 @@ function M.statusline(root)
   return M.text(entry.snap, M.watch(root))
 end
 
+---Look at the result again at the next draw; the text stays until then (a run just ended).
+---@param root string
+function M.expire(root)
+  local entry = M.cache[vim.fs.normalize(root)]
+  if entry then
+    entry.at = 0
+  end
+end
+
 ---Forget the cache (all roots, or one).
 ---@param root? string
 function M.reset(root)

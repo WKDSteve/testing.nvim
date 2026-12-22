@@ -398,6 +398,7 @@ function M.start(sub, opts, on_done)
     return false, err
   end
 
+  local t0 = vim.uv.hrtime()
   local function finish(res)
     vim.schedule(function()
       if live_run then
@@ -415,6 +416,10 @@ function M.start(sub, opts, on_done)
         end
         if own_json then
           pcall(os.remove, opts.json)
+        end
+        if sub == "run" then
+          local announce = require("testing.bindings.announce")
+          announce.done("run", opts.root, announce.of_run(res), t0)
         end
         on_done(verdict)
       end

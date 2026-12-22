@@ -130,6 +130,8 @@ Pre-alpha, milestone M1 ("a runner that never lies"). What exists and works:
 - **The last result** ([docs/STATE.md](docs/STATE.md)): `testing.state` keeps the last result per case
   (`last.json`, merged over partial runs, with the staleness of each spec file) for an explorer, a hover or a
   statusline; a data module, no UI.
+- **An event when a run ends** ([docs/BINDINGS.md](docs/BINDINGS.md#events)): `User TestingRunDone` with the project,
+  the verdict and the duration after every run or pipeline started from the editor, so a statusline need not poll.
 - **For an app or a web page** ([docs/OUTPUT-FORMATS.md](docs/OUTPUT-FORMATS.md#the-contract-testing-export1)):
   the versioned contract `testing-export/1` (JSON Schema in `schemas/testing-export/1/`, golden files):
   `testing call fleet|repo` prints the fleet (last local result, last green run, `ci.json`, GitHub Actions per

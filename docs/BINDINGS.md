@@ -202,7 +202,33 @@ cases, none red), `test: ✗ 3` (3 red cases), `stale` appended when a spec file
 the result every run writes (`testing.state`, from the editor or a terminal) and blocks on nothing large: every 5
 seconds (`statusline.REFRESH_AFTER`) one `stat` of `last.json`, the file read only when it changed, and one `stat`
 per spec file for `stale`. It never loads the watch module. Example (ui.nvim module):
-`testing_run = function() return package.loaded["testing"] and require("testing.statusline").statusline() or "" end`.
+`testing_run = function() return package.loaded["testing"] and require("testing.statusline").statusline() or "" end`;
+ui.nvim ships it as the module `testing_verdict`, which also draws again on `User TestingRunDone`.
+
+## Events
+
+`User TestingRunDone` is fired when a run started from this editor has ended: `:Testing run` and its relatives
+(`file`, `nearest`, `failed`, `last`, `watch`, `debug`, `require("testing").run`) and the pipeline `:Testing ci`. `ev.data`:
+
+| Field | |
+| --- | --- |
+| `root` | The project, absolute, forward slashes. |
+| `kind` | `"run"` (specs) or `"ci"` (the pipeline). |
+| `verdict` | `"green"`, `"red"`, `"partial"` (a green pipeline that left steps out) or `"none"` (no verdict: a usage error, a crash, a kill, a project that is not trusted). A run of selected specs is green when those passed. |
+| `ms` | How long it took, in milliseconds. |
+
+```lua
+vim.api.nvim_create_autocmd("User", {
+  pattern = "TestingRunDone",
+  callback = function(ev)
+    vim.print(ev.data) -- { root = "E:/repos/x.nvim", kind = "run", verdict = "green", ms = 1830 }
+  end,
+})
+```
+
+It comes after the result was written, on the main loop; both statusline components show the new result when it is
+heard. An autocommand that raises changes nothing about the run. A run in a terminal, in the CI or in another Neovim
+sends nothing here, and neither do `:Testing terminal`, `:Testing ci commit` and `:Testing ci repos`.
 
 ## Autocommands
 
