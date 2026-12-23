@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-machines/1/testing-machines.schema.json",
+  "title": "testing-machines/1",
+  "description": "What `testing machines --json` prints (docs/CI.md, Machines): the machines a check can run on, their state and what they did lately. Never an address, an account or a MAC address. A reader ignores unknown fields, shows a missing optional part as a dash and treats an unknown state as `unknown`.",
+  "type": "object",
+  "required": ["schema", "generated", "machines"],
+  "properties": {
+    "schema": { "const": "testing-machines/1" },
+    "generated": { "type": "string", "description": "UTC, `YYYY-MM-DDTHH:MM:SSZ`." },
+    "machines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "kind", "state", "capabilities", "slots", "wake"],
+        "properties": {
+          "id": { "type": "string" },
+          "label": { "type": "string" },
+          "kind": { "enum": ["local", "wsl", "ssh"] },
+          "state": { "enum": ["online", "asleep", "offline", "unknown"], "description": "`asleep` only for a machine that can be woken and does not answer; reading never wakes one." },
+          "checked": { "type": "string", "description": "When the state was asked; missing with --no-probe." },
+          "capabilities": { "type": "array", "items": { "type": "string" } },
+          "slots": { "type": "integer", "minimum": 1 },
+          "wake": { "type": "boolean" },
+          "load": {
+            "type": "object",
+            "properties": { "cpu_percent": { "type": "integer" }, "mem_free_mb": { "type": "integer" } }
+          },
+          "current": {
+            "type": "object",
+            "required": ["what"],
+            "properties": { "what": { "type": "string" }, "repo": { "type": "string" }, "sha": { "type": "string" }, "since": { "type": "string" } }
+          },
+          "last": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": { "repo": { "type": "string" }, "sha": { "type": "string" }, "verdict": { "type": "string" }, "at": { "type": "string" }, "duration_s": { "type": "integer" } }
+            }
+          },
+          "stats": {
+            "type": "object",
+            "properties": { "runs_7d": { "type": "integer" }, "busy_s_7d": { "type": "integer" }, "green_7d": { "type": "integer" } }
+          }
+        }
+      }
+    }
+  }
+}

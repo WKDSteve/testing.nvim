@@ -1,0 +1,637 @@
+---@module 'testing.machines'
+-- @cache-allow env outside
+-- (the paths in the probe script, `/proc/meminfo` among them, are read on the machine, not here; reads the user's own list of machines and metrics file, and asks the machines over ssh; nothing a spec sees depends
+-- on them: specs hand in the list, the probe and the clock)
+---@brief The machines a check can run on, and `testing machines [--json]`: which are there, what they do, what they did.
+---@description
+--- ```
+--- testing machines [--json] [--no-probe] [--timeout=<seconds>]
+--- ```
+---
+--- The list is the user's own file, outside the app folders that a sandboxed app redirects: `$TESTING_MACHINES_FILE`,
+--- else `$XDG_CONFIG_HOME/testing/machines.lua`, else `~/.config/testing/machines.lua` (`%USERPROFILE%` on Windows).
+--- A Lua file that returns a list; it runs without any global (no `vim`, no `os`), so it can only describe:
+---
+--- ```lua
+--- return {
+---   { id = "box1", label = "Old workstation", kind = "ssh", host = "192.0.2.10", user = "tester",
+---     capabilities = { "linux", "rust" }, slots = 1, repos = "repos",
+---     wake = { mac = "02:00:00:00:00:01", broadcast = { "192.0.2.255" }, wait_s = 45 } },
+--- }
+--- ```
+---
+--- `kind` is `ssh` (default), `wsl` or `local`. `host`, `user`, `port` and `repos` of the list go into the argument
+--- list of `ssh` only, never into a shell, and only after a check that keeps them from being read as an option
+--- (`-oProxyCommand=...` as a host is refused: `M.validate`). A bad entry is skipped with a problem; the others stay.
+---
+--- `testing machines --json` prints the document `testing-machines/1` (`schemas/testing-machines/1/testing-machines.schema.json`): per
+--- machine `id`, `label`, `kind`, `state` (`online`, `asleep`, `offline`, `unknown`), `checked`, `capabilities`, `slots`,
+--- `wake`, and, where known, `load`, `current`, `last` (the last checks) and `stats` (the last seven days), the last two
+--- from the metrics file (`testing.metrics`, field `machine`). No address, user or MAC address is ever printed. The machines are asked
+--- side by side with a short time limit (3 s to connect, 8 s in all, `--timeout`), so a slow one does not hold the
+--- others up. A machine that does not answer is `asleep` when the list says it can be woken and `offline` otherwise; reading
+--- never wakes one (`--no-probe` asks nobody and says `unknown`). Only reads: not allowed on the workstation.
+
+local M = {}
+
+M.SCHEMA = "testing-machines/1"
+
+---Names a machine may not have: they are targets of `--on` already or words of it.
+M.RESERVED = {
+  host = true,
+  linux = true,
+  ["darwin-like"] = true,
+  devcontainer = true,
+  pool = true,
+  auto = true,
+  wsl = true,
+  ["local"] = true,
+}
+
+M.KINDS = { ssh = true, wsl = true, ["local"] = true }
+
+---How long to connect, and how long one machine may take to answer in all, in seconds.
+M.CONNECT_S = 3
+M.TIMEOUT_S = 8
+
+M.USAGE = table.concat({
+  "usage: testing machines [--json] [--no-probe] [--timeout=<seconds>]",
+  "  --json       print testing-machines/1 (id, label, kind, state, capabilities, slots, wake, load, current, last, stats)",
+  "  --no-probe   ask nobody: every state is unknown",
+  "  --timeout=N  seconds one machine may take to answer (default 8)",
+  "The list: $TESTING_MACHINES_FILE, else <config home>/testing/machines.lua (docs/CI.md, Machines).",
+}, "\n")
+
+---A line of the remote answer that holds what the probe asks (fixed text, nothing of the list goes into it).
+M.PROBE_SCRIPT = table.concat({
+  "read l _ </proc/loadavg 2>/dev/null",
+  "n=$(nproc 2>/dev/null || echo 1)",
+  [[a=$(sed -n 's/^MemAvailable: *\([0-9]*\) kB.*/\1/p' /proc/meminfo 2>/dev/null)]],
+  [[echo "load ${l:-0} ${n:-1} ${a:-0}"]],
+  [[cat "$HOME/.cache/testing-remote/current.json" 2>/dev/null]],
+  "exit 0",
+}, "\n") .. "\n"
+
+---Where the list lives.
+---@param getenv? fun(name: string): string|nil
+---@return string|nil path
+function M.list_path(getenv)
+  getenv = getenv or os.getenv
+  local file = getenv("TESTING_MACHINES_FILE")
+  if file and file ~= "" then
+    return vim.fs.normalize(file)
+  end
+  local xdg = getenv("XDG_CONFIG_HOME")
+  if xdg and xdg ~= "" then
+    return vim.fs.normalize(xdg .. "/testing/machines.lua")
+  end
+  local home = getenv("HOME")
+  if not (home and home ~= "") then
+    home = getenv("USERPROFILE")
+  end
+  if home and home ~= "" then
+    return vim.fs.normalize(home .. "/.config/testing/machines.lua")
+  end
+  return nil
+end
+
+---@param s any
+---@return boolean
+local function is_host(s)
+  if type(s) ~= "string" or #s == 0 or #s > 253 then
+    return false
+  end
+  if s:find(":", 1, true) then
+    return s:match("^[%x:]+$") ~= nil and s:sub(1, 1) ~= "-"
+  end
+  return s:match("^[%w][%w%.%-]*$") ~= nil
+end
+
+---@param s any
+---@return boolean
+local function is_user(s)
+  return type(s) == "string" and #s <= 32 and s:match("^[%l_][%l%d_%-]*$") ~= nil
+end
+
+---A path below the remote home, in the form `repos` or `work/repos`.
+---@param s any
+---@return boolean
+local function is_rel_path(s)
+  return type(s) == "string"
+    and #s <= 100
+    and s:match("^[%w_][%w_%.%-/]*$") ~= nil
+    and not s:find("..", 1, true)
+    and not s:find("//", 1, true)
+    and s:sub(-1) ~= "/"
+end
+
+---@param n any
+---@return boolean
+local function is_int(n)
+  return type(n) == "number" and n % 1 == 0
+end
+
+---@param s any
+---@return boolean
+local function is_mac(s)
+  return type(s) == "string" and s:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") ~= nil
+end
+
+---@param s any
+---@return boolean
+local function is_ipv4(s)
+  if type(s) ~= "string" then
+    return false
+  end
+  local a, b, c, d = s:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+  if not a then
+    return false
+  end
+  for _, v in ipairs({ a, b, c, d }) do
+    if tonumber(v) > 255 then
+      return false
+    end
+  end
+  return true
+end
+
+---Check one entry of the list. Returns the entry as it is used, or nil with the problem.
+---@param e any
+---@return table|nil machine
+---@return string|nil problem
+function M.validate(e)
+  if type(e) ~= "table" then
+    return nil, "an entry is not a table"
+  end
+  local id = e.id
+  if type(id) ~= "string" or #id > 32 or not id:match("^[%l%d][%l%d_%-]*$") then
+    return nil, ("id %s: lowercase letters, digits, - and _, up to 32"):format(vim.inspect(id))
+  end
+  if M.RESERVED[id] then
+    return nil, ("%s: the name is a target of --on"):format(id)
+  end
+  local kind = e.kind == nil and "ssh" or e.kind
+  if not M.KINDS[kind] then
+    return nil, ("%s: kind must be ssh, wsl or local"):format(id)
+  end
+  local m = { id = id, kind = kind, label = id, capabilities = {}, slots = 1 }
+  if e.label ~= nil then
+    if type(e.label) ~= "string" or #e.label > 60 or e.label:find("[%c]") then
+      return nil, ("%s: label is a short text"):format(id)
+    end
+    m.label = e.label
+  end
+  if e.capabilities ~= nil then
+    if type(e.capabilities) ~= "table" then
+      return nil, ("%s: capabilities is a list"):format(id)
+    end
+    for _, c in ipairs(e.capabilities) do
+      if type(c) ~= "string" or #c > 32 or not c:match("^[%w_.%-]+$") then
+        return nil, ("%s: capability %s is a word"):format(id, vim.inspect(c))
+      end
+      m.capabilities[#m.capabilities + 1] = c
+    end
+  end
+  if e.slots ~= nil then
+    if not is_int(e.slots) or e.slots < 1 or e.slots > 16 then
+      return nil, ("%s: slots is a whole number from 1 to 16"):format(id)
+    end
+    m.slots = e.slots
+  end
+  if kind == "ssh" then
+    if not is_host(e.host) then
+      return nil,
+        ("%s: host is a name or address, nothing that could be read as an option"):format(id)
+    end
+    m.host = e.host
+    if e.user ~= nil and not is_user(e.user) then
+      return nil, ("%s: user is a plain account name"):format(id)
+    end
+    m.user = e.user
+    if e.port ~= nil then
+      if not is_int(e.port) or e.port < 1 or e.port > 65535 then
+        return nil, ("%s: port is a whole number from 1 to 65535"):format(id)
+      end
+      m.port = e.port
+    end
+    if e.repos ~= nil and not is_rel_path(e.repos) then
+      return nil,
+        ("%s: repos is a path below the home of the account (no .., no leading /)"):format(id)
+    end
+    m.repos = e.repos or "repos"
+  end
+  if e.wake ~= nil then
+    local w = e.wake
+    if type(w) ~= "table" then
+      return nil, ("%s: wake is a table (mac, broadcast, wait_s)"):format(id)
+    end
+    local macs = type(w.mac) == "string" and { w.mac } or w.mac
+    if type(macs) ~= "table" or #macs == 0 then
+      return nil, ("%s: wake.mac is a MAC address or a list of them"):format(id)
+    end
+    local wake = { macs = {}, broadcast = {}, wait_s = 45 }
+    for _, mac in ipairs(macs) do
+      if not is_mac(mac) then
+        return nil, ("%s: wake.mac %s is not aa:bb:cc:dd:ee:ff"):format(id, vim.inspect(mac))
+      end
+      wake.macs[#wake.macs + 1] = mac
+    end
+    for _, b in ipairs(w.broadcast or { "255.255.255.255" }) do
+      if not is_ipv4(b) then
+        return nil, ("%s: wake.broadcast %s is not an IPv4 address"):format(id, vim.inspect(b))
+      end
+      wake.broadcast[#wake.broadcast + 1] = b
+    end
+    if w.wait_s ~= nil then
+      if type(w.wait_s) ~= "number" or w.wait_s < 1 or w.wait_s > 300 then
+        return nil, ("%s: wake.wait_s is from 1 to 300 seconds"):format(id)
+      end
+      wake.wait_s = w.wait_s
+    end
+    m.wake = wake
+  end
+  return m
+end
+
+---Read and check the list. A file that is not there is an empty list (no problem); one that does not run is a problem.
+---@param path string|nil
+---@return table[] machines
+---@return string[] problems
+function M.load(path)
+  local out, problems = {}, {}
+  if not path then
+    return out, problems
+  end
+  local st = vim.uv.fs_stat(path)
+  if not st then
+    return out, problems
+  end
+  local chunk, err = loadfile(path)
+  if not chunk then
+    return out, { ("%s: %s"):format(path, tostring(err)) }
+  end
+  -- no globals: the file describes, it does not run anything
+  setfenv(chunk, {})
+  local ok, list = pcall(chunk)
+  if not ok or type(list) ~= "table" then
+    return out, { ("%s: it must return a list of machines (%s)"):format(path, tostring(list)) }
+  end
+  local seen = {}
+  for i, e in ipairs(list) do
+    local m, problem = M.validate(e)
+    if m and seen[m.id] then
+      problem, m = ("%s: the id is there twice"):format(m.id), nil
+    end
+    if m then
+      seen[m.id] = true
+      out[#out + 1] = m
+    else
+      problems[#problems + 1] = ("entry %d: %s"):format(i, problem)
+    end
+  end
+  return out, problems
+end
+
+---The program that talks ssh: `$TESTING_SSH`, on Windows the one of the system, else `ssh`.
+---@param getenv? fun(name: string): string|nil
+---@return string
+function M.ssh_program(getenv)
+  getenv = getenv or os.getenv
+  local own = getenv("TESTING_SSH")
+  if own and own ~= "" then
+    return own
+  end
+  if require("testing.platform").is_windows() then
+    local sys = (getenv("SystemRoot") or "C:/Windows") .. "/System32/OpenSSH/ssh.exe"
+    if vim.uv.fs_stat(sys) then
+      return vim.fs.normalize(sys)
+    end
+  end
+  return "ssh"
+end
+
+---The arguments of ssh (after the program) for a machine, ending with the remote command. Everything of the list is its
+---own argument; the host comes after `--` so that nothing of it can be an option.
+---@param m table A checked machine.
+---@param remote string[] The remote command (a fixed one, as arguments).
+---@param o? { connect_s?: integer }
+---@return string[] args
+function M.ssh_args(m, remote, o)
+  local args = {
+    "-T",
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    ("ConnectTimeout=%d"):format((o and o.connect_s) or M.CONNECT_S),
+    "-o",
+    "ServerAliveInterval=5",
+    "-o",
+    "ServerAliveCountMax=3",
+  }
+  if m.port then
+    vim.list_extend(args, { "-p", tostring(m.port) })
+  end
+  if m.user then
+    vim.list_extend(args, { "-l", m.user })
+  end
+  args[#args + 1] = "--"
+  args[#args + 1] = m.host
+  vim.list_extend(args, remote)
+  return args
+end
+
+---Replaced by a spec: start a program (the `vim.system` of the plugin).
+---@param argv string[]
+---@param opts table
+---@param on_exit fun(res: vim.SystemCompleted)
+---@return vim.SystemObj
+M.spawn = function(argv, opts, on_exit)
+  return vim.system(argv, opts, on_exit)
+end
+
+---Ask every ssh machine at once; each answer is `{ code, stdout }` or `{ spawn_error }`. Returns when all answered or
+---ran out of time.
+---@param list table[]
+---@param o { timeout_s: number, getenv?: fun(name: string): string|nil }
+---@return table<string, table> answers by id
+function M.ask(list, o)
+  local answers, pending = {}, 0
+  local ssh = M.ssh_program(o.getenv)
+  for _, m in ipairs(list) do
+    if m.kind == "ssh" then
+      pending = pending + 1
+      local argv = vim.list_extend({ ssh }, M.ssh_args(m, { "sh", "-s" }))
+      local ok, err = pcall(M.spawn, argv, {
+        text = true,
+        stdin = M.PROBE_SCRIPT,
+        timeout = math.floor(o.timeout_s * 1000),
+      }, function(res)
+        answers[m.id] = { code = res.code, signal = res.signal, stdout = res.stdout or "" }
+      end)
+      if not ok then
+        answers[m.id] = { spawn_error = tostring(err) }
+      end
+    end
+  end
+  if pending > 0 then
+    vim.wait(math.floor(o.timeout_s * 1000) + 3000, function()
+      for _, m in ipairs(list) do
+        if m.kind == "ssh" and not answers[m.id] then
+          return false
+        end
+      end
+      return true
+    end, 25)
+  end
+  return answers
+end
+
+---What a probe answer says: the load and the run that holds the machine, nil parts where it does not say.
+---@param stdout string
+---@return table|nil load
+---@return table|nil current
+function M.parse_answer(stdout)
+  local load, current
+  for line in (stdout or ""):gmatch("[^\r\n]+") do
+    local l, n, kb = line:match("^load (%S+) (%d+) (%d+)$")
+    if l then
+      local one, cores, free = tonumber(l), tonumber(n), tonumber(kb)
+      if one and cores and cores > 0 then
+        load = { cpu_percent = math.min(100, math.floor(one / cores * 100 + 0.5)) }
+        if free and free > 0 then
+          load.mem_free_mb = math.floor(free / 1024)
+        end
+      end
+    elseif line:sub(1, 1) == "{" then
+      local ok, doc = pcall(vim.json.decode, line)
+      if ok and type(doc) == "table" and type(doc.what) == "string" then
+        current = {
+          what = doc.what,
+          repo = type(doc.repo) == "string" and doc.repo or nil,
+          sha = type(doc.sha) == "string" and doc.sha:sub(1, 8) or nil,
+          since = type(doc.since) == "string" and doc.since or nil,
+        }
+      end
+    end
+  end
+  return load, current
+end
+
+M.GREEN = { CLEAN = true, ["KNOWN-RED"] = true, FLAKY = true }
+
+---Is this metrics line a check that ran on the machine?
+---@param e table
+---@param m table
+---@return boolean
+function M.ran_on(e, m)
+  if type(e.kind) ~= "string" or not e.kind:find("^ci%-commit") then
+    return false
+  end
+  if m.kind == "ssh" then
+    return e.machine == m.id
+  end
+  if e.machine ~= nil then
+    return false
+  end
+  return (e.os == "wsl") == (m.kind == "wsl")
+end
+
+---`last` (the newest five, newest first) and `stats` (seven days) of a machine from the lines of the metrics file.
+---@param entries table[] Oldest first.
+---@param m table
+---@param now integer
+---@return table[]|nil last
+---@return table|nil stats
+function M.history(entries, m, now)
+  local metrics = require("testing.metrics")
+  local cutoff = os.date("!%Y-%m-%dT%H:%M:%SZ", now - 7 * 86400)
+  local last, runs, busy, green = {}, 0, 0, 0
+  for i = #entries, 1, -1 do
+    local e = entries[i]
+    if M.ran_on(e, m) then
+      local secs = metrics.seconds_of(e, "duration") or 0
+      if #last < 5 then
+        last[#last + 1] = {
+          repo = e.repo,
+          sha = type(e.sha) == "string" and e.sha:sub(1, 8) or nil,
+          verdict = e.verdict,
+          at = e.ts,
+          duration_s = math.floor(secs + 0.5),
+        }
+      end
+      if type(e.ts) == "string" and e.ts >= cutoff then
+        runs = runs + 1
+        busy = busy + secs
+        green = green + (M.GREEN[e.verdict] and 1 or 0)
+      end
+    end
+  end
+  if #last == 0 then
+    return nil, nil
+  end
+  return last, { runs_7d = runs, busy_s_7d = math.floor(busy + 0.5), green_7d = green }
+end
+
+---The document `testing-machines/1`.
+---@param list table[]
+---@param o { answers?: table<string, table>, entries?: table[], now?: integer, probe?: boolean, wsl_probe?: fun(): boolean }
+---@return table doc
+function M.document(list, o)
+  local now = o.now or os.time()
+  local stamp = os.date("!%Y-%m-%dT%H:%M:%SZ", now)
+  local doc = { schema = M.SCHEMA, generated = stamp, machines = {} }
+  for _, m in ipairs(list) do
+    local out = {
+      id = m.id,
+      label = m.label,
+      kind = m.kind,
+      state = "unknown",
+      capabilities = #m.capabilities > 0 and m.capabilities or vim.empty_dict(),
+      slots = m.slots,
+      wake = m.wake ~= nil,
+    }
+    if #m.capabilities == 0 then
+      out.capabilities = {}
+    end
+    if o.probe ~= false then
+      out.checked = stamp
+      if m.kind == "local" then
+        out.state = "online"
+      elseif m.kind == "wsl" then
+        out.state = (o.wsl_probe and o.wsl_probe()) and "online" or "offline"
+      else
+        local a = (o.answers or {})[m.id]
+        if not a or a.spawn_error then
+          out.state = "unknown"
+        elseif a.code == 0 then
+          out.state = "online"
+          out.load, out.current = M.parse_answer(a.stdout)
+        else
+          out.state = m.wake and "asleep" or "offline"
+        end
+      end
+    end
+    out.last, out.stats = M.history(o.entries or {}, m, now)
+    doc.machines[#doc.machines + 1] = out
+  end
+  if #doc.machines == 0 then
+    doc.machines = vim.empty_dict()
+    setmetatable(doc.machines, { __jsontype = "array" })
+  end
+  return doc
+end
+
+---@param doc table
+---@return string[] lines
+function M.render(doc)
+  if #doc.machines == 0 then
+    return { "machines: none listed (docs/CI.md, Machines)" }
+  end
+  local lines = {}
+  for _, m in ipairs(doc.machines) do
+    local parts = { ("%-10s %-8s %-7s"):format(m.id, m.state, m.kind) }
+    if m.load then
+      parts[#parts + 1] = ("cpu %d%%"):format(m.load.cpu_percent)
+      if m.load.mem_free_mb then
+        parts[#parts + 1] = ("%d MB free"):format(m.load.mem_free_mb)
+      end
+    end
+    if m.current then
+      parts[#parts + 1] = ("running %s %s"):format(m.current.what, m.current.repo or "")
+    end
+    if m.stats then
+      parts[#parts + 1] = ("7d: %d runs, %d green, %d s busy"):format(
+        m.stats.runs_7d,
+        m.stats.green_7d,
+        m.stats.busy_s_7d
+      )
+    end
+    if m.capabilities and #m.capabilities > 0 then
+      parts[#parts + 1] = "[" .. table.concat(m.capabilities, ",") .. "]"
+    end
+    lines[#lines + 1] = table.concat(parts, "  ")
+  end
+  return lines
+end
+
+---@param argv string[]
+---@param sv table `out`, `err`, `getenv`, `now`, `metrics` (path holder), `list` (a spec's list), `answers`.
+---@return integer code
+function M.main(argv, sv)
+  local json, probe = false, true
+  ---@type number|nil
+  local timeout_s = M.TIMEOUT_S
+  for _, a in ipairs(argv) do
+    local secs = a:match("^%-%-timeout=(.+)$")
+    if a == "--help" or a == "-h" then
+      sv.out(M.USAGE)
+      return 0
+    elseif a == "--json" then
+      json = true
+    elseif a == "--no-probe" then
+      probe = false
+    elseif secs then
+      timeout_s = tonumber(secs)
+      if not timeout_s or timeout_s < 1 or timeout_s > 60 then
+        sv.err("testing machines: --timeout is from 1 to 60 seconds")
+        return 2
+      end
+    else
+      sv.err("testing machines: unknown argument " .. a)
+      sv.err(M.USAGE)
+      return 2
+    end
+  end
+  local getenv = sv.getenv or os.getenv
+  local list, problems = sv.list, {}
+  if not list then
+    list, problems = M.load(M.list_path(getenv))
+  end
+  for _, p in ipairs(problems) do
+    sv.err("testing machines: " .. p)
+  end
+  local entries = {}
+  local mpath = sv.metrics and sv.metrics.path
+  if not mpath then
+    local mm = require("testing.metrics").from_env(function(name)
+      if name == "TESTING_METRICS" or name == "CI" then
+        return nil
+      end
+      return getenv(name)
+    end)
+    mpath = mm and mm.path
+  end
+  if mpath then
+    entries = require("testing.metrics").read(mpath)
+  end
+  local answers = sv.answers
+  if probe and not answers then
+    answers = M.ask(list, { timeout_s = timeout_s or M.TIMEOUT_S, getenv = getenv })
+  end
+  local wsl_probe = sv.wsl_probe
+  if probe and not wsl_probe then
+    wsl_probe = function()
+      local ok, _, has = pcall(function()
+        return require("testing.ci.commit").wsl_probe()
+      end)
+      return ok and has == true
+    end
+  end
+  local doc = M.document(list, {
+    answers = answers,
+    entries = entries,
+    now = (sv.now or os.time)(),
+    probe = probe,
+    wsl_probe = wsl_probe,
+  })
+  if json then
+    sv.out(vim.json.encode(doc))
+  else
+    for _, line in ipairs(M.render(doc)) do
+      sv.out(line)
+    end
+  end
+  return 0
+end
+
+return M

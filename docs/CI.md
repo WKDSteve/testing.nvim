@@ -1033,6 +1033,33 @@ not on the plugin. `testing sheets run` is not lowered, and on Windows the child
 suite is put back to `Normal` right after it starts (what it starts inherits that). Linux and WSL cannot lower a nice
 again without `CAP_SYS_NICE`, so there a sheet inside a lowered suite stays at nice 10; run it with `sheets run`.
 
+## Machines: `testing machines`
+
+The machines a check can run on: this one, WSL2 and, from the list below, Linux machines reached over SSH (an old
+workstation in the home network, a laptop; they are workers, nobody works on them). `testing machines [--json]
+[--no-probe] [--timeout=<s>]` shows which are there, what they do and what they did lately; `--json` prints
+`testing-machines/1` ([schema](../schemas/testing-machines/1/testing-machines.schema.json)): per machine `id`, `label`,
+`kind` (`local`, `wsl`, `ssh`), `state` (`online`, `asleep`, `offline`, `unknown`), `capabilities`, `slots`, `wake`, and
+where known `load`, `current`, `last` and `stats` (seven days). Never an address, an account or a MAC address.
+
+The list is your own file outside the app folders: `$TESTING_MACHINES_FILE`, else `$XDG_CONFIG_HOME/testing/machines.lua`,
+else `~/.config/testing/machines.lua` (`%USERPROFILE%` on Windows). It returns a list and runs without any global:
+
+```lua
+return {
+  { id = "box1", label = "Old workstation", kind = "ssh", host = "192.0.2.10", user = "tester",
+    capabilities = { "linux", "rust" }, slots = 1, repos = "repos",
+    wake = { mac = "02:00:00:00:00:01", broadcast = { "192.0.2.255" }, wait_s = 45 } },
+}
+```
+
+`host`, `user`, `port` and `repos` go into the argument list of `ssh` only, after a check that rules out anything an
+option could be made of (`-oProxyCommand=...` as a host is refused); a bad entry is skipped and named on stderr. The
+names of the `--on` targets (`host`, `linux`, `pool`, `auto`, ...) cannot be used as ids. The machines are asked side by
+side (3 s to connect, 8 s in all), so a slow one does not hold up the others. A machine that does not answer is `asleep`
+when it has `wake` and `offline` otherwise; reading never wakes one. The history comes from the metrics file: every
+`ci commit` on a machine writes `machine = "<id>"` into its line. Not allowed on the workstation.
+
 ## Metrics: what the runs cost
 
 Whether a cadence saves anything is a question of numbers, not of impressions. Every heavy run of the command line
