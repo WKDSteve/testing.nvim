@@ -705,7 +705,9 @@ function M.parse_answer(stdout)
   return load, current
 end
 
-M.GREEN = { CLEAN = true, ["KNOWN-RED"] = true, FLAKY = true }
+---The verdicts that count as green, as `ci commit` writes them into the metrics file (lower case; the report prints them
+---in upper case).
+M.GREEN = { clean = true, ["known-red"] = true, flaky = true }
 
 ---Is this metrics line a check that ran on the machine?
 ---@param e table
@@ -750,7 +752,7 @@ function M.history(entries, m, now)
       if type(e.ts) == "string" and e.ts >= cutoff then
         runs = runs + 1
         busy = busy + secs
-        green = green + (M.GREEN[e.verdict] and 1 or 0)
+        green = green + (M.GREEN[tostring(e.verdict):lower()] and 1 or 0)
       end
     end
   end
