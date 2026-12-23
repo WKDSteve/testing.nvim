@@ -696,7 +696,7 @@ stylua, luacheck or node): `testing ci --on=darwin-like --step=suite,conformance
 ## Land through the hosted CI: `testing ci land`
 
 ```
-testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals]
+testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>]
 ```
 
 For a public repository the hosted runners are free and check all three systems; the machine then need not run the
@@ -775,6 +775,29 @@ not "no token": `land` waits and asks again.
   push (`cannot lock ref 'refs/heads/main': is at <x> but expected <y>`, or git's `fetch first` / non-fast-forward),
   land fetches again, sees the moved `<branch>` and takes the next round (`land: <sha> is green, but the push to main
   was refused, origin/main moved meanwhile (<new main>): <git's reason>`), within the same `M.ROUNDS`.
+- **The line of lands** (`testing.ci.land_queue`, `--no-queue` skips it, `--queue-wait=<minutes>`, default 240, at most 270, bounds
+  it). Two lands of one repository and branch on this machine used to overtake each other: the first green run ended at
+  a main the second had moved, and its rebased state needed new hosted runs, up to the three rounds and no landing
+  (2026-12-16). Now every land takes a lane of the queue before anything is pushed (the waiting land says on whom; `testing queue` shows the lane of the heavy runs only, not this one):
+  - The lane is the identity of the repository, not a folder name: the normalized URL of the remote plus the target
+    branch (`land-<hash>`), so every worktree and clone of it meets, and another repository or branch goes beside it.
+    Only lands wait for each other; `ci commit` (lanes `ci` and `quick`) never waits behind one. One slot.
+  - The slot is kept through all rounds and given back on landing, red, a conflict, exit 3 (a job without a runner
+    too: whoever waits for the restart of a runner does not hold the others up) and an error. A killed land (Ctrl-C,
+    kill) leaves a lock of a process that is gone, which the next look frees (a reused pid is told apart).
+  - The waiting land says on whom (`waiting for land <sha> on origin/main (<repo>) (pid <n>, for <s> s)`, again every
+    10 min), and the wait does not count against `--timeout` (that starts with the run). After `--queue-wait` it ends
+    with exit 3, nothing pushed. A commit that is on `<remote>/<branch>` meanwhile ends the wait with exit 0.
+  - No idle takeover for this lane: a land only waits for GitHub (no child, no CPU), which the queue's 10-minute idle
+    rule would read as a hang. A holder that lives but hangs is taken over after 6 hours.
+  - A commit that is green and completed on the hosted CI already needs no run, but its push moves the branch, which
+    costs the holder a round: it cannot pass unseen. It waits 2 minutes at most, then lands beside the holder and says
+    so (the holder's three rounds absorb it).
+  - The commit that took the turn is the one that lands: `HEAD` of the worktree may move during a wait of hours, the
+    SHA resolved when the land queued is used in every round. The metrics line of a land (`testing stats`) leaves the
+    wait out of `duration_ms` and names it in `wait_ms`.
+  - Not covered: a push from another machine, the cloud or by hand moves the branch as before; the three rounds stay
+    the net for that. `TESTING_QUEUE=off` and a library call land without the line as well.
   The live sheet `TESTS/sheets/ci-land-worktree-live.sheet.lua` (`testing sheets run --live --sheet
   testing.ci-land-worktree-live`) lands in the public sandbox repository from a linked worktree with the pre-push hook
   installed: once plain, once onto a main that moved before, once onto a main that moved while the hosted CI ran.

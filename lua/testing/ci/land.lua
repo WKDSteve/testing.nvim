@@ -36,6 +36,9 @@
 ---    At the start, check branches of this repository whose commit is on `<branch>` already go (an earlier land killed
 ---    before its cleanup left them); `--keep` leaves them too.
 ---
+--- Before anything is pushed it takes its turn: lands of one repository and branch on this machine go one after the
+--- other (`testing.ci.land_queue`; `--no-queue`, `--queue-wait=<minutes>`), so they no longer overtake each other.
+---
 --- It waits (default up to 90 minutes, a look every 30 s) and is meant to run in the background: the machine stays free.
 --- Exit codes: 0 landed (or already there), 1 red or `<branch>` moved, 2 usage (no land in the workflow), 3 git, GitHub
 --- or the wait failed (no run appeared, the deadline passed, no GitHub token: said at once, without the wait).
@@ -56,7 +59,7 @@ M.NO_RUN_S = 300
 M.ROUNDS = 3
 
 M.USAGE = table.concat({
-  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals]",
+  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>]",
   "  <rev>             the commit to land (default HEAD); a <remote>/<branch> that moved meanwhile is",
   "                    rebased onto (in a worktree of its own; a conflict stops it, nothing changes)",
   "  --branch=<name>   the branch that moves to it when the hosted CI is green (default main)",
@@ -70,6 +73,8 @@ M.USAGE = table.concat({
   "  --no-rebase       stop when <remote>/<branch> moved meanwhile instead of rebasing (the SHA stays),",
   "                    before the push and after a green run (by default that is rebased and checked anew,",
   "                    at most 3 rounds)",
+  "  --no-queue        land without waiting for the lands before it (other sessions of this machine, same repository and branch)",
+  "  --queue-wait=<min> how long to wait for those lands at most (default 240, at most 270; then exit 3, nothing pushed)",
   "  --no-luals        push the check branch without running the pipeline's LuaLS step on the commit first",
   "                    (it runs when the hosted CI has a luals stage: ci.workflow.luals)",
   "needs ci.workflow.land = true in .testing.lua and the regenerated workflow (docs/WORKFLOW-CI.md)",
@@ -667,11 +672,23 @@ end
 ---@field ignore_local boolean Land although a local `ci commit` verdict of a commit is red (`--ignore-local`).
 ---@field no_rebase boolean Stop at a `<remote>/<branch>` that moved instead of rebasing onto it (`--no-rebase`).
 ---@field no_luals boolean Push the check branch without the local LuaLS check (`--no-luals`).
+---@field no_queue boolean Land without the line of lands of this machine (`--no-queue`).
+---@field queue_wait? integer Minutes to wait for the lands before this one (`--queue-wait`; default `land_queue.WAIT_MIN`).
+---@field queue? Testing.Queue The queue of testing.nvim (the command-line entry arms it; a library call has none).
+---@field queue_opts? table `queue.acquire` options (specs).
+---@field queue_wait_s? number Seconds `M.run` waited for its turn (set by it; not part of `duration_s` of the metrics line).
 ---@field state_dir? string
 ---@field help boolean
 
-local VALUED =
-  { root = true, branch = true, remote = true, timeout = true, also = true, ["state-dir"] = true }
+local VALUED = {
+  root = true,
+  branch = true,
+  remote = true,
+  timeout = true,
+  also = true,
+  ["state-dir"] = true,
+  ["queue-wait"] = true,
+}
 
 ---@param argv string[] The arguments after `land`.
 ---@return Testing.Ci.Land.Args|nil args
@@ -689,6 +706,7 @@ function M.parse(argv)
     ignore_local = false,
     no_rebase = false,
     no_luals = false,
+    no_queue = false,
     help = false,
   }
   local revs = {}
@@ -707,6 +725,8 @@ function M.parse(argv)
       args.no_rebase = true
     elseif key == "no-luals" and value == nil then
       args.no_luals = true
+    elseif key == "no-queue" and value == nil then
+      args.no_queue = true
     elseif key and VALUED[key] then
       if value == nil then
         i = i + 1
@@ -721,6 +741,13 @@ function M.parse(argv)
           return nil, "--timeout: minutes, a whole number from 1 to 600"
         end
         args.timeout = n
+      elseif key == "queue-wait" then
+        local n = tonumber(value)
+        local max = require("testing.ci.land_queue").WAIT_MAX_MIN
+        if not n or n ~= math.floor(n) or n < 1 or n > max then
+          return nil, ("--queue-wait: minutes, a whole number from 1 to %d"):format(max)
+        end
+        args.queue_wait = n
       elseif key == "state-dir" then
         args.state_dir = value
       elseif key == "also" then
@@ -1656,7 +1683,7 @@ end
 ---@param say fun(s: string)
 ---@param state_dir string
 ---@return integer code
-function M.run(args, say, state_dir)
+local function run_rounds(args, say, state_dir)
   local round = 1
   while true do
     local code, again = land_once(args, say, state_dir)
@@ -1692,6 +1719,63 @@ function M.run(args, say, state_dir)
   end
 end
 
+---Land one commit in its turn: the lands of one repository and branch on this machine go one after the other
+---(`testing.ci.land_queue`), the slot is kept through all rounds and given back on every way out.
+---@param args Testing.Ci.Land.Args
+---@param say fun(s: string)
+---@param state_dir string
+---@return integer code
+function M.run(args, say, state_dir)
+  local d = M.deps
+  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local lq = require("testing.ci.land_queue")
+  local turn = {}
+  if args.queue and not args.queue.off and not args.no_queue then
+    local c, out = d.git(root, { "rev-parse", "--verify", "--quiet", args.rev .. "^{commit}" })
+    local sha = vim.trim(out or "")
+    if c == 0 and sha ~= "" then
+      local asked = d.now()
+      turn = lq.take(args, say, {
+        root = root,
+        sha = sha,
+        git = d.git,
+        now = d.now,
+        -- green and completed already, and main still an ancestor (no rebase): it lands without a run
+        green = function()
+          local upstream = args.remote .. "/" .. args.branch
+          if d.git(root, { "merge-base", "--is-ancestor", upstream, sha }) ~= 0 then
+            return false
+          end
+          local rec = d.remote(root, sha, state_dir, nil, nil)
+          return done_green(rec)
+        end,
+      })
+      args.queue_wait_s = d.now() - asked
+      if turn.code then
+        return turn.code
+      end
+      -- the commit that was queued is the one that lands: `HEAD` of the worktree may move during a wait of hours
+      args = vim.tbl_extend("force", args, { rev = sha })
+    end
+  end
+  local ok, code = pcall(run_rounds, args, say, state_dir)
+  lq.release(turn)
+  if not ok then
+    error(code, 0)
+  end
+  return code
+end
+
+---The two figures of a land's metrics line: the work (without the wait for its turn) and the wait (nil: none).
+---@param total number Seconds from the start of the command to its end.
+---@param waited? number Seconds spent waiting for the lands before it.
+---@return number duration_s
+---@return number|nil wait_s
+function M.metric_times(total, waited)
+  waited = math.max(0, math.min(waited or 0, total))
+  return total - waited, waited > 0 and waited or nil
+end
+
 ---`testing ci land ...`
 ---@param argv string[]
 ---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string }
@@ -1713,13 +1797,17 @@ function M.main(argv, sv)
   local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
   local c, out = M.deps.git(root, { "rev-parse", "--verify", "--quiet", args.rev .. "^{commit}" })
   local started = M.deps.now()
+  args.queue = (sv --[[@as table]]).queue
   local code = M.run(args, sv.out, state_dir --[[@as string]])
+  local duration, wait = M.metric_times(M.deps.now() - started, args.queue_wait_s)
   -- one line of `testing stats`: how long until landed (only when the entry armed the metrics)
   require("testing.metrics").record((sv --[[@as table]]).metrics, {
     kind = "land",
     repo = require("testing.metrics").repo_name(root),
     sha = c == 0 and vim.trim(out) or nil,
-    duration_s = M.deps.now() - started,
+    -- the wait for the turn is a figure of its own: how long a land takes is not how long the lands before it took
+    duration_s = duration,
+    wait_s = wait,
     verdict = code == M.EXIT_OK and "landed"
       or code == M.EXIT_RED and "red"
       or code == M.EXIT_USAGE and "error"
