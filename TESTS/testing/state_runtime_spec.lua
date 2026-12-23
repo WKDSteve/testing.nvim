@@ -225,6 +225,26 @@ return function(H)
       ONE,
       "matchparen: another event of the group is a finding"
     )
+    -- the surface layer wraps the callbacks of the autocmds created while it is installed (lsp.nvim's suite tracks
+    -- its surface): the hook is still the runtime's, a spec's own function behind a wrapper is still a finding
+    local function tracked(opts)
+      return function()
+        local layer = require("testing.surface.track").install({ api = {}, rewrap = false })
+        local id = autocmd("SafeState", opts)()
+        layer:uninstall()
+        return id
+      end
+    end
+    eq(
+      found_by(tracked({ once = true, callback = runtime_cb })),
+      NONE,
+      "matchparen 0.13: the runtime's hook is no finding when the surface layer wrapped it"
+    )
+    eq(
+      found_by(tracked({ once = true, callback = function() end })),
+      ONE,
+      "matchparen: a spec's own hook is a finding behind that wrapper too"
+    )
     local other = vim.api.nvim_create_augroup("zz_spec_idle", { clear = true })
     eq(
       found_by(autocmd("SafeState", { group = other, once = true, callback = runtime_cb })),

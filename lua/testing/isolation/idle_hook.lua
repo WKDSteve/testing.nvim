@@ -7,7 +7,9 @@
 ---   * up to Neovim 0.12 (`plugin/matchparen.vim`): registered while the autocmd runs, so it has NO group;
 ---   * from Neovim 0.13 (`lua/nvim/matchparen.lua`): in the group `matchparen`, with a Lua callback of that file.
 --- The second form is recognised by where its callback comes from, not by the name of the group alone: an autocmd a
---- spec puts into the group `matchparen` stays a finding, and so does every other event of the group.
+--- spec puts into the group `matchparen` stays a finding, and so does every other event of the group. A callback that
+--- the surface layer wrapped counts as the function it wraps (found 2026-12-23: every spec of a project whose suite
+--- tracks its surface, such as lsp.nvim, was named for the hook).
 
 local M = {}
 
@@ -20,6 +22,9 @@ local function from_runtime(callback)
   if type(callback) ~= "function" then
     return false
   end
+  -- the surface layer (`testing.surface.track`) wraps the callback of every autocmd created while it is installed: the
+  -- source of the wrapper is that layer's file, so the function behind it is the one to ask
+  callback = require("testing.surface.track").unwrap(callback)
   local source = debug.getinfo(callback, "S").source:gsub("\\", "/")
   return source:sub(-#M.SOURCE) == M.SOURCE
 end
