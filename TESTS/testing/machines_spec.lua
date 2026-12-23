@@ -57,6 +57,13 @@ return function(H)
   ok(machines.validate({ id = "Box", host = "h" }) == nil, "id: upper case refused")
   ok(machines.validate({ id = "x1", host = "h", wake = { mac = "zz" } }) == nil, "mac refused")
   ok(machines.validate({ id = "x1", host = "h", slots = 0 }) == nil, "slots 0 refused")
+  -- the places would share one mirror: two runs at once destroy each other, so more than one is refused for now
+  local why_slots = select(2, machines.validate({ id = "x1", host = "h", slots = 2 }))
+  ok(
+    machines.validate({ id = "x1", host = "h", slots = 2 }) == nil
+      and tostring(why_slots):find("share one mirror", 1, true),
+    "slots 2 refused: " .. tostring(why_slots)
+  )
 
   ok(require("testing.machine").allowed({ "machines" }, function()
     return "workstation"
@@ -131,9 +138,88 @@ return function(H)
   end)
   local answers = machines.ask(list, { timeout_s = 2 })
   ok(#started == 2, "ask: every ssh machine is asked")
-  ok(started[1].stdin == machines.PROBE_SCRIPT, "ask: the script is fixed text")
+  ok(started[1].stdin == machines.probe_script(list[1]), "ask: the script is fixed text")
+  -- the probe looks at the lock itself, read-only: a run that writes no `current.json` still makes the machine busy
+  ok(
+    started[1].stdin:find('! flock -n "$f" true', 1, true)
+      and started[1].stdin:find('[ -e "$f" ]', 1, true),
+    "probe: asks the lock without creating it"
+  )
+  ok(not started[1].stdin:find("192.0.2", 1, true), "probe: no address in the script")
   ok(answers.box1.code == 0 and answers.cold.code == 255, "ask: the answers")
   rawset(machines, "spawn", real_spawn)
+
+  -- a held lock without a `current.json` is a run of someone else: busy
+  local _, held = machines.parse_answer("load 0.50 4 4096000\nlock busy\n")
+  ok(held and held.what == "busy", "parse: a held lock is busy")
+  local _, own = machines.parse_answer(
+    "load 0.50 4 4096000\n"
+      .. vim.json.encode({ what = "ci commit", repo = "x.nvim" })
+      .. "\nlock busy\n"
+  )
+  ok(own and own.what == "ci commit", "parse: the run that says what it is wins over the lock")
+  local _, idle = machines.parse_answer("load 0.50 4 4096000\n")
+  ok(idle == nil, "parse: no lock held, no run")
+
+  -- 255 is a login that fails as well as a sleeper: only the first is not woken
+  ok(
+    machines.login_problem({ code = 255, stderr = "tester@h: Permission denied (publickey).\n" })
+      == "tester@h: Permission denied (publickey).",
+    "login: permission denied"
+  )
+  ok(
+    machines.login_problem({ code = 255, stderr = "Host key verification failed.\n" }) ~= nil,
+    "login: a changed host key"
+  )
+  ok(machines.login_problem({
+    code = 255,
+    stderr = "# Tailscale SSH requires an additional check.\n",
+  }) ~= nil, "login: the Tailscale check")
+  ok(machines.login_problem({
+    code = 255,
+    stderr = "ssh: connect to host 192.0.2.10 port 22: Connection timed out\n",
+  }) == nil, "login: a timeout is a sleeper")
+  ok(
+    machines.login_problem({ code = 1, stderr = "Permission denied" }) == nil,
+    "login: only exit 255"
+  )
+  do
+    local sleeper = assert(machines.validate({
+      id = "nap",
+      host = "192.0.2.20",
+      capabilities = { "linux" },
+      allow = "all",
+      wake = { mac = "02:00:00:00:00:02" },
+    }))
+    rawset(machines, "spawn", function(_, opts, on_exit)
+      opts.stdin = nil
+      on_exit({
+        code = 255,
+        signal = 0,
+        stdout = "",
+        stderr = "nap: Permission denied (publickey).\n",
+      })
+      return {}
+    end)
+    local woken = 0
+    local real_udp = machines.udp_send
+    rawset(machines, "udp_send", function()
+      woken = woken + 1
+      return true
+    end)
+    local up, why = machines.reach(sleeper, { timeout_s = 1, sleep_ms = 1 })
+    ok(
+      up == false and tostring(why):find("does not let us in", 1, true) and woken == 0,
+      "reach: a refused login is not woken (" .. tostring(why) .. ", " .. woken .. " packets)"
+    )
+    local asked = machines.ask({ sleeper }, { timeout_s = 1 })
+    local pick = machines.pick({ sleeper }, asked, { names = {} })
+    ok(pick == nil, "pick: a machine that refuses the login is no sleeper")
+    local d = machines.document({ sleeper }, { answers = asked, entries = {}, now = os.time() })
+    ok(d.machines[1].state == "unknown", "doc: a refused login is unknown, not asleep")
+    rawset(machines, "udp_send", real_udp)
+    rawset(machines, "spawn", real_spawn)
+  end
 
   -- the document
   local now = os.time({ year = 2026, month = 12, day = 23, hour = 19, min = 0, sec = 0 }) + 0

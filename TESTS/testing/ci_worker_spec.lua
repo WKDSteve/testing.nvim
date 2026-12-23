@@ -17,7 +17,7 @@ return function(H)
     id = "box1",
     host = "192.0.2.10",
     user = "tester",
-    slots = 2,
+    slots = 1,
     allow = { "x.nvim", "testing.nvim", "lib.nvim" },
     path = { "/opt/nvim/bin" },
     lock = "jobs/lock",
@@ -64,7 +64,7 @@ return function(H)
     "script: signature before the place"
   )
   has('L="$HOME/jobs/lock"', "script: the lock of the list")
-  has("[ $i -le 2 ]", "script: one lock file per slot")
+  has("[ $i -le 1 ]", "script: one lock file per slot")
   has("/opt/nvim/bin:$PATH", "script: the path of the list")
   has("checkout -q --force --detach " .. DEP, "script: the dependency at its commit")
   has("it'\\''s; touch /tmp/pwn", "script: arguments are quoted")
@@ -134,9 +134,13 @@ return function(H)
     on_exit(answer.run)
     return {}
   end)
+  local on_main = {} -- commits `origin/main` of this side already holds
   local git = function(args)
     if args[1] == "rev-parse" then
       return 0, args[#args - 1] and DEP or LIB
+    end
+    if args[1] == "merge-base" then
+      return on_main[args[3]] and 0 or 1, ""
     end
     return 0, ""
   end
@@ -212,14 +216,46 @@ return function(H)
     ran.argv[#ran.argv - 1] == "bash" and ran.argv[#ran.argv] == "-s",
     "run: bash -s on the machine"
   )
+  -- everything that runs there is checked: the commit, the base and the dependencies, each in its own repository
   ok(
-    ran.stdin:find("verify-commit " .. SHA, 1, true) ~= nil,
-    "run: the signature of the checked commit, not of the base"
+    ran.stdin:find(
+      '"$W/x.nvim" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit ' .. SHA,
+      1,
+      true
+    ),
+    "run: the signature of the checked commit"
   )
   ok(
-    ran.stdin:find("verify-commit " .. BASE, 1, true) == nil,
-    "run: the base is not checked for a signature"
+    ran.stdin:find(
+      '"$W/x.nvim" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit ' .. BASE,
+      1,
+      true
+    ),
+    "run: the signature of the base"
   )
+  ok(
+    ran.stdin:find(
+      '"$W/lib.nvim" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit ' .. DEP,
+      1,
+      true
+    ),
+    "run: the signature of a dependency's HEAD, in its repository"
+  )
+  ok(
+    ran.stdin:find("2>&1 </dev/null 9>&-", 1, true)
+      and ran.stdin:find("--detach " .. DEP .. " </dev/null", 1, true),
+    "run: nvim and git checkout do not read the rest of the script from stdin"
+  )
+  -- what `origin/main` of this side holds needs no signature (the unsigned commits of lavalue are there)
+  on_main[BASE], on_main[DEP] = true, true
+  go(m, dirs)
+  ok(ran.stdin:find("verify-commit " .. SHA, 1, true), "run: a commit not on main is still checked")
+  ok(
+    not ran.stdin:find("verify-commit " .. BASE, 1, true)
+      and not ran.stdin:find("verify-commit " .. DEP, 1, true),
+    "run: commits already on origin/main are not checked"
+  )
+  on_main[BASE], on_main[DEP] = nil, nil
   ok(
     vim.tbl_contains(said, worker.SAY .. "waiting for a free place on the machine"),
     "run: the waiting is told"
@@ -367,6 +403,57 @@ return function(H)
   rawset(commit, "main_on", real_on)
   rawset(commit, "wsl_probe", real_probe)
   os.remove(listfile)
+
+  -- --on=auto with a machine that sleeps and does not wake: the check goes where it would without --on, not to INFRA
+  local napfile = vim.fs.normalize(vim.fn.tempname()) .. "-nap-machines.lua"
+  f = assert(io.open(napfile, "wb"))
+  f:write([[return { { id = "nap", host = "192.0.2.30", capabilities = { "linux" }, allow = "all",
+      wake = { mac = "02:00:00:00:00:03", wait_s = 1 } } }]])
+  f:close()
+  local real_mspawn, real_udp = machines.spawn, machines.udp_send
+  rawset(machines, "spawn", function(_, _, on_exit)
+    on_exit({ code = 255, signal = 0, stdout = "", stderr = "ssh: connect: Connection timed out\n" })
+    return {}
+  end)
+  rawset(machines, "udp_send", function()
+    return true
+  end)
+  rawset(commit, "wsl_probe", function()
+    return false, false
+  end)
+  local nap_sv = vim.tbl_extend("force", sv, {
+    getenv = function(n)
+      return n == "TESTING_MACHINES_FILE" and napfile or nil
+    end,
+  })
+  lines = {}
+  code = commit.main_on({}, vim.tbl_extend("force", base, { on = "auto" }), nap_sv)
+  ok(
+    code == nil,
+    "main_on: auto with a sleeper that does not wake goes on without --on: " .. tostring(code)
+  )
+  ok(
+    vim.iter(lines):any(function(l)
+      return l:find("no machine", 1, true) ~= nil
+    end),
+    "main_on: auto says why the machine was not taken: " .. table.concat(lines, " | ")
+  )
+  code = commit.main_on({}, vim.tbl_extend("force", base, { on = "pool" }), nap_sv)
+  ok(code == nil or code == commit.EXIT_INFRA, "main_on: pool does not fall back")
+  rawset(machines, "spawn", real_mspawn)
+  rawset(machines, "udp_send", real_udp)
+  rawset(commit, "wsl_probe", real_probe)
+  os.remove(napfile)
+
+  -- the names `pick` asks for are the names `run` sends: what the repository only reads is among them
+  local repo, sources = worker.sources("/nonexistent/x.nvim", {
+    ["lib.nvim"] = "/nonexistent/lib.nvim",
+    ["x.nvim"] = "/nonexistent/x.nvim",
+  })
+  ok(
+    repo == "x.nvim" and sources["lib.nvim"] and sources["x.nvim"] == nil,
+    "sources: the repository is not its own source"
+  )
 
   -- the command line
   commit = require("testing.ci.commit")

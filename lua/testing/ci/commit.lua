@@ -2668,16 +2668,7 @@ function M.main_wsl(argv, args, sv, machine)
     end
     i = i + 1
   end
-  -- the dependencies the commit declares (and testing.nvim, lib.nvim), as Windows paths of their checkouts
-  local deps_mod = require("testing.deps")
-  local dirs = {}
-  for _, name in ipairs(M.dep_names(root)) do
-    local found = deps_mod.resolve(name, root)
-    if found and found.dir then
-      dirs[name] = found.dir
-    end
-  end
-  dirs["testing.nvim"] = dirs["testing.nvim"] or M.own_dir()
+  local dirs = M.dep_dirs(root)
   if not dirs["lib.nvim"] then
     err(("testing ci commit %s: lib.nvim was not found"):format(target))
     return M.EXIT_INFRA
@@ -2782,6 +2773,22 @@ function M.main_wsl(argv, args, sv, machine)
   return type(doc.exit) == "number" and doc.exit or M.EXIT_INFRA
 end
 
+---The dependencies the commit declares (and testing.nvim, lib.nvim), as the paths of their checkouts here.
+---@param root string
+---@return table<string, string> name -> checkout
+function M.dep_dirs(root)
+  local deps_mod = require("testing.deps")
+  local dirs = {}
+  for _, name in ipairs(M.dep_names(root)) do
+    local found = deps_mod.resolve(name, root)
+    if found and found.dir then
+      dirs[name] = found.dir
+    end
+  end
+  dirs["testing.nvim"] = dirs["testing.nvim"] or M.own_dir()
+  return dirs
+end
+
 ---`ci commit ... --on=<machine|pool|auto>`: the machine from the list, then the same run as `--wsl`, over SSH.
 ---`pool` is the first free machine that fits, `auto` that or, where there is none, WSL2 (or the plain run).
 ---@param argv string[] The arguments as given.
@@ -2818,10 +2825,18 @@ function M.main_on(argv, args, sv)
   if args.on == "pool" or args.on == "auto" then
     local chosen, state
     if not why then
-      local names =
-        vim.list_extend({ vim.fs.basename(root), "testing.nvim", "lib.nvim" }, M.dep_names(root))
+      -- exactly the repositories the run will send (the dependencies and what the repository reads), so that the machine
+      -- picked is one `run` does not refuse for its allow list
+      local names = worker.names(root, M.dep_dirs(root))
       local answers = machines.ask(list, { timeout_s = machines.TIMEOUT_S, getenv = sv.getenv })
       chosen, state = machines.pick(list, answers, { names = names })
+      if chosen and args.on == "auto" then
+        -- `auto` never ends in INFRA for a machine that cannot be reached: it goes to WSL2 (nothing has started yet)
+        local up, problem = machines.reach(chosen, { say = sv.out, getenv = sv.getenv })
+        if not up then
+          chosen, state = nil, tostring(problem)
+        end
+      end
     else
       state = "the profile has a step that runs on Windows only (" .. why .. ")"
     end

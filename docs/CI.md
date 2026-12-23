@@ -1058,7 +1058,10 @@ return {
 option could be made of (`-oProxyCommand=...` as a host is refused); a bad entry is skipped and named on stderr. The
 names of the `--on` targets (`host`, `linux`, `pool`, `auto`, ...) cannot be used as ids. The machines are asked side by
 side (3 s to connect, 8 s in all), so a slow one does not hold up the others. A machine that does not answer is `asleep`
-when it has `wake` and `offline` otherwise; reading never wakes one. The history comes from the metrics file: every
+when it has `wake` and `offline` otherwise; reading never wakes one. A machine that answers but does not let the PC in
+(`Permission denied`, a changed host key, a Tailscale check that is due) is `unknown`, with the reason on stderr: waking it
+would not help. The lock of the machine is asked too, read-only: a run of someone else holds it, and `current.what` says
+`busy`. `slots` above 1 are refused for now (the places would share one mirror). The history comes from the metrics file: every
 `ci commit` on a machine writes `machine = "<id>"` into its line. Not allowed on the workstation.
 
 ### A check on a machine: `ci commit --on=<id>`
@@ -1072,9 +1075,12 @@ never does). Not with `--wsl` or `--repos-root`; not on the workstation.
 
 - **Allow list.** Only repositories named in the entry's `allow` (or `allow = "all"`) are sent. Without it nothing goes: a
   private repository must never get to a worker by a forgotten line.
-- **Signatures.** Before the run takes a place, the machine checks the signature of every checked commit against the
-  device registry (`$TESTING_ALLOWED_SIGNERS`, an `allowed_signers` file that goes along with the script). An unsigned
-  or foreign commit is refused (INFRA, with the reason); no signing key and no token is ever on the machine. It needs
+- **Signatures.** Before the run takes a place, the machine checks the signature of every commit it will run (the
+  checked commits, the base and the HEAD of every dependency, each in its own repository) against the device registry
+  (`$TESTING_ALLOWED_SIGNERS`, an `allowed_signers` file that goes along with the script). A commit that `origin/main` of
+  the repository on the PC already holds is not checked (it is published; the unsigned commits of the account `lavalue`
+  are there). An unsigned or foreign commit is refused (INFRA, with the repository and the reason); no signing key and no
+  token is ever on the machine. It needs
   `git`, `nvim`, `flock`, `timeout` and `ssh-keygen` there; a missing one is named.
 - **Places.** `slots` lock files (`lock`, `lock.2`, ... below the home); a run waits for a free one and says so. `lock`
   can name a file other jobs of the machine use too.
@@ -1084,7 +1090,9 @@ never does). Not with `--wsl` or `--repos-root`; not on the workstation.
   machine with the capability `linux`, may get every repository of the run (`allow`), answers and has no run of its own
   (`current` in `testing machines`); failing that the first one that sleeps and has a `wake` entry. A busy machine is not
   free: the pool does not queue behind it, and with none to take it the run ends INFRA (exit 3, "no machine to take
-  it"). `auto` is `pool` and, where none is found, WSL2 on Windows (or the plain run elsewhere). A profile with a step
+  it"). `auto` is `pool` and, where none is found or the one found does not answer, WSL2 on Windows (or the plain run elsewhere);
+  it decides that before anything is sent, never after a run has begun. The names `pick` asks the allow list for are the
+  ones the run sends (the dependencies and what the repository only reads). A profile with a step
   that runs on Windows only (`os = { windows = true }`) never goes to a machine: `--on=<id>` refuses it, `pool` skips
   the machines, `auto` runs it where it would run without `--on`.
 - **Not sent:** the pinned third-party checkouts (`ci.workflow.checkouts` with a commit): a run on a machine goes

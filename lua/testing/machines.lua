@@ -63,15 +63,65 @@ M.USAGE = table.concat({
   "The list: $TESTING_MACHINES_FILE, else <config home>/testing/machines.lua (docs/CI.md, Machines).",
 }, "\n")
 
----A line of the remote answer that holds what the probe asks (fixed text, nothing of the list goes into it).
-M.PROBE_SCRIPT = table.concat({
-  "read l _ </proc/loadavg 2>/dev/null",
-  "n=$(nproc 2>/dev/null || echo 1)",
-  [[a=$(sed -n 's/^MemAvailable: *\([0-9]*\) kB.*/\1/p' /proc/meminfo 2>/dev/null)]],
-  [[echo "load ${l:-0} ${n:-1} ${a:-0}"]],
-  [[cat "$HOME/.cache/testing-remote/current.json" 2>/dev/null]],
-  "exit 0",
-}, "\n") .. "\n"
+---The script of the probe (fixed text; only the validated lock path and the number of places of the entry go in).
+---It asks the lock read-only (`flock -n` on a place and out again): a run of someone else than `ci commit`, which writes
+---no `current.json`, still makes the machine busy.
+---@param m? table A checked machine; without one the probe does not look at a lock.
+---@return string
+function M.probe_script(m)
+  local lines = {
+    "read l _ </proc/loadavg 2>/dev/null",
+    "n=$(nproc 2>/dev/null || echo 1)",
+    [[a=$(sed -n 's/^MemAvailable: *\([0-9]*\) kB.*/\1/p' /proc/meminfo 2>/dev/null)]],
+    [[echo "load ${l:-0} ${n:-1} ${a:-0}"]],
+    [[cat "$HOME/.cache/testing-remote/current.json" 2>/dev/null]],
+  }
+  if m and m.lock then
+    vim.list_extend(lines, {
+      ('L="$HOME/%s"; i=1'):format(m.lock),
+      ("while [ $i -le %d ]; do"):format(m.slots or 1),
+      '  f="$L"; [ $i -gt 1 ] && f="$L.$i"',
+      '  if [ -e "$f" ] && command -v flock >/dev/null 2>&1 && ! flock -n "$f" true </dev/null 2>/dev/null; then echo "lock busy"; break; fi',
+      "  i=$((i + 1))",
+      "done",
+    })
+  end
+  lines[#lines + 1] = "exit 0"
+  return table.concat(lines, "\n") .. "\n"
+end
+
+---The probe of a machine without a lock (a spec's stand-in answers to it the same way).
+M.PROBE_SCRIPT = M.probe_script()
+
+---Why a machine that answers does not let us in (a login that is refused, a changed host key, a Tailscale check that is
+---due), from what ssh said; nil when the answer is no such thing. Waking such a machine does not help.
+---@param a table An answer of `M.ask`: `{ code, stderr }`.
+---@return string|nil reason
+function M.login_problem(a)
+  if not a or a.code ~= 255 or type(a.stderr) ~= "string" then
+    return nil
+  end
+  local low = a.stderr:lower()
+  for _, needle in ipairs({
+    "permission denied",
+    "host key verification failed",
+    "remote host identification has changed",
+    "too many authentication failures",
+    "authentication failed",
+    "tailscale",
+    "no matching host key",
+    "no matching key exchange",
+  }) do
+    if low:find(needle, 1, true) then
+      for line in a.stderr:gmatch("[^\r\n]+") do
+        if line:lower():find(needle, 1, true) then
+          return vim.trim(line):sub(1, 200)
+        end
+      end
+    end
+  end
+  return nil
+end
 
 ---Where the list lives.
 ---@param getenv? fun(name: string): string|nil
@@ -196,6 +246,11 @@ function M.validate(e)
   if e.slots ~= nil then
     if not is_int(e.slots) or e.slots < 1 or e.slots > 16 then
       return nil, ("%s: slots is a whole number from 1 to 16"):format(id)
+    end
+    if e.slots > 1 then
+      -- the places would share one mirror (one checkout, one `current.json`): two runs at once would destroy each other
+      return nil,
+        ("%s: slots above 1 are not supported yet (the places share one mirror)"):format(id)
     end
     m.slots = e.slots
   end
@@ -396,10 +451,17 @@ function M.ask(list, o)
       local argv = vim.list_extend({ ssh }, M.ssh_args(m, { "sh", "-s" }))
       local ok, err = pcall(M.spawn, argv, {
         text = true,
-        stdin = M.PROBE_SCRIPT,
+        stdin = M.probe_script(m),
         timeout = math.floor(o.timeout_s * 1000),
       }, function(res)
-        answers[m.id] = { code = res.code, signal = res.signal, stdout = res.stdout or "" }
+        local answer = {
+          code = res.code,
+          signal = res.signal,
+          stdout = res.stdout or "",
+          stderr = res.stderr or "",
+        }
+        answer.denied = M.login_problem(answer)
+        answers[m.id] = answer
       end)
       if not ok then
         answers[m.id] = { spawn_error = tostring(err) }
@@ -499,8 +561,16 @@ function M.reach(m, o)
   if m.kind ~= "ssh" then
     return true
   end
-  if M.is_up(m, o) then
+  local up, answer = M.is_up(m, o)
+  if up then
     return true
+  end
+  if answer and answer.denied then
+    return false,
+      ("machine %s answers but does not let us in (%s): waking it does not help"):format(
+        m.id,
+        answer.denied
+      )
   end
   if not m.wake then
     return false, ("machine %s does not answer and has no wake entry in its list"):format(m.id)
@@ -560,7 +630,7 @@ function M.pick(list, answers, o)
         if not current then
           return m, "free"
         end
-      elseif m.wake and not asleep and not (a and a.spawn_error) then
+      elseif m.wake and not asleep and not (a and (a.spawn_error or a.denied)) then
         asleep = m
       end
     end
@@ -590,7 +660,7 @@ end
 ---@return table|nil load
 ---@return table|nil current
 function M.parse_answer(stdout)
-  local load, current
+  local load, current, busy
   for line in (stdout or ""):gmatch("[^\r\n]+") do
     local l, n, kb = line:match("^load (%S+) (%d+) (%d+)$")
     if l then
@@ -601,6 +671,8 @@ function M.parse_answer(stdout)
           load.mem_free_mb = math.floor(free / 1024)
         end
       end
+    elseif line == "lock busy" then
+      busy = true
     elseif line:sub(1, 1) == "{" then
       local ok, doc = pcall(vim.json.decode, line)
       if ok and type(doc) == "table" and type(doc.what) == "string" then
@@ -612,6 +684,9 @@ function M.parse_answer(stdout)
         }
       end
     end
+  end
+  if busy and not current then
+    current = { what = "busy" }
   end
   return load, current
 end
@@ -700,7 +775,7 @@ function M.document(list, o)
         out.state = (o.wsl_probe and o.wsl_probe()) and "online" or "offline"
       else
         local a = (o.answers or {})[m.id]
-        if not a or a.spawn_error then
+        if not a or a.spawn_error or a.denied then
           out.state = "unknown"
         elseif a.code == 0 then
           out.state = "online"
@@ -806,6 +881,12 @@ function M.main(argv, sv)
   local answers = sv.answers
   if probe and not answers then
     answers = M.ask(list, { timeout_s = timeout_s or M.TIMEOUT_S, getenv = getenv })
+  end
+  for _, m in ipairs(list) do
+    local a = (answers or {})[m.id]
+    if a and a.denied then
+      sv.err(("testing machines: %s answers but does not let us in: %s"):format(m.id, a.denied))
+    end
   end
   local wsl_probe = sv.wsl_probe
   if probe and not wsl_probe then
