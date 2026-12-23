@@ -5,6 +5,7 @@
 
 return function(H)
   local ok = H.ok
+  local eq = H.eq
   local machines = require("testing.machines")
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-machines"
   vim.fn.mkdir(tmp, "p")
@@ -162,27 +163,38 @@ return function(H)
   ok(idle == nil, "parse: no lock held, no run")
 
   -- 255 is a login that fails as well as a sleeper: only the first is not woken
-  ok(
-    machines.login_problem({ code = 255, stderr = "tester@h: Permission denied (publickey).\n" })
-      == "tester@h: Permission denied (publickey).",
-    "login: permission denied"
+  local lp = machines.login_problem
+  eq(
+    lp({ code = 255, stderr = "tester@192.0.2.10: Permission denied (publickey).\n" }),
+    "login refused",
+    "login: permission denied is a fixed word"
   )
-  ok(
-    machines.login_problem({ code = 255, stderr = "Host key verification failed.\n" }) ~= nil,
+  eq(
+    lp({ code = 255, stderr = "Host key verification failed.\n" }),
+    "host key changed",
     "login: a changed host key"
   )
-  ok(machines.login_problem({
-    code = 255,
-    stderr = "# Tailscale SSH requires an additional check.\n",
-  }) ~= nil, "login: the Tailscale check")
-  ok(machines.login_problem({
-    code = 255,
-    stderr = "ssh: connect to host 192.0.2.10 port 22: Connection timed out\n",
-  }) == nil, "login: a timeout is a sleeper")
-  ok(
-    machines.login_problem({ code = 1, stderr = "Permission denied" }) == nil,
-    "login: only exit 255"
+  eq(
+    lp({ code = 255, stderr = "# Tailscale SSH requires an additional check.\n" }),
+    "tailscale check due",
+    "login: the Tailscale check"
   )
+  -- the check does not end ssh with 255: it prints its prompt and waits until the probe is stopped
+  local prompt =
+    "# Tailscale SSH requires an additional check.\n# To authenticate, visit: https://login.tailscale.com/a/abc123\n"
+  eq(
+    lp({ code = nil, stderr = prompt }),
+    "tailscale check due",
+    "login: a probe cut short (no code)"
+  )
+  eq(lp({ code = 124, stderr = prompt }), "tailscale check due", "login: a probe cut short (124)")
+  eq(
+    lp({ code = 255, stderr = "ssh: connect to host 192.0.2.10 port 22: Connection timed out\n" }),
+    nil,
+    "login: a timeout is a sleeper"
+  )
+  eq(lp({ code = 1, stderr = "Permission denied" }), nil, "login: only exit 255 for the plain ones")
+  eq(lp({ code = 0, stderr = prompt }), nil, "login: an answer that works")
   do
     local sleeper = assert(machines.validate({
       id = "nap",
@@ -217,6 +229,31 @@ return function(H)
     ok(pick == nil, "pick: a machine that refuses the login is no sleeper")
     local d = machines.document({ sleeper }, { answers = asked, entries = {}, now = os.time() })
     ok(d.machines[1].state == "unknown", "doc: a refused login is unknown, not asleep")
+    -- what ssh printed (account, address, login link) is in no document: only the fixed word is ever kept
+    rawset(machines, "spawn", function(_, _, on_exit)
+      on_exit({
+        code = 255,
+        signal = 0,
+        stdout = "",
+        stderr = "tester@192.0.2.20: Permission denied (publickey).\n# visit https://login.tailscale.com/a/abc123\n",
+      })
+      return {}
+    end)
+    local raw = machines.ask({ sleeper }, { timeout_s = 1 })
+    local rawdoc = vim.json.encode(
+      machines.document({ sleeper }, { answers = raw, entries = {}, now = os.time() })
+    )
+    ok(
+      not rawdoc:find("tester", 1, true)
+        and not rawdoc:find("192.0.2", 1, true)
+        and not rawdoc:find("tailscale.com", 1, true),
+      "doc: nothing of ssh's own line"
+    )
+    local _, why2 = machines.reach(sleeper, { timeout_s = 1, sleep_ms = 1 })
+    ok(
+      not tostring(why2):find("tester", 1, true) and not tostring(why2):find("192.0.2", 1, true),
+      "reach: the reason has no account or address: " .. tostring(why2)
+    )
     rawset(machines, "udp_send", real_udp)
     rawset(machines, "spawn", real_spawn)
   end

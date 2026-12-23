@@ -99,12 +99,15 @@ function M.exec(m, script, o)
         end
         err[#err + 1] = data
         pending = pending .. data
+        -- the positions belong to the text as it is now: cut only after the loop
+        local used = 1
         for line, after in pending:gmatch("([^\n]*)\n()") do
           if line:find(M.SAY, 1, true) == 1 then
             say(line)
           end
-          pending = pending:sub(after)
+          used = after
         end
+        pending = pending:sub(used)
       end,
     },
     function(r)

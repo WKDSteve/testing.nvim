@@ -93,31 +93,40 @@ end
 ---The probe of a machine without a lock (a spec's stand-in answers to it the same way).
 M.PROBE_SCRIPT = M.probe_script()
 
----Why a machine that answers does not let us in (a login that is refused, a changed host key, a Tailscale check that is
----due), from what ssh said; nil when the answer is no such thing. Waking such a machine does not help.
+---Why a machine that answers does not let us in, from what ssh said: `login refused`, `host key changed` or
+---`tailscale check due`; nil when the answer is no such thing. Waking such a machine does not help. Only these words are
+---kept: ssh's own line holds the account and the address, which belong in no document and on no page. A Tailscale check
+---does not end ssh with 255: it prints its prompt and waits until the time of the probe is over, so that answer counts
+---whatever its code is.
 ---@param a table An answer of `M.ask`: `{ code, stderr }`.
 ---@return string|nil reason
 function M.login_problem(a)
-  if not a or a.code ~= 255 or type(a.stderr) ~= "string" then
+  if not a or a.code == 0 or type(a.stderr) ~= "string" then
     return nil
   end
   local low = a.stderr:lower()
+  if low:find("tailscale", 1, true) or low:find("requires an additional check", 1, true) then
+    return "tailscale check due"
+  end
+  if a.code ~= 255 then
+    return nil
+  end
   for _, needle in ipairs({
-    "permission denied",
     "host key verification failed",
     "remote host identification has changed",
-    "too many authentication failures",
-    "authentication failed",
-    "tailscale",
     "no matching host key",
-    "no matching key exchange",
   }) do
     if low:find(needle, 1, true) then
-      for line in a.stderr:gmatch("[^\r\n]+") do
-        if line:lower():find(needle, 1, true) then
-          return vim.trim(line):sub(1, 200)
-        end
-      end
+      return "host key changed"
+    end
+  end
+  for _, needle in ipairs({
+    "permission denied",
+    "too many authentication failures",
+    "authentication failed",
+  }) do
+    if low:find(needle, 1, true) then
+      return "login refused"
     end
   end
   return nil
