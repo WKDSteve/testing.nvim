@@ -314,6 +314,18 @@ function M.reason(stderr)
   return why or vim.trim(stderr):sub(-300)
 end
 
+---Why the profile of this checkout must not go to a Linux machine (a step that runs on Windows only), or nil.
+---@param root string
+---@param profile? string The profile asked for; nil: the default of the pipeline.
+---@return string|nil why
+function M.windows_only(root, profile)
+  local pipeline = require("testing.ci.schema").load(root)
+  if not pipeline then
+    return nil
+  end
+  return require("testing.ci.snapshot_run").wsl_cannot_prove(pipeline, profile or pipeline.default)
+end
+
 ---Run `ci commit` on the machine and hand back its document.
 ---@param m table The machine of the list.
 ---@param root string The repository (a path here).

@@ -1080,6 +1080,13 @@ never does). Not with `--wsl` or `--repos-root`; not on the workstation.
   can name a file other jobs of the machine use too.
 - **Sleeping and unreachable.** A machine with a `wake` entry that does not answer gets magic packets and is asked again
   for `wait_s`; one that stays silent ends the run with the message `unreachable` (INFRA, exit 3), never with a verdict.
+- **The pool: `--on=pool` and `--on=auto`.** `pool` takes the first machine of the list, in its order, that is an SSH
+  machine with the capability `linux`, may get every repository of the run (`allow`), answers and has no run of its own
+  (`current` in `testing machines`); failing that the first one that sleeps and has a `wake` entry. A busy machine is not
+  free: the pool does not queue behind it, and with none to take it the run ends INFRA (exit 3, "no machine to take
+  it"). `auto` is `pool` and, where none is found, WSL2 on Windows (or the plain run elsewhere). A profile with a step
+  that runs on Windows only (`os = { windows = true }`) never goes to a machine: `--on=<id>` refuses it, `pool` skips
+  the machines, `auto` runs it where it would run without `--on`.
 - **Not sent:** the pinned third-party checkouts (`ci.workflow.checkouts` with a commit): a run on a machine goes
   without them.
 - **How it connects.** The plain `ssh` of the PC (`$TESTING_SSH`, on Windows the OpenSSH of the system), always with

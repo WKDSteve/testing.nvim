@@ -256,8 +256,90 @@ return function(H)
   machines.spawn, worker.system, worker.spawn, machines.udp_send =
     real.spawn, real.system, real.wspawn, real.udp
 
-  -- the command line
+  -- the pool: the first free machine that fits, in the order of the list; busy is not free; a sleeper is the last resort
+  local pool = {
+    assert(
+      machines.validate({ id = "p1", host = "h1", capabilities = { "linux" }, allow = "all" })
+    ),
+    assert(machines.validate({
+      id = "p2",
+      host = "h2",
+      capabilities = { "linux", "rust" },
+      allow = "all",
+    })),
+    assert(machines.validate({
+      id = "p3",
+      host = "h3",
+      capabilities = { "linux" },
+      allow = { "x.nvim" },
+      wake = { mac = "02:00:00:00:00:03" },
+    })),
+  }
+  local up = { code = 0, stdout = "load 0.1 4 1024\n" }
+  local busy = {
+    code = 0,
+    stdout = "load 0.9 4 1024\n" .. vim.json.encode({ what = "ci commit", repo = "a" }) .. "\n",
+  }
+  local down = { code = 255, stdout = "" }
+  local pick, state = machines.pick(pool, { p1 = busy, p2 = up, p3 = up }, { names = { "x.nvim" } })
+  ok(pick.id == "p2" and state == "free", "pick: p1 is busy, p2 is the first free")
+  pick = machines.pick(
+    pool,
+    { p1 = up, p2 = up, p3 = up },
+    { names = { "x.nvim" }, need = { "linux", "rust" } }
+  )
+  ok(pick.id == "p2", "pick: the capabilities are asked")
+  pick = machines.pick(pool, { p1 = busy, p2 = busy, p3 = busy }, { names = { "x.nvim" } })
+  ok(pick == nil, "pick: all busy: none (the pool does not queue)")
+  pick, state = machines.pick(pool, { p1 = down, p2 = down, p3 = down }, { names = { "x.nvim" } })
+  ok(
+    pick and pick.id == "p3" and state == "asleep",
+    "pick: only a machine that can be woken is a sleeper"
+  )
+  pick = machines.pick(
+    pool,
+    { p1 = down, p2 = down, p3 = down },
+    { names = { "x.nvim", "secret" } }
+  )
+  ok(pick == nil, "pick: a machine that may not get a repository does not fit")
+  pick = machines.pick(pool, { p1 = up }, { names = { "x.nvim" }, need = { "android" } })
+  ok(pick == nil, "pick: no capability, no machine")
+
+  -- --on=pool and --on=auto without a machine: pool ends with INFRA, auto goes on as without --on
+  local listfile = vim.fs.normalize(vim.fn.tempname()) .. "-empty-machines.lua"
+  local f = assert(io.open(listfile, "wb"))
+  f:write("return {}")
+  f:close()
   local commit = require("testing.ci.commit")
+  local real_probe = commit.wsl_probe
+  commit.wsl_probe = function()
+    return false, false
+  end
+  local lines = {}
+  local sv = {
+    out = function(l)
+      lines[#lines + 1] = l
+    end,
+    err = function(l)
+      lines[#lines + 1] = l
+    end,
+    getenv = function(n)
+      return n == "TESTING_MACHINES_FILE" and listfile or nil
+    end,
+    env = {},
+  }
+  local base = { revs = { "HEAD" }, repos_roots = {}, root = ".", suite_args = {}, agent = false }
+  local code = commit.main_on({}, vim.tbl_extend("force", base, { on = "pool" }), sv)
+  ok(code == commit.EXIT_INFRA, "main_on: pool without a machine is INFRA: " .. tostring(code))
+  code = commit.main_on({}, vim.tbl_extend("force", base, { on = "auto" }), sv)
+  ok(code == nil, "main_on: auto without a machine goes on as without --on")
+  code = commit.main_on({}, vim.tbl_extend("force", base, { on = "nobody" }), sv)
+  ok(code == commit.EXIT_USAGE, "main_on: a name that is not in the list is a usage error")
+  commit.wsl_probe = real_probe
+  os.remove(listfile)
+
+  -- the command line
+  commit = require("testing.ci.commit")
   local args = commit.parse({ "HEAD", "--on=box1" })
   ok(args and args.on == "box1", "parse: --on")
   local bad

@@ -77,7 +77,8 @@ M.USAGE = table.concat({
   "  --recall          run nothing: what is kept about the commits (verdicts of earlier checks, proofs of their tree)",
   "  --wsl             run the check in WSL2 (about ten times faster than on Windows); not with --repos-root",
   "                    (--quick of one repository goes there by itself where WSL2 is; --no-wsl keeps it on Windows)",
-  "  --on=<machine>    run the check on a machine of the list (testing machines) over SSH, as --wsl does in WSL2;",
+  "  --on=<machine|pool|auto>  run the check on a machine of the list (testing machines) over SSH, as --wsl does in WSL2;",
+  "                    pool: the first free machine that fits, auto: that or WSL2 (docs/CI.md, Machines);",
   "                    not with --wsl or --repos-root (docs/CI.md, Machines)",
   "  --agent           the agent report (default in an agent environment); --no-agent: the terminal report",
   "  --json=<file>     also write the testing-ci-commit/1 document there",
@@ -2781,36 +2782,81 @@ function M.main_wsl(argv, args, sv, machine)
   return type(doc.exit) == "number" and doc.exit or M.EXIT_INFRA
 end
 
----`ci commit ... --on=<machine>`: the machine from the list, then the same run as `--wsl`, over SSH.
+---`ci commit ... --on=<machine|pool|auto>`: the machine from the list, then the same run as `--wsl`, over SSH.
+---`pool` is the first free machine that fits, `auto` that or, where there is none, WSL2 (or the plain run).
 ---@param argv string[] The arguments as given.
 ---@param args Testing.Ci.Commit.Args
 ---@param sv table
----@return integer
+---@return integer|nil code nil: carry on as without `--on` (`auto` found nothing).
 function M.main_on(argv, args, sv)
   local machines = require("testing.machines")
+  local worker = require("testing.ci.worker")
   local list, problems = machines.load(machines.list_path(sv.getenv))
   for _, p in ipairs(problems) do
     sv.err("testing ci commit: machines: " .. p)
   end
-  local machine = machines.find(list, args.on)
-  local function fail(msg)
+  local function fail(code, msg)
     sv.err("testing ci commit: --on=" .. args.on .. ": " .. msg)
     if args.agent ~= false and require("testing.report.agent").choose(nil, sv.env) == "agent" then
-      sv.out(("ci commit ERROR --on=%s: %s exit %d"):format(args.on, msg, M.EXIT_USAGE))
+      sv.out(
+        ("ci commit %s --on=%s: %s exit %d"):format(
+          code == M.EXIT_USAGE and "ERROR" or "INFRA",
+          args.on,
+          msg,
+          code
+        )
+      )
     end
-    return M.EXIT_USAGE
+    return code
   end
-  if not machine then
-    return fail("no such machine in the list (testing machines)")
+  if require("testing.machine").narrow(sv.getenv) then
+    return fail(M.EXIT_USAGE, "not on the workstation")
   end
-  if machine.kind ~= "ssh" then
-    return fail(
-      machine.kind == "wsl" and "use --wsl for WSL2" or "this machine is the one you are on"
-    )
-  end
-  local role = require("testing.machine")
-  if role.narrow(sv.getenv) then
-    return fail("not on the workstation")
+  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local why = worker.windows_only(root, args.profile)
+  local machine
+  if args.on == "pool" or args.on == "auto" then
+    local chosen, state
+    if not why then
+      local names =
+        vim.list_extend({ vim.fs.basename(root), "testing.nvim", "lib.nvim" }, M.dep_names(root))
+      local answers = machines.ask(list, { timeout_s = machines.TIMEOUT_S, getenv = sv.getenv })
+      chosen, state = machines.pick(list, answers, { names = names })
+    else
+      state = "the profile has a step that runs on Windows only (" .. why .. ")"
+    end
+    if chosen then
+      sv.out(("ci commit: --on=%s: machine %s (%s)"):format(args.on, chosen.id, state))
+      machine = chosen
+    elseif args.on == "pool" then
+      return fail(M.EXIT_INFRA, "no machine to take it: " .. state)
+    else
+      sv.out(
+        ("ci commit: --on=auto: no machine (%s): the check runs where it would without --on"):format(
+          state
+        )
+      )
+      args.on = nil
+      local windows, wsl = M.wsl_probe()
+      if windows and wsl and not why then
+        return M.main_wsl(argv, args, sv)
+      end
+      return nil
+    end
+  else
+    machine = machines.find(list, args.on)
+    if not machine then
+      return fail(M.EXIT_USAGE, "no such machine in the list (testing machines)")
+    end
+    if machine.kind ~= "ssh" then
+      return fail(
+        M.EXIT_USAGE,
+        machine.kind == "wsl" and "use --wsl for WSL2" or "this machine is the one you are on"
+      )
+    end
+    if why then
+      return fail(M.EXIT_USAGE, "the profile has a step that runs on Windows only (" .. why .. ")")
+    end
   end
   return M.main_wsl(argv, args, sv, machine)
 end
@@ -2843,7 +2889,10 @@ function M.main(argv, sv)
     return M.main_wsl(argv, args, sv)
   end
   if args.on then
-    return M.main_on(argv, args, sv)
+    local code = M.main_on(argv, args, sv)
+    if code ~= nil then
+      return code
+    end
   end
   local agent = args.agent
   if agent == nil then

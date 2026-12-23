@@ -520,6 +520,59 @@ function M.reach(m, o)
     ("machine %s did not answer %d s after the wake packets"):format(m.id, m.wake.wait_s)
 end
 
+---The machine `--on=pool` takes: the first, in the order of the list, that is an SSH machine with the capabilities
+---that are asked, that answers and has no run, and that may get all `names`; else the first one that sleeps and has a
+---wake entry (it is woken by the run). A machine that is busy is not free: the pool does not queue behind it.
+---@param list table[]
+---@param answers table<string, table> From `M.ask`.
+---@param o? { names?: string[], need?: string[] } `names` the repositories the run sends, `need` capabilities (default `linux`).
+---@return table|nil machine
+---@return string state `free` or `asleep`; else the reason nothing was found.
+function M.pick(list, answers, o)
+  o = o or {}
+  local need = o.need or { "linux" }
+  local worker_allows = function(m)
+    if m.allow == "all" then
+      return true
+    end
+    local set = {}
+    for _, n in ipairs(type(m.allow) == "table" and m.allow or {}) do
+      set[n] = true
+    end
+    for _, n in ipairs(o.names or {}) do
+      if not set[n] then
+        return false
+      end
+    end
+    return true
+  end
+  local asleep, seen = nil, 0
+  for _, m in ipairs(list) do
+    local fits = m.kind == "ssh" and worker_allows(m)
+    for _, c in ipairs(need) do
+      fits = fits and vim.tbl_contains(m.capabilities, c)
+    end
+    if fits then
+      seen = seen + 1
+      local a = answers[m.id]
+      if a and a.code == 0 then
+        local _, current = M.parse_answer(a.stdout)
+        if not current then
+          return m, "free"
+        end
+      elseif m.wake and not asleep and not (a and a.spawn_error) then
+        asleep = m
+      end
+    end
+  end
+  if asleep then
+    return asleep, "asleep"
+  end
+  return nil,
+    seen == 0 and "no machine of the list fits (capabilities, allow list)"
+      or "every machine that fits is busy or does not answer"
+end
+
 ---One machine of the list by id.
 ---@param list table[]
 ---@param id string
