@@ -221,6 +221,36 @@ end
 ---Seconds a run waits for the mirror lock before it names the holder (and waits on); a spec sets it lower.
 M.LOCK_WAIT_S = 60
 
+---How long (seconds) it then waits between two further lines: a wait of an hour is seen, not flooded.
+M.LOCK_REMIND_S = 600
+
+---What a check of the mirror is called in the notes and lines of the others: the repository, the commits, quick or
+---full. Only characters a shell line and a note can carry.
+---@param repo string
+---@param argv string[] The arguments of the inner `ci commit`, its revisions as commit ids.
+---@return string
+function M.label(repo, argv)
+  local kind, commits = "full", {}
+  for i, a in ipairs(argv) do
+    if a == "--" then
+      break
+    elseif a == "--quick" then
+      kind = "quick"
+    elseif a:sub(1, 1) ~= "-" and a:match("^%x+$") and #a == 40 and argv[i - 1] ~= "--base" then
+      commits[#commits + 1] = a:sub(1, 8)
+    end
+    local from, to = a:match("(%x+)%.%.%.?(%x+)$")
+    if from and #from == 40 and #to == 40 then
+      commits[#commits + 1] = from:sub(1, 8) .. ".." .. to:sub(1, 8)
+    end
+  end
+  local more = #commits > 3 and (" and %d more"):format(#commits - 3) or ""
+  local which = #commits > 0
+      and ("@" .. table.concat(commits, ",", 1, math.min(3, #commits)) .. more)
+    or ""
+  return ((repo .. which .. " " .. kind):gsub("[^%w%._@, %-]", "_"))
+end
+
 ---The lines that take the mirror lock (`$M/.lock`, fd 9) and clean up behind the run: `$M` is set before them.
 ---
 ---The lock is held by this shell alone. Every command started under it gets `9>&-` (`M.run_line`, the mirror calls):
@@ -233,14 +263,18 @@ M.LOCK_WAIT_S = 60
 ---earlier run (one whose shell was killed before its exit trap ran): it is ended (`SIGCONT`, `SIGKILL`) before
 ---anything is checked out, and the run's own leftovers are ended the same way when the shell exits.
 ---
----Waiting longer than `M.LOCK_WAIT_S` names the holder on stderr (every process with the lock file open that is not
----a waiting check, with pid, state and command line; the waiting checks are counted) and waits on.
+---A check that finds the lock taken says so at once, again after `M.LOCK_WAIT_S` and then every `M.LOCK_REMIND_S`: who
+---holds it (what the check is, `M.label`, and for how long, from its note `$M/.hold.<pid>`; a process without a note
+---with pid, state and command line) and the other waiting checks, the longest waiting first (`$M/.wait.<pid>`).
+---`flock` hands the lock to any of them, so no place in a line is told.
+---@param label? string What this check is called (`M.label`).
 ---@return string[]
-function M.lock_lines()
+function M.lock_lines(label)
   return {
     -- only while this shell holds the lock: without flock another check of the mirror may be running, and what carries
     -- the marker may be its
     "testing_wsl_locked=0",
+    "testing_wsl_label=" .. q(label or "a check"),
     "testing_wsl_sweep() {",
     '  [ "$testing_wsl_locked" = 1 ] || return 0',
     -- one grep over every environment (NUL-separated entries), not a process per process
@@ -253,8 +287,17 @@ function M.lock_lines()
     -- the holder from the fd tables, not /proc/locks: the lock is taken by the flock program, which has ended since,
     -- and a lock of a pid that is gone is not listed there. A check that waits has fd 9 too (and so has its flock
     -- child): it says so with `$M/.wait.<pid>` while it waits, and is counted, not named.
+    -- called with fd 9 closed (`9>&-`): what it starts would else be seen with the lock file open by a second check
+    -- that looks at the same time, and named as a holder
+    -- the note `$1`: since when (seconds) and what; prints it with its age
+    "testing_wsl_note() {",
+    '  read -r since what 2>/dev/null < "$1" || return 1',
+    '  case "$since" in ""|*[!0-9]*) return 1;; esac',
+    '  age=$(( $(date +%s) - since )); [ "$age" -lt 0 ] && age=0',
+    '  if [ "$age" -lt 120 ]; then age="$age s"; else age="$((age / 60)) min"; fi',
+    "}",
     "testing_wsl_holder() {",
-    '  h=""; w=0; seen=" "',
+    '  h=""; w=0; x=""; seen=" "',
     -- one find over every fd table, not a readlink per descriptor
     '  for f in $(find /proc/[0-9]*/fd -maxdepth 1 -lname "$M/.lock" 2>/dev/null); do',
     '    p="${f#/proc/}"; p="${p%%/*}"',
@@ -262,13 +305,18 @@ function M.lock_lines()
     '    seen="$seen$p "',
     '    [ "$p" = "$$" ] && continue',
     '    [ "$(ps -o comm= -p "$p" 2>/dev/null)" = flock ] && continue',
-    '    if [ -e "$M/.wait.$p" ]; then w=$((w + 1)); continue; fi',
+    '    if [ -e "$M/.wait.$p" ]; then',
+    "      w=$((w + 1))",
+    '      testing_wsl_note "$M/.wait.$p" && x="$x$since $what for $age\n"',
+    "      continue",
+    "    fi",
+    '    if testing_wsl_note "$M/.hold.$p"; then h="$h${h:+; }$p $what for $age"; continue; fi',
     '    s="$(ps -o pid=,stat=,args= -p "$p" 2>/dev/null | cut -c1-200)"',
     '    [ -n "$s" ] && h="$h${h:+; }$s"',
     "  done",
-    '  echo "testing: wsl: waiting for the mirror lock $M/.lock ('
-      .. M.LOCK_WAIT_S
-      .. ' s), held by: ${h:-?} ($w other check(s) waiting)" >&2',
+    '  x="$(printf "%s" "$x" | sort -n | cut -d" " -f2- | paste -sd";" - | sed "s/;/; /g")"',
+    "  s=$(( (10#$(testing_wsl_cs) - 10#$testing_wsl_t0) / 100 ))",
+    '  echo "testing: wsl: waiting for the mirror lock $M/.lock ($s s), held by: ${h:-?} ($w other check(s) waiting${x:+: $x})" >&2',
     "}",
     "if command -v flock >/dev/null 2>&1; then",
     -- how long the check waits for the lock: the Windows side writes it into the metrics line (`lock_wait_ms`).
@@ -277,23 +325,76 @@ function M.lock_lines()
     -- three runs), a wall clock set back while the check waited. `10#`: an uptime part with a leading 0 is no octal
     '  testing_wsl_cs() { read -r testing_wsl_up _ < /proc/uptime; echo "${testing_wsl_up%.*}${testing_wsl_up#*.}"; }',
     "  testing_wsl_t0=$(testing_wsl_cs)",
-    '  exec 9>"$M/.lock"',
+    -- the note before the lock file is opened: from then on another check sees this one
     "  trap 'rm -f \"$M/.wait.$$\"' EXIT",
-    '  : > "$M/.wait.$$"',
-    "  until flock -w " .. M.LOCK_WAIT_S .. " 9; do testing_wsl_holder; done",
+    '  echo "$(date +%s) $testing_wsl_label" > "$M/.wait.$$"',
+    '  exec 9>"$M/.lock"',
+    "  if ! flock -n 9; then",
+    "    testing_wsl_holder 9>&-",
+    "    testing_wsl_next=" .. M.LOCK_WAIT_S,
+    '    until flock -w "$testing_wsl_next" 9; do',
+    "      testing_wsl_holder 9>&-; testing_wsl_next=" .. M.LOCK_REMIND_S,
+    "    done",
+    "  fi",
+    '  echo "$(date +%s) $testing_wsl_label" > "$M/.hold.$$"',
     '  rm -f "$M/.wait.$$"',
     '  echo "testing: wsl: lock waited $(( (10#$(testing_wsl_cs) - 10#$testing_wsl_t0) * 10 )) ms" >&2',
     -- the note of a check killed while it waited: its pid may be the holder's one day, which would then be counted
     -- instead of named
-    '  for f in "$M"/.wait.*; do [ -e "$f" ] && [ ! -d "/proc/${f##*.}" ] && rm -f "$f"; done',
+    '  for f in "$M"/.wait.* "$M"/.hold.*; do [ -e "$f" ] && [ ! -d "/proc/${f##*.}" ] && rm -f "$f"; done',
     "  testing_wsl_locked=1",
     "fi",
     "testing_wsl_sweep",
-    "trap testing_wsl_sweep EXIT",
+    "trap 'testing_wsl_sweep; rm -f \"$M/.hold.$$\"' EXIT",
     "trap 'exit 129' HUP",
     "trap 'exit 130' INT",
     "trap 'exit 143' TERM",
   }
+end
+
+---The checks of the mirror that run or wait right now, from their notes (`M.lock_lines`), the running one first, then by
+---the time they began to wait. Asked of WSL only when a distribution runs already: a question must not start one.
+---@param run? fun(cmd: string[], stdin?: string): string|nil Replaced by a spec: the stdout of a command, nil when it failed.
+---@return Testing.Queue.Entry[]
+function M.lane(run)
+  run = run
+    or function(cmd, stdin)
+      local ok, res = pcall(function()
+        return vim.system(cmd, { text = true, stdin = stdin }):wait(5000)
+      end)
+      return ok and res.code == 0 and res.stdout or nil
+    end
+  -- UTF-16: the names are not needed, only whether there is one
+  local running = run({ "wsl.exe", "--list", "--running", "--quiet" })
+  if not running or not running:find("%w") then
+    return {}
+  end
+  local text = run({ "wsl.exe", "-e", "bash", "-s" }, table.concat({
+    'cd "$HOME/' .. M.MIRROR .. '" 2>/dev/null || exit 0',
+    "for f in .hold.* .wait.*; do",
+    '  [ -e "$f" ] || continue',
+    '  p="${f##*.}"; [ -d "/proc/$p" ] || continue',
+    '  read -r since what 2>/dev/null < "$f"; s="${f#.}"',
+    '  echo "${s%%.*} $p $since $what"',
+    "done",
+  }, "\n") .. "\n")
+  local out = {}
+  for state, pid, since, what in (text or ""):gmatch("(%a+) (%d+) (%d+) ([^\r\n]*)") do
+    out[#out + 1] = {
+      lane = "wsl",
+      state = state == "hold" and "running" or "waiting",
+      pid = tonumber(pid),
+      since = tonumber(since),
+      what = what,
+    }
+  end
+  table.sort(out, function(a, b)
+    if a.state ~= b.state then
+      return a.state == "running"
+    end
+    return a.since == b.since and a.pid < b.pid or a.since < b.since
+  end)
+  return out
 end
 
 ---A command run under the lock: marked as the run's (`TESTING_WSL_RUN`) and without fd 9 (see `M.lock_lines`).
@@ -452,7 +553,7 @@ function M.script(o)
     'mkdir -p "$M"',
   }
   -- one check at a time per mirror: a second one would check the dependencies out under the running suite
-  vim.list_extend(lines, M.lock_lines())
+  vim.list_extend(lines, M.lock_lines(M.label(o.own or o.repo, o.argv)))
   -- the phases, so that an end without a verdict says where it was (`M.phase_of`): the sync of the mirrors and the
   -- check itself are told apart, and the time of the first is not the time of the second
   vim.list_extend(lines, {

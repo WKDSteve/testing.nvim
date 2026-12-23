@@ -466,6 +466,7 @@ end
 ---@field since? number Seconds since the epoch: when it got its slot (`running`) or began to wait (`waiting`).
 ---@field meta? table What the run is, when it said (`repo`, `sha`, `base`, `profile`).
 ---@field slot? integer The slot a running entry holds.
+---@field lane? "wsl" A check in WSL2: outside this queue, behind the lock of the mirror (`testing.ci.wsl`).
 
 ---Every live run of this queue, this process included: the holders of the slots first, then the waiting ones in
 ---their order of arrival. A lock or ticket of a dead process (`M.alive`) is left out; nothing is changed. Where

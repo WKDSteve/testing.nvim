@@ -31,10 +31,11 @@ return function(H)
     f:write(vim.json.encode(doc))
     f:close()
   end
-  local function run(argv, queue_arg)
+  local function run(argv, queue_arg, wsl_lane)
     local out, err = {}, {}
     local code = cmd.main(argv, {
       queue = queue_arg,
+      wsl_lane = wsl_lane,
       now = function()
         return t0 + 120
       end,
@@ -90,6 +91,44 @@ return function(H)
     "json: holder first, then waiter"
   )
   ok(list[2].waited_s == 120, "json: waited_s")
+
+  -- the checks in WSL2 stand beside the queue, with no number: the lock goes to any of them
+  local lane = function()
+    return require("testing.ci.wsl").lane(function(argv)
+      return argv[2] == "--list" and "U\0b\0u\0n\0t\0u\0"
+        or ("wait 12 %d lib.nvim@aaaaaaaa full\nhold 11 %d tasks.nvim@bbbbbbbb quick\n"):format(
+            t0 + 60,
+            t0
+          )
+          .. ("wait 13 %d ui.nvim@cccccccc quick\nwait 14  \n"):format(t0 + 30)
+    end)
+  end
+  _, out = run({}, q, lane)
+  has(out, "1 running, 1 waiting", "wsl: the queue's own count stays")
+  has(
+    out,
+    "checks in WSL2: 1 running, 2 waiting\n"
+      .. "running  pid 11 in WSL2  for 2 min  tasks.nvim@bbbbbbbb quick\n"
+      .. "waiting  pid 13 in WSL2  waited 2 min  ui.nvim@cccccccc quick\n"
+      .. "waiting  pid 12 in WSL2  waited 60 s  lib.nvim@aaaaaaaa full",
+    "wsl: the running check, then the waiting ones, the longest wait first"
+  )
+  _, jout = run({ "--json" }, q, lane)
+  list = vim.json.decode(jout)
+  ok(
+    #list == 5 and list[3].lane == "wsl" and list[3].waited_s == 120 and list[1].lane == nil,
+    "wsl: in the JSON behind the queue, marked: " .. jout
+  )
+  local asked = {}
+  H.eq(
+    require("testing.ci.wsl").lane(function(argv)
+      asked[#asked + 1] = argv[2]
+      return "\r\0\n\0"
+    end),
+    {},
+    "wsl: no distribution runs, no check"
+  )
+  H.eq(asked, { "--list" }, "wsl: and none is started to ask")
 
   -- off, usage
   local _, offout = run({}, { path = lock, off = true })

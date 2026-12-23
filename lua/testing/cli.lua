@@ -678,7 +678,11 @@ local function execute(argv, sv)
   end
   -- `testing queue`: the heavy runs of this machine, running and waiting (testing.queue_cmd)
   if argv[1] == "queue" then
-    return require("testing.queue_cmd").main(vim.list_slice(argv, 2), sv --[[@as table]])
+    local services = vim.tbl_extend("keep", {}, sv --[[@as table]])
+    if services.wsl_lane == nil and require("testing.platform").is_windows() then
+      services.wsl_lane = require("testing.ci.wsl").lane
+    end
+    return require("testing.queue_cmd").main(vim.list_slice(argv, 2), services)
   end
   if argv[1] == "sheets" then
     return require("testing.sheet.report").main(vim.list_slice(argv, 2), sv)

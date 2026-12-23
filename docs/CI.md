@@ -425,9 +425,12 @@ the mirror (`flock`), since the second would check the dependencies out under th
 by the shell of the check alone: nothing it starts inherits the lock's file descriptor, so a process left behind (a
 stopped, orphaned sheet child, say) cannot keep it. Every process of a check carries `TESTING_WSL_RUN` (the mirror's
 path) in its environment; what still carries it when the check ends is ended (`SIGCONT`, `SIGKILL`), and so is the
-leftover of an earlier check whose shell was killed, before the next check checks anything out. A check that waits
-longer than a minute for the lock says so, with the holder (`testing: wsl: waiting for the mirror lock ..., held by:
-<pid> <state> <command> (<n> other check(s) waiting)`), and waits on, without a limit: the time limit of a check in
+leftover of an earlier check whose shell was killed, before the next check checks anything out. A check that finds
+the lock taken says so at once, again after a minute and then every ten minutes, with the holder and the other waiting
+checks (`testing: wsl: waiting for the mirror lock ... (0 s), held by: 4711 lib.nvim@0123abcd full for 3 min (2 other
+check(s) waiting: ui.nvim@89ab0123 quick for 40 s; ...)`; a holder without a note of its own is named by pid, state and
+command). `testing queue` lists them too. Which of the waiting ones gets the lock next is up to `flock`: no place in a
+line is told. It waits without a limit: the time limit of a check in
 WSL (two hours) counts from the moment it holds the lock, not while it waits its turn. A check past the limit is ended
 and says so (`ci commit INFRA --wsl: the run in WSL left no document (exit 124, in the phase <phase>): ... held the mirror lock longer than
 120 min and was stopped`, exit 3); any run in WSL that leaves no document ends that way, never with exit 0. The `<phase>` is `waiting for the lock`, `mirror sync` or `check`;

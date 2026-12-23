@@ -607,7 +607,29 @@ return function(H)
   local run_line = script:match("\n(env TESTING_WSL_RUN=[^\n]*)\nrc=%$%?\nundeclared\nexit %$rc\n$")
   ok(run_line ~= nil, "script: the run carries the run marker, and its exit code is the script's")
   ok(run_line and run_line:sub(-5) == " 9>&-", "script: the run starts without the lock's fd")
-  has(script, "trap testing_wsl_sweep EXIT", "script: leftovers of the run are ended when it exits")
+  has(script, "trap 'testing_wsl_sweep;", "script: leftovers of the run are ended when it exits")
+
+  -- what a check is called where the others wait for it: the revisions, not the base, and nothing a shell would read
+  do
+    local a, b, c = ("a"):rep(40), ("b"):rep(40), ("c"):rep(40)
+    eq(
+      wsl.label("lib.nvim", { a, "--quick", "--base=" .. b, "--", c }),
+      "lib.nvim@aaaaaaaa quick",
+      "label: the revision, quick"
+    )
+    eq(wsl.label("lib.nvim", { "--base", b, a }), "lib.nvim@aaaaaaaa full", "label: --base apart")
+    eq(
+      wsl.label("lib.nvim", { "--range=" .. a .. ".." .. b }),
+      "lib.nvim@aaaaaaaa..bbbbbbbb full",
+      "label: a range"
+    )
+    eq(
+      wsl.label("x", { a, b, c, a, b }),
+      "x@aaaaaaaa,bbbbbbbb,cccccccc and 2 more full",
+      "label: many revisions"
+    )
+    eq(wsl.label("a;$(b)'\n", {}), "a___b___ full", "label: only harmless characters")
+  end
 
   -- a run that waits for the lock says so at once on Windows, the rest of its stderr only at the end
   do

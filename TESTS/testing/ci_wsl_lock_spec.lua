@@ -246,7 +246,7 @@ return function(H)
     H.eq(res.code, 7, "exit code: the command's, through the exit trap")
   end
 
-  -- waiting longer than LOCK_WAIT_S names the holder, then the run goes on once the lock is free. The holder is taken
+  -- waiting names the holder, again after LOCK_WAIT_S, then the run goes on once the lock is free. The holder is taken
   -- as on 2026-11-22: the flock program locks fd 9 and ends (so /proc/locks names no living pid), and what holds it
   -- is a process that inherited the fd; a second waiting check is counted, not named.
   do
@@ -270,7 +270,8 @@ return function(H)
     wsl.LOCK_WAIT_S = saved
     ok(ok_start and ok_second, "holder: the runs start")
     local said = vim.wait(10000, function()
-      return table.concat(err):find("1 other check(s) waiting", 1, true) ~= nil
+      -- the line of the start, and the one after LOCK_WAIT_S
+      return table.concat(err):find("lock[^\n]*\n.*1 other check%(s%) waiting") ~= nil
     end, 50)
     local text = table.concat(err)
     ok(said, "holder: a run that waits says so, and counts the other waiting check: " .. text)
@@ -297,6 +298,71 @@ return function(H)
         .. " | "
         .. table.concat(err):gsub("\n", " | ")
     )
+  end
+
+  -- a check that has to wait says at once what holds the lock and what else waits, by the names the checks gave
+  -- themselves; the notes are gone with them
+  do
+    local dir = home()
+    local function check(label, cmd, on_stderr)
+      local lines = { "set -u", 'M="$HOME/m"', 'mkdir -p "$M"' }
+      vim.list_extend(lines, wsl.lock_lines(label))
+      lines[#lines + 1] = wsl.run_line(cmd)
+      return vim.system({ "bash", "-s" }, {
+        text = true,
+        stdin = table.concat(lines, "\n") .. "\n",
+        env = { HOME = dir },
+        stderr = on_stderr,
+      })
+    end
+    local function notes(kind)
+      return vim.fn.glob(dir .. "/m/" .. kind .. ".*", true, true)
+    end
+    local gate = dir .. "/go"
+    local held = check(
+      "lib.nvim@aaaaaaaa full",
+      ("sh -c 'while [ ! -e \"%s\" ]; do sleep 0.05; done'"):format(gate)
+    )
+    ok(
+      vim.wait(5000, function()
+        return #notes(".hold") == 1 and not lock_free(dir)
+      end, 20),
+      "names: the first check holds the lock"
+    )
+    local first = check("ui.nvim@bbbbbbbb quick", "true")
+    ok(
+      vim.wait(5000, function()
+        return #notes(".wait") == 1
+      end, 20),
+      "names: a second one waits"
+    )
+    local err, t0 = {}, vim.uv.hrtime()
+    local late = check("tasks.nvim@cccccccc quick", "true", function(_, data)
+      err[#err + 1] = data
+    end)
+    vim.wait(20000, function()
+      return table.concat(err):find("waiting for the mirror lock[^\n]*\n") ~= nil
+    end, 20)
+    local text = table.concat(err)
+    ok(
+      (vim.uv.hrtime() - t0) / 1e9 < wsl.LOCK_WAIT_S / 2,
+      "names: said at once, not after LOCK_WAIT_S"
+    )
+    ok(
+      text:find("held by: %d+ lib%.nvim@aaaaaaaa full for %d+ s %(1 other") ~= nil,
+      "names: the holder and since when: " .. text
+    )
+    ok(
+      text:find("%(1 other check%(s%) waiting: ui%.nvim@bbbbbbbb quick for %d+ s%)") ~= nil,
+      "names: the other waiting check: " .. text
+    )
+    write(gate, "")
+    for _, job in ipairs({ held, first, late }) do
+      local res = job:wait(20000)
+      ok(res.code == 0, "names: the run ends well (" .. tostring(res.stderr) .. ")")
+    end
+    H.eq(notes(".hold"), {}, "names: no note of a holder is left")
+    H.eq(notes(".wait"), {}, "names: no note of a waiting check is left")
   end
 
   -- the wait is measured on a monotonic clock: a wall clock set back while the check waits (the hosted ubuntu leg,
