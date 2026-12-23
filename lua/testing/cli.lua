@@ -653,7 +653,7 @@ local function execute(argv, sv)
   local out, err = sv.out, sv.err
   local usage = args_mod.usage()
 
-  -- the workstation runs nothing (docs/CLI.md, Workstation): only the reading commands go on
+  -- the workstation (docs/CLI.md, Workstation): only the reading commands and two narrow runs go on
   local refusal =
     require("testing.machine").refusal(argv, (sv --[[@as Testing.Cli.Services]]).getenv)
   if refusal then
@@ -1034,7 +1034,19 @@ local function execute(argv, sv)
   local queue = require("testing.queue")
   local handle, waited_too_long
   -- a debugged run is the user's own, interactive and long: it does not hold the queue of heavy runs
-  if not require("testing.stamp.write").refuse(args) and not args.shard and not args.debug then
+  local narrow = require("testing.machine").narrow((sv --[[@as Testing.Cli.Services]]).getenv)
+  if narrow then
+    -- the workstation runs one thing at a time: chosen files wait in the lane of `ci commit --quick`
+    handle, waited_too_long = queue.acquire(
+      queue.lane((sv --[[@as table]]).queue, "quick"),
+      ("chosen files of %s"):format(vim.fs.basename(root)),
+      sv.err
+    )
+    if not handle then
+      sv.err("testing: queue: " .. tostring(waited_too_long))
+      return M.EXIT_INFRA
+    end
+  elseif not require("testing.stamp.write").refuse(args) and not args.shard and not args.debug then
     handle, waited_too_long = queue.acquire(
       (sv --[[@as table]]).queue,
       ("the suite of %s"):format(vim.fs.basename(root)),

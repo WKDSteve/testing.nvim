@@ -1,8 +1,8 @@
--- TESTS/testing/machine_spec.lua -- `testing.machine`: on the workstation only the reading commands go on, everything
--- that builds or starts programs is refused (exit 2, nothing runs); a typo in the role is refused; the read-only token
+-- TESTS/testing/machine_spec.lua -- `testing.machine`: on the workstation the reading commands and two narrow runs go on
+-- (chosen files, `ci commit --quick`), everything else is refused (exit 2, nothing runs); a typo in the role is refused; the read-only token
 -- of `ci remote` is the only one taken there. Each rule is red without its code.
 
----@diagnostic disable: need-check-nil, missing-fields, param-type-mismatch
+---@diagnostic disable: need-check-nil, missing-fields, param-type-mismatch, duplicate-set-field
 
 return function(H)
   local ok, eq, has = H.ok, H.eq, H.has
@@ -45,6 +45,14 @@ return function(H)
     -- they decide themselves after loading the sheets: only manual ones run there (sheet_spec, sheet_session_spec)
     { "sheets", "run", "--task", "a/b" },
     { "sheets", "step", "a.sheet" },
+    -- the narrow runs
+    { "run", ".", "--file", "machine" },
+    { "run", "--only=machine" },
+    { ".", "--file=machine" },
+    { "--file", "machine" },
+    { "ci", "commit", "HEAD", "--quick" },
+    { "ci", "commit", "HEAD", "--base=origin/main", "--quick", "--no-wsl", "--", "--cached" },
+    { "ci", "commit", "HEAD", "--recall" },
   }
   for _, argv in ipairs(allowed) do
     eq(machine.refusal(argv, WS), nil, "allowed on the workstation: " .. table.concat(argv, " "))
@@ -56,6 +64,21 @@ return function(H)
     { "ci", "--repos" },
     { "ci", "verify" },
     { "ci", "trust", "x" },
+    { "." },
+    { "run", ".", "--file" },
+    { "run", ".", "--file=" },
+    { "run", ".", "--file", "--cached" },
+    { "run", ".", "--", "--file=machine" },
+    { "run", ".", "--file=machine", "--watch" },
+    { "fast", "--file=machine" },
+    { "ci", "--file=machine" },
+    { "ci", "commit", "HEAD" },
+    { "ci", "commit", "HEAD", "--", "--quick" },
+    { "ci", "commit", "HEAD", "--quick", "--wsl" },
+    { "ci", "commit", "--range=a..b", "--quick" },
+    { "ci", "commit", "--since=1.day", "--quick" },
+    { "ci", "commit", "HEAD", "--quick", "--profile=browser" },
+    { "ci", "land" },
     { "lint", "--fix" },
     { "sheets", "new", "--from-task", "a/b" },
     { "sheets", "prompt", "explain", "--task", "a/b" },
@@ -70,6 +93,51 @@ return function(H)
     end
   end
   eq(machine.refusal({ "ci" }, env_of({})), nil, "the private machine runs everything")
+  -- the `testing ci` that `ci commit --quick` starts in the snapshot, and nothing else of `ci`
+  local CHILD = env_of({ NVIM_MACHINE_ROLE = "workstation", [machine.QUICK_ENV] = "1" })
+  eq(machine.refusal({ "ci", "--root=x" }, CHILD), nil, "the run of a quick check passes")
+  ok(machine.refusal({ "ci", "land" }, CHILD) ~= nil, "a subcommand does not pass with it")
+  ok(machine.refusal({ "run", "." }, CHILD) ~= nil, "nor does a whole suite")
+  -- the steps of that run in its own process
+  local steps = {
+    { "run", "x", "--json", "f", "--affected=abc", "--cached" },
+    { "conformance", "x", "--gate" },
+    { "surface", "x" },
+    { "budget", "x" },
+    { "init", "x", "--workflow=public", "--check" },
+  }
+  for _, argv in ipairs(steps) do
+    local what = table.concat(argv, " ")
+    eq(machine.refusal(argv, CHILD), nil, "a step of a quick check: " .. what)
+    ok(machine.refusal(argv, WS) ~= nil, "and refused by hand: " .. what)
+  end
+  for _, argv in ipairs({
+    { "check-start", "x" },
+    { "stamp", "x" },
+    { "run", "x", "--affected=" },
+    { "init", "x", "--update", "--write" },
+    { "init", "x", "--check", "--write" },
+  }) do
+    ok(machine.refusal(argv, CHILD) ~= nil, "no step of it: " .. table.concat(argv, " "))
+  end
+  eq(machine.narrow(WS), true, "narrow: the workstation")
+  eq(machine.narrow(env_of({})), false, "not narrow: the private machine")
+  -- never WSL2 there, and it is not even probed (that starts wsl.exe)
+  do
+    local commit = require("testing.ci.commit")
+    local get, probe = machine.getenv, commit.wsl_probe
+    local probed = false
+    machine.getenv = WS
+    commit.wsl_probe = function()
+      probed = true
+      return true, true
+    end
+    local wsl, note = commit.choose_wsl({ quick = true, repos_roots = {} }, {})
+    machine.getenv, commit.wsl_probe = get, probe
+    eq(wsl, false, "a quick check stays on Windows on the workstation")
+    has(note, "never in WSL2", "and says so")
+    eq(probed, false, "WSL2 is not asked")
+  end
   eq(
     machine.refusal(
       { "ci" },

@@ -1,11 +1,11 @@
 ---@module 'testing.machine'
--- @cache-env NVIM_MACHINE_ROLE TESTING_ALLOW_WORKSTATION
+-- @cache-env NVIM_MACHINE_ROLE TESTING_ALLOW_WORKSTATION TESTING_WORKSTATION_QUICK
 ---@brief The machine role (`NVIM_MACHINE_ROLE`) and what testing.nvim may do on it: one place for the question.
 ---@description
---- On the workstation (`NVIM_MACHINE_ROLE=workstation`) nothing unsigned may be built or started (EDR): a pipeline
---- (`testing ci`) builds the repositories' own programs, a run starts child editors and runs the project's code. So
---- only the commands that read are allowed there (`ALLOWED`); everything else is refused with exit code 2 and a
---- message. A role that is neither `workstation`, `default` nor empty is a typo and is refused, as `testing sheets run`
+--- On the workstation (`NVIM_MACHINE_ROLE=workstation`, watched by an EDR) a run starts child editors and a pipeline
+--- (`testing ci`) builds the repositories' own programs. Allowed there are the commands that read and two narrow runs:
+--- chosen spec files (`--file`) and `ci commit <rev> --quick`, one at a time, on Windows, never in WSL2 (decided
+--- 2026-12-23). Everything else is refused with exit code 2 and a message. A role that is neither `workstation`, `default` nor empty is a typo and is refused, as `testing sheets run`
 --- refuses it. `TESTING_ALLOW_WORKSTATION=1` lifts the refusal where it is allowed on purpose (the same switch as
 --- `testing sheets run`).
 ---
@@ -17,6 +17,10 @@ local M = {}
 
 ---Environment variable that lifts the refusal.
 M.ALLOW_ENV = "TESTING_ALLOW_WORKSTATION"
+
+---Set by `ci commit --quick` for the `testing ci` it starts in the snapshot of the commit: that child passes the gate on
+---the workstation, a `testing ci` typed by hand does not.
+M.QUICK_ENV = "TESTING_WORKSTATION_QUICK"
 
 ---Read the environment through this (specs replace it).
 ---@type fun(name: string): string|nil
@@ -55,15 +59,23 @@ function M.is_workstation(getenv)
   return role == "workstation"
 end
 
+---Whether only the narrow runs are allowed here: the workstation without `TESTING_ALLOW_WORKSTATION=1`.
+---@param getenv? fun(name: string): string|nil
+---@return boolean
+function M.narrow(getenv)
+  return M.is_workstation(getenv) == true and (getenv or M.getenv)(M.ALLOW_ENV) ~= "1"
+end
+
 ---The subcommands of `ci` that only read.
 local CI_READING = { remote = true, overview = true, ["tag-check"] = true }
 
 ---Whether the arguments of one command line are allowed on the workstation. The command is the first non-option
 ---argument; the help is allowed.
 ---@param argv string[]
+---@param getenv? fun(name: string): string|nil
 ---@return boolean allowed
 ---@return string what What was asked for, for the message (`ci`, `run`, ...).
-function M.allowed(argv)
+function M.allowed(argv, getenv)
   local first = argv[1]
   if first == nil or first == "--help" or first == "-h" or first == "help" then
     return true, "help"
@@ -79,6 +91,21 @@ function M.allowed(argv)
     end
     return false
   end
+  ---The value of an option, `--x=v` or `--x v`; nil without it, "" where the value is missing.
+  local value_of = function(flag)
+    for i, a in ipairs(argv) do
+      if a == "--" then
+        break
+      end
+      if a == flag then
+        local v = argv[i + 1]
+        return (v and v:sub(1, 1) ~= "-") and v or ""
+      end
+      if a:sub(1, #flag + 1) == flag .. "=" then
+        return a:sub(#flag + 2)
+      end
+    end
+  end
   if
     first == "export"
     or first == "call"
@@ -87,6 +114,29 @@ function M.allowed(argv)
     or first == "inventory"
   then
     return true, first
+  end
+  -- chosen spec files: `run [<root>] --file=<text>`, also without the word `run` (`scripts/test.sh --file <text>`)
+  local file = value_of("--file") or value_of("--only")
+  if
+    file
+    and file ~= ""
+    and (first == "run" or first == "." or first:sub(1, 1) == "-")
+    and not (has("--watch") or has("--debug"))
+  then
+    return true, "run --file"
+  end
+  -- the steps of a quick check that run in its own process come through this gate too: the suite over what the diff
+  -- reaches and the checks that read. `check-start` (starts apps) and `stamp` (a whole run) do not
+  if (getenv or M.getenv)(M.QUICK_ENV) == "1" then
+    if first == "run" and (value_of("--affected") or "") ~= "" then
+      return true, "run --affected"
+    end
+    if first == "conformance" or first == "surface" or first == "budget" then
+      return true, first
+    end
+    if first == "init" and has("--check") and not has("--write") and not has("--force") then
+      return true, "init --check"
+    end
   end
   if first == "lint" then
     return not has("--fix"), "lint --fix"
@@ -110,8 +160,17 @@ function M.allowed(argv)
     if sub == "hook" then
       return true, "ci hook"
     end
+    if sub == "commit" then
+      -- what the diff of named commits reaches, in the default profile: another profile may start a browser or the
+      -- desktop, a range or several repositories are the long run this is not
+      local narrow = has("--quick") or has("--recall")
+      for _, flag in ipairs({ "--wsl", "--range", "--since", "--repos-root", "--profile" }) do
+        narrow = narrow and not has(flag)
+      end
+      return narrow, "ci commit"
+    end
     if sub == nil or sub:sub(1, 1) == "-" then
-      return false, "ci"
+      return (getenv or M.getenv)(M.QUICK_ENV) == "1", "ci"
     end
     return false, "ci " .. sub
   end
@@ -131,14 +190,15 @@ function M.refusal(argv, getenv)
   if not workstation or getenv(M.ALLOW_ENV) == "1" then
     return nil
   end
-  local allowed, what = M.allowed(argv)
+  local allowed, what = M.allowed(argv, getenv)
   if allowed then
     return nil
   end
   return (
-    "testing: `%s` is refused on the workstation (NVIM_MACHINE_ROLE=workstation): it builds or starts "
-    .. "programs there, and nothing unsigned may run on that machine; allowed: export, call, stats, callers, ci remote, "
-    .. "ci overview, ci verify --json, lint (set %s=1 where that is allowed)"
+    "testing: `%s` is refused on the workstation (NVIM_MACHINE_ROLE=workstation): only narrow runs "
+    .. "are allowed there: --file=<spec>, ci commit <rev> --quick (no --wsl, --range, --since, --profile); and what "
+    .. "reads: export, call, stats, callers, ci remote, ci overview, ci verify --json, lint (set %s=1 where more is "
+    .. "allowed)"
   ):format(what, M.ALLOW_ENV)
 end
 

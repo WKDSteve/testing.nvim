@@ -409,12 +409,17 @@ function M.run_ci(snap, root, extra, suite_args)
     argv[#argv + 1] = "--"
     vim.list_extend(argv, suite_args)
   end
+  local env = M.child_env(root, snap.tree)
+  local machine = require("testing.machine")
+  if machine.is_workstation() then
+    env[machine.QUICK_ENV] = "1" -- the gate let this check pass, its own run passes too
+  end
   local ok, res = pcall(function()
     return snapshot
       .system(argv, {
         cwd = snap.tree,
         text = true,
-        env = M.child_env(root, snap.tree),
+        env = env,
         timeout = deadline,
       })
       :wait()
@@ -1323,7 +1328,17 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     -- what the diff to the base reaches; a root commit has no base and runs everything. A profile without a suite
     -- step (process steps only: a native app) has no spec files to select: it runs whole, still a quick run (its
     -- lane, no proof kept), and `testing ci` would refuse an `--affected` with no suite step to take it
-    if M.profile_has_suite(head_snap.tree, args.profile) == false then
+    local has_suite = M.profile_has_suite(head_snap.tree, args.profile)
+    if has_suite == false and require("testing.machine").narrow() then
+      r.verdict = "error"
+      r.problems = {
+        "refused on the workstation: this profile has no suite step to select from, all of its steps would run",
+      }
+      cleanup()
+      r.exit = exit_of(r.verdict)
+      return r
+    end
+    if has_suite == false then
       say(
         ("ci commit %s: --quick: the profile has no suite step, all of its steps run"):format(
           sha:sub(1, 7)
@@ -2450,6 +2465,9 @@ function M.choose_wsl(args, env)
   end
   if env and env.CI and env.CI ~= "" then
     return false
+  end
+  if require("testing.machine").is_workstation() then
+    return false, "ci commit --quick: on the workstation the check runs on Windows, never in WSL2"
   end
   local windows, wsl = M.wsl_probe()
   if not windows then
