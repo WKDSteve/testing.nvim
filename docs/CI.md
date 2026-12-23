@@ -1049,7 +1049,8 @@ else `~/.config/testing/machines.lua` (`%USERPROFILE%` on Windows). It returns a
 return {
   { id = "box1", label = "Old workstation", kind = "ssh", host = "192.0.2.10", user = "tester",
     capabilities = { "linux", "rust" }, slots = 1, repos = "repos",
-    wake = { mac = "02:00:00:00:00:01", broadcast = { "192.0.2.255" }, wait_s = 45 } },
+    wake = { mac = "02:00:00:00:00:01", broadcast = { "192.0.2.255" }, wait_s = 45 },
+    allow = { "testing.nvim", "lib.nvim", "x.nvim" }, path = { "/opt/nvim/bin" }, lock = ".cache/testing-remote/lock" },
 }
 ```
 
@@ -1059,6 +1060,32 @@ names of the `--on` targets (`host`, `linux`, `pool`, `auto`, ...) cannot be use
 side (3 s to connect, 8 s in all), so a slow one does not hold up the others. A machine that does not answer is `asleep`
 when it has `wake` and `offline` otherwise; reading never wakes one. The history comes from the metrics file: every
 `ci commit` on a machine writes `machine = "<id>"` into its line. Not allowed on the workstation.
+
+### A check on a machine: `ci commit --on=<id>`
+
+`testing ci commit <rev> --on=box1` is `--wsl` for a Linux machine of the list: it keeps a mirror below
+`~/.cache/testing-remote/` in the home of the account, sends the commits by `git push` over SSH (the checked commits,
+their base, the HEAD of every dependency; only what is committed, never a working tree), runs the ordinary `ci commit`
+there and gets `testing-ci-commit/1` back, printed as without `--on`. The metrics line carries `machine`. A clean, whole
+run counts as the proof for `ci verify` and the pre-push hook like one from WSL2 (a profile with a Windows-only step
+never does). Not with `--wsl` or `--repos-root`; not on the workstation.
+
+- **Allow list.** Only repositories named in the entry's `allow` (or `allow = "all"`) are sent. Without it nothing goes: a
+  private repository must never get to a worker by a forgotten line.
+- **Signatures.** Before the run takes a place, the machine checks the signature of every checked commit against the
+  device registry (`$TESTING_ALLOWED_SIGNERS`, an `allowed_signers` file that goes along with the script). An unsigned
+  or foreign commit is refused (INFRA, with the reason); no signing key and no token is ever on the machine. It needs
+  `git`, `nvim`, `flock`, `timeout` and `ssh-keygen` there; a missing one is named.
+- **Places.** `slots` lock files (`lock`, `lock.2`, ... below the home); a run waits for a free one and says so. `lock`
+  can name a file other jobs of the machine use too.
+- **Sleeping and unreachable.** A machine with a `wake` entry that does not answer gets magic packets and is asked again
+  for `wait_s`; one that stays silent ends the run with the message `unreachable` (INFRA, exit 3), never with a verdict.
+- **Not sent:** the pinned third-party checkouts (`ci.workflow.checkouts` with a commit): a run on a machine goes
+  without them.
+- **How it connects.** The plain `ssh` of the PC (`$TESTING_SSH`, on Windows the OpenSSH of the system), always with
+  `BatchMode` and the host after `--`. Today that can be Tailscale SSH with the shell of the account. To restrict the
+  machine, give it an OpenSSH key in `authorized_keys` with `restrict,command="bash -s"` (no tty, no forwarding; the
+  script comes in on stdin, so nothing else changes): the same list entry works for both.
 
 ## Metrics: what the runs cost
 

@@ -183,7 +183,7 @@ function M.allowed(argv, getenv)
       -- what the diff of named commits reaches, in the default profile: another profile may start a browser or the
       -- desktop, a range or several repositories are the long run this is not
       local narrow = has("--quick") or has("--recall")
-      for _, flag in ipairs({ "--wsl", "--range", "--since", "--repos-root", "--profile" }) do
+      for _, flag in ipairs({ "--wsl", "--on", "--range", "--since", "--repos-root", "--profile" }) do
         narrow = narrow and not has(flag)
       end
       return narrow, "ci commit"

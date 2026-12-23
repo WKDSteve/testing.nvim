@@ -16,7 +16,8 @@
 --- return {
 ---   { id = "box1", label = "Old workstation", kind = "ssh", host = "192.0.2.10", user = "tester",
 ---     capabilities = { "linux", "rust" }, slots = 1, repos = "repos",
----     wake = { mac = "02:00:00:00:00:01", broadcast = { "192.0.2.255" }, wait_s = 45 } },
+---     wake = { mac = "02:00:00:00:00:01", broadcast = { "192.0.2.255" }, wait_s = 45 },
+---     allow = { "x.nvim", "lib.nvim", "testing.nvim" }, path = { "/opt/nvim/bin" }, lock = ".cache/testing-remote/lock" },
 --- }
 --- ```
 ---
@@ -219,6 +220,38 @@ function M.validate(e)
         ("%s: repos is a path below the home of the account (no .., no leading /)"):format(id)
     end
     m.repos = e.repos or "repos"
+    -- the repositories that may be put on the machine: a list of names, or the word "all". Not a default: a private
+    -- repository must never get there by a forgotten line
+    if e.allow == "all" then
+      m.allow = "all"
+    elseif type(e.allow) == "table" then
+      m.allow = {}
+      for _, name in ipairs(e.allow) do
+        if type(name) ~= "string" or not require("testing.deps").is_valid_name(name) then
+          return nil, ("%s: allow names repositories (%s)"):format(id, vim.inspect(name))
+        end
+        m.allow[#m.allow + 1] = name
+      end
+    elseif e.allow ~= nil then
+      return nil, ('%s: allow is a list of repository names or "all"'):format(id)
+    end
+    m.path = {}
+    for _, dir in ipairs(e.path or {}) do
+      if
+        type(dir) ~= "string"
+        or #dir > 100
+        or not dir:match("^/[%w_%.%-/]*$")
+        or dir:find("..", 1, true)
+      then
+        return nil,
+          ("%s: path holds absolute folders of the machine (%s)"):format(id, vim.inspect(dir))
+      end
+      m.path[#m.path + 1] = dir
+    end
+    if e.lock ~= nil and not is_rel_path(e.lock) then
+      return nil, ("%s: lock is a path below the home of the account"):format(id)
+    end
+    m.lock = e.lock or ".cache/testing-remote/lock"
   end
   if e.wake ~= nil then
     local w = e.wake
@@ -384,6 +417,119 @@ function M.ask(list, o)
     end, 25)
   end
   return answers
+end
+
+---The magic packet of Wake-on-LAN for a MAC address: six 0xFF bytes, the address sixteen times.
+---@param mac string
+---@return string
+function M.magic_packet(mac)
+  local bytes = {}
+  for hex in mac:gmatch("%x%x") do
+    bytes[#bytes + 1] = string.char(tonumber(hex, 16))
+  end
+  local one = table.concat(bytes)
+  return string.rep("\255", 6) .. string.rep(one, 16)
+end
+
+---Replaced by a spec: send one UDP packet.
+---@param packet string
+---@param ip string
+---@param port integer
+---@return boolean sent
+M.udp_send = function(packet, ip, port)
+  local udp = vim.uv.new_udp()
+  if not udp then
+    return false
+  end
+  local done, sent = false, false
+  pcall(function()
+    udp:set_broadcast(true)
+    udp:send(packet, ip, port, function(err)
+      sent = err == nil
+      done = true
+    end)
+  end)
+  vim.wait(1000, function()
+    return done
+  end, 10)
+  pcall(udp.close, udp)
+  return sent
+end
+
+---Send the magic packets of a machine (every MAC to every broadcast address, ports 9 and 7). Only an explicit
+---`ci commit --on` calls this; reading (`testing machines`) never does.
+---@param m table
+---@return integer sent
+function M.wake(m)
+  local sent = 0
+  for _, mac in ipairs(m.wake and m.wake.macs or {}) do
+    local packet = M.magic_packet(mac)
+    for _, ip in ipairs(m.wake.broadcast) do
+      for _, port in ipairs({ 9, 7 }) do
+        sent = sent + (M.udp_send(packet, ip, port) and 1 or 0)
+      end
+    end
+  end
+  return sent
+end
+
+---Ask one machine; true when it answers.
+---@param m table
+---@param o? { timeout_s?: number, getenv?: fun(name: string): string|nil }
+---@return boolean online
+---@return table|nil answer
+function M.is_up(m, o)
+  local answers = M.ask(
+    { m },
+    { timeout_s = (o and o.timeout_s) or M.TIMEOUT_S, getenv = o and o.getenv }
+  )
+  local a = answers[m.id]
+  return a ~= nil and a.code == 0, a
+end
+
+---Make a machine reachable: ask it, wake it when it sleeps and may be woken, ask again until it answers or `wait_s`
+---is over. Says what it does through `say`.
+---@param m table
+---@param o? { say?: fun(line: string), timeout_s?: number, getenv?: fun(name: string): string|nil, sleep_ms?: integer }
+---@return boolean up
+---@return string|nil problem
+function M.reach(m, o)
+  o = o or {}
+  local say = o.say or function() end
+  if m.kind ~= "ssh" then
+    return true
+  end
+  if M.is_up(m, o) then
+    return true
+  end
+  if not m.wake then
+    return false, ("machine %s does not answer and has no wake entry in its list"):format(m.id)
+  end
+  say(("machine %s does not answer: waking it (up to %d s)"):format(m.id, m.wake.wait_s))
+  local deadline = vim.uv.hrtime() + m.wake.wait_s * 1e9
+  repeat
+    M.wake(m)
+    vim.wait(o.sleep_ms or 3000, function()
+      return false
+    end, 50)
+    if M.is_up(m, o) then
+      return true
+    end
+  until vim.uv.hrtime() > deadline
+  return false,
+    ("machine %s did not answer %d s after the wake packets"):format(m.id, m.wake.wait_s)
+end
+
+---One machine of the list by id.
+---@param list table[]
+---@param id string
+---@return table|nil
+function M.find(list, id)
+  for _, m in ipairs(list) do
+    if m.id == id then
+      return m
+    end
+  end
 end
 
 ---What a probe answer says: the load and the run that holds the machine, nil parts where it does not say.

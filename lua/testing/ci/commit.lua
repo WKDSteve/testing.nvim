@@ -77,6 +77,8 @@ M.USAGE = table.concat({
   "  --recall          run nothing: what is kept about the commits (verdicts of earlier checks, proofs of their tree)",
   "  --wsl             run the check in WSL2 (about ten times faster than on Windows); not with --repos-root",
   "                    (--quick of one repository goes there by itself where WSL2 is; --no-wsl keeps it on Windows)",
+  "  --on=<machine>    run the check on a machine of the list (testing machines) over SSH, as --wsl does in WSL2;",
+  "                    not with --wsl or --repos-root (docs/CI.md, Machines)",
   "  --agent           the agent report (default in an agent environment); --no-agent: the terminal report",
   "  --json=<file>     also write the testing-ci-commit/1 document there",
   "  --state-dir=<dir> where kept results and snapshots go (default: stdpath('state'); snapshots: temp on Windows)",
@@ -99,6 +101,7 @@ M.USAGE = table.concat({
 ---@field keep boolean
 ---@field include_docs boolean
 ---@field quick boolean `--quick`: the suite runs what the diff to the base reaches (`--affected=<base>`).
+---@field on? string `--on=<machine>`: the check runs on a machine of the list (`testing.ci.worker`).
 ---@field wsl? boolean `--wsl`: the check runs in WSL2 (`testing.ci.wsl`), the report and the exit code come back.
 ---@field supersede? boolean A full check of one commit that waits in the queue is dropped when a run for a later commit of the same line covers it (`M.overtaken_by`); set by `main`, off with `--no-supersede`.
 ---@field no_supersede? boolean `--no-supersede`.
@@ -114,6 +117,7 @@ M.USAGE = table.concat({
 ---@field help boolean
 
 local VALUED = {
+  on = true,
   range = true,
   since = true,
   base = true,
@@ -218,6 +222,9 @@ function M.parse(argv)
       return nil, "name commits, a --range or --since, only one of them"
     elseif named == 0 then
       return nil, "name a commit (testing ci commit HEAD), a --range or --since"
+    end
+    if args.on and (args.wsl or #args.repos_roots > 0) then
+      return nil, "--on=<machine> does not go with --wsl or --repos-root"
     end
     if args.since and (args.since:sub(1, 1) == "-" or args.since:find("%c")) then
       return nil, "--since: expected a date git understands (2.days.ago, 2026-11-01)"
@@ -2411,16 +2418,20 @@ end
 ---on Windows, why.
 ---@param kept integer
 ---@param refused { sha: string, profile: string|nil, why: string }[]
+---@param place? string Where the run was (default `WSL2`).
 ---@return string[]
-function M.wsl_proof_lines(kept, refused)
+function M.wsl_proof_lines(kept, refused, place)
+  place = place or "WSL2"
   local lines = {}
   if kept > 0 then
-    lines[1] = ("ci commit: %d proof(s) from WSL2 kept here (ci verify, the pre-push hook)"):format(
-      kept
+    lines[1] = ("ci commit: %d proof(s) from %s kept here (ci verify, the pre-push hook)"):format(
+      kept,
+      place
     )
   end
   for _, x in ipairs(refused or {}) do
-    lines[#lines + 1] = ("ci commit: no proof from WSL2 kept for %s (profile %s): %s, so ci verify and the pre-push hook need a run on Windows"):format(
+    lines[#lines + 1] = ("ci commit: no proof from %s kept for %s (profile %s): %s, so ci verify and the pre-push hook need a run on Windows"):format(
+      place,
       tostring(x.sha):sub(1, 7),
       tostring(x.profile),
       x.why
@@ -2575,11 +2586,14 @@ end
 ---@param argv string[] The arguments as given.
 ---@param args Testing.Ci.Commit.Args
 ---@param sv table
+---@param machine? table A machine of the list (`testing.machines`): the same check there over SSH (`testing.ci.worker`).
 ---@return integer
-function M.main_wsl(argv, args, sv)
+function M.main_wsl(argv, args, sv, machine)
   local out, err = sv.out, sv.err
+  local target = machine and "--on=" .. machine.id or "--wsl"
+  local place = machine and ("machine " .. machine.id) or "WSL2"
   if #args.repos_roots > 0 then
-    err("testing ci commit: --wsl checks one repository (not with --repos-root)")
+    err(("testing ci commit: %s checks one repository (not with --repos-root)"):format(target))
     return M.EXIT_USAGE
   end
   local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
@@ -2601,7 +2615,7 @@ function M.main_wsl(argv, args, sv)
   -- what goes to the inner `ci commit`: everything but the options of this side
   -- Options of this side, in both spellings (`--state-dir <dir>` and `--state-dir=<dir>`): their values are Windows
   -- paths (scripts/test.sh hands down its real state folder, and a cache folder for `--cached`), WSL keeps its own.
-  local OWN_VALUED = { root = true, json = true, ["state-dir"] = true }
+  local OWN_VALUED = { root = true, json = true, ["state-dir"] = true, on = true }
   local inner, passthrough, skip_next = {}, false, false
   for _, a in ipairs(argv) do
     if skip_next then
@@ -2664,14 +2678,31 @@ function M.main_wsl(argv, args, sv)
   end
   dirs["testing.nvim"] = dirs["testing.nvim"] or M.own_dir()
   if not dirs["lib.nvim"] then
-    err("testing ci commit --wsl: lib.nvim was not found")
+    err(("testing ci commit %s: lib.nvim was not found"):format(target))
     return M.EXIT_INFRA
   end
   -- No turn in the queue: a check in WSL takes about a minute and must not wait behind a Windows run of ten (the
   -- queue is for the slow runs that make each other flaky). The Windows side writes the metrics line.
-  out(("ci commit: in WSL2 (mirror ~/%s)"):format(require("testing.ci.wsl").MIRROR))
+  if machine then
+    out(
+      ("ci commit: on machine %s (mirror ~/%s)"):format(
+        machine.id,
+        require("testing.ci.worker").MIRROR
+      )
+    )
+  else
+    out(("ci commit: in WSL2 (mirror ~/%s)"):format(require("testing.ci.wsl").MIRROR))
+  end
   local started = vim.uv.hrtime()
-  local doc, problem, lock_ms, info = require("testing.ci.wsl").run(root, inner, dirs)
+  local doc, problem, lock_ms, info
+  if machine then
+    doc, problem, lock_ms = require("testing.ci.worker").run(machine, root, inner, dirs, {
+      say = out,
+      getenv = sv.getenv,
+    })
+  else
+    doc, problem, lock_ms, info = require("testing.ci.wsl").run(root, inner, dirs)
+  end
   local total_s = (vim.uv.hrtime() - started) / 1e9
   local agent = args.agent
   if agent == nil then
@@ -2681,9 +2712,9 @@ function M.main_wsl(argv, args, sv)
     -- no document is no verdict: said as one (INFRA, exit 3), as a check without --wsl says its own failure, so a
     -- caller that reads the first verdict line does not take the waiting lines before it for a result
     local msg = tostring(problem):gsub("%s*\n%s*", " ")
-    err("testing ci commit --wsl: " .. msg)
+    err(("testing ci commit %s: %s"):format(target, msg))
     if agent then
-      out(("ci commit INFRA --wsl: %s exit %d"):format(msg, M.EXIT_INFRA))
+      out(("ci commit INFRA %s: %s exit %d"):format(target, msg, M.EXIT_INFRA))
     end
     return M.EXIT_INFRA
   end
@@ -2697,7 +2728,8 @@ function M.main_wsl(argv, args, sv)
         kind = r.quick and "ci-commit-quick" or "ci-commit",
         repo = require("testing.metrics").repo_name(root),
         sha = r.sha,
-        os = "wsl",
+        os = machine and "linux" or "wsl",
+        machine = machine and machine.id or nil,
         duration_s = (vim.uv.hrtime() - started) / 1e9 / math.max(1, #commits),
         -- the wait for the mirror lock in WSL (part of the duration): no turn in the queue, so `wait_ms` stays empty
         lock_wait_s = lock_ms and lock_ms / 1000 / math.max(1, #commits) or nil,
@@ -2712,7 +2744,7 @@ function M.main_wsl(argv, args, sv)
     M.keep_wsl_proofs(root, args.state_dir, commits, vim.trim(head_out or ""))
   -- every result, for `--recall` (ai-desktop's review asks it per commit)
   pcall(M.keep_wsl_results, root, args.state_dir, commits)
-  for _, line in ipairs(M.wsl_proof_lines(wsl_kept, wsl_refused)) do
+  for _, line in ipairs(M.wsl_proof_lines(wsl_kept, wsl_refused, machine and place or nil)) do
     out(line)
   end
   if info and info.sync then
@@ -2733,7 +2765,11 @@ function M.main_wsl(argv, args, sv)
       ) .. "Name what it needs in `ci.reads` of .testing.lua (docs/CI.md)"
     )
   end
-  out("ran in WSL2: what is Windows-specific is checked by the windows leg of the hosted CI")
+  out(
+    ("ran in %s: what is Windows-specific is checked by the windows leg of the hosted CI"):format(
+      place
+    )
+  )
   if args.json then
     pcall(
       require("lib.nvim.fs.write.atomic"),
@@ -2743,6 +2779,40 @@ function M.main_wsl(argv, args, sv)
     )
   end
   return type(doc.exit) == "number" and doc.exit or M.EXIT_INFRA
+end
+
+---`ci commit ... --on=<machine>`: the machine from the list, then the same run as `--wsl`, over SSH.
+---@param argv string[] The arguments as given.
+---@param args Testing.Ci.Commit.Args
+---@param sv table
+---@return integer
+function M.main_on(argv, args, sv)
+  local machines = require("testing.machines")
+  local list, problems = machines.load(machines.list_path(sv.getenv))
+  for _, p in ipairs(problems) do
+    sv.err("testing ci commit: machines: " .. p)
+  end
+  local machine = machines.find(list, args.on)
+  local function fail(msg)
+    sv.err("testing ci commit: --on=" .. args.on .. ": " .. msg)
+    if args.agent ~= false and require("testing.report.agent").choose(nil, sv.env) == "agent" then
+      sv.out(("ci commit ERROR --on=%s: %s exit %d"):format(args.on, msg, M.EXIT_USAGE))
+    end
+    return M.EXIT_USAGE
+  end
+  if not machine then
+    return fail("no such machine in the list (testing machines)")
+  end
+  if machine.kind ~= "ssh" then
+    return fail(
+      machine.kind == "wsl" and "use --wsl for WSL2" or "this machine is the one you are on"
+    )
+  end
+  local role = require("testing.machine")
+  if role.narrow(sv.getenv) then
+    return fail("not on the workstation")
+  end
+  return M.main_wsl(argv, args, sv, machine)
 end
 
 ---`testing ci commit ...`.
@@ -2771,6 +2841,9 @@ function M.main(argv, sv)
   end
   if in_wsl then
     return M.main_wsl(argv, args, sv)
+  end
+  if args.on then
+    return M.main_on(argv, args, sv)
   end
   local agent = args.agent
   if agent == nil then

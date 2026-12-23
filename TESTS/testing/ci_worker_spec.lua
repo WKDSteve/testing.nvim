@@ -1,0 +1,281 @@
+-- TESTS/testing/ci_worker_spec.lua -- `ci commit --on=<machine>`: what goes to the machine, the script that runs there
+-- (signature check first, one place per run, no value of the list in it), and every way it ends without a verdict
+-- (not allowed, not signed, not reachable, no document). ssh and git are stand-ins: no network.
+
+---@diagnostic disable: need-check-nil, missing-fields
+
+return function(H)
+  local ok = H.ok
+  local machines = require("testing.machines")
+  local worker = require("testing.ci.worker")
+  local SHA = ("a"):rep(40)
+  local BASE = ("b"):rep(40)
+  local DEP = ("c"):rep(40)
+  local LIB = ("d"):rep(40)
+
+  local m = assert(machines.validate({
+    id = "box1",
+    host = "192.0.2.10",
+    user = "tester",
+    slots = 2,
+    allow = { "x.nvim", "testing.nvim", "lib.nvim" },
+    path = { "/opt/nvim/bin" },
+    lock = "jobs/lock",
+    wake = { mac = "02:00:00:00:00:01" },
+  }))
+
+  -- the URL and the allow list
+  ok(
+    worker.url(m, "x.nvim") == "ssh://tester@192.0.2.10/~/.cache/testing-remote/repos/x.nvim",
+    "url: " .. worker.url(m, "x.nvim")
+  )
+  local v6 = assert(machines.validate({ id = "v6", host = "fd00::1", port = 2222, allow = "all" }))
+  ok(
+    worker.url(v6, "x") == "ssh://[fd00::1]:2222/~/.cache/testing-remote/repos/x",
+    "url: ipv6 and port"
+  )
+  ok(#worker.not_allowed(m, { "x.nvim", "lib.nvim" }) == 0, "allow: named repositories pass")
+  ok(
+    table.concat(worker.not_allowed(m, { "x.nvim", "secret" }), ",") == "secret",
+    "allow: the rest is refused"
+  )
+  local none = assert(machines.validate({ id = "none1", host = "h" }))
+  ok(#worker.not_allowed(none, { "x" }) == 1, "allow: no list allows nothing")
+  ok(#worker.not_allowed(v6, { "x", "y" }) == 0, "allow: all")
+
+  -- the script
+  local script = worker.script({
+    m = m,
+    repo = "x.nvim",
+    argv = { SHA, "--base=" .. BASE, "--", "--file", "it's; touch /tmp/pwn" },
+    pins = { ["x.nvim"] = SHA, ["testing.nvim"] = DEP, ["lib.nvim"] = LIB },
+    revs = { SHA },
+    signers = "dev@example ssh-ed25519 AAAAC3Nza\n",
+    id = "box1",
+  })
+  local function has(part, msg)
+    ok(script:find(part, 1, true) ~= nil, msg .. ": " .. part)
+  end
+  has("verify-commit " .. SHA, "script: the signature of the checked commit")
+  has("gpg.ssh.allowedSignersFile", "script: against the registry")
+  has("exit 42", "script: a refusal has its own exit")
+  ok(
+    script:find("verify-commit", 1, true) < script:find("flock -n 9", 1, true),
+    "script: signature before the place"
+  )
+  has('L="$HOME/jobs/lock"', "script: the lock of the list")
+  has("[ $i -le 2 ]", "script: one lock file per slot")
+  has("/opt/nvim/bin:$PATH", "script: the path of the list")
+  has("checkout -q --force --detach " .. DEP, "script: the dependency at its commit")
+  has("it'\\''s; touch /tmp/pwn", "script: arguments are quoted")
+  has("9>&-", "script: the run does not hold the place")
+  for _, secret in ipairs({ "192.0.2.10", "tester", "02:00:00:00:00:01" }) do
+    ok(script:find(secret, 1, true) == nil, "script: no " .. secret)
+  end
+  if vim.fn.executable("bash") == 1 then
+    local r = vim.system({ "bash", "-n" }, { stdin = script, text = true }):wait()
+    ok(r.code == 0, "script: bash accepts it: " .. tostring(r.stderr))
+  end
+  local prep = worker.prepare_script({ "x.nvim", "lib.nvim" })
+  ok(prep:find('git init -q "$R/repos/x.nvim"', 1, true) ~= nil, "prepare: the repositories")
+
+  -- answers of the machine
+  local out = "noise\n"
+    .. worker.DOC_BEGIN
+    .. '\n{"schema":"testing-ci-commit/1","exit":0}\n'
+    .. worker.DOC_END
+    .. "\n"
+  ok(worker.document_of(out).exit == 0, "document between the markers")
+  ok(worker.document_of("no markers") == nil, "document: none without markers")
+  ok(worker.lock_wait_ms(worker.SAY .. "lock waited 12 s\n") == 12000, "lock wait")
+  ok(
+    worker.reason(worker.SAY .. "refused: commit x is not signed\n"):find("not signed", 1, true),
+    "reason"
+  )
+
+  -- a run with stand-ins
+  local calls, said = {}, {}
+  local answer = { up = true }
+  local real = {
+    spawn = machines.spawn,
+    system = worker.system,
+    wspawn = worker.spawn,
+    udp = machines.udp_send,
+  }
+  machines.spawn = function(argv, opts, on_exit)
+    calls[#calls + 1] = "probe"
+    on_exit({ code = answer.up and 0 or 255, stdout = "load 0.1 4 1024\n" })
+    return {}
+  end
+  machines.udp_send = function()
+    calls[#calls + 1] = "wake"
+    return true
+  end
+  worker.system = function(argv, opts)
+    if argv[1] == "git" then
+      calls[#calls + 1] = "push "
+        .. argv[#argv - 1]:sub(2, 9)
+        .. " "
+        .. table.concat(argv, " "):match("ssh://%S+")
+      return { code = answer.push or 0, stderr = "denied" }
+    end
+    calls[#calls + 1] = "prepare"
+    return { code = 0, stdout = "", stderr = "" }
+  end
+  local ran
+  worker.spawn = function(argv, opts, on_exit)
+    ran = { argv = argv, stdin = opts.stdin }
+    calls[#calls + 1] = "run"
+    opts.stderr(nil, worker.SAY .. "waiting for a free place on the machine\n")
+    opts.stderr(nil, worker.SAY .. "lock waited 3 s\nsome other line\n")
+    if answer.run.stderr and answer.run.stderr ~= "" then
+      opts.stderr(nil, answer.run.stderr)
+    end
+    on_exit(answer.run)
+    return {}
+  end
+  local git = function(args)
+    if args[1] == "rev-parse" then
+      return 0, args[#args - 1] and DEP or LIB
+    end
+    return 0, ""
+  end
+  local function go(machine, dirs, signers, extra)
+    calls, said = {}, {}
+    local o = vim.tbl_extend("force", {
+      say = function(l)
+        said[#said + 1] = l
+      end,
+      signers = signers == nil and "dev@example ssh-ed25519 AAAA\n" or signers,
+      git = git,
+    }, extra or {})
+    return worker.run(
+      machine,
+      "/nonexistent/x.nvim",
+      { SHA, "--base=" .. BASE, "--", "--cached" },
+      dirs,
+      o
+    )
+  end
+  local dirs =
+    { ["testing.nvim"] = "/nonexistent/testing.nvim", ["lib.nvim"] = "/nonexistent/lib.nvim" }
+
+  -- not on the allow list: nothing is sent, nothing asked
+  local denied = assert(machines.validate({ id = "box2", host = "h", allow = { "lib.nvim" } }))
+  local doc, problem = go(denied, dirs)
+  ok(doc == nil and problem:find("may not get", 1, true), "run: not allowed: " .. tostring(problem))
+  ok(#calls == 0, "run: not allowed sends and asks nothing: " .. table.concat(calls, ","))
+
+  -- no registry
+  doc, problem = go(m, dirs, false, { getenv = function() end })
+  ok(
+    doc == nil and problem:find("device registry", 1, true),
+    "run: no registry: " .. tostring(problem)
+  )
+
+  -- not reachable, asleep and it wakes nothing: the wake packets go, then a plain message, never a verdict
+  answer.up = false
+  m.wake.wait_s = 1
+  local real_wait = vim.wait
+  doc, problem = go(m, dirs, nil, {})
+  ok(doc == nil and problem:find("unreachable", 1, true), "run: unreachable: " .. tostring(problem))
+  ok(vim.tbl_contains(calls, "wake"), "run: the sleeper is woken")
+  ok(not vim.tbl_contains(calls, "run"), "run: nothing runs on a machine that does not answer")
+  vim.wait = real_wait
+
+  -- no wake entry: no packet
+  local plain = assert(machines.validate({ id = "box3", host = "h", allow = "all" }))
+  doc, problem = go(plain, dirs)
+  ok(
+    doc == nil and problem:find("unreachable", 1, true) and not vim.tbl_contains(calls, "wake"),
+    "run: no wake entry, no packet"
+  )
+
+  -- up: prepared, pushed (the repository with its commits, the dependencies at HEAD), then run
+  answer.up = true
+  answer.run = { code = 0, stdout = out, stderr = "" }
+  doc, problem = go(m, dirs)
+  ok(
+    doc and doc.exit == 0 and problem == nil,
+    "run: the document comes back: " .. tostring(problem)
+  )
+  local order = table.concat(calls, ">")
+  ok(
+    order:find("prepare>push", 1, true) and order:find("run$"),
+    "run: prepare, push, run: " .. order
+  )
+  local pushes = vim.tbl_filter(function(c)
+    return c:find("^push")
+  end, calls)
+  ok(#pushes == 3, "run: three repositories pushed: " .. #pushes)
+  ok(
+    ran.argv[#ran.argv - 1] == "bash" and ran.argv[#ran.argv] == "-s",
+    "run: bash -s on the machine"
+  )
+  ok(
+    ran.stdin:find("verify-commit " .. SHA, 1, true) ~= nil,
+    "run: the signature of the checked commit, not of the base"
+  )
+  ok(
+    ran.stdin:find("verify-commit " .. BASE, 1, true) == nil,
+    "run: the base is not checked for a signature"
+  )
+  ok(
+    vim.tbl_contains(said, worker.SAY .. "waiting for a free place on the machine"),
+    "run: the waiting is told"
+  )
+  ok(
+    not vim.tbl_contains(said, "some other line"),
+    "run: other lines of the machine are not echoed"
+  )
+
+  -- refused by the machine (a commit that is not signed): no document, the reason
+  answer.run = {
+    code = 42,
+    stdout = "",
+    stderr = worker.SAY
+      .. "refused: commit aaaaaaaaaaaa is not signed by a device of the registry\n",
+  }
+  doc, problem = go(m, dirs)
+  ok(
+    doc == nil and problem:find("refused the run", 1, true) and problem:find("not signed", 1, true),
+    "run: refused: " .. tostring(problem)
+  )
+
+  -- no document and no refusal: a failure, never green
+  answer.run = { code = 1, stdout = "", stderr = "boom" }
+  doc, problem = go(m, dirs)
+  ok(doc == nil and problem:find("no document", 1, true), "run: no document: " .. tostring(problem))
+
+  -- the push fails
+  answer.run, answer.push = { code = 0, stdout = out, stderr = "" }, 1
+  doc, problem = go(m, dirs)
+  ok(doc == nil and problem:find("cannot send", 1, true), "run: push failed: " .. tostring(problem))
+  answer.push = nil
+
+  machines.spawn, worker.system, worker.spawn, machines.udp_send =
+    real.spawn, real.system, real.wspawn, real.udp
+
+  -- the command line
+  local commit = require("testing.ci.commit")
+  local args = commit.parse({ "HEAD", "--on=box1" })
+  ok(args and args.on == "box1", "parse: --on")
+  local bad
+  args, bad = commit.parse({ "HEAD", "--on=box1", "--wsl" })
+  ok(
+    args == nil and bad:find("--on", 1, true),
+    "parse: --on does not go with --wsl: " .. tostring(bad)
+  )
+  ok(
+    select(
+      1,
+      require("testing.machine").allowed(
+        { "ci", "commit", "HEAD", "--quick", "--on=box1" },
+        function()
+          return "workstation"
+        end
+      )
+    ) == false,
+    "workstation: --on is no narrow run"
+  )
+end

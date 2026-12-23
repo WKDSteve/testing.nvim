@@ -1,0 +1,510 @@
+-- @cache-allow outside
+-- @cache-env GIT_SSH_COMMAND
+-- (the absolute paths and the `~` in here are places on the worker; this process never reads them)
+---@module 'testing.ci.worker'
+---@brief `testing ci commit --on=<machine>`: the same check on a Linux machine reached over SSH.
+---@description
+--- Made after `testing.ci.wsl`: a mirror below `~/.cache/testing-remote/` on the machine (the account's home; nothing
+--- of the account's other folders is touched), a check of one repository with its dependencies, and the document
+--- `testing-ci-commit/1` back, printed here as without `--on`. What differs from WSL2:
+---
+--- * The commits get there by `git push` over SSH (`M.push`): the checked commits and the base, the HEAD of every
+---   dependency; only what is committed. The refs they are pushed to (`refs/testing/<n>`) are forced, so they do not pile up.
+--- * Which repositories may go there is the machine's `allow` list (`testing.machines`): a name that is not on it is
+---   refused before anything is sent. A private repository never gets to a worker by a forgotten line.
+--- * The machine checks the signature of every checked commit against the device registry (`$TESTING_ALLOWED_SIGNERS`,
+---   an `allowed_signers` file, sent along with the script) before the run takes a place: an unsigned or foreign commit
+---   is refused (exit 42 in the script, INFRA here with the reason). No signing key is ever on the machine, no token.
+--- * A machine that sleeps and has a `wake` entry is woken first (`machines.reach`); one that does not answer ends the run
+---   with a plain message (INFRA), never with a verdict.
+--- * One run per place: `slots` lock files (`lock`, `lock.2`, ...) below the home, the run waits for a free one.
+---
+--- How the machine is reached is the plain `ssh` of the PC: today Tailscale SSH with the shell of the account, later an
+--- OpenSSH key restricted with `command="...",restrict` that runs only `bash -s` (docs/CI.md, Machines). The script
+--- goes in on stdin, so the same line serves both. Host, user, port and paths of the list reach `ssh` as separate
+--- arguments after a check (`machines.validate`), never a shell on this side; on the machine every name in the script
+--- is a validated repository name or a commit id.
+
+local machines = require("testing.machines")
+
+local M = {}
+
+---The mirror folder on the machine (below its `$HOME`).
+M.MIRROR = ".cache/testing-remote"
+
+---How long a run may take once it has a place, in milliseconds; the wait for a place does not count.
+M.RUN_LIMIT_MS = 2 * 60 * 60 * 1000
+
+---The exit code of the script for a refusal (a missing tool, an unsigned commit); no document comes back.
+M.EXIT_REFUSED = 42
+
+M.DOC_BEGIN = "@@testing-doc-begin"
+M.DOC_END = "@@testing-doc-end"
+M.SAY = "testing: remote: "
+
+---Single-quoted for bash.
+---@param s string
+---@return string
+local function q(s)
+  return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
+---The repositories of a run that the machine's `allow` list does not name.
+---@param m table
+---@param names string[]
+---@return string[] refused
+function M.not_allowed(m, names)
+  if m.allow == "all" then
+    return {}
+  end
+  local refused = {}
+  local allowed = {}
+  for _, n in ipairs(type(m.allow) == "table" and m.allow or {}) do
+    allowed[n] = true
+  end
+  for _, n in ipairs(names) do
+    if not allowed[n] then
+      refused[#refused + 1] = n
+    end
+  end
+  table.sort(refused)
+  return refused
+end
+
+---The URL a repository is pushed to: `ssh://[user@]host[:port]/~/<mirror>/repos/<name>` (git's `/~/` is the home).
+---@param m table A checked machine.
+---@param name string A checked repository name.
+---@return string
+function M.url(m, name)
+  local host = m.host:find(":", 1, true) and ("[" .. m.host .. "]") or m.host
+  return ("ssh://%s%s%s/~/%s/repos/%s"):format(
+    m.user and (m.user .. "@") or "",
+    host,
+    m.port and (":" .. m.port) or "",
+    M.MIRROR,
+    name
+  )
+end
+
+---The repositories as folders on the machine, each created once (a script of fixed text and validated names).
+---@param names string[]
+---@return string
+function M.prepare_script(names)
+  local lines = { "set -u", ('R="$HOME/%s"'):format(M.MIRROR), 'mkdir -p "$R/repos"' }
+  for _, n in ipairs(names) do
+    lines[#lines + 1] = ('[ -d "$R/repos/%s/.git" ] || git init -q "$R/repos/%s"'):format(n, n)
+  end
+  lines[#lines + 1] = "exit 0"
+  return table.concat(lines, "\n") .. "\n"
+end
+
+---The script of a run, for `bash -s` on the machine.
+---@param o { m: table, repo: string, argv: string[], pins: table<string, string>, revs: string[], signers: string, id: string }
+---  `pins` name -> commit id of every repository the run needs (the repository itself among them), `revs` the commits
+---  whose signature is checked, `signers` the text of the device registry, `id` what this run is called (a word).
+---@return string
+function M.script(o)
+  local m = o.m
+  local names = vim.tbl_keys(o.pins)
+  table.sort(names)
+  local delim = "TESTING_SIGNERS_END"
+  assert(not o.signers:find(delim, 1, true), "the registry holds the delimiter")
+  local extra = #m.path > 0 and (table.concat(m.path, ":") .. ":") or ""
+  local lines = {
+    "set -u",
+    ('export PATH="$HOME/.local/bin:%s$PATH"'):format(extra),
+    ('R="$HOME/%s"; W="$R/repos"; L="$HOME/%s"'):format(M.MIRROR, m.lock),
+    'mkdir -p "$R/out" "$R/idle" "$W" "$(dirname "$L")"',
+    "for t in git nvim flock ssh-keygen timeout; do",
+    '  command -v "$t" >/dev/null 2>&1 || { echo "'
+      .. M.SAY
+      .. 'refused: $t is not installed on the machine" >&2; exit '
+      .. M.EXIT_REFUSED
+      .. "; }",
+    "done",
+    -- the signature first: a commit that is not signed by a device of the registry costs no place and no run
+    'S="$R/out/signers.$$"',
+    'cat > "$S" <<\'' .. delim .. "'",
+    (o.signers:gsub("\n$", "")),
+    delim,
+  }
+  for _, sha in ipairs(o.revs) do
+    lines[#lines + 1] = ('git -C "$W/%s" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit %s >/dev/null 2>&1 \\'):format(
+      o.repo,
+      sha
+    )
+    lines[#lines + 1] = ('  || { echo "%srefused: commit %s is not signed by a device of the registry" >&2; rm -f "$S"; exit %d; }'):format(
+      M.SAY,
+      sha:sub(1, 12),
+      M.EXIT_REFUSED
+    )
+  end
+  vim.list_extend(lines, {
+    'rm -f "$S"',
+    -- one run per place: the first free of `slots` lock files, else wait (the wait is told once)
+    "t0=$(date +%s); told=0; slot=0",
+    "while :; do",
+    "  i=1",
+    ("  while [ $i -le %d ]; do"):format(m.slots),
+    '    f="$L"; [ $i -gt 1 ] && f="$L.$i"',
+    '    exec 9>"$f"',
+    "    if flock -n 9; then slot=$i; break 2; fi",
+    "    exec 9>&-",
+    "    i=$((i + 1))",
+    "  done",
+    ('  [ "$told" = 0 ] && echo "%swaiting for a free place on the machine" >&2; told=1'):format(
+      M.SAY
+    ),
+    "  sleep 2",
+    "done",
+    ('echo "%slock waited $(( $(date +%%s) - t0 )) s" >&2'):format(M.SAY),
+    -- what `testing machines` shows as running
+    ('printf \'{"what":"ci commit","repo":"%s","sha":"%s","since":"%%s"}\\n\' "$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)" > "$R/current.json"'):format(
+      o.repo,
+      (o.pins[o.repo] or ""):sub(1, 8)
+    ),
+    'J="$R/out/$$.json"; G="$R/out/$$.log"',
+    'trap \'rm -f "$R/current.json" "$J" "$G"\' EXIT',
+    -- only the checkouts the run needs stand below its REPOS_DIR; the others wait in `idle`
+    'for d in "$W"/*; do',
+    '  [ -d "$d" ] || continue',
+    '  n="${d##*/}"',
+    ('  case " %s " in *" $n "*) continue;; esac'):format(table.concat(names, " ")),
+    '  rm -rf "$R/idle/$n"; mv "$d" "$R/idle/$n"',
+    "done",
+  })
+  for _, n in ipairs(names) do
+    lines[#lines + 1] = ('[ -d "$W/%s" ] || { [ -d "$R/idle/%s" ] && mv "$R/idle/%s" "$W/%s"; }'):format(
+      n,
+      n,
+      n,
+      n
+    )
+    lines[#lines + 1] = ('git -C "$W/%s" -c core.autocrlf=false checkout -q --force --detach %s 9>&- \\'):format(
+      n,
+      o.pins[n]
+    )
+    lines[#lines + 1] = ('  || { echo "%scannot check out %s" >&2; exit 3; }'):format(M.SAY, n)
+  end
+  local args = {}
+  for _, a in ipairs(o.argv) do
+    args[#args + 1] = q(a)
+  end
+  vim.list_extend(lines, {
+    'mkdir -p "$R/xdg-config"',
+    ('cd "$W/%s" || exit 3'):format(o.repo),
+    -- fd 9 closed: whatever the run starts and leaves behind must not hold the place
+    'timeout -k 30 7200 env -u CI TESTING_QUEUE=off TESTING_METRICS=off TESTING_TRUST=1 REPOS_DIR="$W" XDG_CONFIG_HOME="$R/xdg-config" \\',
+    '  nvim -n -i NONE --headless -u NONE -l "$W/testing.nvim/scripts/testing.lua" ci commit \\',
+    ('  --root=. --no-agent --json="$J" %s > "$G" 2>&1 9>&-'):format(table.concat(args, " ")),
+    "rc=$?",
+    ('echo "%s"; cat "$J" 2>/dev/null; echo; echo "%s"'):format(M.DOC_BEGIN, M.DOC_END),
+    '[ -s "$J" ] || tail -c 600 "$G" >&2',
+    "exit $rc",
+  })
+  return table.concat(lines, "\n") .. "\n"
+end
+
+---Replaced by a spec: run a program with a time limit and wait.
+---@param argv string[]
+---@param opts table
+---@return vim.SystemCompleted
+M.system = function(argv, opts)
+  return vim.system(argv, opts):wait()
+end
+
+---Replaced by a spec: start the ssh of a run (stderr is handed on line by line while it runs).
+---@param argv string[]
+---@param opts table
+---@param on_exit fun(res: vim.SystemCompleted)
+---@return vim.SystemObj
+M.spawn = function(argv, opts, on_exit)
+  return vim.system(argv, opts, on_exit)
+end
+
+---Where the waiting lines of a run go (a spec replaces it).
+M.say_out = io.stderr
+
+---Push commits to the mirror of one repository on the machine.
+---@param m table
+---@param dir string The checkout (a linked worktree works: the objects are shared).
+---@param name string
+---@param shas string[]
+---@return boolean ok
+---@return string|nil problem
+function M.push(m, dir, name, shas)
+  local specs = {}
+  for i, sha in ipairs(shas) do
+    specs[#specs + 1] = ("+%s:refs/testing/%d"):format(sha, i)
+  end
+  local ssh = machines.ssh_program()
+  local res = M.system(
+    vim.list_extend({ "git", "-C", dir, "push", "--quiet", "--no-verify", M.url(m, name) }, specs),
+    {
+      text = true,
+      timeout = 5 * 60 * 1000,
+      env = {
+        GIT_SSH_COMMAND = ('"%s" -o BatchMode=yes -o ConnectTimeout=%d'):format(
+          ssh,
+          machines.CONNECT_S + 2
+        ),
+        GIT_TERMINAL_PROMPT = "0",
+      },
+    }
+  )
+  if res.code ~= 0 then
+    return false,
+      ("cannot send %s to the machine (git push exit %d): %s"):format(
+        name,
+        res.code,
+        vim.trim((res.stderr or ""):sub(-300))
+      )
+  end
+  return true
+end
+
+---Make the folders of the repositories on the machine.
+---@param m table
+---@param names string[]
+---@return boolean ok
+---@return string|nil problem
+function M.prepare(m, names)
+  local res = M.system(
+    vim.list_extend({ machines.ssh_program() }, machines.ssh_args(m, { "bash", "-s" })),
+    { text = true, stdin = M.prepare_script(names), timeout = 60 * 1000 }
+  )
+  if res.code ~= 0 then
+    return false,
+      ("cannot prepare the mirror on the machine (exit %d): %s"):format(
+        res.code,
+        vim.trim((res.stderr or ""):sub(-300))
+      )
+  end
+  return true
+end
+
+---The part between the markers of the answer, decoded.
+---@param stdout string
+---@return table|nil doc
+function M.document_of(stdout)
+  local from = stdout:find(M.DOC_BEGIN, 1, true)
+  local to = from and stdout:find(M.DOC_END, from, true)
+  if not (from and to) then
+    return nil
+  end
+  local body = stdout:sub(from + #M.DOC_BEGIN, to - 1)
+  local ok, doc = pcall(vim.json.decode, body)
+  return ok and type(doc) == "table" and doc or nil
+end
+
+---The seconds the run waited for a place, from the lines of the script.
+---@param stderr string
+---@return integer|nil ms
+function M.lock_wait_ms(stderr)
+  local s = stderr:match(vim.pesc(M.SAY) .. "lock waited (%d+) s")
+  return s and tonumber(s) * 1000 or nil
+end
+
+---The reason a script gave for a refusal, or the last words of the run.
+---@param stderr string
+---@return string
+function M.reason(stderr)
+  local why = stderr:match(vim.pesc(M.SAY) .. "(refused:[^\n]*)")
+    or stderr:match(vim.pesc(M.SAY) .. "([^\n]*)")
+  return why or vim.trim(stderr):sub(-300)
+end
+
+---Run `ci commit` on the machine and hand back its document.
+---@param m table The machine of the list.
+---@param root string The repository (a path here).
+---@param argv string[] The arguments of the inner `ci commit` (revisions as commit ids, `--quick`, `-- <suite options>`).
+---@param dirs table<string, string> name -> checkout of every dependency (testing.nvim and lib.nvim included).
+---@param o? { say?: fun(line: string), signers?: string, getenv?: fun(name: string): string|nil, git?: function }
+---@return table|nil doc `testing-ci-commit/1`
+---@return string|nil problem
+---@return integer|nil lock_ms
+function M.run(m, root, argv, dirs, o)
+  o = o or {}
+  local say = o.say or function(line)
+    M.say_out:write(line .. "\n")
+  end
+  local repo = vim.fs.basename(root)
+  local wsl = require("testing.ci.wsl")
+  local git = o.git
+    or function(args, cwd)
+      local res =
+        M.system(vim.list_extend({ "git", "-C", cwd }, args), { text = true, timeout = 30000 })
+      return res.code, vim.trim(res.stdout or "")
+    end
+  -- what goes there: the commits of the run and its base from the repository, HEAD of every dependency and of the
+  -- repositories it only reads
+  local pushes = {} ---@type table<string, { dir: string, shas: string[] }>
+  local pins = {} ---@type table<string, string>
+  pushes[repo] = { dir = root, shas = wsl.commit_ids(argv) }
+  local declared, hosted = wsl.reads(root)
+  local checkouts = wsl.checkouts()
+  local sources = vim.tbl_extend("keep", {}, dirs)
+  for _, name in ipairs(vim.list_extend(vim.deepcopy(declared), hosted)) do
+    if not sources[name] and checkouts[name] and name ~= repo then
+      sources[name] = checkouts[name]
+    end
+  end
+  for name, dir in pairs(sources) do
+    if name ~= repo then
+      local code, head = git({ "rev-parse", "--verify", "--quiet", "HEAD^{commit}" }, dir)
+      if code ~= 0 or head == "" then
+        return nil, ("%s has no commit at HEAD (%s)"):format(name, dir)
+      end
+      pushes[name] = { dir = dir, shas = { head } }
+      pins[name] = head
+    end
+  end
+  local names = vim.tbl_keys(pushes)
+  table.sort(names)
+  local refused = M.not_allowed(m, names)
+  if #refused > 0 then
+    return nil,
+      ("machine %s may not get %s: not on its allow list (the repositories of a worker are named in its entry)"):format(
+        m.id,
+        table.concat(refused, ", ")
+      )
+  end
+  -- the commits to check: the revisions, not the base or the dependencies
+  local revs = {}
+  do
+    for i, a in ipairs(argv) do
+      if a == "--" then
+        break
+      end
+      if a:match("^%x+$") and #a == 40 and argv[i - 1] ~= "--base" then
+        revs[#revs + 1] = a
+      end
+    end
+    -- a range names its commits only by its ends: every commit of it is checked
+    local range = vim.iter(argv):find(function(a)
+      return a:match("^%-%-range=")
+    end)
+    if range then
+      local a, b = range:match("=(%x+)%.%.%.?(%x+)$")
+      if a and b then
+        local code, list = git({ "rev-list", "--reverse", a .. ".." .. b }, root)
+        if code == 0 then
+          for sha in list:gmatch("%x+") do
+            revs[#revs + 1] = sha
+          end
+        end
+      end
+    end
+  end
+  if #revs == 0 then
+    return nil,
+      "no commit to check was named as an id (a range or a revision that does not exist here?)"
+  end
+  pins[repo] = revs[#revs]
+  local signers = o.signers
+  if not signers then
+    local path = (o.getenv or os.getenv)("TESTING_ALLOWED_SIGNERS")
+    local f = path and path ~= "" and io.open(path, "rb")
+    if not f then
+      return nil,
+        "no device registry: set TESTING_ALLOWED_SIGNERS to an allowed_signers file (the machine checks signatures against it)"
+    end
+    signers = f:read("*a")
+    f:close()
+    if #signers == 0 or #signers > 65536 then
+      return nil, "the device registry (TESTING_ALLOWED_SIGNERS) is empty or too large"
+    end
+  end
+  local up, why = machines.reach(m, { say = say })
+  if not up then
+    return nil, "unreachable: " .. tostring(why)
+  end
+  local ok, problem = M.prepare(m, names)
+  if not ok then
+    return nil, problem
+  end
+  say(
+    ("ci commit: sending %d repositor%s to machine %s"):format(
+      #names,
+      #names == 1 and "y" or "ies",
+      m.id
+    )
+  )
+  for _, name in ipairs(names) do
+    ok, problem = M.push(m, pushes[name].dir, name, pushes[name].shas)
+    if not ok then
+      return nil, problem
+    end
+  end
+  local script = M.script({
+    m = m,
+    repo = repo,
+    argv = argv,
+    pins = pins,
+    revs = revs,
+    signers = signers,
+    id = m.id,
+  })
+  local err, pending, res = {}, "", nil
+  local proc = M.spawn(
+    vim.list_extend({ machines.ssh_program() }, machines.ssh_args(m, { "bash", "-s" })),
+    {
+      text = true,
+      stdin = script,
+      stderr = function(_, data)
+        if not data then
+          return
+        end
+        err[#err + 1] = data
+        pending = pending .. data
+        for line, after in pending:gmatch("([^\n]*)\n()") do
+          if line:find(M.SAY, 1, true) == 1 then
+            say(line)
+          end
+          pending = pending:sub(after)
+        end
+      end,
+    },
+    function(r)
+      res = r
+    end
+  )
+  local deadline = vim.uv.hrtime() + M.RUN_LIMIT_MS * 1e6
+  local waiting_since = vim.uv.hrtime()
+  while not res do
+    -- the limit counts from the moment the run has its place
+    if table.concat(err):find(M.SAY .. "lock waited", 1, true) and waiting_since then
+      deadline, waiting_since = vim.uv.hrtime() + M.RUN_LIMIT_MS * 1e6, nil
+    end
+    if vim.uv.hrtime() > deadline then
+      pcall(proc.kill, proc, "sigkill")
+      vim.wait(5000, function()
+        return res ~= nil
+      end, 20)
+      return nil,
+        ("the run on machine %s took longer than %d min and was stopped"):format(
+          m.id,
+          M.RUN_LIMIT_MS / 60000
+        )
+    end
+    vim.wait(500, function()
+      return res ~= nil
+    end, 20)
+  end
+  local stderr = table.concat(err)
+  local doc = M.document_of(res.stdout or "")
+  if not doc then
+    if res.code == M.EXIT_REFUSED then
+      return nil, ("machine %s refused the run: %s"):format(m.id, M.reason(stderr))
+    end
+    return nil,
+      ("the run on machine %s left no document (exit %s): %s"):format(
+        m.id,
+        tostring(res.code),
+        M.reason(stderr)
+      )
+  end
+  return doc, nil, M.lock_wait_ms(stderr)
+end
+
+return M
