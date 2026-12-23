@@ -30,11 +30,12 @@ rules below: never let a pull request or a fork write.
     key: testing-${{ runner.os }}-nvim0.12.2-${{ github.sha }}
     restore-keys: testing-${{ runner.os }}-nvim0.12.2-
 - name: Run the specs
+  id: specs
   env:
     TESTING_CACHE_HOME: ${{ runner.temp }}/testing-cache
   run: scripts/test.sh --cached --github --json "$RUNNER_TEMP/ir.json"
-- uses: actions/cache/save@v4      # only the main branch, only after a green run
-  if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+- uses: actions/cache/save@v4      # only the main branch, never after a red run
+  if: (success() || (cancelled() && steps.specs.outcome == 'cancelled')) && github.event_name == 'push' && github.ref == 'refs/heads/main'
   with:
     path: ${{ runner.temp }}/testing-cache
     key: testing-${{ runner.os }}-nvim0.12.2-${{ github.sha }}
@@ -78,7 +79,11 @@ The result cache (`entries/`, the hash index) lives under the **cache** base. Th
 
 1. **Pull requests and forks read, never write.** `actions/cache/restore` for them, `save` only on the main branch.
 2. **Never run `save` after a red run, or in a job a pull request controls** (`pull_request_target` with a checkout of
-   the pull request's code is the classic mistake).
+   the pull request's code is the classic mistake). A run that a newer push **cancelled** may save: what is in the
+   folder then was stored while the suite ran, each entry a file whose every case passed, under a key computed again
+   after it ran ([CACHE.md](CACHE.md)). The file the cancel cut into has no entry, and a later run checks each entry
+   against its own key as always. The condition asks for the outcome of the suite step (`cancelled`, not `failure`), so
+   a red run that is cancelled afterwards saves nothing.
 3. **Pin Neovim**, and let the version be in the key.
 4. **Audit on a schedule.** `.github/workflows/nightly.yml` runs the suite once without the cache and once with
    `--cache-audit all` against the restored cache (every hit runs again and is compared; a difference is

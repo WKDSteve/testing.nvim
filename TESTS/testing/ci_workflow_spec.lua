@@ -313,8 +313,13 @@ return function(H)
         has(text, "actions/cache/save@", "hosted: ... and saved")
         has(
           text,
-          "if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'",
-          "hosted: ... only by a push to main"
+          "if: (success() || (cancelled() && steps.pipeline.outcome == 'cancelled')) && github.event_name == 'push' && github.ref == 'refs/heads/main'",
+          "hosted: ... only by a push to main, also by a run cancelled in its suite, never after a red one"
+        )
+        has(
+          text,
+          "${{ matrix.steps }}\n        id: pipeline\n        env:",
+          "hosted: the step the condition asks about"
         )
         has(text, '"--json=$env:CI_IR" --cached', "hosted: the suite uses it")
         eq(#legs.push, 3, "hosted: three systems")

@@ -183,6 +183,7 @@ jobs:
           key: testing-${{ runner.os }}-nvim0.12.2-${{ github.sha }}
           restore-keys: testing-${{ runner.os }}-nvim0.12.2-
       - name: scripts/test.sh ci ${{ matrix.steps }}
+        id: pipeline
         env:
           TESTING_CACHE_HOME: ${{ runner.temp }}/testing-cache
           CI_STEPS: ${{ matrix.steps }}
@@ -196,7 +197,7 @@ jobs:
           & $bash scripts/test.sh ci @steps --keep-going --no-agent "--json=$env:CI_REPORT" -- "--json=$env:CI_IR" --cached
           exit $LASTEXITCODE
       - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: (success() || (cancelled() && steps.pipeline.outcome == 'cancelled')) && github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: ${{ runner.temp }}/testing-cache
           key: testing-${{ runner.os }}-nvim0.12.2-${{ github.sha }}

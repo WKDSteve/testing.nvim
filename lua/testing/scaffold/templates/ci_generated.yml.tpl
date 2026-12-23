@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: echo "TMPDIR=/tmp" >> "$GITHUB_ENV"
 @@CACHE_RESTORE|raw@@      - name: @@SCRIPT|raw@@ ${{ matrix.steps }}
-        env:
+@@PIPELINE_ID|raw@@        env:
 @@ENV|raw@@          CI_STEPS: ${{ matrix.steps }}
           CI_REPORT: ${{ runner.temp }}/ci-report.json
           CI_IR: ${{ runner.temp }}/suite-ir.json

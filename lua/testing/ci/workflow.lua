@@ -1437,14 +1437,19 @@ function M.render_cfg(cfg, deps, opts)
           "",
         }, "\n")
       or "",
-    CACHE_SAVE = cache and table.concat({
-      "      - uses: actions/cache/save@" .. M.ACTIONS.cache,
-      "        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'",
-      "        with:",
-      "          path: ${{ runner.temp }}/testing-cache",
-      "          key: " .. key .. "${{ github.sha }}",
-      "",
-    }, "\n") or "",
+    -- the step the save asks about; without the cache nothing does
+    PIPELINE_ID = cache and "        id: pipeline\n" or "",
+    CACHE_SAVE = cache
+        and table.concat({
+          "      - uses: actions/cache/save@" .. M.ACTIONS.cache,
+          -- a run a newer push cancelled saves what its suite stored until then; never after a failed pipeline step
+          "        if: (success() || (cancelled() && steps.pipeline.outcome == 'cancelled')) && github.event_name == 'push' && github.ref == 'refs/heads/main'",
+          "        with:",
+          "          path: ${{ runner.temp }}/testing-cache",
+          "          key: " .. key .. "${{ github.sha }}",
+          "",
+        }, "\n")
+      or "",
     PUBLISH_HEADER = cfg.publish and parts.PUBLISH_HEADER or "",
     CHECKOUT_ACTION = M.ACTIONS.checkout,
     SETUP_VIM_ACTION = M.ACTIONS.setup_vim,
