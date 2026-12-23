@@ -331,7 +331,7 @@ end
 ---@param root string The repository (a path here).
 ---@param argv string[] The arguments of the inner `ci commit` (revisions as commit ids, `--quick`, `-- <suite options>`).
 ---@param dirs table<string, string> name -> checkout of every dependency (testing.nvim and lib.nvim included).
----@param o? { say?: fun(line: string), signers?: string, getenv?: fun(name: string): string|nil, git?: function }
+---@param o? { say?: fun(line: string), signers?: string, getenv?: function, git?: function }
 ---@return table|nil doc `testing-ci-commit/1`
 ---@return string|nil problem
 ---@return integer|nil lock_ms
@@ -340,8 +340,16 @@ function M.run(m, root, argv, dirs, o)
   local say = o.say or function(line)
     M.say_out:write(line .. "\n")
   end
-  local repo = vim.fs.basename(root)
   local wsl = require("testing.ci.wsl")
+  -- a linked worktree is the repository it belongs to (`<repo>/.git` is its shared repository), not its own folder name
+  local repo = vim.fs.basename(root)
+  local wt = wsl.worktree_of(root)
+  if wt and vim.fs.basename(wt.src) == ".git" then
+    local own = vim.fs.basename(vim.fs.dirname(wt.src))
+    if require("testing.deps").is_valid_name(own) then
+      repo = own
+    end
+  end
   local git = o.git
     or function(args, cwd)
       local res =

@@ -151,7 +151,7 @@ return function(H)
     }, extra or {})
     return worker.run(
       machine,
-      "/nonexistent/x.nvim",
+      (extra and extra.root) or "/nonexistent/x.nvim",
       { SHA, "--base=" .. BASE, "--", "--cached" },
       dirs,
       o
@@ -252,6 +252,21 @@ return function(H)
   doc, problem = go(m, dirs)
   ok(doc == nil and problem:find("cannot send", 1, true), "run: push failed: " .. tostring(problem))
   answer.push = nil
+
+  -- a linked worktree is the repository it belongs to: its own folder name is not what is sent or allowed
+  local wsl = require("testing.ci.wsl")
+  local real_git = wsl.git
+  wsl.git = function()
+    return "/r/wt/.git/worktrees/w\n/r/x.nvim/.git\n" .. SHA
+  end
+  answer.run = { code = 0, stdout = out, stderr = "" }
+  doc, problem = go(m, dirs, nil, { root = "/nonexistent/wt" })
+  local sent = table.concat(calls, ">") .. tostring(problem)
+  ok(
+    doc ~= nil and sent:find("repos/x.nvim", 1, true) and not sent:find("repos/wt", 1, true),
+    "run: a worktree is sent as its repository: " .. sent
+  )
+  wsl.git = real_git
 
   machines.spawn, worker.system, worker.spawn, machines.udp_send =
     real.spawn, real.system, real.wspawn, real.udp
