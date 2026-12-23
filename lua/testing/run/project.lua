@@ -1273,6 +1273,15 @@ function M.execute_run(plan, sv, run_opts, err, ev)
     end
   end
 
+  -- 3c. the workstation runs no whole suite, also when the selection widened by itself
+  if not args.list then
+    local wide = require("testing.machine").wide_refusal(#files, total)
+    if wide then
+      err("testing: " .. wide)
+      return M.EXIT_USAGE
+    end
+  end
+
   -- history: --lf / --ff
   local lf_by_file, remembered
   files, lf_by_file, remembered = apply_history(args, sv, root, files, err)

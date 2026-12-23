@@ -66,6 +66,25 @@ function M.narrow(getenv)
   return M.is_workstation(getenv) == true and (getenv or M.getenv)(M.ALLOW_ENV) ~= "1"
 end
 
+---Up to this many spec files are a narrow run, whatever the size of the project.
+M.NARROW_FILES = 10
+
+---The refusal for a selection that is no longer narrow, or nil. The command line alone does not show it: a quick check
+---selects every spec file when a helper or `.testing.lua` changed, and `--file=_spec` matches all of them.
+---@param selected integer The spec files that would run.
+---@param total integer The spec files of the project.
+---@param getenv? fun(name: string): string|nil
+---@return string|nil refusal
+function M.wide_refusal(selected, total, getenv)
+  if selected <= M.NARROW_FILES or selected * 2 <= total or not M.narrow(getenv) then
+    return nil
+  end
+  return ("%d of %d spec files are selected: more than half of the suite is refused on the workstation "):format(
+    selected,
+    total
+  ) .. "(NVIM_MACHINE_ROLE=workstation); name the files with --file, or check the commit on another machine"
+end
+
 ---The subcommands of `ci` that only read.
 local CI_READING = { remote = true, overview = true, ["tag-check"] = true }
 

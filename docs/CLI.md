@@ -757,6 +757,9 @@ Two narrow runs are allowed there as well, one at a time (they share the lane of
 - `testing ci commit <rev> --quick` in the default profile: not with `--wsl`, `--range`, `--since`, `--repos-root` or
   `--profile`, and not for a pipeline without a suite step (a native app: all of its steps would run).
 
+Both stop with exit `2` before a spec starts when more than half of the project's spec files (and more than 10) are
+selected: a quick check widens to the whole suite by itself when a test helper or `.testing.lua` changed.
+
 Everything else (a whole `run`, `fast`, `ci` with a run, `ci land`, `ci repos`, `migrate`, ...) is refused with exit
 `2`, a message, and nothing started. A value that is neither `workstation` nor `default` is refused as a typo, for every command. `TESTING_ALLOW_WORKSTATION=1` lifts the refusal
 where it is allowed on purpose (the same switch as `testing sheets run`).

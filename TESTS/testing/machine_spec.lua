@@ -154,6 +154,41 @@ return function(H)
   has(machine.run_refusal("run", WS), "refused on the workstation", "the editor's run is refused")
   eq(machine.run_refusal("run", env_of({})), nil, "and allowed on the private machine")
 
+  -- ── a selection that widened is no narrow run ──
+  has(machine.wide_refusal(400, 400, WS), "400 of 400", "every spec file: refused")
+  has(machine.wide_refusal(201, 400, WS), "more than half", "more than half: refused")
+  eq(machine.wide_refusal(200, 400, WS), nil, "half: allowed")
+  eq(machine.wide_refusal(10, 10, WS), nil, "a small project may run its few files")
+  has(machine.wide_refusal(11, 11, WS), "11 of 11", "one more is refused")
+  eq(machine.wide_refusal(400, 400, env_of({})), nil, "the private machine runs what it likes")
+  do
+    -- the run itself asks: `--file=_spec` matches every file, and no spec starts
+    local root = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(root .. "/TESTS", "p")
+    for i = 1, 11 do
+      vim.fn.writefile(
+        { ('vim.fn.writefile({ "x" }, %q)'):format(root .. "/ran") },
+        ("%s/TESTS/a%02d_spec.lua"):format(root, i)
+      )
+    end
+    local said = {}
+    local get = machine.getenv
+    machine.getenv = WS
+    local done, code = pcall(cli.main, { "run", root, "--file=_spec", "--no-cache" }, {
+      out = function() end,
+      err = function(s)
+        said[#said + 1] = s
+      end,
+      getenv = WS,
+    })
+    machine.getenv = get
+    eq(done, true, "the run answers: " .. tostring(code))
+    eq(code, 2, "exit 2")
+    has(table.concat(said, "\n"), "11 of 11 spec files", "with the reason")
+    eq(vim.uv.fs_stat(root .. "/ran"), nil, "no spec ran")
+    vim.fn.delete(root, "rf")
+  end
+
   -- ── the command line: exit 2 and nothing started ──
   local errs = {}
   local started = false
