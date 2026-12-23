@@ -367,9 +367,21 @@ function M.lane(run)
       end)
       return ok and res.code == 0 and res.stdout or nil
     end
-  -- UTF-16: the names are not needed, only whether there is one
-  local running = run({ "wsl.exe", "--list", "--running", "--quiet" })
-  if not running or not running:find("%w") then
+  -- `wsl.exe -e` below runs in the default distribution and would start it: ask only when that one runs already
+  -- (another one, `docker-desktop`, running says nothing). The lists are UTF-16; the default is the line marked `*` of
+  -- the verbose list (the word "Default" of the plain one is translated, the star is not).
+  local function plain(text)
+    return (text or ""):gsub("%z", ""):gsub("\255\254", ""):gsub("\r", "")
+  end
+  local default = plain(run({ "wsl.exe", "--list", "--verbose" })):match("\n?%s*%*%s+([^%s]+)")
+  if not default then
+    return {}
+  end
+  local alive = false
+  for name in plain(run({ "wsl.exe", "--list", "--running", "--quiet" })):gmatch("[^\n]+") do
+    alive = alive or vim.trim(name) == default
+  end
+  if not alive then
     return {}
   end
   local text = run({ "wsl.exe", "-e", "bash", "-s" }, table.concat({

@@ -92,15 +92,25 @@ return function(H)
   )
   ok(list[2].waited_s == 120, "json: waited_s")
 
+  ---UTF-16LE, as `wsl.exe --list` writes it
+  ---@param text string
+  ---@return string
+  local function u16(text)
+    return "\255\254" .. text:gsub(".", "%0\0")
+  end
+
   -- the checks in WSL2 stand beside the queue, with no number: the lock goes to any of them
   local lane = function()
     return require("testing.ci.wsl").lane(function(argv)
-      return argv[2] == "--list" and "U\0b\0u\0n\0t\0u\0"
-        or ("wait 12 %d lib.nvim@aaaaaaaa full\nhold 11 %d tasks.nvim@bbbbbbbb quick\n"):format(
-            t0 + 60,
-            t0
-          )
-          .. ("wait 13 %d ui.nvim@cccccccc quick\nwait 14  \n"):format(t0 + 30)
+      if argv[2] == "--list" then
+        return argv[3] == "--verbose"
+            and u16("  NAME   STATE   VERSION\r\n* Ubuntu   Running   2\r\n")
+          or u16("Ubuntu\r\n")
+      end
+      return ("wait 12 %d lib.nvim@aaaaaaaa full\nhold 11 %d tasks.nvim@bbbbbbbb quick\n"):format(
+        t0 + 60,
+        t0
+      ) .. ("wait 13 %d ui.nvim@cccccccc quick\nwait 14  \n"):format(t0 + 30)
     end)
   end
   _, out = run({}, q, lane)
@@ -123,12 +133,27 @@ return function(H)
   H.eq(
     require("testing.ci.wsl").lane(function(argv)
       asked[#asked + 1] = argv[2]
-      return "\r\0\n\0"
+      return argv[3] == "--verbose" and u16("* Ubuntu   Stopped   2\r\n") or "\r\0\n\0"
     end),
     {},
     "wsl: no distribution runs, no check"
   )
-  H.eq(asked, { "--list" }, "wsl: and none is started to ask")
+  H.eq(asked, { "--list", "--list" }, "wsl: and none is started to ask")
+  -- only docker-desktop runs, the default distribution (where the mirror lives) does not: `wsl.exe -e` would start it
+  asked = {}
+  H.eq(
+    require("testing.ci.wsl").lane(function(argv)
+      asked[#asked + 1] = argv[2]
+      return argv[3] == "--verbose"
+          and u16(
+            "  NAME   STATE   VERSION\r\n* Ubuntu   Stopped   2\r\n  docker-desktop   Running   2\r\n"
+          )
+        or u16("docker-desktop\r\n")
+    end),
+    {},
+    "wsl: another distribution runs, the default one does not: no check"
+  )
+  H.eq(asked, { "--list", "--list" }, "wsl: ... and the default one is not started to ask")
 
   -- off, usage
   local _, offout = run({}, { path = lock, off = true })
