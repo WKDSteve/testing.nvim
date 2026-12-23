@@ -171,7 +171,8 @@ return {
       },
       publish = { why = "Every repository of the fleet checks testing.nvim out at ci-verified." },
       -- `testing ci land`: a check branch ci/** runs the hosted legs, main moves only once it is green there
-      land = true,
+      -- mac_later: a macOS job that never got a runner (twice) does not hold the land (docs/CI.md)
+      land = { mac_later = true },
     },
     steps = {
       luacheck = { preset = "luacheck", args = { "lua", "TESTS", "scripts", "plugin" } },

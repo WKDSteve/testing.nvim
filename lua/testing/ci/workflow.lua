@@ -214,6 +214,7 @@ local KEYS = {
 ---@field land boolean `testing ci land`: a push to `ci/**` runs the hosted legs, and a push to main of a commit that was
 ---green there only publishes (docs/CI.md, "Land through the hosted CI"). `land = { also = { "native" } }` is true too.
 ---@field land_also string[] Other workflows (by name) `testing ci land` waits for besides CI; the file is the same.
+---@field land_mac_later boolean `land = { mac_later = true }`: `testing ci land` lands when only the macOS job never got a runner (twice); the generated file is the same.
 ---@field timeout integer
 ---@field min_nvim? { version: string, why: string } An extra hosted ubuntu leg on that Neovim release (layout hosted).
 ---@field extra_nvim? { version: string, why: string }[] More hosted ubuntu legs, each on `stable` or a release (layout hosted).
@@ -674,22 +675,31 @@ function M.validate(raw)
   end
   cfg.land = false
   cfg.land_also = {}
+  cfg.land_mac_later = false
   local land = raw.land
   if type(land) == "table" then
-    -- { also = { "native" } }: land, and `testing ci land` waits for these workflows of the repository too
+    -- { also = { "native" } }: land, and `testing ci land` waits for these workflows of the repository too;
+    -- { mac_later = true }: a macOS job that never got a runner does not hold the land (docs/CI.md)
     local fine = true
     for k in pairs(land) do
-      if k ~= "also" then
+      if k ~= "also" and k ~= "mac_later" then
         bad(".land: unknown key %s", tostring(k))
         fine = false
       end
     end
-    if not is_list(land.also) or #land.also == 0 or #land.also > 8 then
+    if land.mac_later ~= nil and type(land.mac_later) ~= "boolean" then
+      bad(".land.mac_later: true or false")
+      fine = false
+    end
+    if land.also == nil and land.mac_later == nil then
+      bad(".land: a table names also = { ... } or mac_later = true")
+      fine = false
+    elseif land.also ~= nil and (not is_list(land.also) or #land.also == 0 or #land.also > 8) then
       bad(
         '.land.also: a list of 1 to 8 workflow names ("native"), the `name:` of another workflow file'
       )
       fine = false
-    else
+    elseif land.also ~= nil then
       for i, n in ipairs(land.also) do
         if not M.is_workflow_name(n) then
           bad(".land.also[%d]: a workflow name, letters, digits, blanks and ._-()", i)
@@ -702,7 +712,8 @@ function M.validate(raw)
     end
     land = fine and true or nil
     if fine then
-      cfg.land_also = vim.deepcopy(raw.land.also)
+      cfg.land_also = vim.deepcopy(raw.land.also or {})
+      cfg.land_mac_later = raw.land.mac_later == true
     end
   end
   if land ~= nil then

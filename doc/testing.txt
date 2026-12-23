@@ -390,7 +390,12 @@ three rounds. Lands of one repository and branch on this machine wait for
 each other in a queue lane of their own (`--no-queue` skips it,
 `--queue-wait={min}` bounds the wait, exit 3).
 With a luals stage in the hosted CI it runs the LuaLS step on the commit
-before the push; findings stop it (`--no-luals` skips that). It says where it
+before the push; findings stop it (`--no-luals` skips that).
+`--mac-later` (or `ci.workflow.land = { mac_later = true }`) lands when only the
+macOS job never got a runner, twice (land starts it once more itself); the
+macOS check is made up on the branch, `ci land --open-mac` lists what is open
+(`--rerun` starts runs without a macOS runner again; a macOS job that ran and is
+red shows as RED). It says where it
 differs from the hosted stage: the LuaLS version, and a worktree (docs/CI.md).
 `ci land-branch {branch}` replays a branch of a cloud session onto main in a
 worktree of its own, signed with the key of this device, checks every signature

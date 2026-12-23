@@ -353,6 +353,14 @@ return function(H)
         'select(.name == env.WORKFLOW and (.head_branch | startswith(\\"ci/\\")))',
         layout .. " land: ... of this workflow on a ci/ branch"
       )
+      -- only a run that concluded success counts: one whose macOS job never got a runner (cancelled) does not, so a
+      -- commit landed with macOS open runs the legs again on main, and `ci-verified` moves only when all are green
+      has(
+        text,
+        "runs?head_sha=$SHA&event=push&status=success&",
+        layout
+          .. " land: only a green run counts (a land with macOS open runs the legs on main again)"
+      )
       has(text, "    needs: [already-verified]\n", layout .. " land: the legs wait for that answer")
       has(
         text,
@@ -423,6 +431,32 @@ return function(H)
       "land also: land, and the names"
     )
     eq(workflow.validate({ name = "x", land = true }).land_also, {}, "land also: none with true")
+    -- land = { mac_later = true }: a macOS job without a runner does not hold the land (the generated file is the same)
+    local later = workflow.validate({ name = "x", land = { mac_later = true } })
+    eq(
+      { later.land, later.land_mac_later, later.land_also },
+      { true, true, {} },
+      "mac_later: land, the flag"
+    )
+    local later_also =
+      workflow.validate({ name = "x", land = { also = { "native" }, mac_later = true } })
+    eq(
+      { later_also.land_mac_later, later_also.land_also },
+      { true, { "native" } },
+      "mac_later: with also"
+    )
+    eq(
+      workflow.validate({ name = "x", land = true }).land_mac_later,
+      false,
+      "mac_later: off by default"
+    )
+    eq(
+      workflow.validate({ name = "x", land = { also = { "n" } } }).land_mac_later,
+      false,
+      "mac_later: off with also alone"
+    )
+    refused({ name = "x", land = { mac_later = "yes" } }, ".land.mac_later", "mac_later: a boolean")
+    refused({ name = "x", land = {} }, ".land: a table names", "land: an empty table says nothing")
     refused({ name = "x", land = { also = {} } }, ".land.also", "land also: at least one")
     refused({ name = "x", land = { also = "native" } }, ".land.also", "land also: a list")
     refused({ name = "x", land = { also = { "a;b" } } }, ".land.also[1]", "land also: a name")

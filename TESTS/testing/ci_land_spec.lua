@@ -193,6 +193,58 @@ return function(H)
       clock = clock + 31
       return clock
     end
+    -- macOS without a runner (`o.mac_later`: ci.workflow.land.mac_later; `o.rerun_fail`: the rerun is refused): the
+    -- reruns the land asked for and the entries it wrote down
+    w.reruns, w.mac_records = {}, {}
+    land.deps.mac_later = function()
+      return o.mac_later or false
+    end
+    land.deps.rerun = function(_, _, id)
+      w.reruns[#w.reruns + 1] = id
+      if o.rerun_fail then
+        return 1, "HTTP 403"
+      end
+      return 0, ""
+    end
+    -- the jobs of each attempt (`o.attempts[n]`; default: Linux and Windows green, macOS without a runner) and the
+    -- attempts asked for (`o.attempts_err`: GitHub does not say)
+    w.attempts_asked = {}
+    land.deps.attempt_jobs = function(_, _, _, n)
+      w.attempts_asked[#w.attempts_asked + 1] = n
+      if o.attempts_err then
+        return nil, "HTTP 500"
+      end
+      return o.attempts and o.attempts[n]
+        or {
+          { name = "ubuntu", status = "completed", conclusion = "success", labels = {} },
+          { name = "windows", status = "completed", conclusion = "success", labels = {} },
+          {
+            name = "macos",
+            status = "completed",
+            conclusion = "cancelled",
+            labels = {},
+            no_runner = true,
+          },
+        }
+    end
+    land.deps.mac = {
+      record = function(_, entry)
+        -- `o.record_fail`: the entry cannot be written
+        if o.record_fail then
+          return false, "disk full"
+        end
+        w.mac_records[#w.mac_records + 1] = entry
+        return true
+      end,
+      read = function()
+        return vim.deepcopy(o.mac_entries or {})
+      end,
+      remove = function(_, entry)
+        w.mac_removed = (w.mac_removed or 0) + 1
+        w.mac_removed_sha = entry.sha
+        return true
+      end,
+    }
     -- `o.luals_step` (`o.luals_why`): the pipeline's LuaLS step here; `o.luals`: what its run on the commit gives
     w.luals_runs = {}
     -- `o.luals_pinned`: the version the hosted luals stage installs; `o.luals_here`: the one on PATH here
@@ -1389,6 +1441,322 @@ return function(H)
     "land: red (native: macos failure); origin/main does not move, nothing landed",
     "also red: the last line names the workflow"
   )
+
+  -- macOS without a runner (`ci.workflow.land.mac_later`, `--mac-later`): Linux and Windows green, the macOS job never
+  -- got a runner in two attempts: the commit lands, the macOS check is made up later and written down
+  do
+    local function mac_run(attempt, mac, extra)
+      return vim.tbl_extend("force", {
+        overall = mac == "success" and "success" or mac,
+        os = {
+          ubuntu = { state = "success" },
+          windows = { state = "success" },
+          macos = { state = mac },
+        },
+        run = {
+          id = 90,
+          url = "https://x/run/90",
+          status = "completed",
+          attempt = attempt,
+        },
+        owner = "WKDSteve",
+        repo = "x",
+      }, extra or {})
+    end
+    -- the pure question: only a macOS job without a runner, Linux and Windows green
+    ok(land.mac_only(mac_run(2, "no_runner")), "mac_only: the case")
+    ok(not land.mac_only(mac_run(2, "failure")), "mac_only: a macOS job that ran and is red is not")
+    ok(
+      not land.mac_only(mac_run(2, "success")),
+      "mac_only: a green macOS job is not (nothing to make up)"
+    )
+    local no_windows = mac_run(2, "no_runner")
+    no_windows.os.windows = nil
+    ok(not land.mac_only(no_windows), "mac_only: Windows missing: never")
+    local no_linux = mac_run(2, "no_runner")
+    no_linux.os.ubuntu = { state = "running" }
+    ok(not land.mac_only(no_linux), "mac_only: Linux not green: never")
+    local other_red = mac_run(2, "no_runner")
+    other_red.os.other = { state = "failure" }
+    ok(not land.mac_only(other_red), "mac_only: another red cell: never")
+
+    -- off (the default): as before, no verdict, no rerun, main stays
+    w = scenario({ states = { mac_run(2, "no_runner") } })
+    eq(w.code, land.EXIT_INFRA, "mac off: no verdict")
+    eq(w.reruns, {}, "mac off: nothing started again")
+    eq(#w.pushes, 1, "mac off: the check branch stays, main does not move")
+
+    -- on: the first attempt without a runner is started again, the second one lands it
+    w = scenario({
+      mac_later = true,
+      states = { mac_run(1, "no_runner"), mac_run(2, "no_runner") },
+    })
+    eq(w.code, 0, "mac on: lands after the second vain attempt")
+    eq(w.reruns, { 90 }, "mac on: land started the macOS job once more itself")
+    has(w.text, "macOS OPEN", "mac on: says macOS is open")
+    has(w.text, "run 90", "mac on: ... with the run")
+    has(w.text, "`ci-verified` moves only when it is green too", "mac on: ... and what follows")
+    ok(
+      vim.tbl_contains(w.pushes, "push --quiet origin " .. SHA .. ":refs/heads/main"),
+      "mac on: main moved"
+    )
+    eq(#w.mac_records, 1, "mac on: written down as open")
+    eq(w.mac_records[1].sha, SHA, "mac on: the commit")
+    eq(w.mac_records[1].run_id, 90, "mac on: ... and the run")
+
+    -- the first attempt already was the second (somebody ran it again): no rerun of its own
+    w = scenario({ mac_later = true, states = { mac_run(2, "no_runner") } })
+    eq(w.code, 0, "mac on, attempt 2 at the first look: lands")
+    eq(w.reruns, {}, "mac on, attempt 2: no rerun of its own")
+
+    -- the flag does the same as the setting
+    w = scenario({ states = { mac_run(2, "no_runner") } }, { "--mac-later" })
+    eq(w.code, 0, "--mac-later: lands")
+
+    -- the rerun brings a runner: an ordinary landing, nothing open
+    w = scenario({
+      mac_later = true,
+      states = { mac_run(1, "no_runner"), mac_run(2, "success") },
+    })
+    eq(w.code, 0, "mac on, the rerun runs: lands")
+    lacks(w.text, "OPEN", "mac on, the rerun runs: nothing is open")
+    eq(#w.mac_records, 0, "mac on, the rerun runs: nothing written down")
+
+    -- a macOS job that ran and is red holds the land, as always
+    w = scenario({ mac_later = true, states = { mac_run(2, "failure") } })
+    eq(w.code, land.EXIT_RED, "mac on, macOS red: red")
+    eq(w.reruns, {}, "mac on, macOS red: no rerun")
+    ok(
+      not vim.tbl_contains(w.pushes, "push --quiet origin " .. SHA .. ":refs/heads/main"),
+      "mac on, macOS red: main does not move"
+    )
+
+    -- Windows missing, or red: never
+    local nw = mac_run(2, "no_runner")
+    nw.os.windows = nil
+    w = scenario({ mac_later = true, states = { nw } })
+    eq(w.code, land.EXIT_INFRA, "mac on, no Windows cell: no verdict")
+    eq(w.reruns, {}, "mac on, no Windows cell: no rerun")
+    local wr = mac_run(2, "no_runner")
+    wr.os.windows = { state = "failure" }
+    wr.overall = "failure"
+    w = scenario({ mac_later = true, states = { wr } })
+    eq(w.code, land.EXIT_RED, "mac on, Windows red: red")
+
+    -- another workflow (also) that is not green holds it
+    w = scenario({
+      mac_later = true,
+      also = { "native" },
+      states = { mac_run(2, "no_runner") },
+      also_states = {
+        native = { { overall = "failure", os = { windows = { state = "failure" } } } },
+      },
+    })
+    eq(w.code, land.EXIT_RED, "mac on, another workflow red: red")
+
+    -- the attempts decide, not the number (review 2026-12-23): macOS ran and was red in the first attempt, the second
+    -- one got no runner: never
+    local function jobs3(ubuntu, mac)
+      return {
+        { name = "ubuntu", status = "completed", conclusion = ubuntu, labels = {} },
+        { name = "windows", status = "completed", conclusion = "success", labels = {} },
+        mac,
+      }
+    end
+    local mac_ran_red =
+      { name = "macos", status = "completed", conclusion = "failure", labels = {} }
+    local mac_none = {
+      name = "macos",
+      status = "completed",
+      conclusion = "cancelled",
+      labels = {},
+      no_runner = true,
+    }
+    w = scenario({
+      mac_later = true,
+      states = { mac_run(2, "no_runner") },
+      attempts = { jobs3("success", mac_ran_red), jobs3("success", mac_none) },
+    })
+    eq(w.code, land.EXIT_INFRA, "mac red first, no runner second: no verdict")
+    has(w.text, "ran and was red in an earlier attempt", "mac red first: says why")
+    eq(w.reruns, {}, "mac red first: no rerun")
+    eq(#w.mac_records, 0, "mac red first: nothing written down")
+    ok(
+      not vim.tbl_contains(w.pushes, "push --quiet origin " .. SHA .. ":refs/heads/main"),
+      "mac red first: main does not move"
+    )
+    -- Linux red in the first attempt (fail-fast cancelled macOS: that was no vain attempt), macOS without a runner in the
+    -- second: one more attempt first, then it lands
+    w = scenario({
+      mac_later = true,
+      states = { mac_run(2, "no_runner"), mac_run(3, "no_runner") },
+      attempts = {
+        jobs3("failure", mac_none),
+        jobs3("success", mac_none),
+        jobs3("success", mac_none),
+      },
+    })
+    eq(w.code, 0, "linux red first: lands after one more vain attempt")
+    eq(w.reruns, { 90 }, "linux red first: land started the job once more itself")
+    eq(w.mac_records[1].attempt, 3, "linux red first: the third attempt")
+    -- attempts that cannot be read: no verdict
+    w = scenario({
+      mac_later = true,
+      states = { mac_run(2, "no_runner") },
+      attempts_err = true,
+    })
+    eq(w.code, land.EXIT_INFRA, "attempts unreadable: no verdict")
+    has(w.text, "cannot be read", "attempts unreadable: says so")
+    eq(w.reruns, {}, "attempts unreadable: no rerun")
+
+    -- the entry is written BEFORE main moves; without it nothing lands
+    w = scenario({ mac_later = true, record_fail = true, states = { mac_run(2, "no_runner") } })
+    eq(w.code, land.EXIT_INFRA, "no entry: no landing")
+    has(w.text, "cannot be written down", "no entry: says why")
+    ok(
+      not vim.tbl_contains(w.pushes, "push --quiet origin " .. SHA .. ":refs/heads/main"),
+      "no entry: main does not move"
+    )
+    -- the push of main fails: the entry goes again
+    w = scenario({
+      mac_later = true,
+      states = { mac_run(2, "no_runner") },
+      push_fail = { main = { 1, "denied" } },
+    })
+    eq(#w.mac_records, 1, "push fails: the entry was written first")
+    eq(w.mac_removed, 1, "push fails: ... and is taken away again")
+    ok(w.code ~= 0, "push fails: not landed")
+
+    -- the rerun is refused: no verdict as without the setting
+    w = scenario({ mac_later = true, rerun_fail = true, states = { mac_run(1, "no_runner") } })
+    eq(w.code, land.EXIT_INFRA, "mac on, rerun refused: no verdict")
+    has(w.text, "could not be started again", "mac on, rerun refused: says why")
+    eq(#w.mac_records, 0, "mac on, rerun refused: nothing written down")
+
+    -- a commit whose run lacks macOS is never taken as green before the push (`all_green_before`)
+    w = scenario({
+      before = mac_run(2, "no_runner"),
+      states = { mac_run(2, "success") },
+    })
+    eq(w.code, 0, "before: lands after its own run")
+    ok(
+      vim.tbl_contains(
+        w.pushes,
+        "push --quiet origin "
+          .. SHA
+          .. ":refs/heads/ci/"
+          .. require("testing.metrics").repo_name(vim.fn.getcwd())
+          .. "-"
+          .. SHA:sub(1, 12)
+      ),
+      "before: a run without macOS is no verdict, the check branch is pushed"
+    )
+
+    -- --open-mac: what is open, asked again; green on every system closes the entry
+    local entry = {
+      repo = "x",
+      sha = SHA,
+      slug = "WKDSteve/x",
+      branch = "main",
+      remote = "origin",
+      root = "/r",
+      run_id = 90,
+    }
+    local lines
+    local removed
+    local function say_to(s)
+      lines[#lines + 1] = s
+    end
+    local function open_with(remote, o)
+      o = o or {}
+      lines, removed = {}, false
+      land.deps.mac = {
+        read = function()
+          return o.entries or { entry }
+        end,
+        remove = function()
+          removed = true
+          return true
+        end,
+      }
+      land.deps.remote = remote
+      land.deps.git = function(_, args)
+        if args[1] == "rev-list" then
+          return 0, o.descendants or "", ""
+        end
+        return 0, "", ""
+      end
+      land.deps.rerun = function(_, _, id)
+        lines.rerun = id
+        return 0, ""
+      end
+      local oargs = assert(land.parse(o.rerun and { "--open-mac", "--rerun" } or { "--open-mac" }))
+      local code = land.open_mac(oargs, say_to, "/state")
+      return code, table.concat(lines, "\n")
+    end
+    eq(assert(land.parse({ "--open-mac" })).open_mac, true, "--open-mac: parsed")
+    ok(land.parse({ "--rerun" }) == nil, "--rerun alone is refused")
+
+    local code, text = open_with(function()
+      return mac_run(2, "no_runner")
+    end)
+    eq(code, 1, "--open-mac: still open: exit 1")
+    has(text, "macOS is OPEN", "--open-mac: says it is open")
+    ok(not removed, "--open-mac: an open entry stays")
+    eq(lines.rerun, nil, "--open-mac: without --rerun nothing is started")
+
+    code, text = open_with(function()
+      return mac_run(2, "no_runner")
+    end, { rerun = true })
+    eq(code, 1, "--open-mac --rerun: still open: exit 1")
+    eq(lines.rerun, 90, "--open-mac --rerun: the run with no runner is started again")
+    has(text, "restarted", "--open-mac --rerun: says so")
+
+    code, text = open_with(function()
+      return mac_run(2, "failure")
+    end, { rerun = true })
+    eq(code, 1, "--open-mac: macOS ran and is red: exit 1")
+    has(text, "macOS is RED", "--open-mac: red is RED, not OPEN")
+    lacks(text, "OPEN", "--open-mac: ... not open")
+    eq(lines.rerun, nil, "--open-mac: a red macOS job is never started again")
+
+    -- cancelled with steps (overtaken): no finding, open, and --rerun starts it again
+    code, text = open_with(function()
+      return mac_run(2, "cancelled")
+    end, { rerun = true })
+    eq(code, 1, "--open-mac: macOS cancelled: still open")
+    has(text, "macOS was cancelled", "--open-mac: cancelled is named")
+    ok(not text:find("RED", 1, true), "--open-mac: cancelled is no RED")
+    eq(lines.rerun, 90, "--open-mac --rerun: a cancelled run is started again")
+
+    code, text = open_with(function()
+      return mac_run(2, "success")
+    end)
+    eq(code, 0, "--open-mac: green now: exit 0")
+    ok(removed, "--open-mac: ... and the entry is dropped")
+    has(text, "closed", "--open-mac: says closed")
+
+    -- a descendant on the branch that is green on every system closes it (its own run was overtaken)
+    local DESC = ("d"):rep(40)
+    code, text = open_with(function(_, sha)
+      return sha == DESC and mac_run(1, "success") or mac_run(2, "no_runner")
+    end, { descendants = DESC .. "\n" .. ("c"):rep(40) .. "\n" })
+    eq(code, 0, "--open-mac: a green descendant closes the entry")
+    ok(removed, "--open-mac: ... the entry is dropped")
+    has(text, "descendant ddddddd", "--open-mac: ... and names the descendant")
+    -- a descendant that is not green leaves it open
+    code = open_with(function()
+      return mac_run(2, "no_runner")
+    end, { descendants = DESC .. "\n" })
+    eq(code, 1, "--open-mac: a descendant that is not green closes nothing")
+    ok(not removed, "--open-mac: ... the entry stays")
+
+    code, text = open_with(function()
+      return mac_run(2, "no_runner")
+    end, { entries = {} })
+    eq(code, 0, "--open-mac: nothing open: exit 0")
+    has(text, "no commit is open on macOS", "--open-mac: nothing open: says so")
+  end
 
   -- a job without a runner in the first workflow does not hide a red later one: red wins (exit 1); no verdict (exit 3)
   -- only when nothing is red, and only once no workflow still runs (review-welle7b, 2026-12-08)

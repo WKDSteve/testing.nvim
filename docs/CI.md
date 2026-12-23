@@ -716,6 +716,39 @@ a job without a runner in one workflow does not end the wait while another workf
 (exit `1`, the red workflow named), whatever the order. Only when no workflow is red and none still runs is it no
 verdict. Inside one run the same holds: a job without a runner while other jobs of the run still go is waited for.
 A timeout with a job without a runner keeps the check branch as well.
+
+**Landing without macOS** (`ci.workflow.land = { mac_later = true }` in `.testing.lua`, or `--mac-later` for one land;
+decided 2026-12-23: GitHub's macOS runners were out for days and every land stood still). Off by default; without it
+everything above holds. With it the narrow case below lands, nothing else:
+
+- only the **macOS** job, and only one that never got a runner (`no_runner`: not one step ran); Linux (`ubuntu`) **and**
+  Windows must both be there and `success`, any other cell green, every other workflow (`also`) green. A macOS job
+  that ran and is red is red as always (exit `1`); a missing or red Linux or Windows cell never lands.
+- only when the macOS job got no runner in **two attempts** of the run, and in none of them ran and was red. `land`
+  reads each attempt (`gh api repos/<o>/<r>/actions/runs/<id>/attempts/<n>/jobs`): an attempt counts as vain when the
+  macOS job had no step and nothing else of that attempt failed (a red Linux job cancels the macOS job through
+  fail-fast, which was no missing runner); a macOS job that ran and was red in any attempt holds the land (`no
+  verdict`, even when the last attempt had no runner), and an attempt GitHub does not show holds it too. With one
+  vain attempt `land` starts the job again itself, once per land (`gh run rerun <id> --failed`, `land: macOS got no
+  runner for <sha> (run <id>): its job is started once more`), and waits on (the `--timeout` runs on). A rerun that
+  fails, or a macOS job that gets its runner, changes nothing else: no verdict as before, or an ordinary landing.
+- it ends with `land: <sha> landed on <branch>, macOS OPEN: Linux and Windows are green, the macOS job got no runner in
+  <n> attempts (run <id>, <url>)` and exit `0`. A rebased round goes the same way, with its own run.
+- nothing is forgotten: the entry is written to `<state dir>/testing/land-open-mac/<sha12>-<owner>_<repo>.json` (one
+  file each, so lands of two repositories at once lose none) **before** `<branch>` moves; when it cannot be written,
+  `land` does not land (`not landed, the check branch stays`, exit `3`), and when the push then fails the entry is taken
+  away again. `testing ci land --open-mac` asks the hosted CI again for each: green on every system, or a descendant on
+  the branch that is (the push of a newer commit overtakes the older run through `concurrency`, whose macOS job then
+  never runs): `closed` (naming the descendant); macOS ran and is red: `macOS is RED` (a failure to fix, never started
+  again); cancelled with steps (overtaken, stopped): `macOS was cancelled` (no finding, still open, `--rerun` starts it); otherwise `macOS is OPEN: now <state>`. `--open-mac --rerun` starts the runs whose macOS job still has no
+  runner again (`restarted`), nothing else. Exit `0` when nothing is open or red, `1` otherwise. `testing ci remote`
+  shows the same commit as `no_runner` (`not-started`) on macOS, never as green.
+- the macOS check is made up where it matters: the generated `already-verified` job counts only a check-branch run that
+  concluded `success`, so the push of such a commit to `<branch>` runs the legs again (all three systems), and
+  `publish-ci-verified` moves `ci-verified` only when that run is green on macOS too (`ci_workflow_spec` holds the
+  `status=success` query). A consumer that checks out `ci-verified` never gets a commit macOS did not pass.
+- **Tags and releases keep macOS mandatory**: land does not tag or release; a release reads a green `ci remote` of the
+  tagged commit, and the macOS cell of a commit landed this way is not green until the run on `<branch>` made it up.
 Green means the run is completed: while it is still in progress, jobs that are all green so far are no verdict (a job
 created later or the run's own conclusion could still be red).
 A push (of the check branch or of `<branch>`) runs the pre-push hook and may take minutes on a loaded machine; one that
