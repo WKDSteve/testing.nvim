@@ -264,7 +264,9 @@ end
 ---@field buf integer
 ---@field win integer
 ---@field chan integer The channel of the terminal buffer (libvterm).
----@field bytes integer How many bytes the program wrote.
+---@field bytes integer How many bytes came from the terminal: the program's, and the echo of what was sent to it.
+---@field sent boolean Whether anything was written to the program.
+---@field ran boolean Whether a byte came before anything was sent: only the running program can have written it.
 ---@field stream string The last bytes the program wrote (at most `STREAM_MAX` of them), as it wrote them.
 ---@field stream_base integer How many bytes of the stream were dropped from its front (`bytes - #stream`).
 ---@field last_ms integer `uv.now()` of its last output.
@@ -338,6 +340,8 @@ function M.open(opts)
     cols = cols,
     rows = rows,
     bytes = 0,
+    sent = false,
+    ran = false,
     stream = "",
     stream_base = 0,
     last_ms = vim.uv.now(),
@@ -378,6 +382,7 @@ function M.open(opts)
           return
         end
         t.bytes = t.bytes + #s
+        t.ran = t.ran or not t.sent
         t.last_ms = vim.uv.now()
         -- the bytes as written, before libvterm reads them: escape sequences a screen does not show (an image of
         -- the kitty graphics protocol) are only here
@@ -508,6 +513,7 @@ function Term:send(bytes)
   if self.closed or self.exited then
     return false
   end
+  self.sent = true
   return pcall(vim.fn.chansend, self.job, bytes) and true or false
 end
 
@@ -628,11 +634,12 @@ function Term:close()
     return
   end
   self.closed = true
-  if self.job and not self.exited and M.FORKS and self.bytes == 0 and self.pid then
-    -- A program that has written nothing may still be this editor's fork before its exec, with this editor's
+  if self.job and not self.exited and M.FORKS and not self.ran and self.pid then
+    -- A program that has not shown that it runs may still be this editor's fork before its exec, with this editor's
     -- signal handlers: `jobstop` closes the pty master, the hangup sends that fork SIGHUP, and libuv's handler in the
     -- fork writes it into this editor's signal pipe, so this editor dies of "Caught deadly signal 'SIGHUP'". SIGKILL
-    -- runs no handler; only the program itself writes to the terminal, so once a byte came it has its own handlers.
+    -- runs no handler. A byte that came before anything was sent is the program's own, so it has its own handlers by
+    -- then; a later first byte may be the terminal's echo of what was sent, which comes before the exec too.
     pcall(vim.uv.kill, self.pid, "sigkill")
     vim.wait(2000, function()
       return self.exited ~= nil

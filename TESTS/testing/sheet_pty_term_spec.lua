@@ -136,19 +136,26 @@ return function(H)
   -- fork before its exec still has this editor's signal handlers and would pass the hangup's SIGHUP on to this editor
   do
     local real_kill, real_stop, forks = vim.uv.kill, vim.fn.jobstop, term.FORKS
-    local function closed_by(bytes)
+    ---@param prepare? fun(tc: table) Runs between open and close.
+    local function closed_by(prepare)
       local tc = assert(
         term.open({ argv = { vim.v.progpath, "--clean", "-n", "-i", "NONE" }, cols = 40, rows = 8 })
       )
+      if prepare then
+        prepare(tc)
+      end
       local calls = {}
       term.FORKS = true
-      tc.bytes = bytes
       ---@diagnostic disable-next-line: duplicate-set-field
       vim.uv.kill = function(pid, sig)
         calls[#calls + 1] = ("kill %s %s"):format(
           pid == tc.pid and "pid" or tostring(pid),
           tostring(sig)
         )
+        if forks then
+          -- the real signal: jobstop here would hang up the fork this case is about, and this editor with it
+          return real_kill(pid, sig)
+        end
         return real_stop(tc.job)
       end
       ---@diagnostic disable-next-line: duplicate-set-field
@@ -160,15 +167,37 @@ return function(H)
       ---@diagnostic disable-next-line: duplicate-set-field
       vim.uv.kill, vim.fn.jobstop, term.FORKS = real_kill, real_stop, forks
       ok(okc, "close runs: " .. tostring(cerr))
-      ok(tc.exited ~= nil, ("the program ended (%d bytes)"):format(bytes))
+      ok(tc.exited ~= nil, ("the program ended (%d bytes)"):format(tc.bytes))
       return calls
     end
     eq(
-      closed_by(0),
+      closed_by(),
       { "kill pid sigkill" },
       "a forked program that wrote nothing is killed, not hung up"
     )
-    eq(closed_by(1), { "jobstop" }, "a program that wrote to the terminal is stopped by jobstop")
+    eq(
+      closed_by(function(tc)
+        ok(
+          vim.wait(20000, function()
+            return tc.bytes > 0
+          end, 5),
+          "the program writes to the terminal"
+        )
+      end),
+      { "jobstop" },
+      "a program that wrote to the terminal is stopped by jobstop"
+    )
+    -- the terminal echoes what is sent before the program runs: that byte does not show that the fork has exec'd
+    eq(
+      closed_by(function(tc)
+        ok(tc:send("x"), "a byte is sent before the program wrote any")
+        vim.wait(20000, function()
+          return tc.bytes > 0
+        end, 5)
+      end),
+      { "kill pid sigkill" },
+      "a program is killed when the first byte may be the echo of what was sent"
+    )
   end
   -- the standard handles are this process's again after open: stdout as a pipe still writes, in a process whose
   -- stdout is a pipe (as under a suite or CI), and a terminal that ended leaves no process behind

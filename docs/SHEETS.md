@@ -1143,6 +1143,7 @@ Every other step of an rpc sheet (`lua`, `wait`, `expect`, `settle`, `steady`, `
 * The terminal UI ends with its size, after a failure or a timeout too: no process of a sheet outlives it. On Linux and
   macOS a program that has written nothing to its terminal yet is ended with SIGKILL, not by closing the terminal:
   until its exec it is a fork of the running editor, with its signal handlers, and the hangup would end the editor.
+  The same holds when its first byte came after something was sent to it: that may be the terminal's echo.
   A program that writes nothing even after its exec (`cat`) gets SIGKILL too, not SIGHUP; what it started still gets
   the hangup, because the terminal closes when the program ends.
 * **A program the sheet needs** (fzf, lazygit, tmux) is named in `requires`: without it the sheet is a skip with the
