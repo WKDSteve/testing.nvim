@@ -352,6 +352,19 @@ return function(H)
   ok(code == nil, "main_on: auto without a machine goes on as without --on")
   code = commit.main_on({}, vim.tbl_extend("force", base, { on = "nobody" }), sv)
   ok(code == commit.EXIT_USAGE, "main_on: a name that is not in the list is a usage error")
+  -- `--quick` goes to WSL2 by itself, but not past `--on`: the check goes where --on says
+  local asked
+  local real_on = commit.main_on
+  rawset(commit, "main_on", function()
+    asked = true
+    return 7
+  end)
+  rawset(commit, "wsl_probe", function()
+    return true, true
+  end)
+  code = commit.main({ "HEAD", "--quick", "--on=pool" }, sv)
+  ok(asked == true and code == 7, "main: --on is asked before a quick check goes to WSL2")
+  rawset(commit, "main_on", real_on)
   rawset(commit, "wsl_probe", real_probe)
   os.remove(listfile)
 

@@ -2881,18 +2881,19 @@ function M.main(argv, sv)
   if args.recall then
     return M.main_recall(args, sv)
   end
+  -- `--on` decides where the check runs before the quick check goes to WSL2 by itself
+  if args.on then
+    local code = M.main_on(argv, args, sv)
+    if code ~= nil then
+      return code
+    end
+  end
   local in_wsl, wsl_note = M.choose_wsl(args, M.wsl_env(sv))
   if wsl_note then
     out(wsl_note)
   end
   if in_wsl then
     return M.main_wsl(argv, args, sv)
-  end
-  if args.on then
-    local code = M.main_on(argv, args, sv)
-    if code ~= nil then
-      return code
-    end
   end
   local agent = args.agent
   if agent == nil then
