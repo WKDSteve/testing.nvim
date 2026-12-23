@@ -311,6 +311,9 @@ function M.lock_lines(label)
     "      continue",
     "    fi",
     '    if testing_wsl_note "$M/.hold.$p"; then h="$h${h:+; }$p $what for $age"; continue; fi',
+    -- a subshell of a check (`$(date)`) has its fd 9 for a moment: the check itself is the one to name
+    '    q="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d " ")"',
+    '    { [ -e "$M/.wait.$q" ] || [ -e "$M/.hold.$q" ]; } && continue',
     '    s="$(ps -o pid=,stat=,args= -p "$p" 2>/dev/null | cut -c1-200)"',
     '    [ -n "$s" ] && h="$h${h:+; }$s"',
     "  done",

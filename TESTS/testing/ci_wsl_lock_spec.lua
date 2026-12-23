@@ -304,10 +304,13 @@ return function(H)
   -- themselves; the notes are gone with them
   do
     local dir = home()
-    local function check(label, cmd, on_stderr)
+    local function check(label, cmd, on_stderr, fork)
       local lines = { "set -u", 'M="$HOME/m"', 'mkdir -p "$M"' }
       vim.list_extend(lines, wsl.lock_lines(label))
+      -- a child of the shell with the lock file open, as every `$(...)` of it is for a moment
+      lines[#lines + 1] = fork and "sleep 30 & fork=$!" or nil
       lines[#lines + 1] = wsl.run_line(cmd)
+      lines[#lines + 1] = fork and 'kill "$fork"' or nil
       return vim.system({ "bash", "-s" }, {
         text = true,
         stdin = table.concat(lines, "\n") .. "\n",
@@ -321,7 +324,9 @@ return function(H)
     local gate = dir .. "/go"
     local held = check(
       "lib.nvim@aaaaaaaa full",
-      ("sh -c 'while [ ! -e \"%s\" ]; do sleep 0.05; done'"):format(gate)
+      ("sh -c 'while [ ! -e \"%s\" ]; do sleep 0.05; done'"):format(gate),
+      nil,
+      true
     )
     ok(
       vim.wait(5000, function()
