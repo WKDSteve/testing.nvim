@@ -100,9 +100,9 @@ function M.prepare_script(names)
 end
 
 ---The script of a run, for `bash -s` on the machine.
----@param o { m: table, repo: string, argv: string[], pins: table<string, string>, revs: string[], signers: string, id: string }
+---@param o { m: table, repo: string, argv: string[], pins: table<string, string>, revs?: string[], checks?: { name: string, sha: string }[], signers: string, id: string }
 ---  `pins` name -> commit id of every repository the run needs (the repository itself among them), `revs` the commits
----  whose signature is checked, `signers` the text of the device registry, `id` what this run is called (a word).
+---  whose signature is checked (when `checks` is not given), `checks` every commit to check with its repository, `signers` the text of the device registry, `id` what this run is called (a word).
 ---@return string
 function M.script(o)
   local m = o.m
