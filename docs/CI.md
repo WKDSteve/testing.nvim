@@ -1098,9 +1098,12 @@ never does). Not with `--wsl` or `--repos-root`; not on the workstation.
 - **Not sent:** the pinned third-party checkouts (`ci.workflow.checkouts` with a commit): a run on a machine goes
   without them.
 - **How it connects.** The plain `ssh` of the PC (`$TESTING_SSH`, on Windows the OpenSSH of the system), always with
-  `BatchMode` and the host after `--`. Today that can be Tailscale SSH with the shell of the account. To restrict the
-  machine, give it an OpenSSH key in `authorized_keys` with `restrict,command="bash -s"` (no tty, no forwarding; the
-  script comes in on stdin, so nothing else changes): the same list entry works for both.
+  `BatchMode` and the host after `--`. That can be Tailscale SSH or an OpenSSH key; the same list entry works for both. Three remote
+  commands are used: `sh -s` (the probe), `bash -s` (the run, its script on stdin) and `git-receive-pack` (the push), so
+  the account needs a shell. An OpenSSH key can carry `restrict` in `authorized_keys` (no tty, no forwarding). A plain
+  `command="bash -s"` does not work: it would take the place of `git-receive-pack` too, and the push would fail. Whoever
+  holds the key can run what they like as that account, so give the worker an account of its own without sudo, and
+  nothing on it that is worth taking.
 
 ## Metrics: what the runs cost
 

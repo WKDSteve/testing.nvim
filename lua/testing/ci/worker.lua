@@ -19,9 +19,9 @@
 ---   with a plain message (INFRA), never with a verdict.
 --- * One run per place: `slots` lock files (`lock`, `lock.2`, ...) below the home, the run waits for a free one.
 ---
---- How the machine is reached is the plain `ssh` of the PC: today Tailscale SSH with the shell of the account, later an
---- OpenSSH key restricted with `command="...",restrict` that runs only `bash -s` (docs/CI.md, Machines). The script
---- goes in on stdin, so the same line serves both. Host, user, port and paths of the list reach `ssh` as separate
+--- How the machine is reached is the plain `ssh` of the PC, Tailscale SSH or an OpenSSH key (docs/CI.md, Machines). The
+--- remote commands are `sh -s`, `bash -s` and, for the push, `git-receive-pack`; a forced `command=` that knows only one
+--- of them breaks the others. Host, user, port and paths of the list reach `ssh` as separate
 --- arguments after a check (`machines.validate`), never a shell on this side; on the machine every name in the script
 --- is a validated repository name or a commit id.
 
