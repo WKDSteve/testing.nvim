@@ -65,7 +65,8 @@ M.USAGE = table.concat({
 
 ---The script of the probe (fixed text; only the validated lock path and the number of places of the entry go in).
 ---It asks the lock read-only (`flock -n` on a place and out again): a run of someone else than `ci commit`, which writes
----no `current.json`, still makes the machine busy.
+---no `current.json`, still makes the machine busy. And the other way round: `current.json` is told only while the lock is
+---held, since a run that died hard (power, SIGKILL) leaves its file behind and the machine would be busy for ever.
 ---@param m? table A checked machine; without one the probe does not look at a lock.
 ---@return string
 function M.probe_script(m)
@@ -74,17 +75,21 @@ function M.probe_script(m)
     "n=$(nproc 2>/dev/null || echo 1)",
     [[a=$(sed -n 's/^MemAvailable: *\([0-9]*\) kB.*/\1/p' /proc/meminfo 2>/dev/null)]],
     [[echo "load ${l:-0} ${n:-1} ${a:-0}"]],
-    [[cat "$HOME/.cache/testing-remote/current.json" 2>/dev/null]],
   }
+  local current = 'cat "$HOME/.cache/testing-remote/current.json" 2>/dev/null'
   if m and m.lock then
     vim.list_extend(lines, {
       ('L="$HOME/%s"; i=1'):format(m.lock),
       ("while [ $i -le %d ]; do"):format(m.slots or 1),
       '  f="$L"; [ $i -gt 1 ] && f="$L.$i"',
-      '  if [ -e "$f" ] && command -v flock >/dev/null 2>&1 && ! flock -n "$f" true </dev/null 2>/dev/null; then echo "lock busy"; break; fi',
+      '  if [ -e "$f" ] && command -v flock >/dev/null 2>&1 && ! flock -n "$f" true </dev/null 2>/dev/null; then echo "lock busy"; '
+        .. current
+        .. "; break; fi",
       "  i=$((i + 1))",
       "done",
     })
+  else
+    lines[#lines + 1] = current
   end
   lines[#lines + 1] = "exit 0"
   return table.concat(lines, "\n") .. "\n"

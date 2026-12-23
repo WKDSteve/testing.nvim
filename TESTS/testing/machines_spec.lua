@@ -150,6 +150,34 @@ return function(H)
   ok(answers.box1.code == 0 and answers.cold.code == 255, "ask: the answers")
   rawset(machines, "spawn", real_spawn)
 
+  -- a `current.json` that a run which died hard left behind is not told: only while the lock is held
+  do
+    local text = machines.probe_script(list[1])
+    local held_at = text:find("! flock -n", 1, true)
+    local cat_at = text:find("current.json", 1, true)
+    ok(held_at and cat_at and held_at < cat_at, "probe: current.json is read behind the lock check")
+    if vim.fn.executable("flock") == 1 and vim.fn.executable("sh") == 1 then
+      local home = tmp .. "/home"
+      local lock = home .. "/" .. list[1].lock
+      vim.fn.mkdir(home .. "/.cache/testing-remote", "p")
+      vim.fn.mkdir(vim.fs.dirname(lock), "p")
+      vim.fn.writefile(
+        { '{"what":"ci commit","repo":"x.nvim"}' },
+        home .. "/.cache/testing-remote/current.json"
+      )
+      vim.fn.writefile({}, lock)
+      local function probe(argv)
+        local res = vim
+          .system(argv, { text = true, stdin = text, env = { HOME = home }, timeout = 20000 })
+          :wait()
+        return select(2, machines.parse_answer(res.stdout))
+      end
+      ok(probe({ "sh", "-s" }) == nil, "probe: a file left behind, no lock held: free")
+      local busy = probe({ "flock", lock, "sh", "-s" })
+      ok(busy and busy.what == "ci commit", "probe: the lock is held: the run is told")
+    end
+  end
+
   -- a held lock without a `current.json` is a run of someone else: busy
   local _, held = machines.parse_answer("load 0.50 4 4096000\nlock busy\n")
   ok(held and held.what == "busy", "parse: a held lock is busy")

@@ -1061,7 +1061,7 @@ side (3 s to connect, 8 s in all), so a slow one does not hold up the others. A 
 when it has `wake` and `offline` otherwise; reading never wakes one. A machine that answers but does not let the PC in
 (`Permission denied`, a changed host key, a Tailscale check that is due) is `unknown`, with the reason on stderr: waking it
 would not help. The lock of the machine is asked too, read-only: a run of someone else holds it, and `current.what` says
-`busy`. `slots` above 1 are refused for now (the places would share one mirror). The history comes from the metrics file: every
+`busy`; what a run left behind without the lock (a hard end) is not told. `slots` above 1 are refused for now (the places would share one mirror). The history comes from the metrics file: every
 `ci commit` on a machine writes `machine = "<id>"` into its line. Not allowed on the workstation.
 
 ### A check on a machine: `ci commit --on=<id>`
