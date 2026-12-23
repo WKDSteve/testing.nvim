@@ -108,4 +108,44 @@ return function(H)
     "lock lines: the lock of the entry"
   )
   ok(lock:find(SAY .. "lock waited", 1, true), "lock lines: say how long it waited")
+
+  -- signs of life are not handed on
+  _, _, said = run({ exec.BEAT .. "\n" .. SAY .. "one\n" .. exec.BEAT .. "\n" })
+  eq(said, { SAY .. "one" }, "exec: a sign of life is not said")
+  ok(lock:find(exec.BEAT, 1, true), "lock lines: a script that waits gives signs of life")
+
+  -- a real shell: the command ends when nobody reads stderr any more, and its exit code comes through when somebody does
+  if vim.fn.has("win32") == 1 or vim.fn.executable("timeout") ~= 1 then
+    print("n/a  the shell part needs bash and timeout of a Linux machine")
+    return
+  end
+  local dir = vim.fn.tempname()
+  vim.fn.mkdir(dir, "p")
+  local function script(cmd)
+    local lines = exec.guarded_lines(cmd, 0.2)
+    lines[#lines + 1] = 'echo "rc $rc"; exit "$rc"'
+    vim.fn.writefile(lines, dir .. "/s.sh")
+  end
+  script("timeout -k 1 60 sh -c 'exit 7' </dev/null >/dev/null 2>&1")
+  local r7 = vim.system({ "bash", dir .. "/s.sh" }, { text = true, timeout = 20000 }):wait()
+  eq({ r7.code, r7.stdout }, { 7, "rc 7\n" }, "guarded: the exit code of the command")
+  script(
+    ("timeout -k 1 60 sh -c 'echo $$ > %s/pid; sleep 50; :' </dev/null >/dev/null 2>&1"):format(dir)
+  )
+  vim
+    .system(
+      { "bash", "-c", 'bash "$1" 2>&1 >/dev/null | head -n 1', "x", dir .. "/s.sh" },
+      { text = true, timeout = 30000 }
+    )
+    :wait()
+  local pid = tonumber((vim.fn.readfile(dir .. "/pid"))[1])
+  ok(pid ~= nil, "guarded: the command ran")
+  local gone = vim.wait(10000, function()
+    return vim.uv.kill(pid, 0) ~= 0
+  end, 50)
+  if not gone then
+    vim.uv.kill(pid, "sigkill")
+  end
+  vim.fn.delete(dir, "rf")
+  ok(gone, "guarded: the command ends when the connection is gone")
 end

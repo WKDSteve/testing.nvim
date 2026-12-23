@@ -10,7 +10,12 @@
 ---
 ---   * `M.lock_lines(m)`: the shell lines that take the machine's place (the first free of its `lock` files, else wait)
 ---     and say `testing: remote: lock waited N s`; the lock is held on fd 9 until the script ends.
+---   * `M.guarded_lines(cmd)`: the shell lines that run the long command and end it when the connection is gone.
 ---   * `M.exec(m, script, o)`: send the script and wait for it.
+---
+--- A script without a terminal is not told when its ssh ends: it would run on and hold the place for up to two hours. So it
+--- writes a sign of life to stderr (`M.BEAT`) while it waits and while it runs; when that cannot be written any more, the
+--- connection is gone and the script ends its command and itself.
 ---
 --- Host, user, port and paths of the list reach `ssh` as separate arguments after a check (`machines.validate`); the
 --- script is the caller's text and goes in on stdin, never into a command line.
@@ -20,6 +25,12 @@ local machines = require("testing.machines")
 local M = {}
 
 M.SAY = "testing: remote: "
+
+---The sign of life of a script; not handed on.
+M.BEAT = "testing: alive"
+
+---Seconds between two signs of life while the command runs.
+M.BEAT_S = 10
 
 ---How long a script may run once it has its place, in milliseconds; the wait for the place does not count.
 M.RUN_LIMIT_MS = 2 * 60 * 60 * 1000
@@ -41,6 +52,8 @@ function M.lock_lines(m)
   return {
     ('L="$HOME/%s"'):format(m.lock),
     'mkdir -p "$(dirname "$L")"',
+    -- caught, not ignored: a write into a closed connection fails here, and what the script starts keeps the default
+    "trap : PIPE",
     "t0=$(date +%s); told=0; slot=0",
     "while :; do",
     "  i=1",
@@ -54,9 +67,33 @@ function M.lock_lines(m)
     ('  [ "$told" = 0 ] && echo "%swaiting for a free place on the machine" >&2; told=1'):format(
       M.SAY
     ),
+    ('  echo "%s" >&2 || exit 3'):format(M.BEAT),
     "  sleep 2",
     "done",
     ('echo "%slock waited $(( $(date +%%s) - t0 )) s" >&2'):format(M.SAY),
+  }
+end
+
+---The lines that run a command and end it when the connection is gone; its exit code is in `rc` then. The command stands
+---in the background, so it has to be a `timeout ...`: that makes a process group of its own and hands a signal on to it.
+---@param cmd string A shell command that starts with `timeout`, its output redirected, fd 9 closed.
+---@param beat_s? number
+---@return string[]
+function M.guarded_lines(cmd, beat_s)
+  return {
+    "trap : PIPE",
+    cmd .. " &",
+    "P=$!",
+    -- the `sleep` holds none of the script's streams: what is left of it must not keep the connection open
+    "(",
+    "  trap : PIPE",
+    ("  while sleep %s >/dev/null 2>&1; do"):format(beat_s or M.BEAT_S),
+    ('    echo "%s" >&2 || { kill -TERM "$P"; exit; }'):format(M.BEAT),
+    "  done",
+    ") </dev/null >/dev/null 9>&- &",
+    "H=$!",
+    'wait "$P"; rc=$?',
+    'kill "$H" 2>/dev/null',
   }
 end
 

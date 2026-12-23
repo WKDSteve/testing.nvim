@@ -401,4 +401,16 @@ return function(H)
   )
   ok(machines.main({ "--bogus" }, sv) == 2, "main: unknown argument is usage")
   ok(machines.main({ "--timeout=0" }, sv) == 2, "main: timeout out of range")
+
+  -- a mistyped entry is named by its place, not by its value
+  for _, wake in ipairs({
+    { mac = { "02:00:00:00:00:01", "02-00-00-00-00-77" } },
+    { mac = "02:00:00:00:00:01", broadcast = { "192.0.2.777" } },
+  }) do
+    local entry, why = machines.validate({ id = "box1", host = "h", wake = wake })
+    ok(
+      entry == nil and why:find("entry %d is not") and not why:find("77", 1, true),
+      "wake: a wrong address is not printed: " .. tostring(why)
+    )
+  end
 end

@@ -5,7 +5,7 @@
 ---@diagnostic disable: need-check-nil, missing-fields
 
 return function(H)
-  local ok = H.ok
+  local ok, eq = H.ok, H.eq
   local machines = require("testing.machines")
   local worker = require("testing.ci.worker")
   local SHA = ("a"):rep(40)
@@ -56,7 +56,7 @@ return function(H)
   local function has(part, msg)
     ok(script:find(part, 1, true) ~= nil, msg .. ": " .. part)
   end
-  has("verify-commit " .. SHA, "script: the signature of the checked commit")
+  has("signed x.nvim " .. SHA, "script: the signature of the checked commit")
   has("gpg.ssh.allowedSignersFile", "script: against the registry")
   has("exit 42", "script: a refusal has its own exit")
   ok(
@@ -117,7 +117,11 @@ return function(H)
         .. argv[#argv - 1]:sub(2, 9)
         .. " "
         .. table.concat(argv, " "):match("ssh://%S+")
-      return { code = answer.push or 0, stderr = "denied" }
+      local code = answer.push or 0
+      if answer.push_once then
+        code, answer.push_once = 128, nil
+      end
+      return { code = code, stderr = answer.push_text or "denied" }
     end
     calls[#calls + 1] = "prepare"
     return { code = 0, stdout = "", stderr = "" }
@@ -217,28 +221,10 @@ return function(H)
     "run: bash -s on the machine"
   )
   -- everything that runs there is checked: the commit, the base and the dependencies, each in its own repository
+  ok(ran.stdin:find("signed x.nvim " .. SHA, 1, true), "run: the signature of the checked commit")
+  ok(ran.stdin:find("signed x.nvim " .. BASE, 1, true), "run: the signature of the base")
   ok(
-    ran.stdin:find(
-      '"$W/x.nvim" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit ' .. SHA,
-      1,
-      true
-    ),
-    "run: the signature of the checked commit"
-  )
-  ok(
-    ran.stdin:find(
-      '"$W/x.nvim" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit ' .. BASE,
-      1,
-      true
-    ),
-    "run: the signature of the base"
-  )
-  ok(
-    ran.stdin:find(
-      '"$W/lib.nvim" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit ' .. DEP,
-      1,
-      true
-    ),
+    ran.stdin:find("signed lib.nvim " .. DEP, 1, true),
     "run: the signature of a dependency's HEAD, in its repository"
   )
   ok(
@@ -249,10 +235,10 @@ return function(H)
   -- what `origin/main` of this side holds needs no signature (the unsigned commits of lavalue are there)
   on_main[BASE], on_main[DEP] = true, true
   go(m, dirs)
-  ok(ran.stdin:find("verify-commit " .. SHA, 1, true), "run: a commit not on main is still checked")
+  ok(ran.stdin:find("signed x.nvim " .. SHA, 1, true), "run: a commit not on main is still checked")
   ok(
-    not ran.stdin:find("verify-commit " .. BASE, 1, true)
-      and not ran.stdin:find("verify-commit " .. DEP, 1, true),
+    not ran.stdin:find("signed x.nvim " .. BASE, 1, true)
+      and not ran.stdin:find("signed lib.nvim " .. DEP, 1, true),
     "run: commits already on origin/main are not checked"
   )
   on_main[BASE], on_main[DEP] = nil, nil
@@ -287,7 +273,59 @@ return function(H)
   answer.run, answer.push = { code = 0, stdout = out, stderr = "" }, 1
   doc, problem = go(m, dirs)
   ok(doc == nil and problem:find("cannot send", 1, true), "run: push failed: " .. tostring(problem))
-  answer.push = nil
+  -- what ssh says names the account and the address: only fixed words of it come back
+  local function clean(text, msg)
+    for _, secret in ipairs({ "192.0.2.10", "tester" }) do
+      ok(
+        not tostring(text):find(secret, 1, true),
+        msg .. ": no " .. secret .. ": " .. tostring(text)
+      )
+    end
+  end
+  answer.push = 128
+  answer.push_text = "tester@192.0.2.10: Permission denied (publickey).\nfatal: Could not read"
+  problem = select(2, go(m, dirs))
+  clean(problem, "push failed")
+  ok(problem:find("login refused", 1, true), "push failed: the kind of failure: " .. problem)
+  answer.push, answer.push_text = nil, nil
+  answer.run =
+    { code = 255, stdout = "", stderr = "Connection to 192.0.2.10 closed by remote host.\n" }
+  problem = select(2, go(m, dirs))
+  clean(problem, "connection lost")
+  ok(problem:find("connection", 1, true), "connection lost: said: " .. problem)
+  answer.run =
+    { code = 1, stdout = "", stderr = "ssh 192.0.2.10\n" .. worker.LOG .. "E5113: boom\n" }
+  problem = select(2, go(m, dirs))
+  clean(problem, "no document")
+  ok(problem:find("E5113: boom", 1, true), "no document: the marked log comes: " .. problem)
+
+  -- another run moved the repository away between the two steps: prepared and pushed once more
+  answer.run = { code = 0, stdout = out, stderr = "" }
+  answer.push_once = true
+  answer.push_text = "fatal: '/~/x' does not appear to be a git repository"
+  doc, problem = go(m, dirs)
+  ok(doc ~= nil, "push: a repository moved away is pushed again: " .. tostring(problem))
+  answer.push_text = nil
+
+  -- a folder name that is no repository name never reaches the script, also with `allow = "all"`
+  doc, problem = go(m, dirs, nil, { root = "/nonexistent/x$(id)" })
+  ok(
+    doc == nil and problem:find("no repository name", 1, true) and #calls == 0,
+    "run: a bad folder name is refused: " .. tostring(problem)
+  )
+
+  -- the caller names the commits of a range or a time
+  local other = ("e"):rep(40)
+  go(m, dirs, nil, { revs = { other, SHA } })
+  ok(ran.stdin:find("signed x.nvim " .. other, 1, true), "run: every commit named is checked")
+  eq(
+    require("testing.ci.commit").since_as_ids(
+      { "--since", "2.days.ago", "--quick", "--since=x", "--", "--since", "y" },
+      { SHA }
+    ),
+    { SHA, "--quick", "--", "--since", "y" },
+    "since: the commits it names take its place, suite options stay"
+  )
 
   -- a linked worktree is the repository it belongs to: its own folder name is not what is sent or allowed
   local wsl = require("testing.ci.wsl")

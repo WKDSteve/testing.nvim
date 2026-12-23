@@ -2583,6 +2583,27 @@ M.wsl_missing = function(tools)
   return missing
 end
 
+---The arguments of a check with `--since` (both spellings) replaced by the commits it names here: what is sent to a
+---machine is what the arguments name, and a time names nothing.
+---@param argv string[]
+---@param shas string[]
+---@return string[]
+function M.since_as_ids(argv, shas)
+  local out = vim.deepcopy(shas)
+  local i, rest = 1, false
+  while i <= #argv do
+    local a = argv[i]
+    rest = rest or a == "--"
+    if not rest and a == "--since" then
+      i = i + 1
+    elseif rest or not vim.startswith(a, "--since=") then
+      out[#out + 1] = a
+    end
+    i = i + 1
+  end
+  return out
+end
+
 ---`ci commit ... --wsl`: the same check in WSL2 (`testing.ci.wsl`), the report printed here as without it.
 ---@param argv string[] The arguments as given.
 ---@param args Testing.Ci.Commit.Args
@@ -2668,6 +2689,9 @@ function M.main_wsl(argv, args, sv, machine)
     end
     i = i + 1
   end
+  if machine and args.since then
+    inner = M.since_as_ids(inner, plan.shas)
+  end
   local dirs = M.dep_dirs(root)
   if not dirs["lib.nvim"] then
     err(("testing ci commit %s: lib.nvim was not found"):format(target))
@@ -2691,6 +2715,7 @@ function M.main_wsl(argv, args, sv, machine)
     doc, problem, lock_ms = require("testing.ci.worker").run(machine, root, inner, dirs, {
       say = out,
       getenv = sv.getenv,
+      revs = plan.shas,
     })
   else
     doc, problem, lock_ms, info = require("testing.ci.wsl").run(root, inner, dirs)

@@ -41,6 +41,9 @@ M.EXIT_REFUSED = 42
 
 M.DOC_BEGIN = "@@testing-doc-begin"
 M.DOC_END = "@@testing-doc-end"
+
+---What stands before each line of the run's log that the script hands over when there is no document.
+M.LOG = "testing: log: "
 M.SAY = exec.SAY
 
 ---Single-quoted for bash.
@@ -138,11 +141,15 @@ function M.script(o)
       checks[#checks + 1] = { name = o.repo, sha = sha }
     end
   end
+  -- this stands before the lock: the run that has the place may just have moved the repository to `idle`
+  vim.list_extend(lines, {
+    "signed() {",
+    '  D="$W/$1"; [ -d "$D/.git" ] || D="$R/idle/$1"',
+    '  git -C "$D" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit "$2" </dev/null >/dev/null 2>&1',
+    "}",
+  })
   for _, c in ipairs(checks) do
-    lines[#lines + 1] = ('git -C "$W/%s" -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$S" verify-commit %s </dev/null >/dev/null 2>&1 \\'):format(
-      c.name,
-      c.sha
-    )
+    lines[#lines + 1] = ("signed %s %s \\"):format(c.name, c.sha)
     lines[#lines + 1] = ('  || { echo "%srefused: commit %s of %s is not signed by a device of the registry" >&2; rm -f "$S"; exit %d; }'):format(
       M.SAY,
       c.sha:sub(1, 12),
@@ -189,15 +196,22 @@ function M.script(o)
   vim.list_extend(lines, {
     'mkdir -p "$R/xdg-config"',
     ('cd "$W/%s" || exit 3'):format(o.repo),
-    -- fd 9 closed: whatever the run starts and leaves behind must not hold the place
-    'timeout -k 30 7200 env -u CI TESTING_QUEUE=off TESTING_METRICS=off TESTING_TRUST=1 REPOS_DIR="$W" XDG_CONFIG_HOME="$R/xdg-config" \\',
-    '  nvim -n -i NONE --headless -u NONE -l "$W/testing.nvim/scripts/testing.lua" ci commit \\',
-    ('  --root=. --no-agent --json="$J" %s > "$G" 2>&1 </dev/null 9>&-'):format(
-      table.concat(args, " ")
-    ),
-    "rc=$?",
+  })
+  -- fd 9 closed: whatever the run starts and leaves behind must not hold the place
+  vim.list_extend(
+    lines,
+    exec.guarded_lines(table.concat({
+      'timeout -k 30 7200 env -u CI TESTING_QUEUE=off TESTING_METRICS=off TESTING_TRUST=1 REPOS_DIR="$W" XDG_CONFIG_HOME="$R/xdg-config" \\',
+      '  nvim -n -i NONE --headless -u NONE -l "$W/testing.nvim/scripts/testing.lua" ci commit \\',
+      ('  --root=. --no-agent --json="$J" %s > "$G" 2>&1 </dev/null 9>&-'):format(
+        table.concat(args, " ")
+      ),
+    }, "\n"))
+  )
+  vim.list_extend(lines, {
     ('echo "%s"; cat "$J" 2>/dev/null; echo; echo "%s"'):format(M.DOC_BEGIN, M.DOC_END),
-    '[ -s "$J" ] || tail -c 600 "$G" >&2',
+    -- marked, and without the home of the account: `reason` hands on marked lines only
+    ('[ -s "$J" ] || tail -n 8 "$G" | sed -e "s|$HOME|~|g" -e "s/^/%s/" >&2'):format(M.LOG),
     "exit $rc",
   })
   return table.concat(lines, "\n") .. "\n"
@@ -255,7 +269,7 @@ function M.push(m, dir, name, shas)
       ("cannot send %s to the machine (git push exit %d): %s"):format(
         name,
         res.code,
-        vim.trim((res.stderr or ""):sub(-300))
+        machines.failure_words(res)
       )
   end
   return true
@@ -275,7 +289,7 @@ function M.prepare(m, names)
     return false,
       ("cannot prepare the mirror on the machine (exit %d): %s"):format(
         res.code,
-        vim.trim((res.stderr or ""):sub(-300))
+        machines.failure_words(res)
       )
   end
   return true
@@ -302,13 +316,27 @@ function M.lock_wait_ms(stderr)
   return exec.lock_wait_ms(stderr)
 end
 
----The reason a script gave for a refusal, or the last words of the run.
+---The reason a script gave for a refusal or a failure, or the last lines of the run's log. Other text is ssh's own and
+---names the account and the address: only fixed words of it.
 ---@param stderr string
+---@param code? integer
 ---@return string
-function M.reason(stderr)
+function M.reason(stderr, code)
   local why = stderr:match(vim.pesc(M.SAY) .. "(refused:[^\n]*)")
-    or stderr:match(vim.pesc(M.SAY) .. "([^\n]*)")
-  return why or vim.trim(stderr):sub(-300)
+    or stderr:match(vim.pesc(M.SAY) .. "(cannot [^\n]*)")
+  if why then
+    return why
+  end
+  local log = {}
+  for line in stderr:gmatch("[^\n]+") do
+    if line:sub(1, #M.LOG) == M.LOG then
+      log[#log + 1] = line:sub(#M.LOG + 1)
+    end
+  end
+  if #log > 0 then
+    return vim.trim(table.concat(log, "\n")):sub(-600)
+  end
+  return machines.failure_words({ code = code or 255, stderr = stderr })
 end
 
 ---Why the profile of this checkout must not go to a Linux machine (a step that runs on Windows only), or nil.
@@ -418,7 +446,8 @@ end
 ---@param root string The repository (a path here).
 ---@param argv string[] The arguments of the inner `ci commit` (revisions as commit ids, `--quick`, `-- <suite options>`).
 ---@param dirs table<string, string> name -> checkout of every dependency (testing.nvim and lib.nvim included).
----@param o? { say?: fun(line: string), signers?: string, getenv?: function, git?: function }
+---@param o? { say?: fun(line: string), signers?: string, getenv?: function, git?: function, revs?: string[] }
+---  `revs` the commits to check, oldest first (a range names them only by its ends); else the ids of `argv`.
 ---@return table|nil doc `testing-ci-commit/1`
 ---@return string|nil problem
 ---@return integer|nil lock_ms
@@ -451,6 +480,12 @@ function M.run(m, root, argv, dirs, o)
   end
   local names = vim.tbl_keys(pushes)
   table.sort(names)
+  -- the names stand in the script and in the URL
+  for _, name in ipairs(names) do
+    if not require("testing.deps").is_valid_name(name) then
+      return nil, ("%s is no repository name (letters, digits, . _ -)"):format(vim.inspect(name))
+    end
+  end
   local refused = M.not_allowed(m, names)
   if #refused > 0 then
     return nil,
@@ -460,29 +495,14 @@ function M.run(m, root, argv, dirs, o)
       )
   end
   -- the commits to check: the revisions, not the base or the dependencies
-  local revs = {}
-  do
+  local revs = vim.deepcopy(o.revs or {})
+  if not o.revs then
     for i, a in ipairs(argv) do
       if a == "--" then
         break
       end
       if a:match("^%x+$") and #a == 40 and argv[i - 1] ~= "--base" then
         revs[#revs + 1] = a
-      end
-    end
-    -- a range names its commits only by its ends: every commit of it is checked
-    local range = vim.iter(argv):find(function(a)
-      return a:match("^%-%-range=")
-    end)
-    if range then
-      local a, b = range:match("=(%x+)%.%.%.?(%x+)$")
-      if a and b then
-        local code, list = git({ "rev-list", "--reverse", a .. ".." .. b }, root)
-        if code == 0 then
-          for sha in list:gmatch("%x+") do
-            revs[#revs + 1] = sha
-          end
-        end
       end
     end
   end
@@ -522,6 +542,13 @@ function M.run(m, root, argv, dirs, o)
   )
   for _, name in ipairs(names) do
     ok, problem = M.push(m, pushes[name].dir, name, pushes[name].shas)
+    if not ok and problem and problem:find(machines.MIRROR_MISSING, 1, true) then
+      -- the run that has the place moved it to `idle` between the two steps
+      ok, problem = M.prepare(m, { name })
+      if ok then
+        ok, problem = M.push(m, pushes[name].dir, name, pushes[name].shas)
+      end
+    end
     if not ok then
       return nil, problem
     end
@@ -551,13 +578,13 @@ function M.run(m, root, argv, dirs, o)
   local doc = M.document_of(res.stdout)
   if not doc then
     if res.code == M.EXIT_REFUSED then
-      return nil, ("machine %s refused the run: %s"):format(m.id, M.reason(res.stderr))
+      return nil, ("machine %s refused the run: %s"):format(m.id, M.reason(res.stderr, res.code))
     end
     return nil,
       ("the run on machine %s left no document (exit %s): %s"):format(
         m.id,
         tostring(res.code),
-        M.reason(res.stderr)
+        M.reason(res.stderr, res.code)
       )
   end
   return doc, nil, res.lock_ms

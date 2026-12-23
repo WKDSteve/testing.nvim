@@ -37,6 +37,9 @@ local M = {}
 
 M.SCHEMA = "testing-machines/1"
 
+---What `failure_words` says when the repository of a push is not in the mirror.
+M.MIRROR_MISSING = "the repository is not in the mirror"
+
 ---Names a machine may not have: they are targets of `--on` already or words of it.
 M.RESERVED = {
   host = true,
@@ -135,6 +138,46 @@ function M.login_problem(a)
     end
   end
   return nil
+end
+
+---Why ssh, or a git that went through it, failed, in fixed words: its own text names the account and the address.
+---@param res { code: integer, stderr?: string }
+---@return string
+function M.failure_words(res)
+  if res.code == 124 then
+    return "took too long"
+  end
+  local text = type(res.stderr) == "string" and res.stderr or ""
+  local low = text:lower()
+  for _, w in ipairs({
+    { "no space left on device", "the disk of the machine is full" },
+    { "not appear to be a git repository", M.MIRROR_MISSING },
+    { "command not found", "a program is missing on the machine" },
+  }) do
+    if low:find(w[1], 1, true) then
+      return w[2]
+    end
+  end
+  local login = M.login_problem({ code = 255, stderr = text })
+  if login then
+    return login
+  end
+  for _, needle in ipairs({
+    "timed out",
+    "connection refused",
+    "connection closed",
+    "connection reset",
+    "closed by remote host",
+    "could not resolve",
+    "no route to host",
+    "unreachable",
+    "broken pipe",
+  }) do
+    if low:find(needle, 1, true) then
+      return "no connection, or it was lost"
+    end
+  end
+  return "no known reason (connect by hand to see the message)"
 end
 
 ---Where the list lives.
@@ -332,15 +375,16 @@ function M.validate(e)
       return nil, ("%s: wake.mac is a MAC address or a list of them"):format(id)
     end
     local wake = { macs = {}, broadcast = {}, wait_s = 45 }
-    for _, mac in ipairs(macs) do
+    -- the entry is named by its place: no address is ever printed
+    for i, mac in ipairs(macs) do
       if not is_mac(mac) then
-        return nil, ("%s: wake.mac %s is not aa:bb:cc:dd:ee:ff"):format(id, vim.inspect(mac))
+        return nil, ("%s: wake.mac %s is not aa:bb:cc:dd:ee:ff"):format(id, "entry " .. i)
       end
       wake.macs[#wake.macs + 1] = mac
     end
-    for _, b in ipairs(w.broadcast or { "255.255.255.255" }) do
+    for i, b in ipairs(w.broadcast or { "255.255.255.255" }) do
       if not is_ipv4(b) then
-        return nil, ("%s: wake.broadcast %s is not an IPv4 address"):format(id, vim.inspect(b))
+        return nil, ("%s: wake.broadcast %s is not an IPv4 address"):format(id, "entry " .. i)
       end
       wake.broadcast[#wake.broadcast + 1] = b
     end

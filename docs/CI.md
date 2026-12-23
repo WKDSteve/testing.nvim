@@ -1086,6 +1086,10 @@ never does). Not with `--wsl` or `--repos-root`; not on the workstation.
   can name a file other jobs of the machine use too.
 - **Sleeping and unreachable.** A machine with a `wake` entry that does not answer gets magic packets and is asked again
   for `wait_s`; one that stays silent ends the run with the message `unreachable` (INFRA, exit 3), never with a verdict.
+- **A lost connection.** The run on the machine writes a sign of life to its SSH connection every ten seconds, and every
+  two while it waits for a place. When that fails (the PC gave up, the run was ended here, the network is gone), the
+  machine ends the run and gives the place back. The messages of a failure name the kind (`login refused`, `no
+  connection, or it was lost`), never the account or the address.
 - **The pool: `--on=pool` and `--on=auto`.** `pool` takes the first machine of the list, in its order, that is an SSH
   machine with the capability `linux`, may get every repository of the run (`allow`), answers and has no run of its own
   (`current` in `testing machines`); failing that the first one that sleeps and has a `wake` entry. A busy machine is not
