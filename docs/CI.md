@@ -700,7 +700,7 @@ testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--time
 ```
 
 For a public repository the hosted runners are free and check all three systems; the machine then need not run the
-long suite before a push at all. `testing ci land` pushes the commit to a check branch `ci/<repo>-<sha12>` (`<repo>` the repository's name, from a linked worktree too), waits for
+long suite before a push at all. `testing ci land` pushes the commit to a check branch `ci/<repo>-<sha12>` (`<repo>` the repository's name, from a linked worktree too; made a valid ref name: leading dots and runs of dots are dropped, so a clone in `.tmp-x` lands as `ci/tmp-x-<sha12>`), waits for
 the run of the CI workflow for exactly that commit (`testing ci remote`), and only when it is green moves `<branch>` to
 it, as a plain fast-forward push. `<branch>` is never red; a red run leaves it where it was and names the red systems.
 The first red system ends the wait, even while other systems still run (they show as `running`); the last line

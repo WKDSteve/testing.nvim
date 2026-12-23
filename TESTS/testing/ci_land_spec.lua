@@ -664,6 +664,53 @@ return function(H)
     vim.fn.delete(tmp, "rf")
   end
 
+  -- the check branch is a valid ref for every folder name, and an ordinary name stays what it was
+  do
+    eq(land.check_repo("myrepo"), "myrepo", "check_repo: an ordinary name is unchanged")
+    eq(
+      land.check_repo("my.repo_x-1"),
+      "my.repo_x-1",
+      "check_repo: dots, underscores and dashes stay"
+    )
+    for _, name in ipairs({
+      ".tmp-orch-w12-nvim",
+      "..",
+      "...",
+      ".",
+      "a..b",
+      "x.lock",
+      ".lock",
+      "a b",
+      "a~b^c:d",
+      "a@{b",
+      "a?b*c[d",
+      "",
+      "-",
+      "é",
+      "a\\b",
+    }) do
+      local branch = ("ci/%s-%s"):format(land.check_repo(name), SHA:sub(1, 12))
+      local res = vim
+        .system({ "git", "check-ref-format", "refs/heads/" .. branch }, { text = true })
+        :wait()
+      eq(res.code, 0, ("check_repo(%q): %s is a valid ref name"):format(name, branch))
+    end
+
+    local tmp = vim.fs.normalize(vim.fn.tempname())
+    vim.fn.mkdir(tmp .. "/.tmp-clone", "p")
+    local dot = scenario(
+      { states = { { overall = "success", run = { url = "https://x/run/3" } } } },
+      { "--root=" .. tmp .. "/.tmp-clone" }
+    )
+    eq(dot.code, 0, "a clone in a folder with a leading dot: landed")
+    eq(
+      dot.pushes[1],
+      "push --quiet origin " .. SHA .. ":refs/heads/ci/tmp-clone-" .. SHA:sub(1, 12),
+      "a clone in a folder with a leading dot: a valid check branch"
+    )
+    vim.fn.delete(tmp, "rf")
+  end
+
   -- red: main stays, the systems are named
   w = scenario({
     states = {

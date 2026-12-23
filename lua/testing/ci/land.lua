@@ -371,6 +371,17 @@ M.deps = {
   end,
 }
 
+---The repository part of a check branch name `ci/<repo>-<sha12>`, valid as a ref for every folder name
+---(`git check-ref-format`): characters outside `[%w._-]` become `-`, a run of dots (`..` is refused anywhere in a ref)
+---and leading dots (no component may start with one: `.tmp-<name>` clones) are dropped, and nothing left is `repo`.
+---An ordinary name comes back unchanged, so the check branches of earlier lands are still found.
+---@param name string
+---@return string
+function M.check_repo(name)
+  local repo = tostring(name):gsub("[^%w._-]", "-"):gsub("%.%.+", "."):gsub("^%.+", "")
+  return repo == "" and "repo" or repo
+end
+
 ---A detached worktree of a commit in the temp directory, for work on the commit that must not touch the checkout.
 ---@param root string
 ---@param sha string
@@ -918,7 +929,7 @@ local function land_once(args, say, state_dir)
   end
 
   -- the repository's name, also from a linked worktree of it (`testing.metrics.repo_name`), not the folder's
-  local repo = require("testing.metrics").repo_name(root):gsub("[^%w._-]", "-")
+  local repo = M.check_repo(require("testing.metrics").repo_name(root))
   local check = ("ci/%s-%s"):format(repo, sha:sub(1, 12))
 
   -- check branches an earlier land left behind (killed before its cleanup: 2026-11-30, an outer `timeout` ended a land
