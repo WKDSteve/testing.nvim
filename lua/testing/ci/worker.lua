@@ -490,6 +490,7 @@ function M.run(m, root, argv, dirs, o)
     end
   )
   local deadline = vim.uv.hrtime() + M.RUN_LIMIT_MS * 1e6
+  ---@type number|nil
   local waiting_since = vim.uv.hrtime()
   while not res do
     -- the limit counts from the moment the run has its place

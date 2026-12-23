@@ -102,16 +102,16 @@ return function(H)
     wspawn = worker.spawn,
     udp = machines.udp_send,
   }
-  machines.spawn = function(argv, opts, on_exit)
+  rawset(machines, "spawn", function(argv, opts, on_exit)
     calls[#calls + 1] = "probe"
     on_exit({ code = answer.up and 0 or 255, stdout = "load 0.1 4 1024\n" })
     return {}
-  end
-  machines.udp_send = function()
+  end)
+  rawset(machines, "udp_send", function()
     calls[#calls + 1] = "wake"
     return true
-  end
-  worker.system = function(argv, opts)
+  end)
+  rawset(worker, "system", function(argv, opts)
     if argv[1] == "git" then
       calls[#calls + 1] = "push "
         .. argv[#argv - 1]:sub(2, 9)
@@ -121,9 +121,9 @@ return function(H)
     end
     calls[#calls + 1] = "prepare"
     return { code = 0, stdout = "", stderr = "" }
-  end
+  end)
   local ran
-  worker.spawn = function(argv, opts, on_exit)
+  rawset(worker, "spawn", function(argv, opts, on_exit)
     ran = { argv = argv, stdin = opts.stdin }
     calls[#calls + 1] = "run"
     opts.stderr(nil, worker.SAY .. "waiting for a free place on the machine\n")
@@ -133,7 +133,7 @@ return function(H)
     end
     on_exit(answer.run)
     return {}
-  end
+  end)
   local git = function(args)
     if args[1] == "rev-parse" then
       return 0, args[#args - 1] and DEP or LIB
@@ -256,9 +256,9 @@ return function(H)
   -- a linked worktree is the repository it belongs to: its own folder name is not what is sent or allowed
   local wsl = require("testing.ci.wsl")
   local real_git = wsl.git
-  wsl.git = function()
+  rawset(wsl, "git", function()
     return "/r/wt/.git/worktrees/w\n/r/x.nvim/.git\n" .. SHA
-  end
+  end)
   answer.run = { code = 0, stdout = out, stderr = "" }
   doc, problem = go(m, dirs, nil, { root = "/nonexistent/wt" })
   local sent = table.concat(calls, ">") .. tostring(problem)
@@ -266,10 +266,12 @@ return function(H)
     doc ~= nil and sent:find("repos/x.nvim", 1, true) and not sent:find("repos/wt", 1, true),
     "run: a worktree is sent as its repository: " .. sent
   )
-  wsl.git = real_git
+  rawset(wsl, "git", real_git)
 
-  machines.spawn, worker.system, worker.spawn, machines.udp_send =
-    real.spawn, real.system, real.wspawn, real.udp
+  rawset(machines, "spawn", real.spawn)
+  rawset(worker, "system", real.system)
+  rawset(worker, "spawn", real.wspawn)
+  rawset(machines, "udp_send", real.udp)
 
   -- the pool: the first free machine that fits, in the order of the list; busy is not free; a sleeper is the last resort
   local pool = {
@@ -327,9 +329,9 @@ return function(H)
   f:close()
   local commit = require("testing.ci.commit")
   local real_probe = commit.wsl_probe
-  commit.wsl_probe = function()
+  rawset(commit, "wsl_probe", function()
     return false, false
-  end
+  end)
   local lines = {}
   local sv = {
     out = function(l)
@@ -350,7 +352,7 @@ return function(H)
   ok(code == nil, "main_on: auto without a machine goes on as without --on")
   code = commit.main_on({}, vim.tbl_extend("force", base, { on = "nobody" }), sv)
   ok(code == commit.EXIT_USAGE, "main_on: a name that is not in the list is a usage error")
-  commit.wsl_probe = real_probe
+  rawset(commit, "wsl_probe", real_probe)
   os.remove(listfile)
 
   -- the command line

@@ -490,7 +490,7 @@ end
 ---Make a machine reachable: ask it, wake it when it sleeps and may be woken, ask again until it answers or `wait_s`
 ---is over. Says what it does through `say`.
 ---@param m table
----@param o? { say?: fun(line: string), timeout_s?: number, getenv?: fun(name: string): string|nil, sleep_ms?: integer }
+---@param o? { say?: fun(line: string), timeout_s?: number, getenv?: function, sleep_ms?: integer }
 ---@return boolean up
 ---@return string|nil problem
 function M.reach(m, o)
