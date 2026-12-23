@@ -155,6 +155,76 @@ return function(H)
   )
   H.eq(asked, { "--list", "--list" }, "wsl: ... and the default one is not started to ask")
 
+  -- the other lanes: quick, ci and one land lane per repository and branch show too, each with a header of its own, only
+  -- when something is in them; a dead holder is not shown and nothing is removed (it only reads)
+  do
+    local function lane_lock(name)
+      return queue.lane(q, name).path
+    end
+    local landq = queue.lane(q, "land-0123456789")
+    write(lane_lock("quick"), {
+      pid = me,
+      token = "q",
+      started = t0,
+      what = "ci commit 1234567 in lib.nvim",
+      meta = { repo = "lib.nvim", sha = "1234567890abcdef" },
+    })
+    write(landq.path, {
+      pid = me,
+      token = "l",
+      started = t0,
+      what = "land aaaaaaa on origin/main (demo)",
+      meta = { kind = "land", repo = "demo", branch = "main", sha = "a" },
+    })
+    local wdir = queue.waiting_dir(landq.path)
+    vim.fn.mkdir(wdir, "p")
+    write(wdir .. "/000000000000003-w.json", {
+      pid = me,
+      token = "lw",
+      since = t0,
+      what = "land bbbbbbb on origin/main (demo)",
+      meta = { kind = "land", repo = "demo", branch = "main", sha = "b" },
+    })
+    write(lane_lock("ci"), { pid = 2147480000, token = "dead", started = t0, what = "dead ci job" })
+    code, out = run({}, q)
+    ok(code == 0, "lanes: exit 0")
+    has(out, "queue of heavy runs: 1 running, 1 waiting", "lanes: the first block is as before")
+    has(out, "queue lane quick: 1 running, 0 waiting", "lanes: quick has its header")
+    has(out, "ci commit 1234567 in lib.nvim", "lanes: ... and its run")
+    has(
+      out,
+      "queue lane land (demo main): 1 running, 1 waiting",
+      "lanes: a land lane names repository and branch"
+    )
+    has(out, "land aaaaaaa on origin/main (demo)", "lanes: ... the holder")
+    has(out, "land bbbbbbb on origin/main (demo)", "lanes: ... and who waits")
+    has(out, "branch main", "lanes: the branch from the meta in the line")
+    lacks(out, "queue lane ci", "lanes: a lane with only a dead holder is not shown")
+    lacks(out, "dead ci job", "lanes: ... nor the dead one")
+    ok(
+      vim.uv.fs_stat(lane_lock("ci")) ~= nil,
+      "lanes: the lock of the dead holder is left alone (read only)"
+    )
+    _, jout = run({ "--json" }, q)
+    list = vim.json.decode(jout)
+    local by_lane = {}
+    for _, e in ipairs(list) do
+      by_lane[e.lane or "-"] = (by_lane[e.lane or "-"] or 0) + 1
+    end
+    H.eq(
+      by_lane,
+      { ["-"] = 2, quick = 1, ["land-0123456789"] = 2 },
+      "lanes: JSON entries carry their lane, the heavy runs none"
+    )
+    -- the first block does not change when nothing else is there
+    os.remove(lane_lock("quick"))
+    os.remove(landq.path)
+    vim.fn.delete(wdir, "rf")
+    os.remove(lane_lock("ci"))
+    _, out = run({}, q)
+    lacks(out, "queue lane", "lanes: no other lane, no other header")
+  end
+
   -- off, usage
   local _, offout = run({}, { path = lock, off = true })
   has(offout, "switched off", "off: said")

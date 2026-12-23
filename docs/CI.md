@@ -778,7 +778,7 @@ not "no token": `land` waits and asks again.
 - **The line of lands** (`testing.ci.land_queue`, `--no-queue` skips it, `--queue-wait=<minutes>`, default 240, at most 270, bounds
   it). Two lands of one repository and branch on this machine used to overtake each other: the first green run ended at
   a main the second had moved, and its rebased state needed new hosted runs, up to the three rounds and no landing
-  (2026-12-16). Now every land takes a lane of the queue before anything is pushed (the waiting land says on whom; `testing queue` shows the lane of the heavy runs only, not this one):
+  (2026-12-16). Now every land takes a lane of the queue before anything is pushed (the waiting land says on whom; `testing queue` shows the lane too, as `queue lane land (<repo> <branch>)`, with who holds it and who waits):
   - The lane is the identity of the repository, not a folder name: the normalized URL of the remote plus the target
     branch (`land-<hash>`), so every worktree and clone of it meets, and another repository or branch goes beside it.
     Only lands wait for each other; `ci commit` (lanes `ci` and `quick`) never waits behind one. One slot.
