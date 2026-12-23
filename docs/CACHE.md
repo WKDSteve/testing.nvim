@@ -45,7 +45,9 @@ three drivers (this editor, a child per file, the warm pool) neither know about 
    recounted; the files that ran green are stored (`cache.put`), after a run stopped by `--maxfail` only the files that ran every one of their cases before the stop (a file the stop cut into is never stored). The key is
    computed again before a file is stored, and the file is stored only when it is still the key of the run's start:
    an input that was edited while the run was going (an editor that saves, a formatter, a checkout) is `an input
-   changed while the run was going`, not a result stored under the old content's key.
+   changed while the run was going`, not a result stored under the old content's key. A longer run also stores its green
+   files while it goes on (from 10 s on, a few at a time, under the same check of the key), so a run that is killed or
+   cancelled keeps them; at its end every file is judged again, and an entry that would not be stored then is removed.
    `run.cache` of the IR carries `{ mode, files_cached, cases_cached, files_ran, stored }` (plus the audit fields,
    [below](#the-cache-proves-itself-audit-and-key-flip), when `--cache-audit` asked for them).
 

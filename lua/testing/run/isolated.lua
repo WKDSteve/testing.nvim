@@ -604,6 +604,7 @@ end
 ---@field lf? table<string, table<string, true>>
 ---@field maxfail? integer
 ---@field on_file_done? fun(rel: string) Called once all slots of a file are committed (also for a file the selection removed entirely).
+---@field on_tick? fun() Called again and again while children run, never while a spec runs in this process.
 ---@field out_of_budget? fun(): boolean `--time-budget`: asked before a file starts, never while one runs.
 ---@field seed? integer
 ---@field timeouts? Testing.Child.Timeouts
@@ -1795,6 +1796,9 @@ function M.run(opts)
       commit_ready(ctx)
       if ctx.next_commit > #slots then
         break
+      end
+      if opts.on_tick then
+        pcall(opts.on_tick)
       end
       vim.wait(poll)
     end

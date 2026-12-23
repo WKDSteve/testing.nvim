@@ -580,4 +580,102 @@ return function(H)
     S.remove(root)
     S.remove(cdir)
   end
+
+  -- ---------------------------------------------------------------- the files are stored while the run goes on
+  -- A run that is ended from outside never reaches `finish`: what was green until then must be on the disk, and only
+  -- that. `finish` judges again and takes back what it would not store.
+  do
+    local cached = require("testing.run.cached")
+    local keylog = require("testing.cache.keylog")
+    local names = { "a", "b", "red", "edited", "flipped", "late" }
+    local files = {}
+    for _, n in ipairs(names) do
+      files[("TESTS/proj/%s_spec.lua"):format(n)] = "return function(H) H.ok(true, 'x') end\n"
+    end
+    local root = S.project(files)
+    local cdir = vim.fs.normalize(vim.fn.tempname())
+    local c = ctx(root, { cache_dir = cdir, hasher = false })
+    local function rel(n)
+      return ("TESTS/proj/%s_spec.lua"):format(n)
+    end
+    local prep = {
+      mode = "use",
+      files = {},
+      run_files = {},
+      hits = {},
+      keys = {},
+      infos = {},
+      uncacheable = {},
+      stored = 0,
+      not_stored = {},
+      ctx = c,
+      keylog = keylog.load(root, { state_dir = cdir .. "-state" }),
+    }
+    for _, n in ipairs(names) do
+      prep.files[#prep.files + 1] = { rel = rel(n) }
+      prep.keys[rel(n)] = assert(cache.key({ file = rel(n) }, c))
+      prep.infos[rel(n)] = { file = rel(n) }
+    end
+    prep.keylog:observe(rel("flipped"), prep.keys[rel("flipped")], "fail", "earlier", os.time())
+    local function stored()
+      local out = {}
+      for _, n in ipairs(names) do
+        if cache.peek(prep.keys[rel(n)], { root = root, cache_dir = cdir, file = rel(n) }) then
+          out[#out + 1] = n
+        end
+      end
+      return out
+    end
+    local now = 100
+    local live = assert(cached.live(prep, {
+      root = root,
+      cache_dir = cdir,
+      run_id = "r1",
+      clock = function()
+        return now
+      end,
+    }))
+    local cases = {}
+    local function done(n, over)
+      cases[n] = vim.tbl_extend("force", S.case(rel(n), n), over or {})
+      live.case(cases[n])
+      live.file_done(rel(n))
+    end
+    done("a")
+    live.tick()
+    H.eq(stored(), {}, "live: not a pass per file")
+    done("b")
+    done("red", { status = "fail" })
+    done("flipped")
+    done("edited")
+    local f = assert(io.open(root .. "/" .. rel("edited"), "wb"))
+    f:write("return function(H) H.ok(true, 'y') end\n")
+    f:close()
+    now = now + cached.LIVE_MIN_S
+    live.tick()
+    H.eq(
+      stored(),
+      { "a", "b" },
+      "live: the clean files, not a red one, one whose key gave another result, one edited meanwhile"
+    )
+    -- a file whose cases began, but which is not over
+    live.case(S.case(rel("late"), "late"))
+    now = now + 1000
+    live.tick()
+    H.eq(stored(), { "a", "b" }, "live: a file that is still running is not stored")
+    live.stop()
+    live.file_done(rel("late"))
+    H.eq(stored(), { "a", "b" }, "live: nothing after the end of the run (a rerun of red files)")
+
+    -- the end of the run: `b` lost its clean result after all
+    local res = require("testing.run.inproc").begin_result(root, { argv = {}, jobs = 1 })
+    cases.b.status = "fail"
+    res.cases = { cases.a, cases.b }
+    require("testing.core.result").finalize(res)
+    cached.finish(prep, { result = res, stopped = false }, { root = root, cache_dir = cdir })
+    H.eq(stored(), { "a" }, "live: `finish` takes back what it would not store")
+    cache.reset()
+    S.remove(root)
+    S.remove(cdir)
+  end
 end

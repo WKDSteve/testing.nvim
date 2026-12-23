@@ -1544,6 +1544,25 @@ function M.execute_run(plan, sv, run_opts, err, ev)
     end
   end
   hb:start()
+  -- a green file is stored soon after it finished: a run that is ended before its end keeps it
+  local live = cached_mod.live(prep, {
+    cache = sv.cache,
+    cache_dir = sv.cache_dir,
+    root = root,
+    run_id = require("testing.core.result").make_run_id(),
+  })
+  if live then
+    local prev_case, prev_done = common.on_case, common.on_file_done
+    common.on_case = function(case)
+      prev_case(case)
+      live.case(case)
+    end
+    common.on_file_done = function(rel)
+      prev_done(rel)
+      live.file_done(rel)
+    end
+    common.on_tick = live.tick
+  end
   ---@type { rel: string, text: string }[]
   local held_output = {}
   local ok, report
@@ -1587,6 +1606,9 @@ function M.execute_run(plan, sv, run_opts, err, ev)
       )
     end
     ok, report = pcall(inproc.run, common)
+  end
+  if live then
+    live.stop()
   end
   local retry_info
   if ok and args.retry_failed then

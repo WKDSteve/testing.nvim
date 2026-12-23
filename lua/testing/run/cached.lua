@@ -21,6 +21,8 @@
 ---   * `--strict` with discovery findings turns it off (the strict verdict lives in the driver);
 ---   * a file with a discovery finding is never taken from the cache (its note would be lost);
 ---   * after a run that was stopped (`--maxfail`) only the files that ran every case before the stop are stored; nothing after an infrastructure error;
+---   * a file is stored soon after it finished too (`M.live`), so a run that is ended (a CI run a newer push cancelled, a
+---     killed terminal) keeps what was green; `M.finish` judges every file again and takes back what it would not store;
 ---   * `testing.cache.put` itself refuses everything that is not a clean pass (see docs/CACHE.md).
 ---
 --- AFFECTED. `M.select_affected` turns the changed files into the spec files that can reach them; the answer
@@ -55,6 +57,7 @@ local CONFIG_NOT_IN_KEY = {
 ---@field uncacheable table<string, string> Spec file -> why it has no key (or why the discovery's finding keeps it from being cached).
 ---@field keyless? table<string, string> The files among `uncacheable` that have no key because of what they read or do (clock, process, environment): the only ones `--skip-uncacheable` may leave out. A file with a discovery finding is not among them.
 ---@field details table<string, Testing.Cache.Detail> Spec file -> why it has no key, in a form a program can read.
+---@field live? table<string, string> Spec file -> key: stored while the run went on (`M.live`).
 ---@field parts table<string, string[]> Spec file -> the lines its key is the hash of (kept in the stored entry).
 ---@field allow_flip table<string, boolean> Spec file -> declares `-- @cache-allow nondeterministic`.
 ---@field spawn_ok table<string, boolean> Spec file -> vouches `-- @cache-allow spawn` and its key covers the processes of `testing.cache.tools` (see `Testing.Cache.Detail.spawn_ok`).
@@ -436,6 +439,114 @@ function M.empty_report(plan, seed)
   }
 end
 
+---How much of the run's time `M.live` may take: the next pass waits this many times as long as the last one took.
+---A pass takes 1.5 to 4 s in this repository (measured 2026-12-23) and nothing is started meanwhile.
+M.LIVE_SPACING = 30
+
+---The shortest wait before a pass of `M.live`, in seconds: a short run stores its files once, at its end.
+M.LIVE_MIN_S = 10
+
+---Store the files of a run while it goes on. The files that finished are kept and stored together, now and then: a pass
+---computes their keys again with ONE fresh memo (an input is read after the files ran, never remembered from before),
+---and is as long as one closure takes to look at, so it is spaced by what the last one took.
+---
+---Only a file all of whose cases passed is stored here, under the rules of `M.finish`: the key is still the one of the
+---run's start, and it never gave another result. Nothing is recorded (the key-flip memory, the counts of the report):
+---`M.finish` goes over every file again when the run comes to its end.
+---@param prep Testing.Run.CachePrep
+---@param opts { cache?: table, cache_dir?: string, root: string, run_id?: string, clock?: fun(): number }
+---@return { case: fun(case: Testing.Result.Case), file_done: fun(rel: string), tick: fun(), stop: fun() }|nil live nil when nothing is cached.
+function M.live(prep, opts)
+  if prep.mode == "off" or not prep.ctx or next(prep.keys) == nil then
+    return nil
+  end
+  local cache = opts.cache or require("testing.cache")
+  local store = require("testing.cache.store")
+  local keylog_mod = require("testing.cache.keylog")
+  local clock = opts.clock or function()
+    return vim.uv.hrtime() / 1e9
+  end
+  local base = { root = prep.ctx.root or opts.root, cache_dir = opts.cache_dir }
+  local cases, waiting = {}, {}
+  local due = clock() + M.LIVE_MIN_S
+  prep.live = {}
+
+  ---@param rel string
+  ---@param fresh_ctx Testing.Cache.Ctx
+  local function put(rel, fresh_ctx)
+    local key, frag = prep.keys[rel], cases[rel]
+    cases[rel] = nil
+    local log = prep.keylog
+    if
+      not key
+      or keylog_mod.class_of(frag) ~= "pass"
+      or not prep.infos[rel]
+      or cache.key(prep.infos[rel], fresh_ctx) ~= key
+    then
+      return
+    end
+    -- the results the key gave before; this pass would be one more
+    for _, o in ipairs(log and log.files[rel] or {}) do
+      if o.key == key and o.class ~= "pass" and not (prep.allow_flip or {})[rel] then
+        return
+      end
+    end
+    if
+      cache.put(key, frag, {
+        file = rel,
+        run = opts.run_id,
+        parts = (prep.parts or {})[rel],
+        spawn_ok = (prep.spawn_ok or {})[rel],
+      }, base)
+    then
+      prep.live[rel] = key
+    end
+  end
+
+  local function pass()
+    local t0 = clock()
+    local fresh_ctx = vim.tbl_extend("force", prep.ctx, { memo = {}, flipped = false })
+    local files = waiting
+    waiting = {}
+    local saved = store.project_key
+    store.project_key = prep.project_key
+    for _, rel in ipairs(files) do
+      pcall(put, rel, fresh_ctx)
+    end
+    store.project_key = saved
+    local t1 = clock()
+    due = t1 + math.max(M.LIVE_MIN_S, (t1 - t0) * M.LIVE_SPACING)
+  end
+
+  local stopped = false
+  local function tick()
+    if not stopped and #waiting > 0 and clock() >= due then
+      pass()
+    end
+  end
+  return {
+    case = function(case)
+      if not stopped and prep.keys[case.file] then
+        cases[case.file] = cases[case.file] or {}
+        table.insert(cases[case.file], case)
+      end
+    end,
+    file_done = function(rel)
+      if stopped or not cases[rel] then
+        return
+      end
+      waiting[#waiting + 1] = rel
+      tick()
+    end,
+    -- while children run: the last files before a long one are stored too, not only with the next file that finishes
+    tick = tick,
+    -- the run is over (`M.finish` stores the rest), or its red files run again: a retried pass is no clean one
+    stop = function()
+      stopped = true
+    end,
+  }
+end
+
 ---Put the cached cases back in file order, recount, and store what ran green.
 ---`report` is changed in place.
 ---@param prep Testing.Run.CachePrep
@@ -569,6 +680,7 @@ function M.finish_inner(prep, report, opts)
     local fresh_ctx = prep.ctx and vim.tbl_extend("force", prep.ctx, { memo = {}, flipped = false })
       or nil
     for rel, key in pairs(prep.keys) do
+      local kept = false
       local frag = ran[rel]
       if report.stopped and not (report.files_complete and report.files_complete[rel]) then
         frag = nil
@@ -598,12 +710,17 @@ function M.finish_inner(prep, report, opts)
             flaky = report.flaky_files and report.flaky_files[rel] or nil,
           }, { root = base_root, cache_dir = opts.cache_dir })
           if ok then
+            kept = true
             prep.stored = prep.stored + 1
           else
             local reason = tostring(why or "not stored")
             prep.not_stored[reason] = (prep.not_stored[reason] or 0) + 1
           end
         end
+      end
+      -- stored while the run went on, but not clean as it stands now (a finding that came with the end of the run)
+      if not kept and prep.live and prep.live[rel] then
+        cache.discard(prep.live[rel], { root = base_root, cache_dir = opts.cache_dir })
       end
     end
   end

@@ -312,6 +312,62 @@ return function(H)
     lacks(c3.out, "c_spec.lua (cached)", label .. ": and the spec that loads it ran")
   end
 
+  -- ---------------------------------------------------------------- a run ended from outside
+  -- a real run, killed while its last file hangs (a CI run a newer push cancelled): the two green files are stored, the
+  -- one it was in is not, and the next run does not run them again
+  do
+    local kroot = project()
+    vim.fn.delete(kroot .. "/TESTS/b_spec.lua")
+    local store = tmp .. "/killed-cache"
+    local function kept()
+      return cache.stats({ root = kroot, cache_dir = store }).entries
+    end
+    write(
+      kroot .. "/TESTS/z_spec.lua",
+      "return function(H)\n  vim.wait(60000)\n  H.ok(true, 'the end')\nend\n"
+    )
+    local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
+    -- both runs are the same command: what differs is only that the first one is killed
+    local function start()
+      return vim.system({
+        vim.v.progpath,
+        "-n",
+        "-i",
+        "NONE",
+        "--headless",
+        "-u",
+        "NONE",
+        "-l",
+        vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(here))) .. "/scripts/testing.lua",
+        kroot,
+        "--cached",
+        "--isolated",
+        "file",
+        "--jobs",
+        "2",
+        "--cache-dir",
+        store,
+        "--state-dir",
+        tmp .. "/killed-state",
+      }, { text = true, env = { CI = "", TESTING_TRUST = "1", TESTING_QUEUE = "off" } })
+    end
+    local job = start()
+    local both = vim.wait(50000, function()
+      return kept() == 2
+    end, 100)
+    job:kill(9)
+    local ended = job:wait(10000)
+    ok(
+      both,
+      "killed: the two finished files are stored while the third still runs: " .. vim.inspect(ended)
+    )
+    write(kroot .. "/TESTS/z_spec.lua", "return function(H)\n  H.ok(true, 'the end')\nend\n")
+    local after = start():wait(60000)
+    local said = (after.stdout or "") .. (after.stderr or "")
+    eq(after.code, 0, "killed: the next run is green\n" .. said)
+    has(said, "cache (use): 2 of 3 spec file(s) were not run", "killed: ... and uses them")
+  end
+
   -- ---------------------------------------------------------------- --cache-clear
   local cleared = run(root, { "--cache-clear" })
   eq(cleared.code, 0, "--cache-clear is green")
