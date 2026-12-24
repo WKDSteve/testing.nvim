@@ -190,6 +190,31 @@ return function(H)
   local _, idle = machines.parse_answer("load 0.50 4 4096000\n")
   ok(idle == nil, "parse: no lock held, no run")
 
+  -- a chat: the fact and since when, nothing of what it is about
+  local _, chat = machines.parse_answer("load 0.50 4 4096000\nchat 2026-12-24T08:00:00Z\n")
+  ok(
+    vim.deep_equal(chat, { what = "chat", since = "2026-12-24T08:00:00Z" }),
+    "parse: a chat: " .. vim.inspect(chat)
+  )
+  local _, words =
+    machines.parse_answer("load 0.50 4 4096000\nchat claude --title secret /home/someone/project\n")
+  ok(words == nil, "parse: a line with words is no chat line")
+  local _, both =
+    machines.parse_answer("load 0.50 4 4096000\nlock busy\nchat 2026-12-24T08:00:00Z\n")
+  ok(both and both.what == "busy", "parse: a run that holds the machine is told before the chat")
+  local script = machines.probe_script()
+  ok(script:find("pgrep -x -o claude", 1, true) ~= nil, "probe: a chat by its process name")
+  ok(
+    not script:find("pgrep -[%a]*[af]") and not script:find("args=") and not script:find("cmd="),
+    "probe: never the command line"
+  )
+  local worker = { id = "w", kind = "ssh", allow = "all", capabilities = { "linux" } }
+  local picked, state = machines.pick(
+    { worker },
+    { w = { code = 0, stdout = "load 0.50 4 4096000\nchat 2026-12-24T08:00:00Z\n" } }
+  )
+  ok(picked == worker and state == "free", "pick: a chat does not hold the machine")
+
   -- 255 is a login that fails as well as a sleeper: only the first is not woken
   local lp = machines.login_problem
   eq(

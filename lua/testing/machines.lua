@@ -94,6 +94,13 @@ function M.probe_script(m)
   else
     lines[#lines + 1] = current
   end
+  -- a Claude chat on the machine: by the name of the process alone, so no argument, title or path is ever read; only
+  -- since when the oldest one runs
+  vim.list_extend(lines, {
+    "c=$(pgrep -x -o claude 2>/dev/null)",
+    'if [ -n "$c" ]; then s=$(ps -o etimes= -p "$c" 2>/dev/null | tr -d " "); '
+      .. 'echo "chat $(date -u -d "@$(($(date +%s) - ${s:-0}))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"; fi',
+  })
   lines[#lines + 1] = "exit 0"
   return table.concat(lines, "\n") .. "\n"
 end
@@ -685,7 +692,8 @@ function M.pick(list, answers, o)
       local a = answers[m.id]
       if a and a.code == 0 then
         local _, current = M.parse_answer(a.stdout)
-        if not current then
+        -- a chat is shown, it does not hold the machine
+        if not current or current.what == "chat" then
           return m, "free"
         end
       elseif m.wake and not asleep and not (a and (a.spawn_error or a.denied)) then
@@ -718,7 +726,7 @@ end
 ---@return table|nil load
 ---@return table|nil current
 function M.parse_answer(stdout)
-  local load, current, busy
+  local load, current, busy, chat
   for line in (stdout or ""):gmatch("[^\r\n]+") do
     local l, n, kb = line:match("^load (%S+) (%d+) (%d+)$")
     if l then
@@ -731,6 +739,8 @@ function M.parse_answer(stdout)
       end
     elseif line == "lock busy" then
       busy = true
+    elseif line == "chat " or line:match("^chat %d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$") then
+      chat = { what = "chat", since = line:match("^chat (%S+)$") }
     elseif line:sub(1, 1) == "{" then
       local ok, doc = pcall(vim.json.decode, line)
       if ok and type(doc) == "table" and type(doc.what) == "string" then
@@ -746,7 +756,8 @@ function M.parse_answer(stdout)
   if busy and not current then
     current = { what = "busy" }
   end
-  return load, current
+  -- a run that holds the machine is told before a chat on it
+  return load, current or chat
 end
 
 ---The verdicts that count as green, as `ci commit` writes them into the metrics file (lower case; the report prints them
