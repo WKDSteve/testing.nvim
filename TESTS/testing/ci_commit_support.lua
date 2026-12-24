@@ -33,6 +33,15 @@ function M.new(H, label)
     return { physical = 64 * 1024 ^ 3, virtual = 64 * 1024 ^ 3 }
   end
 
+  -- the snapshots of the fixture runs go to the default place: a machine that sets TESTING_SNAPSHOT_DIR (on the private
+  -- ones setup-claude-code does) would have them written to its real snapshot directory, outside what a spec may write
+  local snapshot = require("testing.ci.snapshot")
+  local saved_env_dir = snapshot.env_dir
+  ---@diagnostic disable-next-line: duplicate-set-field
+  snapshot.env_dir = function()
+    return nil
+  end
+
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-" .. label
   vim.fn.mkdir(tmp, "p")
   S.tmp = tmp
@@ -128,6 +137,7 @@ function M.new(H, label)
   end
 
   function S.cleanup()
+    snapshot.env_dir = saved_env_dir
     vim.fn.delete(tmp, "rf")
   end
 
