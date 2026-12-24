@@ -1,6 +1,6 @@
 -- TESTS/testing/discover_spec.lua -- spec discovery on temp projects: no depth limit, legacy places and
 -- specs under lua/ reported as findings (data, no exception), symlinks reported and never followed,
--- dialects sniffed or overridden, the project runner's order and sentinel kept.
+-- dialects sniffed or overridden, the project runner's order kept.
 
 return function(H)
   local ok = H.ok
@@ -292,7 +292,7 @@ return function(H)
     { "c_spec.lua", "a_spec.lua", "ghost_spec.lua", "e_spec.lua", "d_spec.lua" },
     "the runner's list: comments removed, duplicates once, both spellings, in its order"
   )
-  eq(found.runner.sentinel, "RUNNER_TESTS_OK", "its sentinel")
+  eq(found.runner.sentinel, nil, "the line the runner prints is not taken over")
   eq(rels(found), {
     "TESTS/a_spec.lua",
     "TESTS/b_spec.lua",
@@ -632,57 +632,6 @@ return function(H)
   })
   found = discover.discover(ph)
   eq(found.files[1].dialect, "a", "an unparsable harness: the shim keeps the file")
-
-  -- ------------------------------------------------------------------ sentinel of the project's runner
-  ---@param code string
-  ---@return string|nil
-  local function sentinel(code)
-    return discover.find_sentinel(require("testing.discover.lua_text").strip_comments(code))
-  end
-  eq(sentinel('print("\\nLIB_TESTS_OK")'), "LIB_TESTS_OK", "double quotes with a leading newline")
-  eq(sentinel("print('\\nCOLOR_MY_ASCII_TESTS_OK')"), "COLOR_MY_ASCII_TESTS_OK", "single quotes")
-  eq(sentinel('  print("EMOJIS_TESTS_OK")'), "EMOJIS_TESTS_OK", "print without a newline")
-  eq(
-    sentinel('say(("\\nTASKS_TESTS_OK (%d spec(s))"):format(ran))'),
-    "TASKS_TESTS_OK",
-    "say() with a suffix"
-  )
-  eq(
-    sentinel('io.stdout:write("\\nRUNNER_TESTS_OK (", n, ")\\n")'),
-    "RUNNER_TESTS_OK",
-    "io.stdout:write"
-  )
-  eq(sentinel("print([[\nLONG_OK\n]])"), "LONG_OK", "a long string")
-  eq(sentinel('print("DONE_OK")'), "DONE_OK", "a short XXX_OK token")
-  eq(sentinel('print("TESTS_OK")'), "TESTS_OK", "TESTS_OK alone")
-  eq(sentinel('print("OK")'), nil, "OK alone is no sentinel")
-  eq(sentinel('print("not_OK") print("Mixed_OK")'), nil, "lower-case words are no sentinel")
-  eq(
-    sentinel("-- print('OLD_TESTS_OK')\nprint('NEW_TESTS_OK')"),
-    "NEW_TESTS_OK",
-    "a commented sentinel is ignored"
-  )
-  eq(
-    sentinel('local ok = "FIRST_OK"\nprint("\\nREAL_TESTS_OK")\nlocal x = "LATER_OK"'),
-    "REAL_TESTS_OK",
-    "a token on a printing line wins over other tokens"
-  )
-  eq(
-    sentinel('local OK_TOKEN = "ONLY_OK"\nreturn OK_TOKEN'),
-    "ONLY_OK",
-    "without a printing line the last token is taken"
-  )
-  eq(sentinel("print('FAILED_NOT')"), nil, "no token, no sentinel")
-  eq(sentinel('print("A_OK_B")'), nil, "the token must end at _OK")
-  local sr = project()
-  roots[#roots + 1] = sr
-  write(sr .. "/TESTS/run.lua", "print('\\nSINGLE_TESTS_OK')\n")
-  write(sr .. "/TESTS/x_spec.lua", A_SPEC)
-  eq(
-    discover.discover(sr).runner.sentinel,
-    "SINGLE_TESTS_OK",
-    "runner_hints finds the single-quoted form"
-  )
 
   for _, dir in ipairs(roots) do
     vim.fn.delete(dir, "rf")

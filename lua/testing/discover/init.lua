@@ -9,7 +9,7 @@
 ---   * `findings`: data, never an exception. NEW-48 (a legacy place holds specs; a busted spec sits
 ---     under `lua/`), ERR-34 (a symlink was found and not followed), unreadable directories and
 ---     files, files whose dialect is `unknown`, an invalid dialect override, no spec at all;
----   * `runner`: what the project's own `TESTS/run.lua` says (spec list order, sentinel) so the
+---   * `runner`: what the project's own `TESTS/run.lua` says (spec list order) so the
 ---     dialect-A convention of lib.nvim keeps working; `M.order` applies it.
 ---
 --- Rules:
@@ -102,7 +102,6 @@ M.NEVER_SPECS = { ["harness.lua"] = true, ["run.lua"] = true, ["minimal_init.lua
 
 ---@class Testing.Discover.Runner
 ---@field listed string[] Spec names in the order the project's `TESTS/run.lua` lists them (with `.lua`).
----@field sentinel? string Sentinel the project's runner prints, e.g. `LIB_TESTS_OK`.
 
 ---@class Testing.Discover.Result
 ---@field root string
@@ -142,52 +141,7 @@ end
 -- The project's own runner (dialect-A convention)
 -- =========================================================
 
----The token a project's runner prints when everything passed (`LIB_TESTS_OK`, `EMOJIS_TESTS_OK`,
----`TASKS_TESTS_OK (35 spec(s))`): an upper-case word ending in `_OK` inside a string literal. Every
----quoting form counts (single, double, long brackets), a leading `\n` escape and any suffix after the
----token are fine, and so is a token passed to `print`, `say(...)`, `io.write` or `io.stdout:write`.
----A token whose line (or one of the two lines before it) calls something that prints is preferred;
----otherwise the last token of the file wins. Pure text; the text should have its comments removed.
----Transitional: the project sentinel ends on 2026-11-22 (task
----`testing.nvim/legacy-sentinel-nach-2026-11-22-entfernen`); then this lookup goes away.
----@param text string
----@return string|nil sentinel
-function M.find_sentinel(text)
-  local lines = vim.split(text, "\n", { plain = true })
-  ---@param line string
-  ---@return boolean
-  local function prints(line)
-    return line:find("print", 1, true) ~= nil
-      or line:find("say", 1, true) ~= nil
-      or line:find("write", 1, true) ~= nil
-  end
-  ---The token sits on a line that prints, or on the line after one that opens the call
-  ---(`print(` / `say(` / `io.write(` and then the string on its own line).
-  ---@param offset integer
-  ---@return boolean
-  local function printed(offset)
-    local _, breaks = text:sub(1, offset):gsub("\n", "")
-    local line_no = breaks + 1
-    if prints(lines[line_no] or "") then
-      return true
-    end
-    local before = lines[line_no - 1] or ""
-    return prints(before) and before:find("[%(,]%s*$") ~= nil
-  end
-  local last, last_printed
-  for _, str in ipairs(lua_text.strings(text)) do
-    local content = str.content:gsub("\\[ntr]", " ")
-    for token in content:gmatch("%f[%w_]([%u][%u%d_]*_OK)%f[^%w_]") do
-      last = token
-      if printed(str.s) then
-        last_printed = token
-      end
-    end
-  end
-  return last_printed or last
-end
-
----Order hint and sentinel taken from the project's own runner (`TESTS/run.lua`), if it has one.
+---Order hint taken from the project's own runner (`TESTS/run.lua`), if it has one.
 ---The old runner hardcodes its spec list and state shared between files depends on that order. The
 ---list is scraped from the runner's text with comments removed (a best effort: a name that is
 ---listed but missing on disk becomes a failing case in `M.order`, never a silent skip). Both
@@ -228,7 +182,7 @@ function M.runner_hints(root)
       pos = e2 + 1
     end
   end
-  return { listed = listed, sentinel = M.find_sentinel(text) }
+  return { listed = listed }
 end
 
 ---Put the files in the order the project's own runner uses: its list first (in its order, entries

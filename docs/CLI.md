@@ -277,7 +277,7 @@ An option that is accepted by the parser but not implemented is **refused** with
 | `--github` | Emit GitHub Actions annotations and the step summary. |
 | `--durations <n>` | Name the `<n>` slowest cases (`0` = all). |
 | `--profile` | Where the time went: phases, slowest files and cases, histogram, child start cost, pool use. Text on **stderr** (so the sentinel stays the last line of stdout) and `run.profile` in the `--json` IR. See [Profile](#profile). |
-| `--sentinel <name>` | Last line of a fully green run (default `TESTING_OK`, or the one the project's old `TESTS/run.lua` printed). |
+| `--sentinel <name>` | Last line of a fully green run (default `TESTING_OK`). |
 | `--no-timings` | Do not print the timing line. |
 
 Reporters and the IR are described in [OUTPUT-FORMATS.md](OUTPUT-FORMATS.md).
@@ -733,7 +733,7 @@ verdict. The same distinction is a line of every reporter, the **verdict** (`gre
 first line of the output is that verdict and no sentinel is printed.
 
 If the project still has a `TESTS/run.lua` (the old runner of the fleet), its spec list sets the
-order of those files and the last line it prints is the default sentinel. A spec listed there but
+order of those files (the line it prints is not taken over: use `--sentinel`). A spec listed there but
 missing on disk is a failing case. The file is never executed. Without `run.lua` the order is the
 discovery order (sorted by relative path): a project whose specs depend on the order of that list
 needs it kept, or `isolated = "file"`; `testing migrate` warns when the list is not alphabetical.

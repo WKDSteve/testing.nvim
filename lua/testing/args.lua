@@ -77,7 +77,7 @@ M.AGENT_BUDGET_MIN = 200
 ---@field rtp string[] `--rtp <dir>`, repeatable
 ---@field case_timeout_ms? integer `--case-timeout <ms>`
 ---@field file_timeout_ms? integer `--file-timeout <ms>`
----@field sentinel? string `--sentinel <name>` (transitional: last line of a green run)
+---@field sentinel? string `--sentinel <name>` (last line of a green run instead of `TESTING_OK`)
 ---@field isolated? "none"|"file"|"case"|"soft" `--isolated none|file|case|soft`: a child editor per spec file / per case, or this editor with a restore between files
 ---@field guard string[] `--guard <name>=<mode>`, repeatable (validated by `check_guard`)
 ---@field allow_fs string[] `--allow-fs <path>`, repeatable
