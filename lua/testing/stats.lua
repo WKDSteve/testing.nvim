@@ -425,7 +425,7 @@ function M.add_pushes(doc, root, since, git)
     local dir = vim.fs.joinpath(root, name)
     if vim.uv.fs_stat(dir .. "/.git") then
       local n = 0
-      for _, ts in ipairs(M.pushes(dir, git)) do
+      for _, ts in ipairs(M.pushes(dir, git) or {}) do
         if not since or os.date("!%Y-%m-%d", ts) >= since then
           n = n + 1
         end

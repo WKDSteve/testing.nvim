@@ -2558,6 +2558,7 @@ function M.update(opts)
     prefetch_real({ dir }, true)
     -- from here on, not before: a slow `git status` does not use it up
     push_deadline = vim.uv.hrtime() / 1e6 + M.PUSHES_BUDGET_MS
+    ---@type string|nil, string
     local why, what = M.NO_ANSWER, ""
     if not unanswered(dir) then
       why, what = no_key(dir)
