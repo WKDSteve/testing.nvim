@@ -61,6 +61,11 @@ return function(H)
   eq(auto.final_root("commit", { "HEAD", "--quick" }), nil, "final: not --quick")
   eq(auto.final_root("commit", { "--help" }), nil, "final: not --help")
   eq(
+    auto.final_root("commit", { "HEAD", "--recall" }),
+    nil,
+    "final: not --recall (it runs nothing)"
+  )
+  eq(
     auto.final_root("commit", { "--repos-root=x", "--since=1.day.ago" }),
     nil,
     "final: not --repos-root"
