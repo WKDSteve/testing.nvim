@@ -175,6 +175,56 @@ return function(H)
   end
   none_left("after a green sheet")
 
+  -- 2b. the keys of a mapping are read as one: `<leader>oi` with a space as the leader was "the child read 1 of 3 keys"
+  -- and held the step for the whole timeout, though the mapping had run --------------------------------------------
+  _, res = stepped({
+    id = "p.mapping",
+    title = "keys of mappings",
+    steps = {
+      {
+        lua = [[vim.g.mapleader = " "
+          vim.o.timeoutlen = 300
+          _G.ran = {}
+          for _, lhs in ipairs({ "<leader>oi", "g\195\188", "\195\188<F5>", "<C-x><C-x>", "<lt>x", "\196\128\226\130\172y" }) do
+            vim.keymap.set("n", lhs, function() table.insert(_G.ran, lhs) end)
+          end
+          vim.keymap.set("n", "z<F48>", function() table.insert(_G.ran, "probe") end)]],
+      },
+      { keys = " oi", timeout = 2000, note = "<leader>oi" },
+      { expect = [[vim.deep_equal(_G.ran, { "<leader>oi" }) and _G.testing_pty_keys == 3]] },
+      {
+        keys = "g\195\188\195\188<F5>",
+        timeout = 2000,
+        note = "characters of two bytes, a key with a name",
+      },
+      { expect = [[#_G.ran == 3 and _G.testing_pty_keys == 4]] },
+      { keys = "<C-x><C-x><lt>x\196\128\226\130\172y", timeout = 2000 },
+      { expect = [[#_G.ran == 6 and _G.testing_pty_keys == 7]] },
+      { keys = "i o<Esc>", timeout = 2000, note = "no mapping: one call per key" },
+      { expect = [[vim.api.nvim_get_current_line() == " o" and _G.testing_pty_keys == 4]] },
+      { keys = " o", timeout = 2000, note = "a mapping that is not completed: its time runs out" },
+      { expect = [[_G.testing_pty_keys == 2 and #_G.ran == 6]] },
+      { keys = "<Esc> ox<Esc>", timeout = 2000, note = "or another key ends it" },
+      { expect = [[_G.testing_pty_keys == 5 and #_G.ran == 6]] },
+      { keys = " oi", timeout = 2000 },
+      { expect = [[#_G.ran == 7]] },
+      { send = " o", timeout = 2000, note = "the probe ends a mapping that waits for a key" },
+      { expect = [[#_G.ran == 7]] },
+      {
+        lua = [[_G.before = { _G.testing_pty_keys, _G.testing_pty_probes }
+          vim.api.nvim_feedkeys(vim.keycode("z<F48>"), "tx", false)]],
+        note = "a mapping of the sheet that ends with the key of the probe",
+      },
+      {
+        expect = [[_G.ran[8] == "probe" and _G.testing_pty_probe_ok ~= (_G.testing_pty_probes == _G.before[2])]],
+        note = "runs, and the probe in it is counted",
+      },
+      { expect = [[_G.testing_pty_keys == _G.before[1] + (_G.testing_pty_probe_ok and 1 or 2)]] },
+    },
+  })
+  eq(res.status, "pass", "mapped keys are counted one by one: " .. vim.inspect(res.failures))
+  none_left("after the mappings")
+
   -- 3. failures say what the terminal shows ----------------------------------------------------------------------------
   answers, res = stepped({
     id = "p.cell",
