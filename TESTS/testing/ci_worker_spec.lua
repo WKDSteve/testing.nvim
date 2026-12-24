@@ -79,6 +79,19 @@ return function(H)
   local prep = worker.prepare_script({ "x.nvim", "lib.nvim" })
   ok(prep:find('git init -q "$R/repos/x.nvim"', 1, true) ~= nil, "prepare: the repositories")
 
+  if vim.fn.has("win32") == 0 and vim.fn.executable("bash") == 1 then
+    -- a repository a run put aside comes back with its commits, a new one is made
+    local home = vim.fn.tempname()
+    local aside = home .. "/" .. worker.MIRROR .. "/idle/x.nvim/.git"
+    vim.fn.mkdir(aside, "p")
+    vim.fn.writefile({ "here" }, aside .. "/mark")
+    vim.system({ "bash", "-s" }, { stdin = prep, env = { HOME = home }, text = true }):wait()
+    local repos = home .. "/" .. worker.MIRROR .. "/repos/"
+    ok(vim.uv.fs_stat(repos .. "x.nvim/.git/mark") ~= nil, "prepare: back from idle, not empty")
+    ok(vim.uv.fs_stat(repos .. "lib.nvim/.git/HEAD") ~= nil, "prepare: a new one is made")
+    vim.fn.delete(home, "rf")
+  end
+
   -- answers of the machine
   local out = "noise\n"
     .. worker.DOC_BEGIN

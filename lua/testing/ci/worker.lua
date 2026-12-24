@@ -96,7 +96,14 @@ end
 function M.prepare_script(names)
   local lines = { "set -u", ('R="$HOME/%s"'):format(M.MIRROR), 'mkdir -p "$R/repos"' }
   for _, n in ipairs(names) do
-    lines[#lines + 1] = ('[ -d "$R/repos/%s/.git" ] || git init -q "$R/repos/%s"'):format(n, n)
+    -- back from `idle` first: a new one would get the whole history sent again
+    lines[#lines + 1] = ('[ -d "$R/repos/%s/.git" ] || { [ -d "$R/idle/%s/.git" ] && mv "$R/idle/%s" "$R/repos/%s"; } || git init -q "$R/repos/%s"'):format(
+      n,
+      n,
+      n,
+      n,
+      n
+    )
   end
   lines[#lines + 1] = "exit 0"
   return table.concat(lines, "\n") .. "\n"
