@@ -266,11 +266,13 @@ end
 ---machine it is on (`NVIM_MACHINE_ROLE`: what a config must not load on a work machine) and whether an agent drives the
 ---editor (`CLAUDECODE`: no one-time setup then). A spec's child does not get them, but a sheet it runs on the user's
 ---config (`config = "user"`) has to: the child carries them as `TESTING_OUTER_<NAME>`, and the child on the config gets
----them back under their own names. No secrets: folders, names and switches.
+---them back under their own names. `testing.machine` reads the role and `TESTING_ALLOW_WORKSTATION` as carried. No
+---secrets: folders, names and switches.
 ---A config that reads more names it in the project's `env_allow`.
 ---@type string[]
 M.CONFIG_VARS = {
   "NVIM_MACHINE_ROLE",
+  "TESTING_ALLOW_WORKSTATION",
   "CLAUDECODE",
   "NVIM_PROFILE",
   "NVIM_KEYMAP_TAP",
@@ -285,8 +287,13 @@ M.CONFIG_VARS = {
 
 ---Those of `M.CONFIG_VARS` that name no folder: they go on with `--isolate-home` too.
 ---@type table<string, true>
-M.CONFIG_SWITCHES =
-  { NVIM_MACHINE_ROLE = true, CLAUDECODE = true, NVIM_PROFILE = true, NVIM_KEYMAP_TAP = true }
+M.CONFIG_SWITCHES = {
+  NVIM_MACHINE_ROLE = true,
+  TESTING_ALLOW_WORKSTATION = true,
+  CLAUDECODE = true,
+  NVIM_PROFILE = true,
+  NVIM_KEYMAP_TAP = true,
+}
 
 ---The values of `M.CONFIG_VARS` in `parent`: under their own name, else what an outer child carried on.
 ---@param parent table<string, string>

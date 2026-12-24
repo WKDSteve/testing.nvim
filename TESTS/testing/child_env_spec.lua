@@ -245,6 +245,14 @@ return function(H)
     { "workstation" },
     "isolate_home: the role goes on, a folder does not"
   )
+  local allowed = vim.tbl_extend("force", outside, { TESTING_ALLOW_WORKSTATION = "1" })
+  for _, isolate in ipairs({ false, true }) do
+    eq(
+      box(allowed, { isolate_home = isolate }).TESTING_OUTER_TESTING_ALLOW_WORKSTATION,
+      "1",
+      "the permission for the workstation goes on with the role"
+    )
+  end
   -- a cached pass of a spec with such a sheet stands for these values
   local file = vim.fs.dirname(debug.getinfo(env.sanitize, "S").source:sub(2)) .. "/user_config.lua"
   local keyed = table.concat(vim.fn.readfile(file, "", 5), " ") .. " "

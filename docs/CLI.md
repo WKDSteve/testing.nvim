@@ -766,6 +766,10 @@ Everything else (a whole `run`, `fast`, `ci` with a run, `ci land`, `ci repos`, 
 `2`, a message, and nothing started. A value that is neither `workstation` nor `default` is refused as a typo, for every command. `TESTING_ALLOW_WORKSTATION=1` lifts the refusal
 where it is allowed on purpose (the same switch as `testing sheets run`).
 
+A spec's child editor knows the role as well: from a spec the `pty` engine, `app-proc-watch`, a sheet with
+`config = "user"` (a skip with the reason) and a run from the editor stay away too. Only a command line that a spec
+starts itself, `scripts/testing.lua` on a fixture project, is not judged by it.
+
 The pre-push hook (`testing ci hook install`) belongs in the checkouts there too: on the workstation it runs only the
 land guard (a direct push of `main` in a land repository is refused, [CI.md](CI.md)) and then lets the push go out,
 since no check may run there; the hosted CI checks it. Without the hook a push from there lands on `main` unchecked.
