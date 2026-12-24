@@ -596,6 +596,10 @@ return function(H)
       'local M = {}\nlocal deps = require("goodp.deps")'
     )
     ok(S.check(run(k7b, { "K7" }), "K7").status == "pass", "a module required by health.lua counts")
+    -- ... but a loaded module that merely requires the dependency is not a health line
+    S.write(k7b .. "/lua/goodp/deps.lua", 'return { found = pcall(require, "other-dep.sub") }\n')
+    rep = run(k7b, { "K7" })
+    expect(rep, "K7", "REL-17", '"other-dep"', "a bare pcall(require) in a loaded module")
     local k7c = S.new_repo()
     S.remove(k7c, "lua/goodp/health.lua")
     rep = run(k7c, { "K7" })
