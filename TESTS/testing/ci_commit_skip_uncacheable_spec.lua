@@ -12,6 +12,10 @@ return function(H)
   local eq, has, call = S.eq, S.has, S.call
   local commit = require("testing.ci.commit")
 
+  -- the option is for a machine of one's own: a run with CI set refuses it, and this spec runs in the CI too
+  local ci = vim.env.CI
+  vim.env.CI = nil
+
   local OPTS = { "--", "--cached", "--skip-uncacheable" }
   local LEFT_OUT = "on purpose (--skip-uncacheable)"
 
@@ -53,5 +57,6 @@ return function(H)
     commit.run_ci = run_ci
   end
 
+  vim.env.CI = ci
   S.cleanup()
 end
