@@ -6,7 +6,7 @@
 # question "did a process of the tree get a window?").
 #
 #   pwsh -NoProfile -File nowin_probe.ps1 -CommandLine <line> -Stdin <file> -Stdout <file> -Stderr <file> -Out <json>
-#        [-EnvFile <json>] [-TimeoutSeconds 120]
+#        [-EnvFile <json>] [-TimeoutSeconds 120] [-PollMs 20]
 #
 # The child gets the environment of -EnvFile (else this script's) and this script's working directory. Exit 0 = the tree showed no window, 1 = it did
 # (the JSON names each), 2 = the probe failed (the JSON or stderr says why).
@@ -15,7 +15,7 @@
 # - a WinEvent hook out of context (EVENT_OBJECT_CREATE and EVENT_OBJECT_SHOW of top-level windows) reads the window
 #   at the event: class, process, visible, owner; a process belongs to the tree when IsProcessInJob says so (at the
 #   event) or the job reported its PID (JOB_OBJECT_MSG_NEW_PROCESS, checked again at the end);
-# - a poll (every 20 ms) of the windows of the tree's processes catches what the hook missed.
+# - a poll (every -PollMs, 20 ms) of the windows of the tree's processes catches what the hook missed.
 # A window of the tree counts when it was visible (a console window of conhost, any GUI window) or when it is a
 # PseudoConsoleWindow with an owner (a console handed to Windows Terminal: the terminal window owns it). A hidden
 # ConsoleWindowClass (the console of a CREATE_NO_WINDOW process) and an owner-less PseudoConsoleWindow (a ConPTY of
@@ -28,7 +28,8 @@ param(
   [Parameter(Mandatory)] [string] $Stderr,
   [Parameter(Mandatory)] [string] $Out,
   [string] $EnvFile,
-  [int] $TimeoutSeconds = 120
+  [int] $TimeoutSeconds = 120,
+  [int] $PollMs = 20
 )
 
 $ErrorActionPreference = 'Stop'
@@ -146,6 +147,10 @@ public static class NoWinProbe {
     try { bool r; return IsProcessInJob(p, job, out r) ? (bool?)r : null; } finally { CloseHandle(p); }
   }
 
+  static bool IsConhost(string image) {
+    return image != null && image.EndsWith("\\conhost.exe", StringComparison.OrdinalIgnoreCase);
+  }
+
   // read a window now; `how` is the source (create, show, poll)
   static void Note(IntPtr hwnd, string how) {
     if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;
@@ -167,7 +172,14 @@ public static class NoWinProbe {
         windows[hwnd] = w;
       }
       if (inJob == true) w["in_job"] = true;
-      if ((int)w["pid"] != pid) { w["pid"] = pid; w["image"] = ImageOf(pid); w["in_job"] = inJob; }
+      if ((int)w["pid"] != pid) {
+        // a console window belongs to conhost before its program is attached and again once the program has ended: the
+        // program stays the one named, else the name would hang on when the last look fell
+        string image = ImageOf(pid);
+        if (!IsConhost(image) || w["image"] == null || IsConhost((string)w["image"])) {
+          w["pid"] = pid; w["image"] = image; w["in_job"] = inJob;
+        }
+      }
       if (visible) w["visible"] = true;
       if (owner != IntPtr.Zero && (long)w["owner"] == 0L) {
         int opid; GetWindowThreadProcessId(owner, out opid);
@@ -217,7 +229,7 @@ public static class NoWinProbe {
   }
 
   public static Dictionary<string, object> Run(string cmdline, string envBlock, string stdin, string stdout,
-      string stderr, int timeoutS) {
+      string stderr, int timeoutS, int pollMs) {
     var result = new Dictionary<string, object>();
     job = CreateJobObjectW(IntPtr.Zero, IntPtr.Zero);
     if (job == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateJobObject");
@@ -265,7 +277,7 @@ public static class NoWinProbe {
       Poll();
       if (empty) break;
       if ((DateTime.UtcNow - started).TotalSeconds > timeoutS) { timedOut = true; TerminateJobObject(job, 1); break; }
-      Thread.Sleep(20);
+      Thread.Sleep(pollMs);
     }
     // late hook events of the last windows
     Thread.Sleep(300);
@@ -309,7 +321,7 @@ try {
     $block = (($vars.Keys | Sort-Object { $_.ToUpperInvariant() } | ForEach-Object { "$_=$($vars[$_])" }) -join $nul) +
       $nul + $nul
   }
-  $r = [NoWinProbe]::Run($CommandLine, $block, $Stdin, $Stdout, $Stderr, $TimeoutSeconds)
+  $r = [NoWinProbe]::Run($CommandLine, $block, $Stdin, $Stdout, $Stderr, $TimeoutSeconds, $PollMs)
   $r | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Out -Encoding utf8
   if ($r.windows.Count -gt 0) { exit 1 }
   exit 0

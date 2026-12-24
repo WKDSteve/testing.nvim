@@ -142,8 +142,9 @@ return function(H)
   ---Run the fleet call under the probe.
   ---@param tag string
   ---@param cmd_file? string a Lua file the engine runs first (`--cmd luafile`): the stand-in
+  ---@param poll_ms? integer The pause between two looks at the windows (default 20).
   ---@return { code: integer, result: table|nil, stdout: string, stderr: string, probe_err: string }
-  local function run(tag, cmd_file)
+  local function run(tag, cmd_file, poll_ms)
     local line = { q(vim.v.progpath), "--headless", "-u", "NONE", "-i", "NONE", "-n" }
     if cmd_file then
       vim.list_extend(line, { "--cmd", '"luafile ' .. cmd_file:gsub("\\", "/") .. '"' })
@@ -171,6 +172,8 @@ return function(H)
         out .. ".json",
         "-TimeoutSeconds",
         "150",
+        "-PollMs",
+        tostring(poll_ms or 20),
       }, { text = true, cwd = base })
       :wait(200000)
     local text = read(out .. ".json")
@@ -246,6 +249,38 @@ return function(H)
         tonumber(r.result.seconds) or -1
       )
     )
+  end
+
+  -- ── the name of a console window: the program that ran in it, not conhost, which owns the window before the program is
+  -- attached and after it has ended. The consoles are hidden, so nobody sees them and the case runs everywhere; five of
+  -- them and a poll without a pause, so that a look falls into one of these moments ──
+  do
+    local stand_in = base .. "/hidden.lua"
+    write(
+      stand_in,
+      table.concat({
+        "local system, done = vim.system, false",
+        "vim.system = function(...)",
+        "  if not done then",
+        "    done = true",
+        "    system({ 'pwsh', '-NoProfile', '-NonInteractive', '-Command',",
+        "      '1..5 | ForEach-Object { Start-Process ping -ArgumentList 127.0.0.1,-n,2 -WindowStyle Hidden -PassThru }'",
+        "      .. ' | Wait-Process' }):wait()",
+        "  end",
+        "  return system(...)",
+        "end",
+      }, "\n")
+    )
+    local r = run("hidden", stand_in, 0)
+    ok(r.result ~= nil, "the probe wrote its result: " .. r.probe_err)
+    eq(windows_of(r), {}, "a hidden console is no window anyone sees")
+    local owners, pings = {}, 0
+    for _, w in ipairs(r.result and r.result.seen or {}) do
+      local name = tostring(w.image):match("[^\\/]+$"):lower()
+      owners[#owners + 1] = name
+      pings = pings + (w.in_job == true and name == "ping.exe" and 1 or 0)
+    end
+    eq(pings, 5, "every hidden console is named after ping (" .. table.concat(owners, ", ") .. ")")
   end
 
   -- ── positive case: a stand-in whose first child starts ping with a console of its own must be red ──

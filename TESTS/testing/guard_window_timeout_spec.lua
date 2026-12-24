@@ -14,10 +14,12 @@ return function(H)
   local S = dofile(dir .. "/child_support.lua")
   local inproc = require("testing.run.inproc")
   local guards = require("testing.run.guards")
+  local timeout = require("testing.run.timeout")
 
-  -- The case window is wide and the slow snapshot is three windows long: a case body takes about a millisecond, so a
-  -- stall of the machine (a loaded macOS runner) has to eat most of a window before it can tell a charged snapshot
-  -- from a lucky one, and a charged snapshot (3 windows) fails by a wide margin.
+  -- The deadlines run on a clock of this spec, which moves in the slow snapshot only: with the real one a stall of the
+  -- machine (a loaded macOS runner) ate the window of a case whose body takes a millisecond, and the spec was red
+  -- without a charged snapshot.
+  local now = 0
   local CASE_MS = 400
   local SLOW_MS = 3 * CASE_MS
 
@@ -29,8 +31,8 @@ return function(H)
       function h:begin_case()
         begun = begun + 1
         if begun >= 2 then
-          local until_ = vim.uv.hrtime() + SLOW_MS * 1e6
-          while vim.uv.hrtime() < until_ do
+          now = now + SLOW_MS
+          for _ = 1, 10 * timeout.HOOK_COUNT do
             -- busy: the count hook of the timeout guard gets its chances
           end
         end
@@ -50,17 +52,41 @@ return function(H)
 
   local root = S.new_root()
   local file = S.project(root, {
-    ["TESTS/a_spec.lua"] = 'describe("d", function()\n  it("one", function() assert.is_true(true) end)\n  it("two", function() assert.is_true(true) end)\nend)\n',
+    -- each body runs long enough for the count hook: a window that is already over is seen inside the case
+    ["TESTS/a_spec.lua"] = table.concat({
+      'describe("d", function()',
+      '  for _, name in ipairs({ "one", "two" }) do',
+      "    it(name, function()",
+      ("      for _ = 1, %d do end"):format(10 * timeout.HOOK_COUNT),
+      "      assert.is_true(true)",
+      "    end)",
+      "  end",
+      "end)",
+      "",
+    }, "\n"),
   }, { "TESTS/a_spec.lua" }, "busted")[1]
 
   local session = guards.install({}, mod)
-  local rep = inproc.run({
+  local start, started = timeout.start, 0
+  ---@diagnostic disable-next-line: duplicate-set-field
+  timeout.start = function(o)
+    started = started + 1
+    return start(vim.tbl_extend("force", o, {
+      clock = function()
+        return now
+      end,
+    }))
+  end
+  local ran, rep = pcall(inproc.run, {
     root = root,
     files = { file },
     guard_session = session,
     timeouts = { case_ms = CASE_MS },
   })
+  timeout.start = start
   session:uninstall()
+  ok(ran, "the run ended: " .. tostring(rep))
+  ok(started >= 1, "the run took its deadlines from the clock of this spec")
   eq(session.error, nil, "the slow snapshot was not cut off by the case deadline")
   eq(
     { rep.result.cases[1].status, rep.result.cases[2].status },
