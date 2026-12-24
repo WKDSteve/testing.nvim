@@ -1161,10 +1161,11 @@ program in a terminal of the editor needs (fzf, lazygit, tmux): its screen exist
 is that of the cells the terminal gives each character (an emoji takes two).
 
 The first key goes in only when the TUI is ready for it: the child writes a mark through it (`nvim_ui_send`, Neovim
-0.11; an unknown OSC the terminal ignores) and the sheet waits until the terminal shows it, so the TUI has handled what
+0.12; an unknown OSC the terminal ignores) and the sheet waits until the terminal shows it, so the TUI has handled what
 the child sent on attach (`ttimeout`, `ttimeoutlen`). Keys it read before that would lose a trailing `<Esc>` (`the
 child read 9 of 10 keys`); a TUI that does not get there in 30 s fails the size (`the terminal UI did not get ready for
-keys`). A child before 0.11 has no `nvim_ui_send` and goes on without the mark.
+keys`). Neovim 0.11 has no `nvim_ui_send`: there the title of the terminal carries the mark, and `'title'` and
+`'titlestring'` are put back before the first step.
 
 ```lua
 return {

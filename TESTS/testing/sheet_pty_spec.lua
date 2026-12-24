@@ -141,7 +141,7 @@ return function(H)
       { cell = "x", row = 1, col = 9, note = "the emoji takes two cells" },
       {
         -- by its name: on 0.11 a remote UI on a terminal says `stdout_tty = false`, and no sheet got past the start
-        expect = pty.ATTACHED,
+        expect = pty.ATTACHED .. " and vim.o.titlestring == '' and not vim.o.title",
         note = "a UI on a terminal is attached",
       },
       { screen = "typed" },
