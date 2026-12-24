@@ -1167,19 +1167,31 @@ return function(H)
     )
   end
 
-  -- the unzip shim of the Windows leg is for action-setup-vim only: removed after it, so the specs that look for an
-  -- `unzip` (and call it with -Z1, -o -d, which the shim does not know) take their tar fallback as before
+  -- the Windows image has no `unzip` any more: action-setup-vim unpacks with the tar.exe of Windows since v1.6.2, so no
+  -- leg brings a stand-in for it. An older pin would need one again. The hand-written lib-suite workflow has a Windows
+  -- leg with the action too.
   do
+    local sha, major, minor, patch =
+      workflow.ACTIONS.setup_vim:match("^(%x+) # v(%d+)%.(%d+)%.(%d+)$")
+    ok(sha and #sha == 40, "setup-vim: pinned by a full commit id, with its release beside it")
+    ok(
+      vim.version.ge({ tonumber(major), tonumber(minor), tonumber(patch) }, { 1, 6, 2 }),
+      "setup-vim: at least v1.6.2, the first that needs no unzip on Windows"
+    )
     local root = project("uz", "{ 'suite' }", [[{ name = "uz.nvim", platform = { "suite" } }]])
-    local text = workflow.render(root)
-    local made = text:find("Set-Content -Path (Join-Path $dir 'unzip.cmd')", 1, true)
-    local setup = text:find("rhysd/action-setup-vim@", 1, true)
-    local gone =
-      text:find("Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'unzip')", 1, true)
-    local suite = text:find("      - name: scripts/ci.sh ${{ matrix.steps }}", 1, true)
-    ok(made and setup and made < setup, "unzip: the shim is made before action-setup-vim")
-    ok(gone and gone > setup, "unzip: and removed after it")
-    ok(gone and suite and gone < suite, "unzip: before the suite runs")
+    local workflows = here .. "/../../.github/workflows"
+    for name, text in pairs({
+      ["a generated workflow"] = workflow.render(root),
+      ["ci.yml"] = read(workflows .. "/ci.yml"),
+      ["lib-suite.yml"] = read(workflows .. "/lib-suite.yml"),
+    }) do
+      has(
+        text,
+        "rhysd/action-setup-vim@" .. workflow.ACTIONS.setup_vim .. "\n",
+        name .. ": the pin"
+      )
+      ok(not text:lower():find("unzip", 1, true), name .. ": no unzip shim")
+    end
   end
 
   -- luacheck is the release binary, checked against its pinned sum; no Lua from www.lua.org (it timed out)
@@ -1450,18 +1462,6 @@ return function(H)
       select(2, plain:gsub("actions/upload%-artifact@", "")) == 1,
       "artifacts: without the key only the report is uploaded"
     )
-  end
-
-  -- the hand-written lib-suite workflow has a Windows leg with action-setup-vim too: same shim, same removal
-  do
-    local lines = vim.fn.readfile(here .. "/../../.github/workflows/lib-suite.yml")
-    local text = table.concat(lines, "\n")
-    local made = text:find("Set-Content -Path (Join-Path $dir 'unzip.cmd')", 1, true)
-    local setup = text:find("rhysd/action-setup-vim@", 1, true)
-    local gone =
-      text:find("Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'unzip')", 1, true)
-    ok(made and setup and made < setup, "lib-suite: the unzip shim is made before action-setup-vim")
-    ok(gone and setup and gone > setup, "lib-suite: and removed after it")
   end
 
   vim.fn.delete(tmp, "rf")
