@@ -1,0 +1,79 @@
+-- TESTS/testing/ci_commit_early_stop_spec.lua -- `ci commit -- -x` (or `--maxfail`): the suite ends at its first
+-- failures, so a red run says nothing about the files behind the stop and is neither `known-red` nor `flaky`. The
+-- pipeline and the snapshots are stand-ins: no process starts.
+
+---@diagnostic disable: need-check-nil, missing-fields, duplicate-set-field
+
+return function(H)
+  local ok = H.ok
+  local function eq(actual, expected, msg)
+    return ok(
+      vim.deep_equal(actual, expected),
+      ("%s: expected %s, got %s"):format(msg, vim.inspect(expected), vim.inspect(actual))
+    )
+  end
+
+  local commit = require("testing.ci.commit")
+  local snapshot = require("testing.ci.snapshot")
+
+  -- (short: the kept results lie below it, and Windows ends a path at 260 characters)
+  local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-es"
+  vim.fn.mkdir(tmp, "p")
+  local saved = {
+    create = snapshot.create,
+    remove = snapshot.remove,
+    parent = snapshot.parent,
+    changed = snapshot.changed_files,
+    run_ci = commit.run_ci,
+    runner_key = commit.runner_key,
+  }
+  snapshot.parent = function()
+    return ("b"):rep(40)
+  end
+  snapshot.changed_files = function()
+    return { "lua/x.lua" }
+  end
+  snapshot.create = function(_, sha)
+    return { root = tmp, sha = sha, dir = tmp, tree = tmp .. "/" .. sha:sub(1, 1), state = tmp }
+  end
+  snapshot.remove = function()
+    return true
+  end
+  commit.runner_key = function()
+    return "runner-1"
+  end
+  local sha = ("a"):rep(40)
+
+  -- the same red step at the commit and at the base: nothing is new
+  local red_step
+  commit.run_ci = function()
+    local finding = { file = "TESTS/a_spec.lua", spec = "TESTS/a_spec.lua", text = "boom" }
+    return 1, { steps = { { name = red_step, state = "red", findings = { finding } } } }, ""
+  end
+  local function check(...)
+    local args = commit.parse({ sha, ... })
+    args.state_dir = tmp
+    return commit.check(tmp, sha, args, function() end)
+  end
+
+  red_step = "suite"
+  eq(check().verdict, "known-red", "every file ran: known-red")
+  for _, option in ipairs({ "-x", "--maxfail=1", "--maxfail=3" }) do
+    local r = check("--", option)
+    eq({ r.verdict, r.exit }, { "unclassified", commit.EXIT_FAILED }, option .. ": no verdict")
+    ok(
+      table.concat(r.problems, "\n"):find("stopped early", 1, true) ~= nil,
+      option .. ": ... and why"
+    )
+    eq(check("--", option).reused, false, option .. ": ... and nothing was kept")
+  end
+
+  -- red elsewhere: the suite was green, so it ran every file
+  red_step = "gate"
+  eq(check("--", "-x").verdict, "known-red", "-x with a green suite: known-red")
+
+  snapshot.create, snapshot.remove = saved.create, saved.remove
+  snapshot.parent, snapshot.changed_files = saved.parent, saved.changed
+  commit.run_ci, commit.runner_key = saved.run_ci, saved.runner_key
+  vim.fn.delete(tmp, "rf")
+end
