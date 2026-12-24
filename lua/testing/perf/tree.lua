@@ -6,7 +6,8 @@
 --- everything it starts) every `interval_ms`:
 ---
 --- * Windows: one long-lived PowerShell (`tree.ps1`, a CIM query per interval), so the sampling costs one process, not
----   one per sample; it leaves itself out and ends when `root` is gone or `stop()` kills it.
+---   one per sample; it leaves itself out and ends when `root` is gone or `stop()` kills it. No execution policy
+---   switch is passed: where the policy of the machine refuses the script, `error` says so.
 --- * Linux: `/proc/<pid>/stat` and `status` read from a timer of this editor.
 ---
 --- A sample is `{ us, procs = { { pid, ppid, name, ws, peak, cpu, cmd } } }`; `us` is when it arrived here (monotonic
@@ -77,17 +78,30 @@ function M.parse_line(line)
   return out
 end
 
+---Whether `stderr` is PowerShell refusing to run a script file. Its message is translated; the exception category
+---and the error id are not (a script's own `UnauthorizedAccessException,...` is something else).
+---@param stderr string
+---@return boolean
+function M.is_policy_refusal(stderr)
+  if stderr:find("PSSecurityException", 1, true) then
+    return true
+  end
+  return stderr:find("FullyQualifiedErrorId%s*:%s*UnauthorizedAccess%f[^%a,]") ~= nil
+end
+
+local POLICY_REFUSAL = "PowerShell refused tree.ps1: the execution policy of this machine does not allow it "
+  .. "(Restricted and AllSigned refuse local, unsigned scripts), and testing.nvim does not bypass it"
+
 local function start_windows(T, root, interval)
   local here = vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))
   local script = (here:gsub("tree%.lua$", "tree.ps1"))
   local stdout = assert(uv.new_pipe(false))
-  local buf = ""
+  local stderr = assert(uv.new_pipe(false))
+  local buf, errbuf = "", ""
   local spawn_opts = {
     args = {
       "-NoProfile",
       "-NonInteractive",
-      "-ExecutionPolicy",
-      "Bypass",
       "-File",
       (script:gsub("/", "\\")),
       "-Root",
@@ -95,7 +109,7 @@ local function start_windows(T, root, interval)
       "-IntervalMs",
       tostring(interval),
     },
-    stdio = { nil, stdout, nil },
+    stdio = { nil, stdout, stderr },
     hide = true,
   }
   local handle, pid = uv.spawn("powershell", spawn_opts --[[@as uv.spawn.options]], function()
@@ -103,9 +117,20 @@ local function start_windows(T, root, interval)
   end)
   if not handle then
     pcall(stdout.close, stdout)
+    pcall(stderr.close, stderr)
     return false, "cannot start powershell: " .. tostring(pid)
   end
-  T.handle, T.pid, T.pipe = handle, pid, stdout
+  T.handle, T.pid, T.pipe, T.errpipe = handle, pid, stdout, stderr
+  stderr:read_start(function(_, data)
+    -- the first bytes are enough to know a refusal; a chatty script must not grow the buffer
+    if not data or #errbuf > 8192 then
+      return
+    end
+    errbuf = errbuf .. data
+    if M.is_policy_refusal(errbuf) then
+      T.error = POLICY_REFUSAL
+    end
+  end)
   stdout:read_start(function(_, data)
     if not data then
       return
@@ -302,6 +327,11 @@ function Tree:stop()
     pcall(self.pipe.read_stop, self.pipe)
     pcall(self.pipe.close, self.pipe)
     self.pipe = nil
+  end
+  if self.errpipe then
+    pcall(self.errpipe.read_stop, self.errpipe)
+    pcall(self.errpipe.close, self.errpipe)
+    self.errpipe = nil
   end
 end
 

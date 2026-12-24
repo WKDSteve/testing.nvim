@@ -180,9 +180,15 @@ function M.main(argv, sv)
   local dir = vim.fn.tempname() .. "-perf"
   vim.fn.mkdir(dir, "p")
   local tree = require("testing.perf.tree").start({ interval_ms = o.interval_ms })
-  if tree.error then
-    sv.err("testing perf: no process tree (" .. tree.error .. "): memory and CPU stay empty")
+  -- an error of the tree may only arrive while the sheets run (a script PowerShell refuses): it is asked again after
+  local told
+  local function tell_tree_error()
+    if tree.error and tree.error ~= told then
+      told = tree.error
+      sv.err("testing perf: no process tree (" .. tree.error .. "): memory and CPU stay empty")
+    end
   end
+  tell_tree_error()
   local results, ran = {}, 0
   local run_root = sv.run_root or run.run_root
   for _, r in ipairs(roots) do
@@ -217,6 +223,7 @@ function M.main(argv, sv)
     end
   end
   tree:stop()
+  tell_tree_error()
   if ran == 0 then
     sv.err("testing perf: no root could run")
     return 2

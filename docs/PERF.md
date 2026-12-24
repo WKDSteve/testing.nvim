@@ -73,6 +73,8 @@ snapshot is a failure and is never written. On top of that:
   sample); on Linux `/proc`. It adds the largest working set and the CPU seconds to the starts it saw, and which
   processes still run when the last step is done. A process shorter than the interval may be missed: the trace still
   has it with its duration.
+  The script runs under the machine's execution policy (no `-ExecutionPolicy` switch). Where that refuses local,
+  unsigned scripts (`Restricted`, `AllSigned`), `testing perf` says so and the memory and CPU columns stay empty.
 
 ### Findings
 
