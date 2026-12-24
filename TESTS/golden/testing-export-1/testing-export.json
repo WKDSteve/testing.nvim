@@ -8,7 +8,7 @@
     "metrics",
     "repo"
   ],
-  "digest": "sha256:10eabe7d0a0c47a7",
+  "digest": "sha256:60ab983aaab70cb7",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -26,9 +26,9 @@
       "sha256": "520ed60f6a0f3612eaaf1234f7d1cefad5e2c723874cf585c58f611304dcd861"
     },
     {
-      "bytes": 7234,
+      "bytes": 7551,
       "path": "repos/beta.nvim-ac6d3a4ece7f.json",
-      "sha256": "e518b6ab12c19145d7a99c74021622ca4f90395aac983678077c60d3fbf56ed3"
+      "sha256": "bff26f0d6e1ffd8d4ac7c4ca2cbfefa0dc3eeb47bf8a97703e3b4073bbaa1f53"
     },
     {
       "bytes": 2178,
@@ -40,6 +40,6 @@
   "generated_at": "2026-10-31T12:00:00Z",
   "kind": "manifest",
   "plugin": "testing.nvim",
-  "rev": "rev:691ae5",
+  "rev": "rev:31d36d",
   "schema": "testing-export/1"
 }

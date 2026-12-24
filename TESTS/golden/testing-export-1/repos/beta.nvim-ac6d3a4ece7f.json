@@ -51,7 +51,7 @@
   ],
   "cases_omitted": 0,
   "cases_red": 2,
-  "digest": "sha256:6fd8ad6dfe8d2581",
+  "digest": "sha256:7c585e56826b17ad",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -101,6 +101,20 @@
         "run": "2026-10-31T10:00:00Z-b001",
         "scope": "full",
         "sha": "2222222222222222222222222222222222222222",
+        "skips": {
+          "no tmux here": 2,
+          "other": 1
+        },
+        "slowest": [
+          {
+            "id": "TESTS/x_spec.lua::x::reads a file",
+            "ms": 1200
+          },
+          {
+            "id": "TESTS/x_spec.lua::x::writes a file",
+            "ms": 300
+          }
+        ],
         "ts": "2026-10-31T10:00:00Z",
         "verdict": "red"
       }

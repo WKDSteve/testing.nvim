@@ -1826,6 +1826,23 @@ local function history_of(dir, opts)
       red = red,
       red_more = e.red_more or 0,
     }
+    -- optional in the schema: a run from before 2026-12-24, or one where no case ran or none was skipped, has none
+    if e.slowest then
+      local slowest = {}
+      for j, c in ipairs(e.slowest) do
+        slowest[j] = { id = clean(c.id), ms = c.ms }
+      end
+      runs[#runs].slowest = slowest
+    end
+    if e.skips then
+      local skips = {}
+      for reason, n in pairs(e.skips) do
+        local key = clean(reason)
+        key = key ~= "" and key or "other"
+        skips[key] = (skips[key] or 0) + n
+      end
+      runs[#runs].skips = skips
+    end
   end
   local s = runlog.stats(entries, days, last and last.ts or 0)
   local flaky, red_top = {}, {}
