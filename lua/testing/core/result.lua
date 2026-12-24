@@ -324,12 +324,16 @@ local function fix_utf8(s)
       or 0
     local ok = len > 0 and i + len - 1 <= n
     if ok then
+      -- the second byte rules out overlong forms, surrogates (U+D800..DFFF, ED A0..BF) and all above U+10FFFF
+      local lo = b == 0xE0 and 0xA0 or b == 0xF0 and 0x90 or 0x80
+      local hi = b == 0xED and 0x9F or b == 0xF4 and 0x8F or 0xBF
       for k = i + 1, i + len - 1 do
         local c = s:byte(k)
-        if c < 0x80 or c > 0xBF then
+        if c < lo or c > hi then
           ok = false
           break
         end
+        lo, hi = 0x80, 0xBF
       end
     end
     if ok then
