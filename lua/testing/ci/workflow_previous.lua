@@ -7,8 +7,9 @@
 --- this module, its use in `testing.ci.workflow` and its spec when all of them are.
 ---
 --- The form before: action-setup-vim below v1.6.2 needs an `unzip`, which the Windows image no longer has, so a shim was
---- made before the action and removed after it. That form is made from today's text and compared byte for byte: a hand
---- edit, a mixture of both and any older form are a difference as before.
+--- made before the action and removed after it. And the result cache was saved after a green run only. That form is made
+--- from today's text and compared byte for byte: a hand edit, a mixture of both and any older form are a difference as
+--- before.
 
 local M = {}
 
@@ -36,6 +37,16 @@ M.SHIM_GONE = [[
         run: Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'unzip')
 ]]
 
+local SAVE_IF = "        if: %s && github.event_name == 'push' && github.ref == 'refs/heads/main'\n"
+-- { today, before }; a layout without the result cache has none of them
+local CACHE = {
+  { "        id: pipeline\n", "" },
+  {
+    SAVE_IF:format("(success() || (cancelled() && steps.pipeline.outcome == 'cancelled'))"),
+    SAVE_IF:format("success()"),
+  },
+}
+
 ---@param want string Today's generated workflow.
 ---@param setup_vim string Today's pin of action-setup-vim (`ACTIONS.setup_vim`).
 ---@return string|nil text The same workflow in the form before; nil when `want` has no such step.
@@ -56,7 +67,7 @@ function M.before(want, setup_vim)
     end
     head, comment = head:sub(1, -#line - 1), line .. comment
   end
-  return table.concat({
+  local text = table.concat({
     head,
     M.SHIM,
     comment,
@@ -65,6 +76,13 @@ function M.before(want, setup_vim)
     M.SHIM_GONE,
     want:sub(stylua),
   })
+  for _, line in ipairs(CACHE) do
+    local from, last = text:find(line[1], 1, true)
+    if from then
+      text = text:sub(1, from - 1) .. line[2] .. text:sub(last + 1)
+    end
+  end
+  return text
 end
 
 return M

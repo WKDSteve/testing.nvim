@@ -83,7 +83,8 @@ The result cache (`entries/`, the hash index) lives under the **cache** base. Th
    folder then was stored while the suite ran, each entry a file whose every case passed, under a key computed again
    after it ran ([CACHE.md](CACHE.md)). The file the cancel cut into has no entry, and a later run checks each entry
    against its own key as always. The condition asks for the outcome of the suite step (`cancelled`, not `failure`), so
-   a red run that is cancelled afterwards saves nothing.
+   a red run that is cancelled afterwards saves nothing. The key holds the commit and cannot be written twice, so a
+   re-run of a cancelled commit does not replace its smaller cache; that costs hits only, until the next commit saves.
 3. **Pin Neovim**, and let the version be in the key.
 4. **Audit on a schedule.** `.github/workflows/nightly.yml` runs the suite once without the cache and once with
    `--cache-audit all` against the restored cache (every hit runs again and is compared; a difference is

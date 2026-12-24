@@ -31,15 +31,15 @@ return function(H)
     root .. "/.testing.lua",
     [[return { ci = { profiles = { fast = { "suite" } }, workflow = { name = "p.nvim", layout = "hosted", platform = { "suite" }, land = true } } }]]
   )
-  local text, problems = workflow.render(root)
-  ok(text, "rendered: " .. vim.inspect(problems))
+  local rendered, problems = workflow.render(root)
+  local text = assert(rendered, vim.inspect(problems))
 
   local function swap(from, old, new)
     local at, to = from:find(old, 1, true)
     ok(at, "the workflow has " .. vim.inspect(old))
     return from:sub(1, at - 1) .. new .. from:sub(to + 1)
   end
-  local before = previous.before(text, workflow.ACTIONS.setup_vim)
+  local before = assert(previous.before(text, workflow.ACTIONS.setup_vim))
   -- the lines around the setup step as every repository has them today
   ok(
     before:find(
@@ -56,6 +56,15 @@ return function(H)
     ),
     "the form before has the shim around the old action"
   )
+  ok(
+    before:find(
+      "        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'\n",
+      1,
+      true
+    ),
+    "the form before saves its cache after a green run only"
+  )
+  ok(not before:find("id: pipeline", 1, true), "the form before names no pipeline step")
 
   local code, out = check(before)
   ok(code == 0, "the form before: exit 0, got " .. tostring(code) .. ": " .. out)
@@ -70,6 +79,11 @@ return function(H)
       before,
       previous.SETUP_VIM,
       workflow.ACTIONS.setup_vim
+    ),
+    ["the form before with today's save"] = swap(
+      before,
+      "if: success() &&",
+      "if: (success() || (cancelled() && steps.pipeline.outcome == 'cancelled')) &&"
     ),
     ["a changed shim"] = swap(before, "'@echo off',", "'@echo on',"),
     -- 2026-12-11: the shim was not removed again

@@ -271,7 +271,7 @@ testing init --workflow=public --check    # compare byte for byte, print a diff,
   as soon as the file and `.testing.lua` disagree. It is opt-in: a repository without `ci.workflow` is not generated and
   not checked. For a while after a change of the template the check also takes the form before it and says so, so that
   the repositories can be written anew one after the other (`testing.ci.workflow_previous`: the pin of
-  action-setup-vim below v1.6.2 with its `unzip` shim); `--fleet` lists such a repository as a difference.
+  action-setup-vim below v1.6.2 with its `unzip` shim, the cache saved after a green run only); `--fleet` lists such a repository as a difference.
 - **First users.** rules.nvim and tasks.nvim: their hand-written workflows were the model; tasks.nvim's is generated
   byte for byte, rules.nvim's differs only in the comment above the publish job. testing.nvim's own workflow is
   generated too (layout `hosted`, `land`, Node for its contract step, lib.nvim as a checkout since its `deps` stays
@@ -372,8 +372,8 @@ and the jobs it already had green count for the newer one when nothing they depe
 
 - **The generated workflow needs nothing more.** Each leg saves its result cache after a green run, at once, also when
   the run is cancelled later; the leg of the newer commit restores the newest one and runs only the specs whose key
-  changed ([CI-CACHE.md](CI-CACHE.md)). A leg cancelled in the middle saves nothing yet (the entries are written when
-  the run ends).
+  changed ([CI-CACHE.md](CI-CACHE.md)). A leg cancelled in the middle saves the entries of the files it had finished
+  green; a red one saves nothing.
 - **Any workflow: `testing ci reuse`.** A first job asks, for every job and the paths it depends on, whether a push run
   of this workflow already had it green for an ancestor of this commit, with those paths unchanged since:
 
