@@ -65,14 +65,20 @@ end
 pcall(vim.fn.setenv, "TESTING_CHILD_JOB", vim.NIL)
 pcall(vim.fn.setenv, "TESTING_CHILD_BOOT", vim.NIL)
 
+-- `runtimepath` puts the variable for a `$NAME` in a directory name; behind a backslash the `$` is a plain one (as
+-- `testing.paths.rtp`, which cannot be required before this)
+local function rtp_entry(dir)
+  return package.config:sub(1, 1) == "\\" and dir or (dir:gsub("%$", "\\$"))
+end
+
 -- the FIRST entry of `rtp_prepend` ends up first on the runtimepath (the list is read from its end), as in
 -- `testing.child.rpc_init`: in order, the last entry came first, and a copy of a plugin listed after the project hid it
 local prepend = job.rtp_prepend or {}
 for i = #prepend, 1, -1 do
-  vim.opt.rtp:prepend(prepend[i])
+  vim.opt.rtp:prepend(rtp_entry(prepend[i]))
 end
 for _, dir in ipairs(job.rtp or {}) do
-  vim.opt.rtp:append(dir)
+  vim.opt.rtp:append(rtp_entry(dir))
 end
 
 -- a throwaway editor never writes the user's clipboard: `+`/`*` stay in this process (the minit may replace it)

@@ -413,7 +413,7 @@ function M.sheets_only_vars(plugin, names)
     return {
       SHEETS_ONLY_DECL = "",
       SHEETS_ONLY_ELSE = "else",
-      SHEETS_ONLY_RTP = "for _, name in ipairs(DEPS) do\n  vim.opt.rtp:append(found[name])\nend",
+      SHEETS_ONLY_RTP = "for _, name in ipairs(DEPS) do\n  vim.opt.rtp:append(entry(found[name]))\nend",
     }
   end
   local entries, handover = {}, {}
@@ -428,7 +428,7 @@ function M.sheets_only_vars(plugin, names)
   return {
     SHEETS_ONLY_DECL = "\n\nlocal SHEETS_ONLY = { " .. table.concat(entries, ", ") .. " }",
     SHEETS_ONLY_ELSE = "elseif not SHEETS_ONLY[name] then",
-    SHEETS_ONLY_RTP = "for _, name in ipairs(DEPS) do\n  if not SHEETS_ONLY[name] then\n    vim.opt.rtp:append(found[name])\n  end\nend\n"
+    SHEETS_ONLY_RTP = "for _, name in ipairs(DEPS) do\n  if not SHEETS_ONLY[name] then\n    vim.opt.rtp:append(entry(found[name]))\n  end\nend\n"
       .. table.concat(handover, "\n"),
   }
 end

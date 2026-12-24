@@ -10,6 +10,7 @@
 ---          exactly once. No value and `.` are the working directory, taken as it is; a relative value is joined to it.
 ---   norm   a path that came from the disk, from git or from another program: only its spelling changes (`/` for the
 ---          separators of Windows, no `.`/`..`/double separators, a capital drive letter).
+---   rtp    a real directory as an entry of `runtimepath`, which resolves `$NAME` too.
 ---   dir    the entries of a directory that is a real name (what `vim.fs.dir` does, without resolving).
 ---
 --- `~name` (the home of another user) is not resolved. This module must work before `lib.nvim` is on the runtimepath
@@ -107,6 +108,24 @@ function M.root(input, opts)
     return path
   end
   return M.norm(cwd .. "/" .. path, opts)
+end
+
+---The entry of `runtimepath` for a real directory: Neovim puts the variable for `$NAME` into that option as well, and
+---`require` then loads from another checkout; behind a backslash the `$` is a plain one. Not on Windows, where a
+---backslash separates names (an entry with a set `$NAME` still resolves there).
+---@param dir string
+---@param opts? Testing.Paths.Opts
+---@return string
+function M.rtp(dir, opts)
+  return is_win(opts) and dir or (dir:gsub("%$", "\\$"))
+end
+
+---The directory an entry of `runtimepath` (split at the commas) names: the way back of `rtp`.
+---@param entry string
+---@param opts? Testing.Paths.Opts
+---@return string
+function M.rtp_dir(entry, opts)
+  return is_win(opts) and entry or (entry:gsub("\\%$", "$"))
 end
 
 ---@class Testing.Paths.DirOpts

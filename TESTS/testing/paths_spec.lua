@@ -45,6 +45,30 @@ return function(H)
     -- the premise: Neovim's own functions do resolve here
     eq(vim.fs.normalize(base .. "/" .. NAME), base .. "/" .. VAL, "vim.fs.normalize resolves")
 
+    -- ── rtp: a real name on the runtimepath ────────────────────────────────────────────────────────────
+    local lib = base .. "/rtp/" .. NAME .. "/lib"
+    put(lib .. "/lua/tpaths_probe.lua", 'return "mine"')
+    put(base .. "/rtp/" .. VAL .. "/lib/lua/tpaths_probe.lua", 'return "other"')
+    eq(paths.rtp_dir(paths.rtp(lib)), lib, "rtp: there and back")
+    eq(paths.rtp("C:/" .. NAME, { win = true }), "C:/" .. NAME, "rtp: Windows, as it is")
+    if not require("testing.platform").is_windows() then
+      local rtp_before = vim.o.rtp
+      vim.opt.rtp:prepend(paths.rtp(lib))
+      local got = { pcall(require, "tpaths_probe") }
+      package.loaded["tpaths_probe"] = nil
+      vim.o.rtp = rtp_before
+      eq(got, { true, "mine" }, "rtp: require loads from the directory as it is written")
+      -- the dependency resolver takes the entry for the directory it names, and does not add it twice
+      local deps = require("testing.deps")
+      deps.add_to_rtp(lib, true)
+      deps.add_to_rtp(lib, true)
+      local entries_of = vim.tbl_filter(function(p)
+        return paths.rtp_dir(p) == lib
+      end, vim.split(vim.o.rtp, ",", { plain = true }))
+      vim.o.rtp = rtp_before
+      eq(#entries_of, 1, "rtp: add_to_rtp puts it there once")
+    end
+
     -- ── norm: a real name ──────────────────────────────────────────────────────────────────────────────
     eq(
       paths.norm(base .. "/" .. NAME .. "//a/./b/../"),

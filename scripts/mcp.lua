@@ -15,7 +15,8 @@ local function die(msg)
   os.exit(3)
 end
 
-vim.opt.rtp:prepend(repo)
+-- `$NAME` in a directory name: behind a backslash `runtimepath` takes it as written (as `testing.paths.rtp`)
+vim.opt.rtp:prepend(package.config:sub(1, 1) == "\\" and repo or (repo:gsub("%$", "\\$")))
 local deps = require("testing.deps")
 local lib, why = deps.resolve("lib.nvim", repo)
 if not lib then
@@ -26,7 +27,7 @@ local too_old = deps.lib_problem(lib)
 if too_old then
   die(too_old)
 end
-vim.opt.rtp:append(lib.dir)
+vim.opt.rtp:append(require("testing.paths").rtp(lib.dir))
 
 local repos_root
 for i = 1, #(arg or {}) do

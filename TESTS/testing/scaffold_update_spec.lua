@@ -151,7 +151,7 @@ return function(H)
       1
     )
     :gsub(
-      "for _, name in ipairs%(DEPS%) do\n  vim%.opt%.rtp:append%(found%[name%]%)\nend\n",
+      "for _, name in ipairs%(DEPS%) do\n  vim%.opt%.rtp:append%(entry%(found%[name%]%)%)\nend\n",
       "for _, name in ipairs(DEPS) do\n  if not SHEETS_ONLY[name] then\n    vim.opt.rtp:append(found[name])\n  end\nend\n"
         .. 'vim.g.sheets_sheets_ui_nvim = found["ui.nvim"]\n\nvim.o.swapfile = false\n',
       1
@@ -311,7 +311,7 @@ return function(H)
   local one = project("one.nvim")
   minit = slurp(one .. "/TESTS/minimal_init.lua")
     :gsub(
-      "for _, name in ipairs%(DEPS%) do\n%s*vim%.opt%.rtp:append%(found%[name%]%)\nend",
+      "for _, name in ipairs%(DEPS%) do\n%s*vim%.opt%.rtp:append%(entry%(found%[name%]%)%)\nend",
       "for _, name in ipairs(DEPS) do vim.opt.rtp:append(found[name]) end",
       1
     )

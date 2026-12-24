@@ -386,8 +386,8 @@ end
 function M.use_lib(dir)
   local want = norm(dir):lower()
   local first = vim.split(vim.o.runtimepath, ",", { plain = true })[1]
-  if not (first and norm(first):lower() == want) then
-    vim.opt.rtp:prepend(dir)
+  if not (first and norm(testing_paths.rtp_dir(first)):lower() == want) then
+    vim.opt.rtp:prepend(testing_paths.rtp(dir))
   end
   for name in pairs(package.loaded) do
     if name == "lib" or name:sub(1, 4) == "lib." then
@@ -412,14 +412,14 @@ function M.add_to_rtp(dir, prepend)
   -- and does not matter for "is it on the runtimepath already")
   local entries = vim.split(vim.o.runtimepath, ",", { plain = true })
   for _, p in ipairs(entries) do
-    if norm(p):lower() == want then
+    if norm(testing_paths.rtp_dir(p)):lower() == want then
       return
     end
   end
   if prepend then
-    vim.opt.rtp:prepend(dir)
+    vim.opt.rtp:prepend(testing_paths.rtp(dir))
   else
-    vim.opt.rtp:append(dir)
+    vim.opt.rtp:append(testing_paths.rtp(dir))
   end
 end
 

@@ -301,11 +301,11 @@ local function keep_no_appname(after, before)
 end
 
 ---The loop that puts the dependencies on the runtimepath: the end of the template's own body (also collapsed onto one
----line by a formatter).
-local RTP_LOOP = "vim%.opt%.rtp:append%(found%[name%]%)%s*end[ \t]*\n"
+---line by a formatter), as `found[name]` in an older file and as `entry(found[name])` now.
+local RTP_LOOP = "vim%.opt%.rtp:append%(%a*%(?found%[name%]%)%)?%s*end[ \t]*\n"
 
 ---The same loop with the `if not SHEETS_ONLY[name]` around the append (`scaffold.sheets_only_vars`).
-local RTP_LOOP_SHEETS = "vim%.opt%.rtp:append%(found%[name%]%)%s*end%s*end[ \t]*\n"
+local RTP_LOOP_SHEETS = "vim%.opt%.rtp:append%(%a*%(?found%[name%]%)%)?%s*end%s*end[ \t]*\n"
 
 ---The dependencies an old minimal_init names as for the test sheets only: `local SHEETS_ONLY = { ["<name>"] = true }`
 ---(`scaffold.sheets_only_vars`). A table this cannot read entry by entry is a risk: the file is held back rather than
