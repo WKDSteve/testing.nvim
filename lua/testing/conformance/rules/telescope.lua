@@ -147,7 +147,9 @@ function M.scan(text, lines)
     -- `x.get_selected_entry = f` and `function x.get_selected_entry()` make one
     local made = code:match("^%s*=[^=]", stop)
       or code:sub(math.max(1, dot - 200), dot - 1):match("%f[%w_]function%s+[%w_%.]+%s*$")
-    if not made and is_state(code, dot) then
+    if
+      not made and is_state(code, dot --[[@as integer]])
+    then
       local reason = exemption(lines, line)
       if not reason or reason == "" then
         out[#out + 1] = { line = line, kind = reason and "unreasoned" or "use" }
