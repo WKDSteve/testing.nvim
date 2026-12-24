@@ -167,7 +167,7 @@ return function(H)
     }, { text = true })
     :wait(30000)
   if vim.trim(has_ui_send.stdout or "") ~= "true" then
-    print("n/a  the child's Neovim has no nvim_ui_send (0.11): the runs in tmux are skipped")
+    print("n/a  the child's Neovim has no nvim_ui_send (0.12): the runs in tmux are skipped")
     pty_term.open = real_open
     vim.fn.delete(root, "rf")
     return
