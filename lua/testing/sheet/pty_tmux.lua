@@ -172,7 +172,8 @@ end
 function Tmux:run(argv)
   local args = { "respawn-pane", "-k", "-t", self.vars.TMUX_PANE }
   if self.cwd then
-    vim.list_extend(args, { "-c", self.cwd })
+    -- tmux reads the folder as a format, where `##` is a plain `#`
+    vim.list_extend(args, { "-c", (self.cwd:gsub("#", "##")) })
   end
   args[#args + 1] = "--"
   -- several words are run as they are, without a shell (one word alone would go through `sh -c`)

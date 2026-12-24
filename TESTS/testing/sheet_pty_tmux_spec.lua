@@ -85,6 +85,25 @@ return function(H)
     tmux = { allow_passthrough = true },
     steps = { { stream = [[\e]52;]], absent = true, timeout = 100 } },
   }
+  -- the folder the program starts in is taken as it is named: tmux gets it as a format
+  if not platform.is_windows() then
+    local calls = {}
+    pty_tmux.system = function(argv)
+      calls[#calls + 1] = argv
+      return { code = 0, stdout = "/s,1,$0|%0\n", stderr = "" }
+    end
+    for name, given in pairs({
+      ["/x/my bl\195\164nk"] = "/x/my bl\195\164nk",
+      ["/x/a#b ##c #{d} #S"] = "/x/a##b ####c ##{d} ##S",
+    }) do
+      local t = assert(pty_tmux.open({ cwd = name, cols = 80, rows = 24, env = {} }))
+      eq(t:run({ "true", "x" }), nil, "run: no error")
+      local argv = calls[#calls]
+      eq({ argv[4], argv[8], argv[9] }, { "respawn-pane", "-c", given }, "run in " .. name)
+      t:close()
+    end
+    pty_tmux.system = real_system
+  end
   local function answers(code, out)
     pty_tmux.system = function()
       return { code = code, stdout = out, stderr = "" }
