@@ -310,7 +310,8 @@ end
 ---@return string|nil
 function M.root_of(dir)
   local text = require("lib.nvim.fs.read")(dir .. "/root")
-  local root = text and vim.trim(text) or ""
+  -- the line end only: a blank may be the end of the folder's name
+  local root = text and text:gsub("\n$", "") or ""
   return root ~= "" and root or nil
 end
 

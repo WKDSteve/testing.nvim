@@ -175,6 +175,8 @@ return function(H)
     eq(vim.fn.isdirectory(d_old), 1, "sweep: one without a noted root keeps its week")
     eq(removed, 1, "sweep: counts what it removed")
     eq(snapshot.root_of(d_live), live, "note_root: the checkout is read back")
+    snapshot.note_root(d_live, live .. " ")
+    eq(snapshot.root_of(d_live), live .. " ", "note_root: ... with a blank its name ends in")
     os.remove(d_held .. ".lock")
   end
 
