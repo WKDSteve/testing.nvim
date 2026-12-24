@@ -540,7 +540,7 @@ commit with nothing new among the kept ones, the verdict is `unclassified` and a
 | `nothing-affected` | the pipeline is green and the suite's selection (`--quick`) reached no spec file: lint and the other steps ran, no spec did | `0` |
 | `docs-only` / `empty` | the commit changes only documentation (`*.md`, `doc/`, `docs/`, `LICENSE*`, `CHANGELOG*`) or nothing; not run (`--include-docs` runs it). A file that matches a glob of `ci_commit.docs_as_code` in the `.testing.lua` the commit carries counts as code (a spec checks it, e.g. `{ "docs/NOTES/CDX/**" }`): a commit of such files runs, and `ci land` does not take it for documentation either | `0` |
 | `regression` | at least one finding is new | `1` |
-| `unclassified` | red, and there is no base (a root commit), the base did not run, or a cut list of findings hides whether something is new | `1` |
+| `unclassified` | red, and there is no base (a root commit), the base did not run, a cut list of findings hides whether something is new, or a red suite ran with `-x` / `--maxfail` after `--` (the spec files behind the stop did not run; not kept) | `1` |
 | `error` / `infra` | a usage or pipeline error / git, the snapshot or a tool failed; a run of `testing ci` that gave no verdict of its own names why first: ended at the deadline of one run (60 min, or the profile's `ci.commit_timeouts`), killed by a signal, or no readable document, with the step that was running (`testing ci was ended after 60 min, the deadline of ci commit for one run, during the step web-e2e: ...`), then its last output | `2` / `3` |
 
 Several commits (`<a> <b>`, `--range=<a>..<b>`, oldest first, at most 50): one report each, a tally line first, the

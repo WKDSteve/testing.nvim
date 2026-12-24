@@ -21,7 +21,8 @@
 --- all of it red at the base too), `flaky` 0 (what was new is green on one of up to `CONFIRM_ATTEMPTS` reruns of its
 --- spec files at the commit), `regression` 1 (something new is red on every one of those reruns too),
 --- `unclassified` 1 (red, and there is no base,
---- the base did not run, or a step before the red ones did not pass there), `docs-only` / `empty` 0 (not run), `nothing-affected` 0 (green, and the suite's selection
+--- the base did not run, a step before the red ones did not pass there, or a red suite stopped early by `-x` or
+--- `--maxfail`), `docs-only` / `empty` 0 (not run), `nothing-affected` 0 (green, and the suite's selection
 --- reached no spec file: `--quick` on a commit that changes no spec input), `error` 2 (usage, pipeline), `infra` 3 (git, the
 --- snapshot, a tool). A result is kept per commit, profile, base, suite options and runner (the trees of testing.nvim
 --- and lib.nvim) in the project's state directory (`ci-commit/`) and returned again without a run (`reused`) until
@@ -761,6 +762,27 @@ function M.confirm(snap, root, profile, new_items, suite_args)
     end
   end
   return still, flaky
+end
+
+---Did the suite options end a red suite at its first failures (`-x`, `--maxfail`)? The files behind the stop did not
+---run, at the commit or anywhere else, so nothing says that they hold nothing new. A green suite ran every file.
+---@param root string
+---@param suite_args string[]
+---@param red_steps string[] The steps red at the commit.
+---@param pipeline table|nil
+---@return boolean
+function M.stopped_early(root, suite_args, red_steps, pipeline)
+  local parsed = require("testing.args").parse(vim.list_extend({ "run", root }, suite_args))
+  if not parsed or not parsed.maxfail then
+    return false
+  end
+  for _, name in ipairs(red_steps) do
+    local def = pipeline and pipeline.steps and pipeline.steps[name]
+    if name == M.SUITE_STEP or (def and def.inprocess == "run") then
+      return true
+    end
+  end
+  return false
 end
 
 ---Do the suite options select spec files already (`--affected`, `--changed`, `--since`, `--file`, `--only`)?
@@ -1583,6 +1605,14 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       r.verdict = "unclassified"
     else
       r.verdict = #still > 0 and "regression" or #flaky > 0 and "flaky" or "known-red"
+      if
+        r.verdict ~= "regression"
+        and M.stopped_early(root, suite_args, cls.red_steps, load_pipeline(head_snap.tree))
+      then
+        r.verdict = "unclassified"
+        r.problems[#r.problems + 1] =
+          "the suite stopped early (-x, --maxfail): the spec files it did not reach were not checked"
+      end
       if r.verdict ~= "regression" and #cls.cut > 0 then
         -- nothing new among the findings that were kept says nothing about the ones that were not
         r.verdict = "unclassified"
