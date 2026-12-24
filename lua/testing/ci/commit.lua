@@ -21,8 +21,8 @@
 --- all of it red at the base too), `flaky` 0 (what was new is green on one of up to `CONFIRM_ATTEMPTS` reruns of its
 --- spec files at the commit), `regression` 1 (something new is red on every one of those reruns too),
 --- `unclassified` 1 (red, and there is no base,
---- the base did not run, a step before the red ones did not pass there, or a red suite stopped early by `-x` or
---- `--maxfail`), `docs-only` / `empty` 0 (not run), `nothing-affected` 0 (green, and the suite's selection
+--- the base did not run, a step before the red ones did not pass there, a red suite stopped early by `-x` or
+--- `--maxfail`, or a suite that left spec files unrun, green or red: `--time-budget`), `docs-only` / `empty` 0 (not run), `nothing-affected` 0 (green, and the suite's selection
 --- reached no spec file: `--quick` on a commit that changes no spec input), `error` 2 (usage, pipeline), `infra` 3 (git, the
 --- snapshot, a tool). A result is kept per commit, profile, base, suite options and runner (the trees of testing.nvim
 --- and lib.nvim) in the project's state directory (`ci-commit/`) and returned again without a run (`reused`) until
@@ -665,7 +665,8 @@ M.CONFIRM_ATTEMPTS = 3
 M.MAX_FILE_ARGS = 200
 
 ---The suite options of a rerun: without those that leave a named spec file out (`-x` and `--maxfail` stop early,
----`--shard` splits the selection). A file that did not run is not red, and would read as flaky.
+---`--time-budget` leaves what it has no time for, `--shard` splits the selection). A file that did not run is not
+---red, and would read as flaky.
 ---@param suite_args string[]
 ---@return string[]
 local function every_file(suite_args)
@@ -673,9 +674,14 @@ local function every_file(suite_args)
   for _, a in ipairs(suite_args) do
     if value_of_dropped then
       value_of_dropped = false
-    elseif a == "--maxfail" or a == "--shard" then
+    elseif a == "--maxfail" or a == "--shard" or a == "--time-budget" then
       value_of_dropped = true
-    elseif a ~= "-x" and not a:match("^%-%-maxfail=") and not a:match("^%-%-shard=") then
+    elseif
+      a ~= "-x"
+      and not a:match("^%-%-maxfail=")
+      and not a:match("^%-%-shard=")
+      and not a:match("^%-%-time%-budget=")
+    then
       out[#out + 1] = a
     end
   end
@@ -783,6 +789,17 @@ function M.stopped_early(root, suite_args, red_steps, pipeline)
     end
   end
   return false
+end
+
+---How many spec files the suite steps of a `testing-ci/1` document selected and did not run.
+---@param doc table|nil
+---@return integer
+local function unrun_files(doc)
+  local n = 0
+  for _, s in ipairs(doc and doc.steps or {}) do
+    n = n + (tonumber(s.unrun) or 0)
+  end
+  return n
 end
 
 ---Do the suite options select spec files already (`--affected`, `--changed`, `--since`, `--file`, `--only`)?
@@ -1625,10 +1642,20 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       end
     end
   end
+  -- files the run left out (the time budget) were checked nowhere, whatever the others say; a new finding is one all
+  -- the same
+  local unrun = unrun_files(head_doc)
+  if unrun > 0 and r.verdict ~= "regression" and r.verdict ~= "infra" and r.verdict ~= "error" then
+    r.verdict = "unclassified"
+    r.problems[#r.problems + 1] = ("the suite did not run every spec file (--time-budget, --maxfail): %d not checked"):format(
+      unrun
+    )
+  end
   cleanup()
   r.exit = exit_of(r.verdict)
-  -- unclassified is kept only for a root commit: a base that did not run is asked again next time
-  if KEPT[r.verdict] and not (r.verdict == "unclassified" and base) then
+  -- unclassified is kept only for a root commit: a base that did not run is asked again next time. Never when files
+  -- were left out: which ones depends on the clock
+  if KEPT[r.verdict] and not (r.verdict == "unclassified" and (base or unrun > 0)) then
     local canonical = require("lib.nvim.json.canonical")
     local kept = vim.deepcopy(r)
     kept.snapshots = {}
