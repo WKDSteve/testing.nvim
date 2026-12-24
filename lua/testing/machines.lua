@@ -66,15 +66,44 @@ M.USAGE = table.concat({
   "The list: $TESTING_MACHINES_FILE, else <config home>/testing/machines.lua (docs/CI.md, Machines).",
 }, "\n")
 
+---The part of the probe that looks for a Claude chat: prints `chat <epoch>`, the start of the oldest one, or nothing.
+---It reads one file per process, `/proc/<pid>/stat`, and of it the name, the parent, the terminal and the start. Never
+---the arguments, the environment, the folder or a file of Claude: a title, a path or an account cannot get out, since
+---nothing here ever sees one.
+---A chat is a process named `claude` that sits at a terminal. The processes the desktop app starts have none and are
+---left out: the app keeps one per session, for hours after its last answer, and nothing of a process tells whether it
+---works. For the same reason `chat` says that a chat is open, not that it is answering.
+---@param proc string The folder of the processes (`/proc`; a spec hands in its own).
+---@return string[] lines
+local function chat_lines(proc)
+  return {
+    ('P="%s"; b=; o='):format(proc),
+    'while read -r k v _; do [ "$k" = btime ] && b=$v; done 2>/dev/null <"$P/stat"',
+    "z=$(getconf CLK_TCK 2>/dev/null || echo 100)",
+    'for d in "$P"/[0-9]*; do',
+    '  s=; { read -r s <"$d/stat"; } 2>/dev/null',
+    '  case "$s" in "${d##*/} (claude) "*) ;; *) continue ;; esac',
+    -- after the name: 1 state, 2 parent, 5 terminal (0: none), 20 start in ticks since the boot
+    '  set -- ${s#*") "}',
+    '  [ $# -ge 20 ] && [ "$5" != 0 ] || continue',
+    '  t=${20}; s=; { read -r s <"$P/$2/stat"; } 2>/dev/null',
+    '  case "$s" in "$2 ("[Cc]laude*) continue ;; esac',
+    '  if [ -z "$o" ] || [ "$t" -lt "$o" ]; then o=$t; fi',
+    "done",
+    '[ -n "$o" ] && [ -n "$b" ] && echo "chat $((b + o / z))"',
+  }
+end
+
 ---The script of the probe (fixed text; only the validated lock path and the number of places of the entry go in).
 ---It asks the lock read-only (`flock -n` on a place and out again): a run of someone else than `ci commit`, which writes
 ---no `current.json`, still makes the machine busy. And the other way round: `current.json` is told only while the lock is
 ---held, since a run that died hard (power, SIGKILL) leaves its file behind and the machine would be busy for ever.
 ---@param m? table A checked machine; without one the probe does not look at a lock.
+---@param proc? string The folder of the processes, for a spec (default `/proc`).
 ---@return string
-function M.probe_script(m)
+function M.probe_script(m, proc)
   local lines = {
-    "read l _ </proc/loadavg 2>/dev/null",
+    "{ read l _ </proc/loadavg; } 2>/dev/null",
     "n=$(nproc 2>/dev/null || echo 1)",
     [[a=$(sed -n 's/^MemAvailable: *\([0-9]*\) kB.*/\1/p' /proc/meminfo 2>/dev/null)]],
     [[echo "load ${l:-0} ${n:-1} ${a:-0}"]],
@@ -94,6 +123,7 @@ function M.probe_script(m)
   else
     lines[#lines + 1] = current
   end
+  vim.list_extend(lines, chat_lines(proc or "/proc"))
   lines[#lines + 1] = "exit 0"
   return table.concat(lines, "\n") .. "\n"
 end
@@ -650,7 +680,8 @@ end
 
 ---The machine `--on=pool` takes: the first, in the order of the list, that is an SSH machine with the capabilities
 ---that are asked, that answers and has no run, and that may get all `names`; else the first one that sleeps and has a
----wake entry (it is woken by the run). A machine that is busy is not free: the pool does not queue behind it.
+---wake entry (it is woken by the run). A machine that is busy is not free: the pool does not queue behind it. One with
+---only a chat open is free: the chat holds no lock.
 ---@param list table[]
 ---@param answers table<string, table> From `M.ask`.
 ---@param o? { names?: string[], need?: string[] } `names` the repositories the run sends, `need` capabilities (default `linux`).
@@ -685,7 +716,7 @@ function M.pick(list, answers, o)
       local a = answers[m.id]
       if a and a.code == 0 then
         local _, current = M.parse_answer(a.stdout)
-        if not current then
+        if not current or current.what == "chat" then
           return m, "free"
         end
       elseif m.wake and not asleep and not (a and (a.spawn_error or a.denied)) then
@@ -713,12 +744,13 @@ function M.find(list, id)
   end
 end
 
----What a probe answer says: the load and the run that holds the machine, nil parts where it does not say.
+---What a probe answer says: the load and the run that holds the machine, nil parts where it does not say. A run wins over
+---a chat: `current` is one thing, and the run is what others wait for.
 ---@param stdout string
 ---@return table|nil load
 ---@return table|nil current
 function M.parse_answer(stdout)
-  local load, current, busy
+  local load, current, busy, chat
   for line in (stdout or ""):gmatch("[^\r\n]+") do
     local l, n, kb = line:match("^load (%S+) (%d+) (%d+)$")
     if l then
@@ -731,6 +763,8 @@ function M.parse_answer(stdout)
       end
     elseif line == "lock busy" then
       busy = true
+    elseif line:match("^chat %d+$") then
+      chat = tonumber(line:match("%d+"))
     elseif line:sub(1, 1) == "{" then
       local ok, doc = pcall(vim.json.decode, line)
       if ok and type(doc) == "table" and type(doc.what) == "string" then
@@ -745,6 +779,12 @@ function M.parse_answer(stdout)
   end
   if busy and not current then
     current = { what = "busy" }
+  end
+  if chat and not current then
+    current = {
+      what = "chat",
+      since = os.date("!%Y-%m-%dT%H:%M:%SZ", chat) --[[@as string]],
+    }
   end
   return load, current
 end
@@ -871,7 +911,9 @@ function M.render(doc)
       end
     end
     if m.current then
-      parts[#parts + 1] = ("running %s %s"):format(m.current.what, m.current.repo or "")
+      parts[#parts + 1] = m.current.what == "chat"
+          and ("chat open since %s"):format(m.current.since or "?")
+        or ("running %s %s"):format(m.current.what, m.current.repo or "")
     end
     if m.stats then
       parts[#parts + 1] = ("7d: %d runs, %d green, %d s busy"):format(

@@ -1064,6 +1064,19 @@ would not help. The lock of the machine is asked too, read-only: a run of someon
 `busy`; what a run left behind without the lock (a hard end) is not told. `slots` above 1 are refused for now (the places would share one mirror). The history comes from the metrics file: every
 `ci commit` on a machine writes `machine = "<id>"` into its line. Not allowed on the workstation.
 
+`current.what` says `chat` when a Claude chat is open in a terminal of the machine, with its start in `since` (the oldest
+one, when there are several). The source is the process list: a process named `claude` that sits at a terminal. Only
+name, parent, terminal and start are read, never the arguments, the folder or a file of Claude, so no title, path or
+account can appear.
+
+- **Open, not answering.** Whether a chat works or waits for its next message cannot be told from its process, so `chat`
+  does not claim it.
+- **Not shown:** a chat without a terminal, which is how the Claude desktop app and `claude -p` in a script run. The app
+  keeps a process per session for hours after the last answer; saying nothing is better than a chat nobody holds. A
+  machine that hides the processes of other accounts (`hidepid`) shows only those of its own account.
+- **A run comes first.** While the lock is held, `current` is the run (or `busy`), and the chat is not told.
+- **The pool ignores it.** A chat holds no lock, so `--on=pool` still takes the machine.
+
 ### A check on a machine: `ci commit --on=<id>`
 
 `testing ci commit <rev> --on=box1` is `--wsl` for a Linux machine of the list: it keeps a mirror below

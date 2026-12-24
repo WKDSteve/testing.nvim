@@ -190,6 +190,122 @@ return function(H)
   local _, idle = machines.parse_answer("load 0.50 4 4096000\n")
   ok(idle == nil, "parse: no lock held, no run")
 
+  -- a Claude chat: a process named `claude` at a terminal; a fact and a start, nothing else
+  do
+    local _, chat = machines.parse_answer("load 0.50 4 4096000\nchat 1700000000\n")
+    eq(chat, { what = "chat", since = "2023-11-14T22:13:20Z" }, "chat: the fact and its start")
+    local _, run = machines.parse_answer(
+      "load 0.50 4 4096000\nlock busy\n"
+        .. vim.json.encode({ what = "ci commit", repo = "x.nvim" })
+        .. "\nchat 1700000000\n"
+    )
+    ok(run and run.what == "ci commit" and run.repo == "x.nvim", "chat: a run comes first")
+    local _, other = machines.parse_answer("load 0.50 4 4096000\nlock busy\nchat 1700000000\n")
+    ok(other and other.what == "busy", "chat: a held lock comes first")
+    local _, odd = machines.parse_answer("load 0.50 4 4096000\nchat 17 my secret title\n")
+    ok(odd == nil, "chat: a line with more than the start is not taken")
+
+    local box = assert(
+      machines.validate({ id = "c1", host = "h1", capabilities = { "linux" }, allow = "all" })
+    )
+    local up = { c1 = { code = 0, stdout = "load 0.50 4 4096000\nchat 1700000000\n" } }
+    local taken, state = machines.pick({ box }, up, { names = {} })
+    ok(taken == box and state == "free", "chat: the pool still takes the machine")
+    local d = machines.document({ box }, { answers = up, entries = {}, now = 1700000100 })
+    eq(d.machines[1].current.what, "chat", "chat: in the document")
+    ok(
+      table.concat(machines.render(d), "\n"):find("chat open since 2023-11-14T22:13:20Z", 1, true),
+      "chat: in the table"
+    )
+    local gone = { c1 = { code = 255, stdout = "chat 1700000000\n", stderr = "" } }
+    d = machines.document({ box }, { answers = gone, entries = {}, now = 1700000100 })
+    ok(d.machines[1].current == nil, "chat: a machine that does not answer shows none")
+
+    for _, word in ipairs({ "cmdline", "environ", "cwd", "/exe", "/fd", ".claude", "ps " }) do
+      ok(not machines.probe_script(box):find(word, 1, true), "chat: the probe never reads " .. word)
+    end
+
+    -- the real script over a made up process list
+    if vim.fn.executable("sh") == 1 then
+      local n = 0
+      ---@param procs table<integer, { name: string, ppid?: integer, tty?: integer, start?: integer }>
+      ---@return string stdout, table|nil current
+      local function look(procs)
+        n = n + 1
+        local proc = vim.fs.normalize(tmp) .. "/proc" .. n
+        vim.fn.mkdir(proc, "p")
+        vim.fn.writefile({ "cpu  1 2 3 4", "btime 1700000000", "processes 9" }, proc .. "/stat")
+        for pid, p in pairs(procs) do
+          local dir = proc .. "/" .. pid
+          vim.fn.mkdir(dir, "p")
+          vim.fn.writefile({
+            ("%d (%s) S %d 1 1 %d -1 4194304 1 0 0 0 5 5 0 0 20 0 9 0 %d 1000 10"):format(
+              pid,
+              p.name,
+              p.ppid or 1,
+              p.tty or 0,
+              p.start or 1000
+            ),
+          }, dir .. "/stat")
+          vim.fn.writefile(
+            { "claude --resume secret-title /home/someone/private" },
+            dir .. "/cmdline"
+          )
+        end
+        local res = vim
+          .system({ "sh", "-s" }, {
+            text = true,
+            -- a system without `/proc/loadavg` (macOS) must not make the shell complain either
+            stdin = (machines.probe_script(nil, proc):gsub("/proc/loadavg", proc .. "/none")),
+            env = { HOME = tmp .. "/nohome" },
+            timeout = 20000,
+          })
+          :wait()
+        eq(res.code, 0, "chat: the probe ends with 0")
+        eq(res.stderr, "", "chat: the probe says nothing on stderr")
+        return res.stdout, (select(2, machines.parse_answer(res.stdout)))
+      end
+      local ticks = vim
+        .system({ "sh", "-c", "getconf CLK_TCK 2>/dev/null || echo 100" }, { text = true })
+        :wait()
+      local hz = assert(tonumber(vim.trim(ticks.stdout or "")), "the ticks of a second")
+      local out, cur = look({
+        [1] = { name = "init" },
+        [20] = { name = "bash", tty = 34816 },
+        [21] = { name = "claude", ppid = 20, tty = 34816, start = 500 * hz },
+        [22] = { name = "claude", ppid = 20, tty = 34817, start = 90 * hz },
+      })
+      eq(
+        cur,
+        { what = "chat", since = "2023-11-14T22:14:50Z" },
+        "chat: the oldest one at a terminal"
+      )
+      ok(
+        not out:find("secret", 1, true) and not out:find("someone", 1, true),
+        "chat: no word of the command line"
+      )
+      _, cur = look({
+        [30] = { name = "claude-desktop", tty = 0 },
+        [31] = { name = "claude", ppid = 30, tty = 0 },
+        [32] = { name = "claude", ppid = 1, tty = 0 },
+      })
+      ok(cur == nil, "chat: the desktop app and its sessions are none")
+      _, cur = look({
+        [40] = { name = "claude", tty = 0 },
+        [41] = { name = "claude", ppid = 40, tty = 34816 },
+      })
+      ok(cur == nil, "chat: a child of another claude process is none")
+      _, cur = look({
+        [50] = { name = "claudette", tty = 34816 },
+        [51] = { name = "my (claude) x", tty = 34816 },
+        [52] = { name = "vim claude", tty = 34816 },
+      })
+      ok(cur == nil, "chat: only the exact name")
+      _, cur = look({ [1] = { name = "init" } })
+      ok(cur == nil, "chat: no process, no chat")
+    end
+  end
+
   -- 255 is a login that fails as well as a sleeper: only the first is not woken
   local lp = machines.login_problem
   eq(
