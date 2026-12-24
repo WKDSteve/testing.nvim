@@ -1,6 +1,7 @@
 -- TESTS/testing/conformance_literal_paths_spec.lua -- the static rule PATH-01 (`testing.conformance.rules.paths`): a call
 -- that resolves `$NAME` and `~` in a real path is found, through an alias, over several lines and as a value, and is
--- left alone when it says what it means. The rule is not in the list of K15 yet; the last case holds that.
+-- left alone when it says what it means. K15 reports it as a warning; this repository has no hit at all.
+-- @cache-inputs lua/ plugin/ scripts/
 
 return function(H)
   local eq, ok = H.eq, H.ok
@@ -170,5 +171,26 @@ return function(H)
   eq(#many, 21, "a long list is cut")
   H.has(many[21].message, "and 5 more", "the rest is counted")
 
-  ok(require("testing.conformance.rules").index()["PATH-01"] == nil, "the rule is not armed yet")
+  -- ── armed: a warning elsewhere, an error here ──────────────────────────────────────────────────────
+  local armed = require("testing.conformance.rules").index()["PATH-01"]
+  ok(armed, "K15 runs the rule")
+  eq(armed.severity, "recommended", "it fails no gate of another repository")
+
+  local root = require("testing.deps").self_dir()
+  local hits, files = {}, 0
+  for _, dir in ipairs({ "lua", "plugin", "scripts" }) do
+    for name, kind in require("testing.paths").dir(root .. "/" .. dir, { depth = 20 }) do
+      if kind == "file" and name:sub(-4) == ".lua" then
+        files = files + 1
+        local f = assert(io.open(root .. "/" .. dir .. "/" .. name, "rb"))
+        local text = f:read("*a"):gsub("\r", "")
+        f:close()
+        for _, h in ipairs(rule.scan(text)) do
+          hits[#hits + 1] = ("%s/%s:%d vim.fs.%s"):format(dir, name, h.line, h.fn)
+        end
+      end
+    end
+  end
+  ok(files > 100, "the sources were read")
+  eq(hits, {}, "no path of this repository is resolved without saying so")
 end

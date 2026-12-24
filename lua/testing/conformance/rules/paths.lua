@@ -14,7 +14,8 @@
 --- function handed on as a value (`pcall(vim.fs.dir, d)`). It is a scan of the text without comments and strings, no
 --- parser: an alias counts from its line to the next `local` of the same name, whatever block that is in.
 ---
---- NOT in the list of `testing.conformance.rules` yet: no run reports it.
+--- A warning in every repository (K15); testing.nvim holds itself to no hit at all
+--- (`TESTS/testing/conformance_literal_paths_spec.lua`).
 
 local lua_text = require("testing.discover.lua_text")
 local util = require("testing.conformance.util")
