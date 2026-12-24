@@ -635,9 +635,14 @@ function M.no_lua_setup(abs, dot)
   if vim.fn.isdirectory(abs .. "/lua") == 1 then
     return nil
   end
+  local function enter(sub)
+    return vim.fs.basename(sub):sub(1, 1) ~= "."
+  end
   for _, r in ipairs(M.SPEC_ROOTS) do
-    if #vim.fn.globpath(abs .. "/" .. r, "**/*_spec.lua", false, true) > 0 then
-      return nil
+    for rel in vim.fs.dir(abs .. "/" .. r, { depth = 100, skip = enter, follow = true }) do
+      if vim.fs.basename(rel):match("^[^.].*_spec%.lua$") then
+        return nil
+      end
     end
   end
   if dot then
