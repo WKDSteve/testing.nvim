@@ -6,9 +6,10 @@
 --- lib.nvim (`lib.nvim.*`, one dependency). `health.lua` and the modules of the plugin it requires (up
 --- to two levels, so a shared `deps` module counts) must mention that name in their code or in a string: a
 --- comment tells the user of `:checkhealth` nothing. Modules of the plugin's own
---- tree and the editor's own (`vim.*`) are not dependencies. A plugin without `health.lua` is not
+--- tree, the editor's own (`vim.*`) and those of LuaJIT (`ffi`, `jit.*`) are not dependencies. A plugin without `health.lua` is not
 --- applicable here (NEW-10 is K15's), and a plugin without soft dependencies passes.
 
+local BUILTIN = require("testing.affected.scan").BUILTIN
 local lua_text = require("testing.discover.lua_text")
 local util = require("testing.conformance.util")
 
@@ -66,7 +67,7 @@ function M.run(ctx)
         if not util.is_comment(line) then
           for _, name in ipairs(soft_requires(line)) do
             local dep = dependency_of(name)
-            if dep ~= plugin and dep ~= "vim" then
+            if dep ~= plugin and not BUILTIN[dep] then
               if not deps[dep] then
                 deps[dep] = { file = s.rel, line = n, module = name }
                 order[#order + 1] = dep

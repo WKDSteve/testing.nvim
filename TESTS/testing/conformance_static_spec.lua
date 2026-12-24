@@ -575,6 +575,16 @@ return function(H)
       S.check(run(k7e, { "K7" }), "K7").status == "pass",
       "a name in a string behind `--` is a check"
     )
+    -- what LuaJIT brings along is no dependency
+    local k7jit = S.new_repo()
+    S.write(
+      k7jit .. "/lua/goodp/soft.lua",
+      'return { pcall(require, "ffi"), pcall(require, "jit.p"), pcall(require, "string.buffer") }\n'
+    )
+    ok(
+      S.check(run(k7jit, { "K7" }), "K7").status == "pass",
+      "K7: a module of LuaJIT needs no check"
+    )
     -- a mention in a module health.lua requires counts
     local k7b = S.new_repo()
     S.write(k7b .. "/lua/goodp/soft.lua", 'local ok = pcall(require, "other-dep")\nreturn ok\n')
