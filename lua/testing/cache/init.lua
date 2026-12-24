@@ -688,12 +688,17 @@ end
 ---`TESTS/sheets/out` is where the test sheets put the page they open and their screenshots (`testing.sheet`).
 M.OUTPUT_DIRS = { "TESTS/sheets/out" }
 
+---Files (Lua patterns, project-relative, lower case) that a program makes from others of the project: the help tags,
+---which `:helptags` writes from `doc/*.txt`. A plugin that does it on load writes them during the run of a fresh clone.
+---@type string[]
+M.OUTPUT_FILES = { "^doc/tags$", "^doc/tags%-%l%l$" }
+
 ---Further output folders of the project: `cache.outputs` of its `.testing.lua` (set by the CLI for the run, as
 ---`testing.cache.store.project_key`), e.g. the `out_dir` of a test sheet that writes elsewhere in the repository.
 ---@type string[]|nil
 M.extra_outputs = nil
 
----Is `rel` (project-relative, `/`) a folder of `M.OUTPUT_DIRS` or below one? Where the file system ignores case
+---Is `rel` (project-relative, `/`) a folder of `M.OUTPUT_DIRS` or below one, or a file of `M.OUTPUT_FILES`? Where the file system ignores case
 ---(Windows, macOS) `tests/sheets/OUT` is the same folder, so is it here.
 ---@param rel string
 ---@return boolean
@@ -708,6 +713,11 @@ function M.is_output(rel)
     out = out:gsub("\\", "/"):gsub("^%./", ""):gsub("/+$", "")
     out = fold and out:lower() or out
     if rel == out or rel:sub(1, #out + 1) == out .. "/" then
+      return true
+    end
+  end
+  for _, pattern in ipairs(M.OUTPUT_FILES) do
+    if rel:find(pattern) then
       return true
     end
   end

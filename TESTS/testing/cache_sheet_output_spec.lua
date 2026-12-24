@@ -108,6 +108,32 @@ return function(H)
     "is_output: case only matters where the file system keeps it apart"
   )
 
+  -- the help tags: a plugin that runs `:helptags` on load writes them while the run of a fresh clone is going
+  do
+    put("doc/x.txt", "*x*\n")
+    put(
+      "TESTS/doc_spec.lua",
+      'return function(H) local f = io.open(vim.uv.cwd() .. "/doc" .. "/x.txt") H.ok(f ~= nil, "x") end\n'
+    )
+    put(
+      "TESTS/tags_spec.lua",
+      'return function(H) local f = io.open("doc/tags") H.ok(f ~= nil, "x") end\n'
+    )
+    local function keys()
+      return { key_of("TESTS/doc_spec.lua"), key_of("TESTS/loader_spec.lua") }
+    end
+    local before, named = keys(), key_of("TESTS/tags_spec.lua")
+    put("doc/tags", "x\tx.txt\t/*x*\n")
+    put("doc/tags-de", "x\tx.dex\t/*x*\n")
+    eq(keys(), before, "doc/tags is no input of a spec that reads doc/ or the whole project")
+    ok(key_of("TESTS/tags_spec.lua") ~= named, "... but of one that names the file")
+    put("doc/x.txt", "*x* changed\n")
+    ok(key_of("TESTS/doc_spec.lua") ~= before[1], "the help file itself is an input")
+    ok(cache.is_output("doc/tags"), "is_output: the help tags")
+    ok(not cache.is_output("doc/tags.txt"), "is_output: not a help file called tags")
+    ok(not cache.is_output("lua/doc/tags"), "is_output: only the doc/ of the project")
+  end
+
   -- a sheet whose `out_dir` is elsewhere in the repository: `cache.outputs` of .testing.lua names that folder
   do
     local before = key_of("TESTS/loader_spec.lua")
