@@ -552,9 +552,13 @@ under load, plus up to a minute for the folder's lock, after every partial run; 
 whole run. **After `ci commit` and a suite run only the repository that ran is exported anew**: its document and its row in
 `fleet.json`; the documents of the others stay byte for byte as the folder holds them (checked against the manifest),
 and so do the counts of `excluded`. Two runs that end together both keep their entry (the folder is read under its
-lock). Every repository is exported by `testing export`, after each `ci land`, and by any run when the folder does not
-fit: there is none yet, a file is not the one the manifest lists, a repository in it is gone or no longer released, the
-one that ran is new. A whole run waits for another writer of the folder up to a minute. Never under a CI service (`CI` set) and never for a library call of
+lock). Every repository is exported by `testing export` and after each `ci land`, never after `ci commit` or a suite
+run. When the folder does not fit (there is none yet, a file is not the one the manifest lists, a repository in it is
+gone, the one that ran is new), it stays as it is, and the line names the reason and the command that puts it right:
+`not written (<reason>; the whole export puts it right: testing export --out ...)`. A repository that is no longer
+released leaves the folder with the next run of any other. Every question to git has a time limit there: a repository
+git does not answer for keeps its entry and is not asked a second time, and the pushes of the fleet are `null` when they
+could not be read within 10 s. A run waits for another writer of the folder up to 30 s, a whole export up to a minute. Never under a CI service (`CI` set) and never for a library call of
 `cli.main` (only the command-line entry arms it). Point hub-desktop's `testing_export` at the same folder and its lights
 follow each push.
 

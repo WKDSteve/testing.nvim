@@ -279,6 +279,9 @@ What this says:
   busy with other runs). The export of all of them went from 30.6 s to 11.6 s: 39 % of it was a pattern search per
   environment variable over every state file (`core.result`, now a plain search first), 28 % were 108 `git reflog`
   processes (`stats.push_entries`, now the reflog file).
+  When the folder did not fit, such a run still exported all of them, and on a full machine (every git question ran into
+  its limit, each repository was asked twice) that took over 13 minutes after the verdict. Since then only `ci land` and
+  `testing export` write the whole fleet.
 - The numbers of a quiet machine (1.14 - 1.52 s above) are the ones to compare a change with; measure again with the
   same protocol when the machine is quiet.
 

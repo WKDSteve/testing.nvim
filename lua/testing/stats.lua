@@ -162,13 +162,14 @@ end
 ---@param argv string[]
 ---@param cwd string
 ---@param stdin? string
----@return integer code
+---@param timeout_ms? integer Default 30 s.
+---@return integer code 124: out of time.
 ---@return string stdout
-local function run_git(argv, cwd, stdin)
+local function run_git(argv, cwd, stdin, timeout_ms)
   local ok, res = pcall(function()
     return vim
       .system(vim.list_extend({ "git" }, argv), { cwd = cwd, text = true, stdin = stdin })
-      :wait(30000)
+      :wait(timeout_ms or 30000)
   end)
   if not ok or not res then
     return 127, ""
@@ -221,12 +222,17 @@ end
 ---The pushes of a checkout, newest first: when (epoch seconds) and which commit, from the "update by push"
 ---entries in its reflog of `refs/remotes/origin/main` (every `git push` of main writes one, `testing ci land` too).
 ---@param dir string
----@param git? fun(argv: string[], dir: string, stdin?: string): integer, string Replaced by a spec.
+---@param git? fun(argv: string[], dir: string, stdin?: string, timeout_ms?: integer): integer, string Replaced by a spec.
+---@param timeout_ms? integer How long git may take where it has to be asked (0: it is not asked).
 ---@return { ts: integer, sha?: string }[]
-function M.push_entries(dir, git)
+---@return boolean|nil timed_out git ran out of time: the list says nothing.
+function M.push_entries(dir, git, timeout_ms)
   local read = not git and reflog_file(dir) or nil
   if read then
     return read
+  end
+  if timeout_ms and timeout_ms <= 0 then
+    return {}, true
   end
   git = git or run_git
   local code, out = git({
@@ -236,10 +242,10 @@ function M.push_entries(dir, git)
     "--format=%gd %H %gs",
     "refs/remotes/origin/main",
     "--",
-  }, dir)
+  }, dir, nil, timeout_ms)
   local list = {}
   if code ~= 0 then
-    return list
+    return list, code == 124
   end
   for line in out:gmatch("[^\n]+") do
     local ts, rest = line:match("@{(%d+)} (.*)$")
@@ -258,11 +264,16 @@ end
 
 ---The pushes of a checkout: the epoch seconds of `M.push_entries`.
 ---@param dir string
----@param git? fun(argv: string[], dir: string, stdin?: string): integer, string Replaced by a spec.
----@return integer[]
-function M.pushes(dir, git)
+---@param git? fun(argv: string[], dir: string, stdin?: string, timeout_ms?: integer): integer, string Replaced by a spec.
+---@param timeout_ms? integer How long git may take where it has to be asked.
+---@return integer[]|nil nil: git ran out of time.
+function M.pushes(dir, git, timeout_ms)
   local list = {}
-  for _, p in ipairs(M.push_entries(dir, git)) do
+  local entries, timed_out = M.push_entries(dir, git, timeout_ms)
+  if timed_out then
+    return nil
+  end
+  for _, p in ipairs(entries) do
     list[#list + 1] = p.ts
   end
   return list

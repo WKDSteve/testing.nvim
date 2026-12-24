@@ -580,6 +580,8 @@ end
 ---How long a second writer waits for the first one (milliseconds), and how old a lock must be to be a crashed
 ---writer's: a fleet export takes seconds, a lock older than the second value was left by a dead process.
 M.LOCK_TIMEOUT_MS = 60000
+---The same for the export after a run of one repository: somebody waits for that run to end.
+M.LOCK_TIMEOUT_ONLY_MS = 30000
 M.LOCK_STALE_MS = 600000
 
 ---The lock file (without `.lock`) that serialises the writers of one export folder: beside the folder, never in it
@@ -607,7 +609,7 @@ function M.write(out, opts)
   local locked, res, err = require("testing.statelock").with(path, function()
     return write_unlocked(out, opts)
   end, {
-    timeout_ms = lock.timeout_ms or M.LOCK_TIMEOUT_MS,
+    timeout_ms = lock.timeout_ms or (opts.only and M.LOCK_TIMEOUT_ONLY_MS or M.LOCK_TIMEOUT_MS),
     stale_ms = lock.stale_ms or M.LOCK_STALE_MS,
   })
   if not locked then
@@ -659,10 +661,22 @@ function write_unlocked(out, opts)
   local bundle, berr
   if opts.only then
     -- one repository: the others are taken from the folder. Read inside the lock, so two runs that end together
-    -- both keep their entry; nil without a message: the folder does not fit, every repository is exported
-    bundle, berr = export.update(o)
-  end
-  if not bundle and not berr then
+    -- both keep their entry. A folder that does not fit stays as it is: whoever waits for a verdict does not wait for
+    -- the whole fleet too
+    local kind
+    bundle, berr, kind = export.update(o)
+    if kind == export.WHOLE then
+      local roots = {}
+      for _, r in ipairs(opts.repos_roots or {}) do
+        roots[#roots + 1] = " --repos-root=" .. r
+      end
+      berr = ("%s; the whole export puts it right: testing export --out %s%s"):format(
+        tostring(berr),
+        out,
+        table.concat(roots)
+      )
+    end
+  else
     bundle, berr = export.export(o)
   end
   if not bundle then
@@ -1000,6 +1014,8 @@ function M.main(argv, sv)
     remote = args.remote,
     no_local = workstation,
     only = sv.only,
+    -- one repository: comparing the clones of the whole fleet (git, without a limit) is not worth it
+    clones = sv.only ~= nil or nil,
     -- a shallow clone (its key differs from a full clone's): on stderr, never in a document
     warn = function(msg)
       sv.err("testing export: warning: " .. msg)
