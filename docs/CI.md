@@ -968,7 +968,8 @@ with another `TEMP` (`D:\testing-tmp` beside the default) stays unseen until it 
 as one (a run creates the file before it writes into it) holds its slot for ten seconds after its last write
 (`testing.queue.UNREADABLE_LOCK_S`) and is taken over only then. A create of the lock that fails for another reason than "it exists" (Windows: `EPERM` while
 the last delete is still pending) is asked again for two seconds; only then does the run go on without the queue, and
-says so (`no lock file (...)`). Waiting ends after four hours (exit 3).
+says so (`no lock file (...)`). Giving the slot back is tried again the same way for up to five seconds (Windows refuses
+the delete while a waiting run reads the file): it is free once the verdict stands, before the export. Waiting ends after four hours (exit 3).
 
 A pid in a lock or ticket counts only while it names the run that wrote it: the process with that pid must have started
 before the lock's `started` or the ticket's `since` (`testing.proc_start`: Windows `GetProcessTimes`, Linux

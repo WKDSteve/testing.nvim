@@ -320,6 +320,43 @@ local function read_lock(path)
   return ok and type(doc) == "table" and doc or nil, text
 end
 
+---How long a lock or a ticket of our own that cannot be removed is tried again, and the pause between two tries.
+M.REMOVE_GRACE_MS = 5000
+M.REMOVE_RETRY_MS = 20
+
+---Remove a lock or a ticket of our own. Windows refuses that while another process reads the file, and every run that
+---waits reads it at each look: left behind, it held the queue as long as this process lived, an export after the
+---verdict included.
+---@param path string
+---@param mine? fun(): boolean|nil Asked before every try: false when the file is not ours (any more), nil when unread.
+---@param sleep? fun(ms: integer)
+---@return boolean gone It is not there any more, or it is not ours.
+local function remove_own(path, mine, sleep)
+  sleep = sleep or function(ms)
+    uv.sleep(ms)
+  end
+  for i = 0, math.ceil(M.REMOVE_GRACE_MS / M.REMOVE_RETRY_MS) do
+    if i > 0 then
+      sleep(M.REMOVE_RETRY_MS)
+    end
+    ---@type boolean|nil
+    local ours = true
+    if mine then
+      ours = mine()
+    end
+    if ours == false then
+      return true
+    end
+    if ours then
+      os.remove(path)
+    end
+    if not uv.fs_stat(path) then
+      return true
+    end
+  end
+  return false
+end
+
 ---May the unreadable lock `path` still be being written?
 ---@param path string
 ---@return boolean
@@ -710,7 +747,7 @@ function M.acquire(q, what, say, opts)
   local ticket = nil
   local function leave()
     if ticket then
-      os.remove(dir .. "/" .. ticket)
+      remove_own(dir .. "/" .. ticket, nil, sleep)
       ticket = nil
     end
   end
@@ -872,7 +909,8 @@ end
 
 ---Give the queue back (the last release of this process removes the lock, when it is still ours).
 ---@param h Testing.Queue.Handle|nil
-function M.release(h)
+---@param sleep? fun(ms: integer) Replaced by a spec.
+function M.release(h, sleep)
   local mine = held
   if not h or not h.held or not mine or mine ~= h.held then
     return
@@ -881,10 +919,13 @@ function M.release(h)
   if mine.depth > 0 then
     return
   end
-  local cur = read_lock(mine.path)
-  if cur and cur.token == mine.token then
-    os.remove(mine.path)
-  end
+  remove_own(mine.path, function()
+    local cur = read_lock(mine.path)
+    if not cur then
+      return nil
+    end
+    return cur.token == mine.token
+  end, sleep)
   vim.env[M.TOKEN_ENV] = mine.env_before
   held = nil
 end
