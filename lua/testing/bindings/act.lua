@@ -191,7 +191,7 @@ function M.perform(root, doc, what, mode)
       local file = act.handoff_file(root, doc.fp) .. ".rule.json"
       vim.fn.mkdir(vim.fs.dirname(file), "p")
       vim.fn.writefile({ vim.json.encode(intent) }, file)
-      return vim.cmd("Rules agent --intent=" .. vim.fn.fnameescape(file))
+      return vim.cmd({ cmd = "Rules", args = { "agent", "--intent=" .. file } })
     end
     local run = M.engines.rules
     if not run then
