@@ -301,6 +301,65 @@ return function(H)
     eq(norem.repos[1].ci_remote, vim.NIL, "not asked: ci_remote is null (unknown), not a state")
   end
 
+  -- ── a run the runner guard refused: `guard` says so, `state` stays red, and no other run carries the key ──
+  do
+    local function by_name(doc)
+      local out = {}
+      for _, row in ipairs(doc.repos) do
+        out[row.name] = row.ci_remote
+      end
+      return out
+    end
+    -- a run of its own (the jobs of a finished run are asked once and kept): the red run of the fixture, with a new id
+    local runs = "/repos/fixture-owner/beta.nvim/actions/runs"
+    local jobs = runs .. "/23/jobs"
+    local kept = fixture.API[runs]
+    local run = vim.deepcopy(kept)
+    run.workflow_runs[1].id = 23
+    run.workflow_runs[1].html_url = "https://github.com/fixture-owner/x/actions/runs/23"
+    fixture.API[runs] = run
+    -- every job of the red run failed in "Set up runner", where the job-started hook of the guard runs
+    local refused = vim.deepcopy(fixture.API[runs .. "/22/jobs"])
+    for _, job in ipairs(refused.jobs) do
+      job.conclusion = "failure"
+      job.steps = {
+        { name = "Set up job", conclusion = "success" },
+        { name = "Set up runner", conclusion = "failure" },
+        { name = "Run tests", conclusion = "skipped" },
+      }
+    end
+    fixture.API[jobs] = refused
+    local restore = fixture.install()
+    local ok_call, doc = pcall(export.fleet, fixture.opts(fx))
+    restore()
+    fixture.API[runs] = kept
+    fixture.API[jobs] = nil
+    ok(ok_call, "the fleet with a refused run is written: " .. tostring(doc))
+    local remote = by_name(doc)
+    eq(remote["beta.nvim"].guard, "refused", "the refused run says so")
+    eq(
+      remote["beta.nvim"].state,
+      "failure",
+      "... and stays red for a reader that does not know the key"
+    )
+    eq(remote["alpha.nvim"].guard, nil, "a green run carries no key")
+    local valid, problems = export.validate(doc)
+    ok(valid, "the document with the key is valid: " .. table.concat(problems or {}, "; "))
+    -- a red test is no refusal: the documents of the fixture as it is
+    eq(
+      by_name(vim.json.decode(by_path(first)["fleet.json"].text))["beta.nvim"].guard,
+      nil,
+      "a red test carries no key"
+    )
+    local other = vim.json.decode(vim.json.encode(doc))
+    for _, row in ipairs(other.repos) do
+      if row.name == "beta.nvim" then
+        row.ci_remote.guard = "maybe"
+      end
+    end
+    ok(not export.validate(vim.json.encode(other)), "a word other than refused is refused")
+  end
+
   -- ── documents that break the contract are refused: the schema is not "accepts everything" ──
   do
     local fleet = vim.json.decode(by_path(first)["fleet.json"].text)

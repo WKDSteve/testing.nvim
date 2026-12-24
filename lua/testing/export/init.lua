@@ -1028,6 +1028,10 @@ local function ci_remote_part(rec, dir, state_dir)
     os = os_,
     run = run,
     note = nn(M.clean(str(rec.note), dir, state_dir)),
+    -- the runner guard refused every job of the run, no test ran (`testing.ci.remote`): the one word, and only then.
+    -- Absent otherwise, so a document without a refusal is the one it was; `state` stays `failure` for a reader that
+    -- does not know the key.
+    guard = rec.guard == "refused" and "refused" or nil,
   }
 end
 

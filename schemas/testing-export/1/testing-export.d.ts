@@ -128,6 +128,10 @@ export type CiRemote = null | {
     attempt: number | null;
   };
   note: TextOrNull;
+  /**
+   * Only when the runner guard refused every job of the run (docs/RUNNER-GUARD.md): no test ran, the commit waits for its release. `state` is `failure` then; absent in every other case.
+   */
+  guard?: "refused";
 };
 export type RemoteState =
   | "failure"
