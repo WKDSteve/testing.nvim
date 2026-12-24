@@ -196,6 +196,56 @@ return function(H)
     { "o/r", "solo", 1, false },
     "json repos: the repository with its mode and count"
   )
+  eq(
+    { d.default_mode, d.list_state, d.repos[1].flipped },
+    { require("testing.ci.runner_guard").DEFAULT_MODE, "read" },
+    "json repos: the mode of the others; nothing to say of the list or of an end of solo mode"
+  )
+  do
+    -- solo mode that ended by itself, and a list that cannot be read
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    local path = require("testing.ci.runner_guard").store_path(dir)
+    local function repos_of(text)
+      local before = text
+      vim.fn.writefile({ text }, path)
+      local s = sink()
+      eq(
+        release.main({ "--repos", "--json", "--runners=" .. dir }, s.sv, ctx(false)),
+        0,
+        "json repos: exit 0"
+      )
+      eq(vim.fn.readfile(path), { before }, "json repos: the list is only read")
+      local got = vim.json.decode(s.out[1])
+      eq(select(2, schema.validate(sdoc, got)), {}, "json repos: valid")
+      return got
+    end
+    local why =
+      "collaborator bob, pull request by eve, pull request by mallory and 2 more (2027-01-15)"
+    local got = repos_of(
+      vim.json.encode({ v = 1, repos = { ["o/r"] = { mode = "auto", flipped = why, shas = {} } } })
+    )
+    eq(
+      { got.repos[1].mode, got.repos[1].flipped },
+      { "auto", { by = { "collaborator", "pull_request" }, day = "2027-01-15" } },
+      "json repos: why solo mode ended"
+    )
+    local text = vim.json.encode(got)
+    for _, name in ipairs({ "bob", "eve", "mallory" }) do
+      ok(not text:find(name, 1, true), "json repos: no account is named: " .. name)
+    end
+    got = repos_of(
+      vim.json.encode({ v = 1, repos = { ["o/r"] = { flipped = "by hand: eve", shas = {} } } })
+    )
+    eq(got.repos[1].flipped, { by = {} }, "json repos: a text it does not know is not handed on")
+    got = repos_of("not json")
+    eq(got.repos, {}, "json repos: a torn list shows no repository")
+    eq(got.list_state, "unread", "json repos: ... and says so")
+    ok(
+      not vim.json.encode(got):find(vim.fs.basename(dir), 1, true),
+      "json repos: ... without a path of this machine"
+    )
+  end
 
   d = json({ "o/r", "--commits", "--json" }, 0, "json commits")
   eq(

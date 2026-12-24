@@ -175,6 +175,7 @@ end
 ---@field name string owner/name
 ---@field here boolean The repository of the current folder.
 ---@field mode string|nil The guard mode on the list (nil: not on it).
+---@field flipped Testing.RunnerGuard.SoloEnd|nil Why solo mode ended by itself; no account is named.
 ---@field reviewed integer Commits on the list.
 
 ---Step 1: the repository of the current folder first, then those on the list of reviewed commits.
@@ -195,6 +196,7 @@ function M.repos(store, here)
       name = rg.clean(name, 200),
       here = is_here,
       mode = e and e.mode or nil,
+      flipped = rg.solo_end(e and e.flipped),
       reviewed = e and #e.shas or 0,
     }
   end
@@ -373,9 +375,13 @@ local function json_main(a, sv, ctx)
     sv.out(vim.json.encode(doc))
     return code
   end
-  local store = rg.read(rg.store_path(rg.root(ctx, a.runners)))
+  local store, note = rg.read(rg.store_path(rg.root(ctx, a.runners)))
   if doc.step == "repos" then
     doc.repos = M.repos(store, rg.repo_of_cwd(ctx, sv.cwd))
+    doc.default_mode = rg.DEFAULT_MODE
+    -- a list that was not read whole says nothing about the repositories it does not show. The note names a path of
+    -- this machine, so the document has only the state
+    doc.list_state = not note and "read" or next(store) and "partial" or "unread"
     return done(0)
   elseif doc.step == "commits" then
     local list, problem = M.commits(ctx, store, a.repo, a.count)

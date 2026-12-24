@@ -108,11 +108,15 @@ testing ci release WKDSteve/tasks.nvim <sha> --yes --json  # step 5: the release
 ```
 
 Every document has `schema`, `step` (`repos`, `commits`, `show`, `release`, or `usage` for refused arguments), `exit`
-and, on exit 2 or 3, `problem`. `show` carries `already` (on the list, nothing compared), `prev`, `status` (anything but
-`ahead`: history rewritten or another branch), `commits`, and `files` with `flag` (`.github`, `scripts`, `lockfile`,
-...) and `truncated` (GitHub lists at most 300 files). Titles, authors and file names from GitHub reach the document
-without control characters. Without `--json` the same steps print text (`--repos`, `--commits`, `--show`). The release
-stays its own call with the full id the page showed: a UI never releases "the head", which may have moved.
+and, on exit 2 or 3, `problem`. `repos` carries each repository's `mode` and, when solo mode ended by itself, `flipped`
+(`by`: `collaborator`, `contributor`, `pull_request`; and the `day`; `testing ci trust --list` names the accounts, the
+document does not); `default_mode` is the mode of a repository that is not on the list, and `list_state` says whether
+the list was `read`, only `partial` or `unread`. The step only reads: a page can show the mode with it. `show` carries `already`
+(on the list, nothing compared), `prev`, `status` (anything but `ahead`: history rewritten or another branch),
+`commits`, and `files` with `flag` (`.github`, `scripts`, `lockfile`, ...) and `truncated` (GitHub lists at most 300
+files). Titles, authors and file names from GitHub reach the document without control characters. Without `--json` the
+same steps print text (`--repos`, `--commits`, `--show`). The release stays its own call with the full id the page
+showed: a UI never releases "the head", which may have moved.
 
 The single steps of the guard itself:
 
