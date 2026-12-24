@@ -1363,14 +1363,15 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
   if head_doc and head_doc.profile and head_doc.profile ~= vim.NIL then
     r.profile = head_doc.profile
   end
-  if code == M.EXIT_OK then
+  -- (exit 0 without a document is no verdict: nothing says that anything ran; it is `infra` below)
+  if code == M.EXIT_OK and head_doc then
     -- green, and the suite ran nothing because its selection (`--quick`: the diff to the base) reached no spec file:
     -- lint and the other steps are green, the suite proved nothing (not `clean`, not `infra`)
     r.verdict = M.nothing_affected(head_doc) and "nothing-affected" or "clean"
     -- the run at the commit is a snapshot run: a green, complete one is the proof of the commit's tree, so the
     -- pre-push hook (`--snapshot`) and `testing ci --snapshot` do not run the same tree again. A quick run selected:
     -- it proves nothing about the tree
-    if head_doc and not r.quick then
+    if not r.quick then
       require("testing.ci.snapshot_run").keep(root, args.state_dir, head_doc)
     end
   elseif code ~= M.EXIT_FAILED or not head_doc then
