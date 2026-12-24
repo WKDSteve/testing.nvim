@@ -194,6 +194,67 @@ return function(H)
     {},
     "isolate_home: no outer value, not even one an outer child passed on (none may name the real home)"
   )
+  -- what a user's config decides by: a spec does not see it, the sheet it runs on the config does
+  local child_env = require("testing.child").environment
+  local outside = {
+    PATH = "/bin",
+    NVIM_MACHINE_ROLE = "workstation",
+    CLAUDECODE = "1",
+    repos_dir = "/r",
+    GITHUB_TOKEN = "secret",
+    NVIM = "/caller",
+  }
+  local function box(parent_env, more)
+    return child_env(vim.tbl_extend("force", {
+      parent_env = parent_env,
+      base = "/tmp/config-vars",
+      name = "box",
+    }, more or {})).env
+  end
+  local spec_env = box(outside)
+  eq(
+    { spec_env.NVIM_MACHINE_ROLE, spec_env.CLAUDECODE, spec_env.REPOS_DIR, spec_env.repos_dir },
+    {},
+    "a spec's child does not get what a config reads"
+  )
+  local function config_view(e)
+    return {
+      e.NVIM_MACHINE_ROLE,
+      e.CLAUDECODE,
+      e.REPOS_DIR,
+      e.GITHUB_TOKEN or "none",
+      e.NVIM or "none",
+    }
+  end
+  eq(
+    config_view(box(spec_env, { pass_env = true })),
+    { "workstation", "1", "/r", "none", "none" },
+    "the child on the user's config that this spec starts does, and nothing else of the caller"
+  )
+  eq(
+    config_view(box(box(spec_env), { pass_env = true })),
+    { "workstation", "1", "/r", "none", "none" },
+    "... also from a spec of a spec"
+  )
+  local set_here = vim.tbl_extend("force", spec_env, { REPOS_DIR = "/mine" })
+  eq(box(set_here, { pass_env = true }).REPOS_DIR, "/mine", "a value the spec sets itself wins")
+  eq(box({ PATH = "/bin" }).TESTING_OUTER_NVIM_MACHINE_ROLE, nil, "not set outside: not set")
+  local away = box(outside, { isolate_home = true })
+  eq(
+    { away.TESTING_OUTER_NVIM_MACHINE_ROLE, away.TESTING_OUTER_REPOS_DIR },
+    { "workstation" },
+    "isolate_home: the role goes on, a folder does not"
+  )
+  -- a cached pass of a spec with such a sheet stands for these values
+  local file = vim.fs.dirname(debug.getinfo(env.sanitize, "S").source:sub(2)) .. "/user_config.lua"
+  local keyed = table.concat(vim.fn.readfile(file, "", 5), " ") .. " "
+  for _, name in ipairs(env.CONFIG_VARS) do
+    ok(
+      keyed:find("@cache%-env.* " .. name .. " ") ~= nil,
+      name .. " is in the cache key of user_config"
+    )
+  end
+
   local distinct = {}
   for _, d in pairs(dirs) do
     distinct[d] = true

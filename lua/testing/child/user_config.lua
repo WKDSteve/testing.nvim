@@ -1,5 +1,6 @@
 ---@module 'testing.child.user_config'
 -- @cache-env CI TESTING_USER_CONFIG TESTING_USER_DATA NVIM_APPNAME HOME USERPROFILE LOCALAPPDATA XDG_CONFIG_HOME XDG_DATA_HOME
+-- @cache-env NVIM_MACHINE_ROLE CLAUDECODE NVIM_PROFILE NVIM_KEYMAP_TAP REPOS_DIR NVIM_CONFIG_DIR REPO_BACKUP_DIR RULES_VAULT TASKS_VAULT TESTING_NVIM_DIR MSYS2_ROOT
 ---@brief A child editor on the user's installed config, read only (`config = "user"` of a test sheet).
 ---@description
 --- The child keeps its sandbox (state, cache, the rest of data and config, temp) and gets the real config on top:
@@ -13,7 +14,8 @@
 ---   user's (a junction on Windows); mason's `registries` is a copy (mason refreshes it on a start whose cache does
 ---   not know the last refresh, and the cache is the sandbox's).
 --- * The environment is the caller's (the variables a config reads: `REPOS_DIR`, `NVIM_MACHINE_ROLE`, ...), not the
----   allow-list of a spec's child; only what points at the calling editor stays out (`NVIM`, `NVIM_LISTEN_ADDRESS`),
+---   allow-list of a spec's child. A sheet that a spec file runs has such a child for its caller: what a config reads
+---   (`testing.child.env`, `CONFIG_VARS`) comes along as `TESTING_OUTER_*` and is set again here. Only what points at the calling editor stays out (`NVIM`, `NVIM_LISTEN_ADDRESS`),
 ---   and the harness sets `NVIM_APPNAME` and `NVIM_LOG_FILE`. The determinism of every child holds (`TZ=UTC`, a C
 ---   locale).
 --- * Read only for lazy.nvim's start: `require("lazy")` gets lazy.nvim with a `setup` that turns off installing missing

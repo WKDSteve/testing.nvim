@@ -279,6 +279,10 @@ require("lazy").setup({
           note = "the user's NVIM_* variables, not what points at the caller",
         },
         {
+          expect = "vim.env.NVIM_MACHINE_ROLE == 'workstation' and vim.env.REPOS_DIR == '/the/repos'",
+          note = "what the caller of this spec's own editor had: its role and the folder of its repositories",
+        },
+        {
           expect = "vim.loader.enabled == false",
           note = "inside this spec's sandbox the config's vim.loader.enable() does nothing (its cache names hold the path)",
         },
@@ -306,9 +310,22 @@ require("lazy").setup({
     s.path = root .. "/TESTS/sheets/uc.sheet.lua"
     vim.env.TESTING_UC_PROBE = "from the caller"
     vim.env.NVIM_UC_PROBE = "role"
+    -- as testing.child gives them to a spec's editor; under their own names a spec never has them
+    local outer = {
+      TESTING_OUTER_NVIM_MACHINE_ROLE = "workstation",
+      TESTING_OUTER_REPOS_DIR = "/the/repos",
+    }
+    local had = {}
+    for name, value in pairs(outer) do
+      had[name], vim.env[name] = vim.env[name], value
+    end
+    ok(vim.env.NVIM_MACHINE_ROLE == nil, "this spec does not see the role itself")
     vim.env.NVIM_LISTEN_ADDRESS = "\\\\.\\pipe\\the-caller"
     local res = sheet.run(s, { root = root, getenv = getenv, ci = false })
     vim.env.TESTING_UC_PROBE, vim.env.NVIM_UC_PROBE, vim.env.NVIM_LISTEN_ADDRESS = nil, nil, nil
+    for name in pairs(outer) do
+      vim.env[name] = had[name]
+    end
     eq({ res.status, res.failures }, { "pass", {} }, "a sheet on the user's config runs")
     eq(tree(config), before_config, "the user's config is unchanged (lock file, folders)")
     eq(

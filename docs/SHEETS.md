@@ -436,9 +436,11 @@ return {
   editor's sandbox. There the config's `vim.loader.enable()` does nothing: vim.loader names a cache file after the
   module's whole path in one path component, and that deep a plugin module's name passed the 255 characters of a
   component on Windows (the write failed, the start stopped at a hit-enter prompt). Only the start is slower.
-* The child gets the caller's whole environment, but a spec file's editor has only its allowlist: a config that
-  takes folders from a variable (`REPOS_DIR` for its own plugins) needs it in the project's `env_allow`, or lazy.nvim
-  finds those plugins missing.
+* The child gets the caller's whole environment, but a spec file's editor has only its allowlist. What a config
+  usually decides by reaches the sheet from there too: `NVIM_MACHINE_ROLE`, `CLAUDECODE`, `NVIM_PROFILE`,
+  `NVIM_KEYMAP_TAP`, `REPOS_DIR`, `NVIM_CONFIG_DIR`, `REPO_BACKUP_DIR`, `RULES_VAULT`, `TASKS_VAULT`,
+  `TESTING_NVIM_DIR` and `MSYS2_ROOT` (the spec itself sees them only as `TESTING_OUTER_<NAME>`). Another variable a
+  config takes folders from needs to be in the project's `env_allow`.
 * Where: `$TESTING_USER_CONFIG` and `$TESTING_USER_DATA` (made absolute), else the platform's places
   (`%LOCALAPPDATA%\nvim` and `nvim-data`; `$XDG_CONFIG_HOME/nvim` and `$XDG_DATA_HOME/nvim`, else below `~`), where
   `nvim` is the caller's `NVIM_APPNAME` when it is set (`lazyvim`, `lazyvim-data`), as Neovim itself reads. The

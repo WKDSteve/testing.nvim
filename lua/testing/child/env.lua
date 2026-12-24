@@ -13,7 +13,8 @@
 ---     may end in `*` to name a prefix (`LUA_*`). A bare `*` and everything starting with `NVIM` are
 ---     refused: they are the leak this module exists to prevent;
 ---   * what the driver sets itself (`TESTING_CHILD_JOB`, the XDG directories and the temp
----     directories of the sandbox).
+---     directories of the sandbox, and `TESTING_OUTER_*`: what those were outside, and what a user's config reads,
+---     `M.CONFIG_VARS`).
 ---
 --- Matching is case-insensitive (Windows treats `Path` and `PATH` as one variable).
 ---
@@ -257,6 +258,47 @@ function M.outer_vars(parent, sandbox_vars)
   for key in pairs(sandbox_vars) do
     local outer = M.OUTER_PREFIX .. key
     out[outer] = upper[outer] or upper[key] or ""
+  end
+  return out
+end
+
+---What a Neovim config decides by, taken from the environment of the user: where the plugins of its own lie, which
+---machine it is on (`NVIM_MACHINE_ROLE`: what a config must not load on a work machine) and whether an agent drives the
+---editor (`CLAUDECODE`: no one-time setup then). A spec's child does not get them, but a sheet it runs on the user's
+---config (`config = "user"`) has to: the child carries them as `TESTING_OUTER_<NAME>`, and the child on the config gets
+---them back under their own names. No secrets: folders, names and switches.
+---A config that reads more names it in the project's `env_allow`.
+---@type string[]
+M.CONFIG_VARS = {
+  "NVIM_MACHINE_ROLE",
+  "CLAUDECODE",
+  "NVIM_PROFILE",
+  "NVIM_KEYMAP_TAP",
+  "REPOS_DIR",
+  "NVIM_CONFIG_DIR",
+  "REPO_BACKUP_DIR",
+  "RULES_VAULT",
+  "TASKS_VAULT",
+  "TESTING_NVIM_DIR",
+  "MSYS2_ROOT",
+}
+
+---Those of `M.CONFIG_VARS` that name no folder: they go on with `--isolate-home` too.
+---@type table<string, true>
+M.CONFIG_SWITCHES =
+  { NVIM_MACHINE_ROLE = true, CLAUDECODE = true, NVIM_PROFILE = true, NVIM_KEYMAP_TAP = true }
+
+---The values of `M.CONFIG_VARS` in `parent`: under their own name, else what an outer child carried on.
+---@param parent table<string, string>
+---@return table<string, string> name -> value, only those that are set
+function M.config_vars(parent)
+  local upper = {}
+  for name, value in pairs(parent) do
+    upper[name:upper()] = value
+  end
+  local out = {}
+  for _, name in ipairs(M.CONFIG_VARS) do
+    out[name] = upper[name] or upper[M.OUTER_PREFIX .. name]
   end
   return out
 end

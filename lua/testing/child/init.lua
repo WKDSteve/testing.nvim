@@ -223,6 +223,15 @@ function M.environment(spec)
         env[var] = value
       end
     end
+    -- in a spec's child the caller's environment is an allow-list: what a config reads came along as `TESTING_OUTER_*`
+    for var, value in pairs(env_mod.config_vars(parent)) do
+      for existing in pairs(env) do
+        if existing:upper() == var then
+          env[existing] = nil
+        end
+      end
+      env[var] = value
+    end
   end
   if spec.deterministic ~= false then
     env_mod.apply_determinism(env)
@@ -255,6 +264,12 @@ function M.environment(spec)
       if existing:upper():sub(1, #env_mod.OUTER_PREFIX) == env_mod.OUTER_PREFIX then
         env[existing] = nil
       end
+    end
+  end
+  -- what a sheet of this child on the user's config needs (`pass_env` above)
+  for var, value in pairs(env_mod.config_vars(parent)) do
+    if spec.isolate_home ~= true or env_mod.CONFIG_SWITCHES[var] then
+      env[env_mod.OUTER_PREFIX .. var] = value
     end
   end
 

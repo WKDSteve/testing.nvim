@@ -94,7 +94,8 @@ own server or a plugin's pipe below `tempname()`, would pass the 104 bytes macOS
 into it. `stdpath('data'|'state'|'cache'|'config')` and `tempname()` of a spec therefore never touch
 the real ones. What each of them was outside stays in `TESTING_OUTER_<NAME>` (empty: unset; a child of
 a child keeps the outermost value); `testing.container` gives those back to the container engine, whose
-images and runtime live there (rootless podman). **Not redirected:** `HOME` / `USERPROFILE` / `APPDATA` / `LOCALAPPDATA` (git needs the
+images and runtime live there (rootless podman). What a Neovim config decides by (`REPOS_DIR`,
+`NVIM_MACHINE_ROLE`, ... `CONFIG_VARS` in `testing.child.env`) goes the same way, for a sheet on the user's config. **Not redirected:** `HOME` / `USERPROFILE` / `APPDATA` / `LOCALAPPDATA` (git needs the
 user's identity); a spec that writes there writes there.
 
 ## Results: `result.ndjson`
