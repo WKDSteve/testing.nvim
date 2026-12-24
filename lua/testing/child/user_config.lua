@@ -195,7 +195,7 @@ local function read_only(mod)
     o.performance = o.performance or {}
     o.performance.rtp = o.performance.rtp or {}
     local paths = vim.list_extend({}, o.performance.rtp.paths or {})
-    o.performance.rtp.paths = vim.list_extend(paths, cfg.keep)
+    o.performance.rtp.paths = vim.list_extend(paths, vim.tbl_map(entry, cfg.keep))
     if as_opts then
       return setup(o)
     end
@@ -214,7 +214,8 @@ local function checked(mod)
     local missing = {}
     for name, plugin in pairs(require("lazy.core.config").plugins or {}) do
       local state = plugin._ or {}
-      local folder = type(plugin.dir) == "string" and vim.fs.basename(vim.fs.normalize(plugin.dir))
+      local folder = type(plugin.dir) == "string"
+        and vim.fs.basename(vim.fs.normalize(plugin.dir, { expand_env = false }))
       if cfg.project and (name == cfg.project.name or folder == cfg.project.name) then
         plugin.dir = cfg.project.root
         state.installed = true

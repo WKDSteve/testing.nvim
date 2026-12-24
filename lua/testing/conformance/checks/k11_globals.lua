@@ -11,6 +11,7 @@
 --- does. A name that nobody spells (put together at run time) stays a finding.
 
 local util = require("testing.conformance.util")
+local testing_paths = require("testing.paths")
 local common = require("testing.conformance.checks.common")
 
 local M = {
@@ -26,11 +27,11 @@ local M = {
 ---@param name string
 ---@return string|nil
 local function dependency_of(ctx, name)
-  local root = vim.fs.normalize(ctx.root):lower()
+  local root = testing_paths.norm(ctx.root):lower()
   for _, dir in ipairs((require("testing.conformance.runtime").environment(ctx))) do
     if dir:lower() ~= root then
       for _, sub in ipairs({ "lua", "plugin" }) do
-        for rel, kind in vim.fs.dir(dir .. "/" .. sub, { depth = 32 }) do
+        for rel, kind in testing_paths.dir(dir .. "/" .. sub, { depth = 32 }) do
           local f = kind ~= "directory"
             and rel:sub(-4) == ".lua"
             and io.open(dir .. "/" .. sub .. "/" .. rel, "rb")

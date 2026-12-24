@@ -601,7 +601,7 @@ function M.new(s, opts, ctx)
         -- a plugin's own sheet checks the tree of the run, not the checkout the config has installed
         user.project = {
           name = require("testing.sheet.tasks").project_name(ctx.root),
-          root = vim.fs.normalize(vim.fn.fnamemodify(ctx.root, ":p")):gsub("/+$", ""),
+          root = require("testing.paths").root(ctx.root):gsub("/+$", ""),
         }
       end
     end
