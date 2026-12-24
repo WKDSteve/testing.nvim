@@ -179,6 +179,35 @@ return function(H)
   local function enc(k, mut)
     return assert(json.encode(valid_entry(k, mut)))
   end
+  -- a write that was cut off (a cancelled run): whatever part of a good entry is there, it is a miss and no error
+  do
+    local whole = enc(key(20))
+    forge(key(20), whole)
+    ok(store.read(sdir, key(20), { file = FILE }), "cut off: the whole entry is a hit")
+    for cut = 0, #whole - 1 do
+      forge(key(20), whole:sub(1, cut))
+      local called, back, reason = pcall(store.read, sdir, key(20), { file = FILE })
+      if not (called and back == nil and reason == "corrupt") then
+        ok(
+          false,
+          ("cut off after %d of %d bytes: %s, %s"):format(
+            cut,
+            #whole,
+            vim.inspect(back),
+            tostring(reason)
+          )
+        )
+      end
+    end
+    ok(true, "cut off: every shorter part is a miss")
+    -- what an interrupted atomic write leaves lies beside the entry, not under its name
+    vim.fn.delete(store.entry_path(sdir, key(20)))
+    S.write(store.entry_path(sdir, key(20)) .. ".atomic-tmp.1.2", whole)
+    local back, reason = store.read(sdir, key(20), { file = FILE })
+    ok(back == nil and reason == "absent", "cut off: a temporary file is no entry")
+    fresh()
+  end
+
   -- { name, key number, entry text, reason that must be named }
   local bad = {
     { "garbage", 10, "this is not json {{{", "corrupt" },
