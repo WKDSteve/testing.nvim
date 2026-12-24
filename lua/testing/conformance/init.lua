@@ -28,6 +28,7 @@
 --- (`--report-only`) always exits 0, except for an infrastructure error (exit 3); `--gate` exits 1 when a
 --- check failed. Nothing is ever written into the checked repository (SEC-47), nothing uses the network.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK = 0
@@ -256,7 +257,7 @@ end
 ---@param root string
 ---@return string|nil err
 local function outside_root(path, root)
-  local abs = vim.fs.normalize(vim.fn.fnamemodify(path, ":p"))
+  local abs = testing_paths.root(path)
   local real_root = vim.uv.fs_realpath(root) or root
   local is_subpath = require("lib.nvim.fs.is_subpath")
   -- a link or a junction on the way (a directory outside that points INTO the repository) leads in as well: the
@@ -266,7 +267,7 @@ local function outside_root(path, root)
   while probe and probe ~= "" do
     local real = vim.uv.fs_realpath(probe)
     if real then
-      resolved = vim.fs.normalize(real) .. abs:sub(#probe + 1)
+      resolved = testing_paths.norm(real) .. abs:sub(#probe + 1)
       break
     end
     local up = vim.fs.dirname(probe)
@@ -276,9 +277,9 @@ local function outside_root(path, root)
     probe = up
   end
   if
-    is_subpath(abs, vim.fs.normalize(root), {})
-    or is_subpath(abs, vim.fs.normalize(real_root), {})
-    or is_subpath(resolved, vim.fs.normalize(real_root), {})
+    is_subpath(abs, testing_paths.norm(root), {})
+    or is_subpath(abs, testing_paths.norm(real_root), {})
+    or is_subpath(resolved, testing_paths.norm(real_root), {})
   then
     return ("%s is inside the checked repository: the suite never writes there"):format(
       require("testing.conformance.util").show(path, 100)

@@ -34,6 +34,7 @@
 --- Limit: this stops foreign code the maintainer did not release. It does not stop code the maintainer
 --- released after a careless review, and not an attacker who can already write to the runner folder.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.VERSION = 1
@@ -114,7 +115,7 @@ function M.root(ctx, given)
     local home = read_var(ctx, "USERPROFILE") or read_var(ctx, "HOME") or vim.fn.expand("~")
     r = home .. "/actions-runners"
   end
-  return (vim.fs.normalize(r):gsub("/+$", ""))
+  return (vim.fs.normalize(r, { expand_env = true }):gsub("/+$", ""))
 end
 
 ---@param root string
@@ -440,7 +441,8 @@ end
 ---@return string|nil note why a registry that is named cannot be used
 function M.signers_path(ctx, root)
   local given = read_var(ctx, M.ENV_SIGNERS)
-  local path = (given and given ~= "") and vim.fs.normalize(given) or (root .. "/allowed_signers")
+  local path = (given and given ~= "") and vim.fs.normalize(given, { expand_env = true })
+    or (root .. "/allowed_signers")
   local st = uv.fs_stat(path)
   if not st then
     return nil, (given and given ~= "") and (path .. " does not exist") or nil
@@ -634,7 +636,7 @@ M.SHARE_KEEP_S = 2 * 86400 -- answers of older runs are removed
 ---@param dir string
 local function prune_answers(dir)
   local now = os.time()
-  for name, kind in vim.fs.dir(dir) do
+  for name, kind in testing_paths.dir(dir) do
     local path = dir .. "/" .. name
     local st = kind == "file" and uv.fs_stat(path) or nil
     if st and now - st.mtime.sec > M.SHARE_KEEP_S then
@@ -1957,7 +1959,7 @@ end
 ---@return string[] names runner folders
 local function runner_dirs(root)
   local out = {}
-  for name, t in vim.fs.dir(root) do
+  for name, t in testing_paths.dir(root) do
     if
       t == "directory"
       and not name:match("^[_.]")
@@ -1978,7 +1980,7 @@ function tools(ctx)
   local script = ctx and ctx.script
   if not script then
     local src = debug.getinfo(1, "S").source:gsub("^@", "")
-    script = vim.fs.normalize(vim.fn.fnamemodify(src, ":p:h:h:h:h") .. "/scripts/testing.lua")
+    script = testing_paths.norm(vim.fn.fnamemodify(src, ":p:h:h:h:h") .. "/scripts/testing.lua")
   end
   return nvim, script
 end
@@ -2061,7 +2063,7 @@ local function manage(action, argv, sv, ctx)
   local nvim, script = tools(ctx)
   local hook = (root .. "/_guard/job-started.ps1"):gsub("/", "\\")
   local function ours(v)
-    return vim.fs.normalize(v):lower() == vim.fs.normalize(hook):lower()
+    return testing_paths.norm(v):lower() == testing_paths.norm(hook):lower()
   end
   local code = 0
   local signers, snote = M.signers_path(ctx, root)

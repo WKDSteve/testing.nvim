@@ -21,6 +21,7 @@
 ---
 --- Reading an unknown `H` key answers `nil` like the old table (feature detection must not raise).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Build the dialect-B `H` for one assertion context.
@@ -74,7 +75,7 @@ function M.new(a)
     vim.fn.mkdir(dir, "p")
     if type(fn) == "function" then
       -- dialect C's form `tmpdir(fn)`: run, remove, re-raise
-      local ok, ret = pcall(fn, vim.fs.normalize(dir))
+      local ok, ret = pcall(fn, testing_paths.norm(dir))
       vim.fn.delete(dir, "rf")
       if not ok then
         error(ret, 0)
@@ -88,7 +89,7 @@ function M.new(a)
   ---@param path string
   ---@return string
   function H.canonical(path)
-    return vim.fs.normalize(vim.uv.fs_realpath(path) or vim.fn.fnamemodify(path, ":p"))
+    return testing_paths.norm(vim.uv.fs_realpath(path) or vim.fn.fnamemodify(path, ":p"))
   end
 
   ---Write a list of lines to `path`, creating parent directories.

@@ -28,6 +28,7 @@
 ---   each its own result `sheet:<id>`; a list that does not read ends with exit 2 before any case starts. Without
 ---   `--root` the root is the project whose `TESTS/cases` holds the list.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.USAGE = "usage: testing sheets run --task <area/slug> [--root <dir>]... [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run]] [--live] [--result]\n"
@@ -138,7 +139,7 @@ function M.area_root(area, vault, getenv)
     bases[#bases + 1] = vim.fs.dirname(vault)
   end
   for _, base in ipairs(bases) do
-    local dir = vim.fs.normalize(base .. "/" .. area)
+    local dir = testing_paths.norm(base .. "/" .. area)
     tried[#tried + 1] = dir
     if vim.fn.isdirectory(dir) == 1 then
       return dir
@@ -151,7 +152,7 @@ end
 ---@param path string
 ---@return string
 local function full(path)
-  return (vim.fs.normalize(vim.fn.fnamemodify(path, ":p")):gsub("/+$", ""))
+  return (testing_paths.root(path):gsub("/+$", ""))
 end
 
 ---The key the files of a list and the entries of the roots compare by: the full path, on Windows without regard to
@@ -440,8 +441,7 @@ function M.main(argv, sv, deps)
       return 2
     end
   end
-  local vault = o.vault and vim.fs.normalize(vim.fn.fnamemodify(o.vault, ":p")):gsub("/+$", "")
-    or nil
+  local vault = o.vault and testing_paths.root(o.vault):gsub("/+$", "") or nil
   local tasks = require("testing.sheet.tasks")
   -- the engine first: nothing runs when the result could not be written, and the task's block names the
   -- projects its sheets live in
@@ -473,7 +473,7 @@ function M.main(argv, sv, deps)
       sv.err("testing sheets: --root " .. r .. " is not a directory")
       return 2
     end
-    roots[k] = vim.fs.normalize(vim.fn.fnamemodify(r, ":p")):gsub("/+$", "")
+    roots[k] = testing_paths.root(r):gsub("/+$", "")
   end
   -- the block is written whole: a sheet of the task in another project must run too, or it drops out of it
   if vault then

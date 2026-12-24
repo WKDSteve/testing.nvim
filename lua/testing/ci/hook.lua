@@ -47,6 +47,7 @@
 --- which `install` renews it, and changes nothing: exit 0 when nothing is out of date, 1 otherwise. A hook that is not
 --- ours is not out of date.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_REFUSED, M.EXIT_USAGE, M.EXIT_INFRA = 0, 1, 2, 3
@@ -163,7 +164,7 @@ M.USAGE = table.concat({
 ---@return string
 local function plugin_root()
   local src = debug.getinfo(1, "S").source:gsub("^@", "")
-  return vim.fs.normalize(vim.fn.fnamemodify(src, ":p:h:h:h:h"))
+  return testing_paths.norm(vim.fn.fnamemodify(src, ":p:h:h:h:h"))
 end
 
 ---A word for a shell script: only the characters a profile name or a path may have, so no quoting is needed.
@@ -450,8 +451,8 @@ function M.resolve(dir, hooks)
     end
     local common = chain and git_path(dir, { "rev-parse", "--git-common-dir" })
     if common then
-      local own = vim.fs.normalize(common) .. "/hooks"
-      if own ~= vim.fs.normalize(hooks) then
+      local own = testing_paths.norm(common) .. "/hooks"
+      if own ~= testing_paths.norm(hooks) then
         return own, read(own .. "/pre-push"), chain
       end
     end
@@ -623,7 +624,7 @@ function M.linked_worktree(dir)
     return false
   end
   local function norm(p)
-    return vim.fs.normalize(vim.fn.fnamemodify(p, ":p")):gsub("/$", ""):lower()
+    return testing_paths.root(p):gsub("/$", ""):lower()
   end
   return norm(own) ~= norm(common)
 end
@@ -769,7 +770,7 @@ local function install_all(args, sv)
   local repos = require("testing.ci.repos")
   local dirs = {}
   for _, r in ipairs(args.repos_roots) do
-    local root = vim.fs.normalize(vim.fn.fnamemodify(r, ":p")):gsub("/$", "")
+    local root = testing_paths.root(r):gsub("/$", "")
     if vim.fn.isdirectory(root) ~= 1 then
       sv.err(("testing ci hook: --repos-root %s is not a directory"):format(root))
       return M.EXIT_USAGE
@@ -836,7 +837,7 @@ function M.main(argv, sv)
   if args.all then
     return install_all(args, sv)
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   if args.action == "main-red" then
     -- the hook of `testing init --hooks` (`scripts/hooks/pre-push`) has checks of its own and no land guard: only the
     -- line about a red origin/main, as in the guard step below (`printf '%s\n' "$refs" | testing ci hook main-red`)

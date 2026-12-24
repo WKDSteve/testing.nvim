@@ -15,6 +15,7 @@
 ---
 --- A sheet that does not load is listed under red with the reason. Nothing is run here.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 local sheet_mod = require("testing.sheet")
@@ -40,7 +41,7 @@ local sheet_mod = require("testing.sheet")
 ---@param p string
 ---@return string
 local function norm(p)
-  return (vim.fs.normalize(vim.fn.fnamemodify(p, ":p")):gsub("/+$", ""))
+  return (testing_paths.root(p):gsub("/+$", ""))
 end
 
 ---Snapshot files written for a sheet (`testing.screen` puts them below `<dir>/sheets/<name>.sheet/`).
@@ -51,7 +52,7 @@ local function snapshot_files(root, rel)
   local dir = root .. "/TESTS/__snapshots__/" .. rel:gsub("^TESTS/", ""):gsub("%.lua$", "")
   local out = {}
   if vim.fn.isdirectory(dir) == 1 then
-    for name, kind in vim.fs.dir(dir) do
+    for name, kind in testing_paths.dir(dir) do
       if kind == "file" and name:match("%.snap$") then
         out[#out + 1] = (dir .. "/" .. name):sub(#root + 2)
       end

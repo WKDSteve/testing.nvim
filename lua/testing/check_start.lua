@@ -11,6 +11,7 @@
 --- skip with its reason, never green. Exit codes: 0 every check of every app holds, 1 a check failed, 2 usage or a
 --- `.testing.lua` that does not load, 77 nothing was checked fully (no app with `check_start`, or an app skipped).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.SCHEMA = "appkit-check-start/1"
@@ -98,7 +99,7 @@ function M.ask(name, spec, root, app_env)
   end
   local argv = { exe }
   vim.list_extend(argv, spec.args or { "--check-start" })
-  local temp = vim.fs.normalize(vim.fn.tempname()) .. "-check-start"
+  local temp = testing_paths.norm(vim.fn.tempname()) .. "-check-start"
   vim.fn.mkdir(temp, "p")
   local env
   for k, v in pairs(app_env or {}) do
@@ -150,7 +151,7 @@ function M.main(argv, sv)
       root = a
     end
   end
-  root = vim.fs.normalize(vim.fn.fnamemodify(root, ":p")):gsub("/$", "")
+  root = testing_paths.root(root):gsub("/$", "")
   local sheets, err = require("testing.sheet.app").config(root)
   if err then
     sv.err("testing check-start: " .. tostring(err))

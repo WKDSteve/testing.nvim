@@ -24,6 +24,7 @@
 --- other checks still run. Exit codes, the worst wins: 0 green or nothing to check, 1 findings, 2 usage, 3 a tool is
 --- missing or a check could not run.
 
+local testing_paths = require("testing.paths")
 local presets = require("testing.ci.presets")
 
 local M = {}
@@ -155,12 +156,12 @@ end
 ---@param path string
 ---@return string
 function M.real_path(path)
-  local p = vim.fs.normalize(path)
+  local p = testing_paths.norm(path)
   local rest = ""
   while p ~= "" do
     local r = vim.uv.fs_realpath(p)
     if r then
-      return vim.fs.normalize(r) .. rest
+      return testing_paths.norm(r) .. rest
     end
     local parent = vim.fs.dirname(p)
     if not parent or parent == p then
@@ -169,7 +170,7 @@ function M.real_path(path)
     rest = "/" .. vim.fs.basename(p) .. rest
     p = parent
   end
-  return vim.fs.normalize(path)
+  return testing_paths.norm(path)
 end
 
 ---@param base string Normalised, no trailing slash.
@@ -193,8 +194,8 @@ end
 ---@param path string Relative to the root or absolute.
 ---@return string|nil
 function M.relative(root, path)
-  local full = vim.fs.normalize(is_absolute(path) and path or (root .. "/" .. path))
-  local base = vim.fs.normalize(root):gsub("/+$", "")
+  local full = testing_paths.norm(is_absolute(path) and path or (root .. "/" .. path))
+  local base = testing_paths.norm(root):gsub("/+$", "")
   local rel = below(base, full)
   if rel or not is_absolute(path) then
     return rel
@@ -929,7 +930,7 @@ function M.main(argv, sv)
     out(M.USAGE)
     return M.EXIT_OK
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   if vim.fn.isdirectory(root) ~= 1 then
     err(("testing lint: root %s is not a directory"):format(args.root))
     return M.EXIT_USAGE

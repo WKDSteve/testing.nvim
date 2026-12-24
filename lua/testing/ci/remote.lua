@@ -46,6 +46,7 @@
 --- usage error, 3 a repository could not be fetched (unknown) and none is red: no token, no network; also when
 --- lib.nvim has no `net.github`.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_RED, M.EXIT_USAGE, M.EXIT_INFRA = 0, 1, 2, 3
@@ -1138,7 +1139,7 @@ end
 function M.resolve(args, left_out)
   local out, seen = {}, {}
   local function add(dir, from_root)
-    dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("/$", "")
+    dir = testing_paths.root(dir):gsub("/$", "")
     if not seen[dir] then
       seen[dir] = true
       out[#out + 1] = { dir = dir, from_root = from_root }
@@ -1154,9 +1155,9 @@ function M.resolve(args, left_out)
     if vim.fn.isdirectory(parent) ~= 1 then
       return nil, ("--repos-root %s is not a directory"):format(parent)
     end
-    parent = vim.fs.normalize(vim.fn.fnamemodify(parent, ":p")):gsub("/$", "")
+    parent = testing_paths.root(parent):gsub("/$", "")
     local names = {}
-    for name, kind in vim.fs.dir(parent) do
+    for name, kind in testing_paths.dir(parent) do
       if
         (kind == "directory" or kind == "link")
         and vim.fn.isdirectory(parent .. "/" .. name .. "/.github/workflows") == 1

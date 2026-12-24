@@ -10,12 +10,13 @@
 --- node or msedgedriver (and tauri-driver off Windows; $TESTING_NODE, $TESTING_TAURI_DRIVER, $TESTING_MSEDGEDRIVER,
 --- else the PATH) the sheet is a reported skip.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@return string
 local function runner_path()
   local here = debug.getinfo(1, "S").source:sub(2)
-  return vim.fs.dirname(vim.fs.normalize(here)) .. "/webview_runner.mjs"
+  return vim.fs.dirname(testing_paths.norm(here)) .. "/webview_runner.mjs"
 end
 
 ---The three programs, or nil and the reason of the skip.

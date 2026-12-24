@@ -26,6 +26,7 @@
 --- Everything after "arguments, config and dependencies are fine" lives in `testing.run.project`:
 --- discovery, selection, the run, reporters, history, the sentinel.
 
+local testing_paths = require("testing.paths")
 local args_mod = require("testing.args")
 local project = require("testing.run.project")
 
@@ -106,7 +107,7 @@ end
 ---@param path string
 ---@return string
 local function abs(path)
-  return vim.fs.normalize(vim.fn.fnamemodify(path, ":p"))
+  return testing_paths.root(path)
 end
 
 ---@type fun(plan: Testing.Cli.RunPlan, sv: Testing.Run.Services): integer|nil
@@ -317,14 +318,14 @@ local function run_init(rest, sv)
     end
     local roots = {}
     for i, r in ipairs(repos_roots) do
-      roots[i] = vim.fs.normalize(vim.fn.fnamemodify(r, ":p")):gsub("/+$", "")
+      roots[i] = testing_paths.root(r):gsub("/+$", "")
     end
     return require("testing.ci.workflow_fleet").run(
       { roots = roots, write = o.write, sigs = sigs },
       sv
     )
   end
-  root = vim.fs.normalize(vim.fn.fnamemodify(root or ".", ":p")):gsub("/+$", "")
+  root = testing_paths.root(root or "."):gsub("/+$", "")
   -- `--workflow=public` is generated from `ci.workflow` (testing.ci.workflow): written, replaced or compared
   if o.workflow == "public" then
     local misuse = (o.update or o.hooks or o.plugin or o.write or o.force_comments)
@@ -1016,7 +1017,7 @@ local function execute(argv, sv)
   -- documented as "run from the repo root". There is deliberately NO chdir here: on Windows
   -- libuv's chdir exports the `=E:` per-drive variable into the environment, which a spec that
   -- audits the environment (spawn_env_spec) then fails on. Say so instead of changing the verdict.
-  local here = vim.fs.normalize(vim.fn.getcwd()):gsub("/+$", "")
+  local here = testing_paths.norm(vim.fn.getcwd()):gsub("/+$", "")
   if here:lower() ~= root:lower() then
     err(
       ("testing: note: cwd is %s, not the root; specs that look at the repo expect cwd = root"):format(

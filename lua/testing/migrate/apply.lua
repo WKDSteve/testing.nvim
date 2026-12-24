@@ -15,6 +15,7 @@
 --- It never raises; every failure ends in `errors` and, when it happened during validation, nothing was
 --- written.
 
+local testing_paths = require("testing.paths")
 local text = require("testing.migrate.text")
 
 local uv = vim.uv or vim.loop
@@ -51,7 +52,7 @@ local function existing_ancestor_real(path)
   while dir and dir ~= "" do
     local real = uv.fs_realpath(dir)
     if real then
-      return (vim.fs.normalize(real):gsub("/+$", ""))
+      return (testing_paths.norm(real):gsub("/+$", ""))
     end
     local parent = vim.fs.dirname(dir)
     if parent == dir then

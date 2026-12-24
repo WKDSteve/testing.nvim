@@ -11,6 +11,7 @@
 ---   verdict  "green"|"partial"|"red"|"none"     `partial`: a green pipeline that left steps out; `none`: no verdict
 ---   ms       integer                            how long the child ran
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@alias Testing.Announce.Verdict "green"|"partial"|"red"|"none"
@@ -47,7 +48,7 @@ end
 ---@param t0 integer `vim.uv.hrtime()` at the start of the child.
 function M.done(kind, root, verdict, t0)
   local data = {
-    root = (vim.fs.normalize(root):gsub("(.)/+$", "%1")),
+    root = (testing_paths.norm(root):gsub("(.)/+$", "%1")),
     kind = kind,
     verdict = verdict,
     ms = math.floor((vim.uv.hrtime() - t0) / 1e6 + 0.5),

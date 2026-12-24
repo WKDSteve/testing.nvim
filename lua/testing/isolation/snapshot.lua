@@ -30,6 +30,7 @@
 --- Every diff entry knows how to undo itself (`restore`, nil when it cannot be undone). The caller
 --- never trusts a restore: it captures again and reports whatever is still different.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 local idle_hook = require("testing.isolation.idle_hook")
@@ -93,7 +94,7 @@ end
 ---@param p string
 ---@return string
 local function norm_path(p)
-  p = vim.fs.normalize(p):gsub("/+$", "")
+  p = testing_paths.norm(p):gsub("/+$", "")
   return is_windows and p:lower() or p
 end
 

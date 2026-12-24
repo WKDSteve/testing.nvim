@@ -12,6 +12,7 @@
 --- Exit codes: 0 the run is done (the report says what it found), 2 bad usage or every root refused (trust), 3 nothing
 --- to run (no root with sheets).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.USAGE = "usage: testing perf [<root>...] [--all <dir>] [--sheet <id>]... [--feature <id>]... [--real <prog,...|all>]\n"
@@ -135,8 +136,7 @@ function M.main(argv, sv)
     return 0
   end
   if argv[1] == "scan" then
-    local root =
-      vim.fs.normalize(vim.fn.fnamemodify(argv[2] or vim.fn.getcwd(), ":p")):gsub("/+$", "")
+    local root = testing_paths.root(argv[2] or vim.fn.getcwd()):gsub("/+$", "")
     local scan = require("testing.perf.scan")
     local lib = require("testing.deps").resolve("lib.nvim", root)
     local sites = scan.sites(root, lib and scan.spawning_modules(lib.dir) or nil)
@@ -186,7 +186,7 @@ function M.main(argv, sv)
   local results, ran = {}, 0
   local run_root = sv.run_root or run.run_root
   for _, r in ipairs(roots) do
-    local root = vim.fs.normalize(vim.fn.fnamemodify(r, ":p")):gsub("/+$", "")
+    local root = testing_paths.root(r):gsub("/+$", "")
     local refusal = trust_check(root)
     if refusal then
       sv.err(("testing perf: %s: %s"):format(vim.fs.basename(root), refusal))
@@ -208,7 +208,7 @@ function M.main(argv, sv)
         features = o.features,
         tree = tree,
         getenv = sv.getenv,
-        user_config_dir = user and user.config and vim.fs.normalize(user.config) or nil,
+        user_config_dir = user and user.config and testing_paths.norm(user.config) or nil,
         keep_traces = o.keep_traces,
         on_sheet = function(sh, repo)
           sv.out(M.sheet_line(sh, repo, root))
@@ -226,7 +226,7 @@ function M.main(argv, sv)
   if o.all then
     local lib_root = sv.lib_root
     if not lib_root then
-      local sibling = vim.fs.normalize(o.all):gsub("/+$", "") .. "/lib.nvim"
+      local sibling = vim.fs.normalize(o.all, { expand_env = true }):gsub("/+$", "") .. "/lib.nvim"
       if (vim.uv or vim.loop).fs_stat(sibling .. "/lua/lib") then
         lib_root = sibling
       else

@@ -15,6 +15,7 @@
 --- `eq` / `ok` / `falsy` / `contains` are aliases of the context's functions and are not wrapped, so
 --- the recorded call site is the spec's own line. Reading an unknown `H` key answers `nil`.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Build the dialect-C `H` for one assertion context.
@@ -64,7 +65,7 @@ function M.new(a)
       -- dialect B's form `tmpdir()`: a fresh directory, absolute, trailing slash
       return vim.fn.fnamemodify(dir, ":p")
     end
-    local ok, ret = pcall(fn, vim.fs.normalize(dir))
+    local ok, ret = pcall(fn, testing_paths.norm(dir))
     vim.fn.delete(dir, "rf")
     if not ok then
       error(ret, 0)

@@ -11,6 +11,7 @@
 --- step is not narrowed and runs whole at the base, as before. A narrowed step can only leave a finding of the commit
 --- without a partner at the base (read as new), never make a test that did not run count as fixed.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---What every narrowed step gets after its tests.
@@ -120,14 +121,14 @@ end
 ---@param file string
 ---@return string[]
 local function files_named(tree, dir, file)
-  local root = vim.fs.normalize(tree)
+  local root = testing_paths.norm(tree)
   local found = {}
   -- listed, not globbed: the names are taken as they are
   local function enter(sub)
     local name = vim.fs.basename(sub)
     return name ~= "node_modules" and name:sub(1, 1) ~= "."
   end
-  for rel in vim.fs.dir(root, { depth = 100, skip = enter, follow = true }) do
+  for rel in testing_paths.dir(root, { depth = 100, skip = enter, follow = true }) do
     if rel == file or vim.endswith(rel, "/" .. file) then
       found[#found + 1] = rel
     end

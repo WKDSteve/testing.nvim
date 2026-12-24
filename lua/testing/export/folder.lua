@@ -43,6 +43,7 @@
 --- that is not there, no repository, a folder that is refused, an `NVIM_MACHINE_ROLE` that is neither `workstation`
 --- nor `default`), 3 the documents could not be built (a leak, too large) or the folder could not be written.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE, M.EXIT_INFRA = 0, 2, 3
@@ -389,9 +390,7 @@ end
 ---@param dir string
 ---@return string
 local function norm(dir)
-  return (
-    vim.fs.normalize(vim.fn.fnamemodify(vim.fs.normalize(dir), ":p")):gsub("([^:/])/+$", "%1")
-  )
+  return (testing_paths.root(dir):gsub("([^:/])/+$", "%1"))
 end
 
 ---Whether this machine is the workstation (no local runs: the local parts are not read). An unknown value is refused,

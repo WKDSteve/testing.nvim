@@ -35,6 +35,7 @@
 --- Limit (D.8): this stops accidents (testing a cloned foreign repository by mistake), not an attacker who
 --- can write to the state directory or to the environment. Foreign code belongs in a container or a VM.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.VERSION = 1
@@ -91,7 +92,7 @@ end
 ---Default path of the store.
 ---@return string
 function M.path()
-  return vim.fs.normalize(vim.fn.stdpath("state") .. "/testing/trust.json")
+  return testing_paths.norm(vim.fn.stdpath("state") .. "/testing/trust.json")
 end
 
 ---The store a command line names: `<--state-dir>/testing/trust.json` for the last `--state-dir` before a `--`, nil
@@ -120,7 +121,7 @@ function M.store_from_args(argv)
   if not dir then
     return nil
   end
-  local path = vim.fs.normalize(dir .. "/testing/trust.json")
+  local path = testing_paths.norm(dir .. "/testing/trust.json")
   if save then
     return path
   end
@@ -155,7 +156,7 @@ end
 ---@param root string
 ---@return string|nil hash
 function M.hash(root)
-  local path = vim.fs.normalize(root .. "/" .. require("testing.config.project").FILE_NAME)
+  local path = testing_paths.norm(root .. "/" .. require("testing.config.project").FILE_NAME)
   local st = uv.fs_stat(path)
   if not st then
     return "none"
@@ -737,9 +738,7 @@ function M.main(argv, sv, ctx)
   end
   local root
   if sub ~= "list" then
-    root = vim.fs
-      .normalize(vim.fn.fnamemodify(target or sv.cwd or vim.fn.getcwd(), ":p"))
-      :gsub("/+$", "")
+    root = testing_paths.root(target or sv.cwd or vim.fn.getcwd()):gsub("/+$", "")
     if vim.fn.isdirectory(root) ~= 1 then
       sv.err(("testing trust: not a directory: %s"):format(root))
       return 2

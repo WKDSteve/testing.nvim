@@ -16,6 +16,7 @@
 --- the first word of a command string (`io.popen`, `os.execute`, a string to `vim.fn.system`). Not covered: a start
 --- from Vimscript (`system()`, `:!`), and one a program makes itself; those still find the `.cmd` on the `PATH`.
 
+local testing_paths = require("testing.paths")
 local uv = vim.uv or vim.loop
 
 local M = {}
@@ -41,7 +42,7 @@ end
 ---@param p string
 ---@return string
 local function norm(p)
-  return key(vim.fs.normalize(p))
+  return key(testing_paths.norm(p))
 end
 
 ---The stand-in a program name or path means, nil when it is none.
@@ -189,11 +190,11 @@ function M.install(opts)
     names[key(name)] = name
   end
   -- the recorder is a script of the repository, not a module: `<root>/scripts/fake_record.lua`
-  local here = vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
+  local here = vim.fs.dirname(testing_paths.norm(debug.getinfo(1, "S").source:sub(2)))
   local repo = vim.fs.dirname(vim.fs.dirname(here))
   M.uninstall()
   state = {
-    dir = vim.fs.normalize(dir),
+    dir = testing_paths.norm(dir),
     names = names,
     recorder = repo .. "/scripts/fake_record.lua",
     nvim = vim.v.progpath,

@@ -14,6 +14,7 @@
 --- The result shows like any run from the editor (notification, quickfix list, diagnostics). `state(root)` is
 --- what the statusline reads; it starts nothing.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Quiet time after the last change before a run (ms).
@@ -129,7 +130,7 @@ function M.start(root)
     group = e.augroup,
     desc = "testing.nvim: a written file below a watched project runs its specs",
     callback = function(args)
-      local file = vim.fs.normalize(vim.api.nvim_buf_get_name(args.buf))
+      local file = testing_paths.norm(vim.api.nvim_buf_get_name(args.buf))
       if file:sub(1, #root + 1) == root .. "/" then
         e.debounced.call()
       end

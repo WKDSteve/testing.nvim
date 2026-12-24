@@ -57,6 +57,7 @@
 ---   env_allow     environment names (or `PREFIX*`) a child may inherit on top of the built-in
 ---                 allowlist; `--env-allow` adds to them
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Name of the file in the project root.
@@ -895,9 +896,9 @@ function M.load(root, opts)
 
   local path
   if opts.file then
-    path = vim.fs.normalize(vim.fn.fnamemodify(opts.file, ":p"))
+    path = testing_paths.root(opts.file)
   else
-    path = vim.fs.normalize(root .. "/" .. M.FILE_NAME)
+    path = testing_paths.norm(root .. "/" .. M.FILE_NAME)
   end
   local stat = vim.uv.fs_stat(path)
   if not stat then

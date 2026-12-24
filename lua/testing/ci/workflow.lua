@@ -39,6 +39,7 @@
 --- `.testing.lua` is loaded through the project loader (the trust gate decides, as for `testing ci`); every value is
 --- checked here before it reaches the template, and inserted in the quoting of YAML or as a vetted block.
 
+local testing_paths = require("testing.paths")
 local render = require("testing.scaffold.render")
 local scaffold = require("testing.scaffold")
 
@@ -1640,7 +1641,7 @@ end
 ---@return string
 local function plugin_root()
   local src = debug.getinfo(1, "S").source:gsub("^@", "")
-  return vim.fs.normalize(vim.fn.fnamemodify(src, ":p:h:h:h:h"))
+  return testing_paths.norm(vim.fn.fnamemodify(src, ":p:h:h:h:h"))
 end
 
 ---A warning when the checkout the template comes from is behind its upstream (by the last known state of the remote

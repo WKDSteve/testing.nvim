@@ -28,6 +28,7 @@
 --- `:Lazy sync`, `update`, `clean` or `build`, and a config that installs another way (a plugin manager of its own,
 --- a `git pull` in its init).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.CONFIG_ENV = "TESTING_USER_CONFIG"
@@ -60,7 +61,7 @@ M.COPIES = { "mason/registries" }
 ---@param p string
 ---@return string
 local function norm(p)
-  return (vim.fs.normalize(vim.fn.fnamemodify(vim.fs.normalize(p), ":p")):gsub("/+$", ""))
+  return (testing_paths.root(p):gsub("/+$", ""))
 end
 
 ---@param p string
@@ -135,7 +136,7 @@ end
 ---@param is_windows boolean
 ---@return string
 function M.child_data(sandbox_data, appname, is_windows)
-  return (vim.fs.normalize(sandbox_data):gsub("/+$", ""))
+  return (testing_paths.norm(sandbox_data):gsub("/+$", ""))
     .. "/"
     .. appname
     .. (is_windows and "-data" or "")
@@ -239,7 +240,7 @@ local function copy_dir(from, to)
   if not ok then
     return false, ("cannot create %s: %s"):format(to, tostring(err))
   end
-  for name, kind in vim.fs.dir(from, { depth = 50 }) do
+  for name, kind in testing_paths.dir(from, { depth = 50 }) do
     local src, dst = from .. "/" .. name, to .. "/" .. name
     if kind == "directory" then
       ok, err = mkdirp(dst)
@@ -280,7 +281,7 @@ function M.prepare(user, sandbox, dirs, keep, is_windows)
   -- names grew past the 255 characters of a path component, its write failed and a plugin's start became an error
   local appname = user.appname or M.APPNAME
   -- stdpath('config') is `<sandbox config>/<appname>`: a link to the user's config
-  local config = (vim.fs.normalize(dirs.config):gsub("/+$", "")) .. "/" .. appname
+  local config = (testing_paths.norm(dirs.config):gsub("/+$", "")) .. "/" .. appname
   local ok, err = link_dir(user.config, config)
   if not ok then
     return nil, err

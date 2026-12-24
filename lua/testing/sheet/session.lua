@@ -15,6 +15,7 @@
 --- Who stops a run: `cancel` makes `result` report `aborted`. It can be called from a libuv callback (it only
 --- sets a flag); a `wait` step sees it at its next poll, a browser step at once, anything else when it returns.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Whether this runs on a CI service (`CI` set and not `0`/`false`): there a `requires` skip of a feature sheet is red.
@@ -90,7 +91,7 @@ function M.open(s, opts)
   local self = setmetatable({
     sheet = s,
     opts = opts,
-    root = vim.fs.normalize(vim.fn.fnamemodify(opts.root or vim.fn.getcwd(), ":p")):gsub("/+$", ""),
+    root = testing_paths.root(opts.root or vim.fn.getcwd()):gsub("/+$", ""),
     failures = {},
     snapshots = {},
     aborted = false,

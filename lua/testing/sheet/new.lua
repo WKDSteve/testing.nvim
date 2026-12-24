@@ -15,6 +15,7 @@
 ---@field call? Testing.SheetTasks.Call A stand-in for the engine (specs).
 ---@field getenv? fun(name: string): string|nil
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.USAGE =
@@ -154,7 +155,7 @@ function M.find_vault(repo, given, getenv)
   if vim.fn.isdirectory(v) ~= 1 then
     return nil, "no vault: pass --vault <dir> or set TASKS_VAULT (" .. v .. " is not a directory)"
   end
-  return vim.fs.normalize(v)
+  return vim.fs.normalize(v, { expand_env = true })
 end
 
 ---`testing sheets new`: exit 0 written, 2 bad usage or the sheet exists, 3 the task could not be read or the
@@ -202,7 +203,7 @@ function M.main(argv, sv, deps)
     sv.err("testing sheets: --name: letters, digits, '_', '-', '.'")
     return 2
   end
-  local repo = vim.fs.normalize(vim.fn.fnamemodify(o.repo or vim.fn.getcwd(), ":p")):gsub("/+$", "")
+  local repo = testing_paths.root(o.repo or vim.fn.getcwd()):gsub("/+$", "")
   -- the functionality comes from the catalog: an id it does not know is a typo, not a new feature
   local feature
   if o.feature then

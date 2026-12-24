@@ -62,6 +62,7 @@
 --- while it is read; what runs is the Lua of its steps, in the child editor. `load` checks the shape
 --- and names the field of a mistake.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.VERSION = 1
@@ -1888,7 +1889,7 @@ local function files_below(dir, pattern)
   if vim.fn.isdirectory(dir) == 0 then
     return out
   end
-  for name, kind in vim.fs.dir(dir, { depth = 4 }) do
+  for name, kind in testing_paths.dir(dir, { depth = 4 }) do
     if (kind == "file" or kind == "link") and name:match(pattern) then
       out[#out + 1] = dir .. "/" .. name
     end
@@ -1902,7 +1903,7 @@ end
 ---@param dir string
 ---@return string[]
 function M.files(dir)
-  dir = vim.fs.normalize(dir)
+  dir = testing_paths.norm(dir)
   local out = files_below(dir, "%.sheet%.lua$")
   if vim.fs.basename(dir) == "sheets" then
     vim.list_extend(out, files_below(vim.fs.dirname(dir) .. "/cases", "%.case%.json$"))

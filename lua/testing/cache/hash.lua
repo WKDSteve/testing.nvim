@@ -22,6 +22,7 @@
 --- The hasher is an object: `clear` empties its tables IN PLACE (PERF-47), so a holder of the object
 --- never keeps a stale reference.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---(3: the hash of a text file reads CRLF as LF; the entry keeps the raw hash `r` and the flag `k`.)
@@ -233,7 +234,7 @@ end
 ---@return boolean|nil crlf The text has CRLF line endings (so the normalized hash differs from the raw one).
 function Hasher:file(abs, raw)
   self:load()
-  local key = vim.fs.normalize(abs)
+  local key = testing_paths.norm(abs)
   local st = vim.uv.fs_stat(key)
   if not st or st.type ~= "file" then
     self.entries[key] = nil
@@ -288,7 +289,7 @@ end
 ---@return boolean|nil crlf The text has CRLF line endings.
 function Hasher:analyzed(abs, raw)
   self:load()
-  local key = vim.fs.normalize(abs)
+  local key = testing_paths.norm(abs)
   local sha, why, crlf = self:file(key, raw)
   if not sha then
     return nil, why or "unreadable"
@@ -398,7 +399,7 @@ end
 function Hasher:tree(dir, opts)
   local skip = opts and opts.skip
   local ignore_dirs = opts and opts.ignore_dirs
-  dir = vim.fs.normalize(dir):gsub("/+$", "")
+  dir = testing_paths.norm(dir):gsub("/+$", "")
   if vim.fn.isdirectory(dir) ~= 1 then
     return vim.fn.sha256("absent:" .. dir)
   end
@@ -420,12 +421,12 @@ function Hasher:tree(dir, opts)
   for _, link in
     ipairs(all_links --[[@as string[] ]])
   do
-    local rel = vim.fs.normalize(link):sub(#dir + 2)
+    local rel = testing_paths.norm(link):sub(#dir + 2)
     if not (skip and skip(rel)) then
       local real = uv.fs_realpath(link)
       -- a target below the directory is named relative to it (the digest must not change when the checkout moves)
-      local target = real and vim.fs.normalize(real) or "<unresolved>"
-      if real and target:sub(1, #real_dir + 1) == vim.fs.normalize(real_dir) .. "/" then
+      local target = real and testing_paths.norm(real) or "<unresolved>"
+      if real and target:sub(1, #real_dir + 1) == testing_paths.norm(real_dir) .. "/" then
         target = "./" .. target:sub(#real_dir + 2)
       end
       link_lines[#link_lines + 1] = "link " .. rel .. " -> " .. target
@@ -433,7 +434,7 @@ function Hasher:tree(dir, opts)
   end
   local rels = {}
   for _, p in ipairs(files) do
-    p = vim.fs.normalize(p)
+    p = testing_paths.norm(p)
     local rel = p:sub(#dir + 2)
     if not (skip and skip(rel)) then
       rels[#rels + 1] = rel

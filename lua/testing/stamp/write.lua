@@ -13,6 +13,7 @@
 --- `refs/notes/testing`. With `TESTING_STAMP_SECRET` set (at least 16 characters) an HMAC is added; the secret
 --- itself is never written or printed.
 
+local testing_paths = require("testing.paths")
 local stamp = require("testing.stamp")
 
 local M = {}
@@ -354,7 +355,7 @@ function M.after_run(o)
     err("testing: stamp: not written: cannot encode the stamp: " .. tostring(eerr))
     return false
   end
-  local path = own.out and vim.fs.normalize(vim.fn.fnamemodify(own.out, ":p"))
+  local path = own.out and testing_paths.root(own.out)
     or stamp.path(plan.root, { state_dir = sv.state_dir })
   local ok, werr = require("lib.nvim.fs.write.atomic")(path, text .. "\n", { mkdirp = true })
   if not ok then

@@ -27,6 +27,7 @@
 --- Exit codes: 0 written or (`--json` alone) printed (also with red repositories: the page is a report, not a gate),
 --- 2 usage, 3 the page could not be written.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE, M.EXIT_INFRA = 0, 2, 3
@@ -196,9 +197,7 @@ end
 ---@param dir string
 ---@return string
 local function norm(dir)
-  return (
-    vim.fs.normalize(vim.fn.fnamemodify(vim.fs.normalize(dir), ":p")):gsub("([^:/])/+$", "%1")
-  )
+  return (testing_paths.root(dir):gsub("([^:/])/+$", "%1"))
 end
 
 ---@param name string
@@ -271,7 +270,7 @@ function M.resolve(args, cfg)
     end
     -- a `ci` section (`testing ci --repos-root`), and any `.testing.lua` (a suite without a pipeline is still one)
     local own = repos.scan(parent)
-    for name, kind in vim.fs.dir(parent) do
+    for name, kind in testing_paths.dir(parent) do
       local dir = parent .. "/" .. name
       if
         name:sub(1, 1) ~= "."
@@ -854,9 +853,9 @@ function M.main(argv, sv)
     sv.out(require("lib.nvim.json.canonical").encode(doc))
   end
   if not args.json or args.out then
-    local out = args.out and vim.fn.fnamemodify(args.out, ":p")
+    local out = args.out and testing_paths.root(args.out)
       or ((state_dir or vim.fn.stdpath("state")) .. "/testing/overview.html")
-    out = vim.fs.normalize(out)
+    out = testing_paths.norm(out)
     local ok_w, werr = require("lib.nvim.fs.write.atomic")(out, M.html(doc), { mkdirp = true })
     if not ok_w then
       sv.err(("testing ci overview: cannot write %s: %s"):format(out, tostring(werr)))

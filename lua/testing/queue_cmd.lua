@@ -19,6 +19,7 @@
 --- number, only the time they wait. Use it before a wave of child sessions: more heavy runs than slots means waiting. Only reads: allowed
 --- on the workstation too.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.USAGE = table.concat({
@@ -47,7 +48,7 @@ function M.lanes(q)
   local queue = require("testing.queue")
   local names = { "quick", "ci" }
   local base = vim.fs.basename(q.path):gsub("%.lock$", "")
-  local ok_dir, iter = pcall(vim.fs.dir, vim.fs.dirname(q.path))
+  local ok_dir, iter = pcall(testing_paths.dir, vim.fs.dirname(q.path))
   if ok_dir then
     local land = {}
     for name in iter do

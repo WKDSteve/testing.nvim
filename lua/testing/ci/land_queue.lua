@@ -24,6 +24,7 @@
 ---   without a slot (the holder's three rounds absorb it) and says so.
 --- - `--no-queue` (and `$TESTING_QUEUE=off`, a library call without a queue) lands without the line.
 
+local testing_paths = require("testing.paths")
 local queue = require("testing.queue")
 
 local M = {}
@@ -69,8 +70,8 @@ function M.lane_name(root, remote, branch, git)
   local key = c == 0 and vim.trim(out or "") ~= "" and M.normalize_url(out) or nil
   if not key then
     local cc, common = git(root, { "rev-parse", "--path-format=absolute", "--git-common-dir" })
-    key = cc == 0 and vim.trim(common or "") ~= "" and vim.fs.normalize(vim.trim(common)):lower()
-      or vim.fs.normalize(root):lower()
+    key = cc == 0 and vim.trim(common or "") ~= "" and testing_paths.norm(vim.trim(common)):lower()
+      or testing_paths.norm(root):lower()
   end
   local repo = (key:gsub("/%.git$", "")):match("([^/]+)$") or key
   return "land-" .. vim.fn.sha256(key .. "\n" .. branch):sub(1, 10), repo

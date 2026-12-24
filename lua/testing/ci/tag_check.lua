@@ -11,6 +11,7 @@
 --- Exit codes: 0 green locally and hosted, 1 red or missing (no kept local verdict, no or an unfinished hosted run, or
 --- the hosted answer could not be had), 2 a usage error or an unknown tag.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_RED, M.EXIT_USAGE = 0, 1, 2
@@ -75,11 +76,11 @@ end
 ---@return string|nil dir
 function M.locate(repo, repos_root)
   if vim.fn.isdirectory(repo) == 1 then
-    return (vim.fs.normalize(vim.fn.fnamemodify(repo, ":p")):gsub("/$", ""))
+    return (testing_paths.root(repo):gsub("/$", ""))
   end
   local parent = repos_root or vim.uv.os_getenv("REPOS_DIR")
   if parent and parent ~= "" and not repo:find("[/\\]") then
-    local dir = vim.fs.normalize(parent) .. "/" .. repo
+    local dir = testing_paths.root(parent) .. "/" .. repo
     if vim.fn.isdirectory(dir) == 1 then
       return dir
     end
@@ -111,7 +112,7 @@ end
 function M.local_verdict(dir, sha, state_dir)
   local folder = require("testing.state").dir(dir, { state_dir = state_dir }) .. "/ci-commit"
   local found
-  for name in vim.fs.dir(folder) do
+  for name in testing_paths.dir(folder) do
     local kept = vim.startswith(name, sha .. "-") and vim.endswith(name, ".json")
     local fh = kept and io.open(folder .. "/" .. name, "rb")
     local text = fh and fh:read("a")

@@ -20,6 +20,7 @@
 
 ---@class Testing.Cache.Store
 ---@field project_key? string  See `M.project_key` below.
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@type integer
@@ -99,7 +100,7 @@ function M.repo_key(root)
   if not (common:match("^%a:[/\\]") or common:match("^[/\\]")) then
     common = gitdir .. "/" .. common
   end
-  common = vim.fs.normalize(vim.fn.fnamemodify(common, ":p")):gsub("/+$", "")
+  common = testing_paths.root(common):gsub("/+$", "")
   if vim.fs.basename(common) ~= ".git" then
     return top -- a bare repository: no main checkout to share with
   end

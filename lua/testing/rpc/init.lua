@@ -31,6 +31,7 @@
 --- signal>; stderr: <tail>`, and, with a `trace_dir`, the failing call has written the trace file
 --- (`testing.rpc.trace`).
 
+local testing_paths = require("testing.paths")
 local child_mod = require("testing.child")
 local wire_mod = require("testing.rpc.wire")
 local trace_mod = require("testing.rpc.trace")
@@ -331,7 +332,7 @@ local function write_trace(S, reason)
   end
   local dir = S.opts.trace_dir
   if not dir then
-    dir = vim.fs.normalize(vim.fs.dirname(vim.fn.tempname())) .. "/testing-traces"
+    dir = testing_paths.norm(vim.fs.dirname(vim.fn.tempname())) .. "/testing-traces"
   end
   local pid = S.proc and S.proc.pid or 0
   local path = ("%s/%s-%d-%d.trace.json"):format(
@@ -877,7 +878,7 @@ local function start(S, async_cb)
     minit = prepared.init
   elseif minit and minit ~= "" and vim.fn.filereadable(minit) == 0 then
     -- said here, by name: the child would only die with an exit code
-    local shown, root = vim.fs.normalize(minit), vim.fs.normalize(S.root) .. "/"
+    local shown, root = testing_paths.norm(minit), testing_paths.norm(S.root) .. "/"
     if shown:sub(1, #root) == root then
       shown = shown:sub(#root + 1)
     end
@@ -912,7 +913,7 @@ local function start(S, async_cb)
   -- the editor's own log lives in the sandbox (the default place is below XDG_STATE_HOME as well)
   e.env.NVIM_LOG_FILE = native(e.sandbox .. "/nvim.log")
 
-  local init = vim.fs.normalize(self_dir) .. "/lua/testing/child/rpc_init.lua"
+  local init = testing_paths.norm(self_dir) .. "/lua/testing/child/rpc_init.lua"
   ---@diagnostic disable-next-line: missing-fields
   local plan = {
     argv = {
@@ -1180,7 +1181,7 @@ local function new_state(opts)
   ---@diagnostic disable-next-line: missing-fields
   return {
     opts = opts,
-    root = vim.fs.normalize(opts.root or vim.fn.getcwd()),
+    root = testing_paths.root(opts.root or vim.fn.getcwd()),
     trace = trace_mod.new(),
     notifies = {},
     prompts = {},

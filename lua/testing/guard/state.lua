@@ -37,6 +37,7 @@
 --- Cost: roughly the editor's autocmd / keymap / option tables read twice per case (see
 --- docs/GUARDS.md for the measured numbers); the heavier categories can be switched off.
 
+local testing_paths = require("testing.paths")
 local idle_hook = require("testing.isolation.idle_hook")
 local ledger = require("testing.core.ledger")
 
@@ -599,7 +600,7 @@ end
 
 function DIFF.cwd(_self, b, a)
   local function fold(p)
-    p = vim.fs.normalize(p)
+    p = testing_paths.norm(p)
     return IS_CI and p:lower() or p
   end
   if fold(b) ~= fold(a) then

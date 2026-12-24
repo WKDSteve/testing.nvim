@@ -13,6 +13,7 @@
 --- to the root. A helper whose call spans lines is reached on the line the call starts, which is the line this scan
 --- sees. A definition (`function M.spawn(...)`) is no site: the call inside the wrapper is.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The lines of a file as `f:lines()` gives them: split on "\n", a "\r" before it stays, a last line without a line
@@ -688,7 +689,7 @@ end
 ---@param lib_root string
 ---@return table<string, table<string, true|string>>
 function M.spawning_modules(lib_root)
-  lib_root = vim.fs.normalize(lib_root):gsub("/+$", "")
+  lib_root = testing_paths.norm(lib_root):gsub("/+$", "")
   if spawning_cache[lib_root] then
     return spawning_cache[lib_root]
   end
@@ -844,7 +845,7 @@ function M.lua_files(root, dirs)
   for _, dir in ipairs(dirs or M.DIRS) do
     local base = root .. "/" .. dir
     if vim.uv.fs_stat(base) then
-      for name, kind in vim.fs.dir(base, { depth = 20 }) do
+      for name, kind in testing_paths.dir(base, { depth = 20 }) do
         if kind == "file" and name:match("%.lua$") then
           out[#out + 1] = dir .. "/" .. name:gsub("\\", "/")
           if #out >= M.MAX_FILES then
@@ -863,7 +864,7 @@ end
 ---@param spawning? table<string, table<string, true|string>>
 ---@return Testing.Perf.Site[]
 function M.sites(root, spawning)
-  root = vim.fs.normalize(root):gsub("/+$", "")
+  root = testing_paths.norm(root):gsub("/+$", "")
   local out = {}
   for _, rel in ipairs(M.lua_files(root)) do
     local lines = M.file_lines(root .. "/" .. rel)
@@ -987,7 +988,7 @@ function M.relative(place, root, ci)
     return nil
   end
   local p = place:gsub("\\", "/")
-  local r = vim.fs.normalize(root):gsub("/+$", "") .. "/"
+  local r = testing_paths.norm(root):gsub("/+$", "") .. "/"
   local head = p:sub(1, #r)
   if (ci and head:lower() == r:lower()) or head == r then
     return p:sub(#r + 1)
@@ -1023,7 +1024,7 @@ function M.copy_relative(place, root, copies, cache)
   end
   local key = file
   if cache[key] == nil then
-    local r = vim.fs.normalize(root):gsub("/+$", "")
+    local r = testing_paths.norm(root):gsub("/+$", "")
     local read = require("lib.nvim.fs.read")
     local own = read(r .. "/" .. rel)
     local theirs = own and read(file)
@@ -1094,7 +1095,7 @@ function M.coverage(sites, spawns, root, ci, reaches, outside)
   -- `local x = require("<module>")` of the caller's file, the module table of the caller's own file, or
   -- `require("<module>").f(` in place. `vim.ui.open(` is no call of a plugin's `M.open`.
   local qualified, plain, cache, file_aliases, file_bound = {}, {}, {}, {}, {}
-  local base = vim.fs.normalize(root):gsub("/+$", "")
+  local base = testing_paths.norm(root):gsub("/+$", "")
   local function aliases_of(file)
     if not file_aliases[file] then
       local t = {}
@@ -1281,7 +1282,7 @@ end
 ---@param sites? Testing.Perf.Site[] the library's sites (default: scanned from `lib_root`)
 ---@return { root: string, sites: integer, covered: table[], missing: Testing.Perf.Site[], conditional?: Testing.Perf.Site[], ratio: number|nil, consumers: string[] }
 function M.lib_coverage(lib_root, roots, ci, sites)
-  lib_root = vim.fs.normalize(lib_root):gsub("/+$", "")
+  lib_root = testing_paths.norm(lib_root):gsub("/+$", "")
   sites = sites or M.sites(lib_root, M.spawning_modules(lib_root))
   local by_site, consumers = {}, {}
   for _, rr in ipairs(roots) do

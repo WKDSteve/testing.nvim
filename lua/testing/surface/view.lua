@@ -13,6 +13,7 @@
 --- Cells are cleaned by the renderer (control characters are `?`); the paths a jump opens are escaped with
 --- `fnameescape`, never handed to a command line as text.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The status filter, in the order the key walks through it (`nil` = all).
@@ -270,7 +271,7 @@ function M.export_path(path, root)
   local p = vim.fs.normalize(path, { expand_env = true })
   local absolute = p:sub(1, 1) == "/" or p:match("^%a:/") ~= nil
   if not absolute then
-    p = vim.fs.normalize(root .. "/" .. p)
+    p = testing_paths.norm(root .. "/" .. p)
   end
   return p
 end

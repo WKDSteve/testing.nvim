@@ -21,6 +21,7 @@
 --- `.testing.lua`'s `minit` is NOT run: it belongs to the specs (it may stub half the editor), and the
 --- point of the suite is the plugin in a plain editor; what the plugin needs must be listed in `deps`.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Guard configuration of a conformance child: observe (`warn`), never block, no file-tree snapshot.
@@ -51,10 +52,10 @@ function M.environment(ctx)
   local self_dir = deps.self_dir()
   local prepend, seen = {}, {}
   local function add(dir)
-    local key = vim.fs.normalize(dir):lower()
+    local key = testing_paths.norm(dir):lower()
     if not seen[key] then
       seen[key] = true
-      prepend[#prepend + 1] = vim.fs.normalize(dir)
+      prepend[#prepend + 1] = testing_paths.norm(dir)
     end
   end
   local extra_env = { [deps.env_name("testing.nvim")] = self_dir }
@@ -126,7 +127,7 @@ function M.session(ctx, name, fn)
       table.concat(missing, ", ")
     )
   end
-  local work = vim.fs.normalize(vim.fn.tempname()) .. "-conformance"
+  local work = testing_paths.norm(vim.fn.tempname()) .. "-conformance"
   local made, merr = require("lib.nvim.fs.mkdirp")(work)
   if not made then
     return nil, ("cannot create a working directory: %s"):format(tostring(merr))
@@ -483,7 +484,7 @@ function M.require_all(ctx)
   ---@param batch string[]
   ---@return string|nil err An infrastructure error (not a module that ends or hangs the editor).
   local function run_batch(batch)
-    local progress = vim.fs.normalize(vim.fn.tempname()) .. "-k1-progress"
+    local progress = testing_paths.norm(vim.fn.tempname()) .. "-k1-progress"
     local data, err = M.session(ctx, "require", function(_, P)
       return { results = P("require_each", batch, progress) }
     end)

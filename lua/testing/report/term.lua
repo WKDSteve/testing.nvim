@@ -19,6 +19,7 @@
 --- same pass writes every `##[` (the legacy command form, which the runner reads at any position of a
 --- line) as `#\x23[`.
 
+local testing_paths = require("testing.paths")
 local util = require("testing.report.util")
 local result_mod = require("testing.core.result")
 
@@ -613,7 +614,7 @@ function M.sheets_unrun(result)
     return nil
   end
   local n = 0
-  for name in vim.fs.dir(root .. "/TESTS/sheets") do
+  for name in testing_paths.dir(root .. "/TESTS/sheets") do
     n = n + (name:match("^[^.].*%.sheet%.lua$") and 1 or 0)
   end
   if n == 0 then

@@ -13,6 +13,7 @@
 ---     multi-gigabyte `README.md`;
 ---   * nothing here writes (SEC-47): the checked repository is never modified.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Largest file a check reads, in bytes.
@@ -45,7 +46,7 @@ local uv = vim.uv
 ---@param p string
 ---@return string
 local function norm(p)
-  return (vim.fs.normalize(p):gsub("/+$", ""))
+  return (testing_paths.norm(p):gsub("/+$", ""))
 end
 
 ---Is `rel` a safe relative path (below the root, no traversal)?
@@ -129,7 +130,7 @@ function Fs:_exact_case(rel)
   self._names = self._names or {}
   local function listing(dir)
     local names = {}
-    local ok, iter = pcall(vim.fs.dir, dir)
+    local ok, iter = pcall(testing_paths.dir, dir)
     if ok then
       for name in iter do
         names[name] = true
@@ -252,7 +253,7 @@ function Fs:list(rel)
     return out
   end
   local abs = self:abs(rel)
-  local ok, iter = pcall(vim.fs.dir, abs)
+  local ok, iter = pcall(testing_paths.dir, abs)
   if not ok then
     return out
   end

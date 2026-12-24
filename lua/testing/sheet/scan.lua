@@ -30,6 +30,7 @@
 --- needs is missing (node, playwright-core, a browser; sheet-driver; msedgedriver), the reason on stderr. It runs the
 --- project's `.testing.lua` under the trust gate.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.SCHEMA = "testing-scan/1"
@@ -339,7 +340,7 @@ function M.main(argv, sv, deps)
     sv.out(M.USAGE)
     return 0
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(o.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(o.root):gsub("/$", "")
   if vim.fn.isdirectory(root) ~= 1 then
     sv.err(("testing sheets scan: --root %s is not a directory"):format(o.root))
     return 2
@@ -442,7 +443,7 @@ function M.main(argv, sv, deps)
   end
   local text = vim.json.encode(doc)
   if o.out then
-    local path = vim.fs.normalize(vim.fn.fnamemodify(o.out, ":p"))
+    local path = testing_paths.root(o.out)
     vim.fn.mkdir(vim.fs.dirname(path), "p")
     local f, ferr = io.open(path, "wb")
     if not f then

@@ -42,6 +42,7 @@
 --- this device (`M.release`, `lib.nvim.data_classes`, fail-closed): what leaves the machine is `public` or
 --- `internal`, the rest is counted in the fleet's `excluded_by`, never named; the local form does not ask.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.SCHEMA_VERSION = 1
@@ -123,7 +124,7 @@ local NIL = vim.NIL
 
 local plugin_root = vim.fs.dirname(
   vim.fs.dirname(
-    vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))))
+    vim.fs.dirname(vim.fs.dirname(testing_paths.norm(debug.getinfo(1, "S").source:sub(2))))
   )
 )
 M.PLUGIN_ROOT = plugin_root
@@ -678,7 +679,7 @@ end
 ---@return string|nil text
 local function youngest(sdir, sub, usable)
   local dir = sdir .. "/" .. sub
-  local ok_dir, iter = pcall(vim.fs.dir, dir)
+  local ok_dir, iter = pcall(testing_paths.dir, dir)
   if not ok_dir then
     return nil
   end
@@ -1827,7 +1828,7 @@ local function build_fleet(dirs, info, opts, remote, remote_info, classed, as_be
   local form = opts.form or "export"
   local root
   if form == "local" and #(opts.repos_roots or {}) == 1 and #(opts.roots or {}) == 0 then
-    root = vim.fs.normalize(vim.fn.fnamemodify(opts.repos_roots[1], ":p")):gsub("([^:/])/+$", "%1")
+    root = testing_paths.root(opts.repos_roots[1]):gsub("([^:/])/+$", "%1")
   end
   local doc = head("fleet", form, root)
   local rows, lines, by_key, kept, n_blocked = {}, {}, {}, {}, 0
@@ -2125,7 +2126,7 @@ end
 ---@return string|nil kind `M.REFUSED`: refused by the data classes.
 function M.repo(dir, opts)
   return protect(function()
-    dir = vim.fs.normalize(vim.fn.fnamemodify(vim.fs.normalize(dir), ":p")):gsub("([^:/])/+$", "%1")
+    dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
     if vim.fn.isdirectory(dir) ~= 1 then
       return nil, ("%s is not a directory"):format(dir)
     end
@@ -2423,7 +2424,7 @@ function M.update(opts)
     local ran = require("testing.git_worktree").main_checkout(only) or only
     local function same(a, b)
       a, b = vim.uv.fs_realpath(a) or a, vim.uv.fs_realpath(b) or b
-      a, b = vim.fs.normalize(a), vim.fs.normalize(b)
+      a, b = testing_paths.norm(a), testing_paths.norm(b)
       if require("testing.platform").is_windows() then
         a, b = a:lower(), b:lower()
       end

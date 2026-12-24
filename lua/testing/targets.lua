@@ -15,6 +15,7 @@
 ---  - A spec (`*_spec.lua` below `TESTS`, `tests` or `spec`) touches a target when it requires the module and names the
 ---    function; `last` is the state of that file from the last local run (`testing.state`), absent when it never ran.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.SCHEMA = "testing-targets/1"
@@ -121,7 +122,7 @@ local function specs_of(root, walk)
     local start = root .. "/" .. dir
     if vim.fn.isdirectory(start) == 1 then
       for _, path in ipairs(walk(root, start)) do
-        path = vim.fs.normalize(path)
+        path = testing_paths.norm(path)
         -- `TESTS` and `tests` are one folder on a case-insensitive file system
         local real = vim.uv.fs_realpath(path) or path
         local key = require("testing.platform").is_windows() and real:lower() or real
@@ -227,7 +228,7 @@ function M.document(root, opts)
 
   local files = {}
   for _, path in ipairs(walk(root, root .. "/lua")) do
-    path = vim.fs.normalize(path)
+    path = testing_paths.norm(path)
     local rel = path:sub(#root + 2)
     if rel:match("%.lua$") and not rel:match("/@types/") then
       files[#files + 1] = rel

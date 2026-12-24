@@ -11,6 +11,7 @@
 --- repositories at the same time never write the same file, so none loses an entry. A file is
 --- `{ repo, slug, sha, branch, remote, root, run_id, run_url, attempt, since }`.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@param state_dir string
@@ -32,7 +33,7 @@ end
 function M.read(state_dir)
   local dir = M.dir(state_dir)
   local out = {}
-  for name, kind in vim.fs.dir(dir) do
+  for name, kind in testing_paths.dir(dir) do
     if kind == "file" and name:match("%.json$") then
       local f = io.open(dir .. "/" .. name, "rb")
       if f then

@@ -65,6 +65,7 @@
 --- The parent does not trust a fragment (`testing.child.fragment.check`). Path placeholders and
 --- redaction are applied once, on the merged IR, by the same `sanitize` an in-process run uses.
 
+local testing_paths = require("testing.paths")
 local async = require("lib.nvim.async")
 local result = require("testing.core.result")
 local assert_mod = require("testing.core.assert")
@@ -461,7 +462,7 @@ end
 ---The folder that holds one sub-directory per run: `<state>/testing-traces`.
 ---@return string
 function M.trace_base()
-  return vim.fs.normalize(vim.fn.stdpath("state")) .. "/testing-traces"
+  return testing_paths.norm(vim.fn.stdpath("state")) .. "/testing-traces"
 end
 
 ---The directory the trace artifacts of THIS run are written to: `<state>/testing-traces/<run-id>/`
@@ -471,7 +472,7 @@ end
 ---@return string
 function M.trace_dir(dir)
   if dir and dir ~= "" then
-    return (vim.fs.normalize(dir):gsub("/+$", ""))
+    return (testing_paths.norm(dir):gsub("/+$", ""))
   end
   return M.trace_base() .. "/" .. M.run_id()
 end
@@ -480,7 +481,7 @@ end
 ---@param dir string
 local function prune_traces(dir)
   local entries = {}
-  for name, typ in vim.fs.dir(dir) do
+  for name, typ in testing_paths.dir(dir) do
     if typ == "file" and name:match("%.trace%.json$") then
       local st = vim.uv.fs_stat(dir .. "/" .. name)
       entries[#entries + 1] = { path = dir .. "/" .. name, t = st and st.mtime.sec or 0 }
@@ -505,7 +506,7 @@ end
 local function prune_runs(base, now)
   now = now or os.time()
   local mine = M.run_id()
-  for name, typ in vim.fs.dir(base) do
+  for name, typ in testing_paths.dir(base) do
     if
       typ == "directory"
       and name ~= mine
@@ -513,7 +514,7 @@ local function prune_runs(base, now)
     then
       local st = vim.uv.fs_stat(base .. "/" .. name)
       local newest = st and st.mtime.sec or 0
-      for fname in vim.fs.dir(base .. "/" .. name) do
+      for fname in testing_paths.dir(base .. "/" .. name) do
         local fst = vim.uv.fs_stat(base .. "/" .. name .. "/" .. fname)
         if fst and fst.mtime.sec > newest then
           newest = fst.mtime.sec
@@ -676,7 +677,7 @@ function M.lib_problem(lib)
   end
   local found = vim.api.nvim_get_runtime_file("lua/lib/nvim/async/init.lua", false)[1]
   return ("lib.nvim is too old for the isolated driver (`lib.nvim.async.Semaphore:with` is missing%s). Update it (git pull), or remove the stale copy that comes first in the search order: $LIB_NVIM_DIR, .deps/lib.nvim, ../lib.nvim, stdpath('data')/lazy/lib.nvim."):format(
-    found and (" in " .. vim.fs.normalize(found)) or ""
+    found and (" in " .. testing_paths.norm(found)) or ""
   )
 end
 
@@ -1371,7 +1372,7 @@ local function run_pooled(ctx, slot)
   local mchild = member.child
   local h = mchild.proc()
   if not ctx.frag_dir then
-    ctx.frag_dir = vim.fs.normalize(vim.fn.tempname()) .. "-testing-pool"
+    ctx.frag_dir = testing_paths.norm(vim.fn.tempname()) .. "-testing-pool"
     vim.fn.mkdir(ctx.frag_dir, "p")
   end
   local frag_path = ("%s/m%d-%d.ndjson"):format(ctx.frag_dir, member.id, member.files + 1)

@@ -28,6 +28,7 @@
 ---
 --- Exit 0, 2 usage, 3 when the JSON file cannot be written. Reads only; allowed on the workstation.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE, M.EXIT_FAILED = 0, 2, 3
@@ -53,7 +54,7 @@ M.MAX_FILE_BYTES = 1024 * 1024
 ---@param p string
 ---@return string
 local function norm(p)
-  return (vim.fs.normalize(p):gsub("/+$", ""))
+  return (testing_paths.norm(p):gsub("/+$", ""))
 end
 
 ---The kind a path names before its text is read: `js` and `rust` are decided by the text (`M.refine`).
@@ -262,7 +263,7 @@ local function candidates(dir, io_)
   else
     local skip = require("testing.callers").SKIP_DIRS
     for name, kind in
-      vim.fs.dir(dir, {
+      testing_paths.dir(dir, {
         depth = math.huge,
         skip = function(d)
           return not skip[vim.fs.basename(d)]
@@ -467,7 +468,7 @@ function M.main(argv, sv)
   if args.roots then
     for _, d in ipairs(args.roots) do
       if vim.fn.isdirectory(d) == 1 then
-        roots[#roots + 1] = norm(vim.fn.fnamemodify(d, ":p"))
+        roots[#roots + 1] = norm(testing_paths.root(d))
       else
         notes[#notes + 1] = ("%s is no directory: not looked at"):format(d)
       end

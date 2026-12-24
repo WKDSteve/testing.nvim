@@ -50,6 +50,7 @@
 --- it can no longer delay the run or turn a green file into a timeout. A process that is still there
 --- `REAP_MS` after the kill is abandoned (`abandon`): reported as ended, never waited for again.
 
+local testing_paths = require("testing.paths")
 local env_mod = require("testing.child.env")
 
 local M = {}
@@ -69,7 +70,7 @@ M.winproc = nil
 ---@return string
 function M.boot_path()
   local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
-  return vim.fs.dirname(vim.fs.normalize(here)) .. "/boot.lua"
+  return vim.fs.dirname(testing_paths.norm(here)) .. "/boot.lua"
 end
 
 ---Constant `-c` command of host `c`: runs the boot file named by `$TESTING_CHILD_BOOT`; a raise
@@ -140,7 +141,7 @@ end
 ---normalized like any other temp path.
 ---@return string
 local function parent_tmp()
-  return (vim.fs.normalize(vim.fs.dirname(vim.fn.tempname())):gsub("/+$", ""))
+  return (testing_paths.norm(vim.fs.dirname(vim.fn.tempname())):gsub("/+$", ""))
 end
 
 ---The long form of an existing directory on Windows. The parent's `TEMP` there is often the 8.3 short
