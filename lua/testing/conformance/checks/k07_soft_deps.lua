@@ -4,9 +4,11 @@
 --- Static. Every `pcall(require, "<module>")` of `lua/<plugin>/**` (comment lines and `@types` files
 --- skipped) names a soft dependency. The dependency is the module's first segment, except for
 --- lib.nvim (`lib.nvim.*`, one dependency). `health.lua` and the modules of the plugin it requires (up
---- to two levels, so a shared `deps` module counts) must mention that name. Modules of the plugin's own
---- tree and the editor's own (`vim.*`) are not dependencies. A plugin without `health.lua` is not
---- applicable here (NEW-10 is K15's), and a plugin without soft dependencies passes.
+--- to two levels, so a shared `deps` module counts) must mention that name. In those loaded modules
+--- the name inside a `pcall(require, ...)` does not count; a string or table of probed modules does.
+--- Modules of the plugin's own tree and the editor's own (`vim.*`) are not dependencies. A plugin
+--- without `health.lua` is not applicable here (NEW-10 is K15's), and a plugin without soft
+--- dependencies passes.
 
 local util = require("testing.conformance.util")
 
@@ -38,6 +40,14 @@ local function soft_requires(line)
     end
   end
   return out
+end
+
+---The text without the module names of its `pcall(require, "...")` calls: in a module health.lua
+---only loads, such a call is the soft dependency itself, not a line of `:checkhealth`.
+---@param text string
+---@return string
+local function without_soft_requires(text)
+  return (text:gsub("(pcall%s*%(%s*require%s*,%s*)[\"'][%w_%.@%-]*[\"']", "%1"))
 end
 
 ---@param ctx Testing.Conformance.Ctx
@@ -91,7 +101,11 @@ function M.run(ctx)
       return
     end
     seen[rel] = true
-    corpus[#corpus + 1] = table.concat(by_rel[rel].lines, "\n")
+    local body = table.concat(by_rel[rel].lines, "\n")
+    if depth > 0 then
+      body = without_soft_requires(body)
+    end
+    corpus[#corpus + 1] = body
     if depth >= 2 then
       return
     end
