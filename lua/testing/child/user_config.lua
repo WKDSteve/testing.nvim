@@ -170,10 +170,14 @@ local cfg = vim.json.decode(%q)
 if cfg.no_loader then
   vim.loader.enable = function() end
 end
-vim.opt.rtp:prepend(cfg.site)
-vim.opt.packpath:prepend(cfg.site)
-vim.opt.rtp:prepend(cfg.config)
-vim.opt.rtp:append(cfg.config .. "/after")
+-- a directory called `$NAME`: behind a backslash `runtimepath` takes it as written (as `testing.paths.rtp`)
+local function entry(dir)
+  return package.config:sub(1, 1) == "\\" and dir or (dir:gsub("%%$", "\\$"))
+end
+vim.opt.rtp:prepend(entry(cfg.site))
+vim.opt.packpath:prepend(entry(cfg.site))
+vim.opt.rtp:prepend(entry(cfg.config))
+vim.opt.rtp:append(entry(cfg.config .. "/after"))
 -- lazy.nvim's switches, set on whatever form `setup` is called with (lazy's own rule: a first table with `spec` IS the
 -- options, the second argument is not read)
 local function read_only(mod)

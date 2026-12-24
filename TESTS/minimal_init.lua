@@ -7,9 +7,10 @@
 -- with code 3 (a run that cannot load its dependency must never look green).
 
 local this = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
-local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this)))
+local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this, { expand_env = false })))
 
-vim.opt.rtp:prepend(root)
+-- `$NAME` in a directory name: behind a backslash `runtimepath` takes it as written (as `testing.paths.rtp`)
+vim.opt.rtp:prepend(package.config:sub(1, 1) == "\\" and root or (root:gsub("%$", "\\$")))
 
 local deps = require("testing.deps")
 local lib, why = deps.resolve("lib.nvim", root)
@@ -17,7 +18,7 @@ if not lib then
   io.stderr:write(why, "\n")
   os.exit(3)
 end
-vim.opt.rtp:append(lib.dir)
+vim.opt.rtp:append(require("testing.paths").rtp(lib.dir))
 
 -- git of the specs: the fixture repositories a spec makes see the configuration below, not this machine's global and
 -- system configuration. A global `core.hooksPath` ran a shell per hook on every `git commit` of a fixture (four per

@@ -7,7 +7,8 @@
 
 local this = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
 local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this, { expand_env = false })))
-vim.opt.rtp:prepend(repo)
+-- `$NAME` in a directory name: behind a backslash `runtimepath` takes it as written (as `testing.paths.rtp`)
+vim.opt.rtp:prepend(package.config:sub(1, 1) == "\\" and repo or (repo:gsub("%$", "\\$")))
 
 local deps = require("testing.deps")
 local lib, why = deps.resolve("lib.nvim", repo)
@@ -20,7 +21,7 @@ if too_old then
   io.stderr:write(too_old .. "\n")
   os.exit(3)
 end
-vim.opt.rtp:append(lib.dir)
+vim.opt.rtp:append(require("testing.paths").rtp(lib.dir))
 
 local args = vim.deepcopy(_G.arg or {})
 local out = table.remove(args, 1)

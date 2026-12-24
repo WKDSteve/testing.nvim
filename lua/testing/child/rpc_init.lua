@@ -68,13 +68,19 @@ vim.o.more = false
 -- built one with its first request (`_G.__testing_final_rtp`), when the editor is up.
 local rtp_before = vim.o.rtp
 
+-- `runtimepath` puts the variable for a `$NAME` in a directory name; behind a backslash the `$` is a plain one (as
+-- `testing.paths.rtp`, which cannot be required before this)
+local function entry(dir)
+  return package.config:sub(1, 1) == "\\" and dir or (dir:gsub("%$", "\\$"))
+end
+
 -- the FIRST entry of `rtp_prepend` ends up first on the runtimepath (the list is read from its end)
 local prepend = job.rtp_prepend or {}
 for i = #prepend, 1, -1 do
-  vim.opt.rtp:prepend(prepend[i])
+  vim.opt.rtp:prepend(entry(prepend[i]))
 end
 for _, dir in ipairs(job.rtp or {}) do
-  vim.opt.rtp:append(dir)
+  vim.opt.rtp:append(entry(dir))
 end
 
 -- a throwaway editor never writes the user's clipboard: `+`/`*` stay in this process (the minit may replace it);

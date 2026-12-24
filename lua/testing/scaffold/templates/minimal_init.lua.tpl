@@ -15,7 +15,7 @@
 -- An override (1) that is set but wrong decides alone; it is never skipped.
 
 local this = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
-local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this)))
+local root = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this, { expand_env = false })))
 
 local DEPS = @@ALL_DEPS|lua@@@@SHEETS_ONLY_DECL|raw@@
 
@@ -50,8 +50,8 @@ local function main_checkout()
         )
         :wait(10000)
     end)
-    local common = ok and res and res.code == 0 and vim.fs.normalize(vim.trim(res.stdout or ""))
-      or ""
+    local common = ok and res and res.code == 0 and vim.trim(res.stdout or "") or ""
+    common = vim.fs.normalize(common, { expand_env = false })
     if common ~= "" and vim.fs.basename(common) == ".git" then
       local main = vim.fs.dirname(common)
       if main ~= root then
@@ -72,7 +72,7 @@ for _, name in ipairs(DEPS) do
     { ("../%s"):format(name), vim.fs.dirname(root) .. "/" .. name },
     {
       ("stdpath('data')/lazy/%s"):format(name),
-      vim.fs.normalize(vim.fn.stdpath("data")) .. "/lazy/" .. name,
+      vim.fs.normalize(vim.fn.stdpath("data"), { expand_env = false }) .. "/lazy/" .. name,
     },
   }
   local repos_dir = vim.env.REPOS_DIR
@@ -127,7 +127,14 @@ if #failures > 0 then
   os.exit(1)
 end
 
-vim.opt.rtp:prepend(root)
+---A directory called `$NAME`: behind a backslash `runtimepath` takes it as written (not on Windows).
+---@param dir string
+---@return string
+local function entry(dir)
+  return vim.fn.has("win32") == 1 and dir or (dir:gsub("%$", "\\$"))
+end
+
+vim.opt.rtp:prepend(entry(root))
 @@SHEETS_ONLY_RTP|raw@@
 
 return { root = root, deps = found }
