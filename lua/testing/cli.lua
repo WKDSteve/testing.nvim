@@ -64,6 +64,7 @@ M.OWN_ARGS = { migrate = true, conformance = true, surface = true }
 ---@field trust? Testing.Trust.Ctx Arms the workspace trust gate for this call (`testing.trust`); only `scripts/testing.lua` sets it, so a Lua caller of `main` is not gated. `--trust` in the arguments sets its `save`.
 ---@field getenv? fun(name: string): string|nil Replaces the environment read of the machine role (`testing.machine`; specs).
 ---@field on_incomplete? fun(files: string[]) Told which spec files a stopped, partial or sharded run did not run to the end (`testing.ci`).
+---@field on_empty_shard? fun(why: string) Told that the shard of this run holds no spec file: nothing ran, on purpose (`testing.ci`).
 ---@field script? string Path of the entry script (the `rerun:` line of the agent reporter).
 ---@field budget? table Replaces single seams of `testing budget` (`testing.budget.main`): `run`, `machine`.
 ---@field cache_dir? string Replaces `stdpath('cache')` for the result cache (specs).
@@ -438,7 +439,8 @@ end
 ---shard like any other selection. A path argument of the user narrows the shard further.
 ---@param plan Testing.Cli.RunPlan
 ---@param sv Testing.Run.Services
----@return integer|nil exit_code Set when there is nothing to run for this shard.
+---@return integer|nil exit_code Set when there is nothing to run for this shard. No spec file in any shard (a mistyped
+---path) is not that: the run goes on and refuses it as it does without `--shard`.
 apply_shard = function(plan, sv)
   local args, root, cfg = plan.args, plan.root, plan.project
   local shard = require("testing.run.shard")
@@ -484,25 +486,38 @@ apply_shard = function(plan, sv)
     end
   end
   plan.sharded_out = elsewhere
-  local paths = {}
-  for _, f in ipairs(mine) do
-    local keep = #args.paths == 0
-    for _, p in ipairs(args.paths) do
-      keep = keep or under_path(f.rel, p, root)
+  local function below_paths(files)
+    local out = {}
+    for _, f in ipairs(files) do
+      local keep = #args.paths == 0
+      for _, p in ipairs(args.paths) do
+        keep = keep or under_path(f.rel, p, root)
+      end
+      if keep then
+        out[#out + 1] = f.rel
+      end
     end
-    if keep then
-      paths[#paths + 1] = f.rel
-    end
+    return out
   end
+  local paths = below_paths(mine)
   if #paths == 0 then
-    sv.err(
-      ("testing: note: shard %d/%d has no spec file (%d shard(s), %d file(s)); nothing to run"):format(
-        info.index,
-        info.count,
-        info.count,
-        info.total
-      )
+    if #below_paths(ordered) == 0 then
+      return nil
+    end
+    local why = ("shard %d/%d has no spec file (%d shard(s), %d file(s))"):format(
+      info.index,
+      info.count,
+      info.count,
+      info.total
     )
+    sv.err(("testing: note: %s; nothing to run"):format(why))
+    local told = sv --[[@as Testing.Cli.Services]]
+    if told.on_incomplete then
+      told.on_incomplete(elsewhere)
+    end
+    if told.on_empty_shard then
+      told.on_empty_shard(why)
+    end
     return M.EXIT_OK
   end
   args.paths = paths

@@ -331,8 +331,9 @@ history decides and jobs can disagree). The partition is longest-processing-time
 to the lightest bucket. Inside a shard the files keep the discovery order. A path argument narrows a shard further;
 `--file`, `--filter` and `--tags` work on top of it.
 
-A shard that gets no file (more shards than files) is exit code `0`, says so on stderr and prints no sentinel. A
-sharded run is a partial run: no sentinel. The durations of every complete run are remembered next to the history
+A shard that gets no file (more shards than files) is exit code `0`, says so on stderr and prints no sentinel (under
+`testing ci` the suite step is `skipped`, see [CI.md](CI.md)); a path below which no shard has a spec file is refused with
+exit `2`, as without `--shard`. A sharded run is a partial run: no sentinel. The durations of every complete run are remembered next to the history
 (`durations.json`), which is what `balance = "history"` reads.
 
 ### Result cache
