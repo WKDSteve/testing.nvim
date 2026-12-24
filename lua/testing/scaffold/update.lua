@@ -372,6 +372,23 @@ local function gate_extra(before, handover)
   return extra ~= "" and extra or nil
 end
 
+---Do the lines of `block` stand in `lines` already, one after the other (indentation aside)?
+---@param lines string[]
+---@param block string[]
+---@return boolean
+local function stands_in(lines, block)
+  for at = 1, #lines - #block + 1 do
+    local n = 1
+    while n <= #block and vim.trim(lines[at + n - 1]) == vim.trim(block[n]) do
+      n = n + 1
+    end
+    if n > #block then
+      return true
+    end
+  end
+  return false
+end
+
 ---A repository's own lines that `--update` keeps: everything from a `<comment> testing:keep begin` line to the
 ---matching `<comment> testing:keep end` line (markers included). The block is put back after the nearest line above
 ---it that the new render has exactly once (`fi`, `end` and blank lines say nothing about where a block stood), behind
@@ -425,13 +442,18 @@ local function keep_blocks(before, after, prefix)
       end
       local at = anchor and where[anchor]
       local fits = at ~= nil
-      for n, g in ipairs(gap or {}) do
+      -- the block is in the new file already (a gate minimal_init carries what follows its runtimepath loop over as
+      -- a whole): putting it in once more would run its lines twice
+      local there = stands_in(out, block)
+      for n, g in ipairs(not there and gap or {}) do
         if out[at + n] ~= g then
           fits = false
           break
         end
       end
-      if fits then
+      if there then
+        kept[#kept + 1] = ("%d line(s) between the testing:keep markers"):format(#block)
+      elseif fits then
         placements[#placements + 1] = { pos = at + #gap, lines = block }
         kept[#kept + 1] = ("%d line(s) between the testing:keep markers"):format(#block)
       else
