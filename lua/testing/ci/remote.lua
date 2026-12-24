@@ -144,9 +144,10 @@ M.deps = {
       end,
     }
   end,
+  ---@param timeout_ms? integer How long `gh auth token` may take (nil: the limit of lib.nvim).
   ---@return string|nil token
   ---@return string source_or_reason
-  token = function()
+  token = function(timeout_ms)
     -- the workstation: only the dedicated read-only token; `gh auth token` is the broad login of the account
     if require("testing.machine").is_workstation() then
       local value = vim.trim(vim.uv.os_getenv(M.TOKEN_ENV) or "")
@@ -158,7 +159,7 @@ M.deps = {
       end
       return value, "env:" .. M.TOKEN_ENV
     end
-    return require("lib.nvim.net.github").token({ env_var = M.TOKEN_ENV })
+    return require("lib.nvim.net.github").token({ env_var = M.TOKEN_ENV, timeout_ms = timeout_ms })
   end,
   ---@type Lib.Net.Github.Transport|nil nil: real curl.
   transport = nil,
@@ -1736,6 +1737,10 @@ end
 ---token` that times out on a busy machine (exit 124) is asked again, it is not a red CI.
 M.TOKEN_ATTEMPTS = 3
 M.TOKEN_RETRY_S = 2
+---How long each of these tries may take: every one more than the last. With one limit for all, a machine on which `gh`
+---takes 20 to 40 s (seen 2026-12-24 with a dozen lands side by side) failed every try alike, and a land with green jobs
+---asked again and again without ever reading them.
+M.TOKEN_WAITS_MS = { 10000, 30000, 90000 }
 
 ---The token through `M.deps.token`, asked again while the lookup only timed out.
 ---@return string|nil token
@@ -1743,7 +1748,7 @@ M.TOKEN_RETRY_S = 2
 function M.token()
   local token, source
   for attempt = 1, M.TOKEN_ATTEMPTS do
-    local ok, t, s = pcall(M.deps.token)
+    local ok, t, s = pcall(M.deps.token, M.TOKEN_WAITS_MS[attempt])
     if ok then
       token, source = t, s
     else

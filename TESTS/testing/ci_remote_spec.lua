@@ -955,10 +955,11 @@ return function(H)
   has(none.out, "could not ask", "no token: the row says it could not ask")
 
   -- a `gh auth token` that times out under load (exit 124) is tries again; any other failure is final
-  local tries, slept = 0, {}
+  local tries, slept, waits = 0, {}, {}
   local retried = run({ "--json", dirs.alpha }, {
-    token = function()
+    token = function(timeout_ms)
       tries = tries + 1
+      waits[tries] = timeout_ms
       if tries < 3 then
         return nil, "$TESTING_GITHUB_TOKEN is not set; `gh auth token` failed (exit 124)"
       end
@@ -970,6 +971,26 @@ return function(H)
   })
   eq(tries, 3, "token timeout: asked again until it answers")
   eq(#slept, 2, "token timeout: a pause before each new try")
+  eq(#remote.TOKEN_WAITS_MS, remote.TOKEN_ATTEMPTS, "token timeout: a limit for each try")
+  ok(
+    #waits == 3 and waits[1] < waits[2] and waits[2] < waits[3] and waits[3] >= 60000,
+    "token timeout: every try may take longer than the last: " .. vim.inspect(waits)
+  )
+  do
+    -- the limit reaches the lookup of lib.nvim
+    local github = require("lib.nvim.net.github")
+    local real, given = github.token, nil
+    github.token = function(o)
+      given = o
+      return TOKEN, "gh"
+    end
+    local called, err = pcall(function()
+      remote.deps.token(30000)
+    end)
+    github.token = real
+    ok(called, err)
+    eq((given or {}).timeout_ms, 30000, "token: the limit is passed on to lib.nvim")
+  end
   ok(
     retried.code ~= remote.EXIT_INFRA,
     "token timeout, then a token: the CI is asked: " .. retried.err

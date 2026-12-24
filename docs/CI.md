@@ -1720,7 +1720,7 @@ environment of `gh` (which would print it back). The token goes to curl through 
 a command line, and appears in no output, no document, no cache file and no error. Without a token every repository
 that needs GitHub is `unknown` ("could not ask"; the CI was not asked, it is not red) and the exit code is `3`. A
 `gh auth token` that only timed out (exit 124, a busy machine) is asked again, three times in all, with a short pause
-between. When it still does not answer, the row says `could not ask: gh did not answer in time` and the message names
+between and more time for each try (10, 30, 90 s). When it still does not answer, the row says `could not ask: gh did not answer in time` and the message names
 the timeout, not a missing token (a token may well be there: run again when the machine is quieter, or set
 `$TESTING_GITHUB_TOKEN` so `gh` is not asked).
 
