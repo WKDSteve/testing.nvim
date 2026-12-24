@@ -338,6 +338,10 @@ return function(H)
   end
   eq({ stats.pushes(none, slow, 700), given }, { nil, 700 }, "reflog: out of time is unknown")
   eq(stats.pushes(none, nil, 0), nil, "reflog: no time left, git is not asked")
+  vim.fn.mkdir(none .. "/.git", "p")
+  local sdoc = { repos = { ["no-reflog"] = { runs = 1 } } }
+  stats.add_pushes(sdoc, base, nil, slow)
+  eq(sdoc.repos["no-reflog"].pushes, 0, "stats: out of time does not end `testing stats`")
   eq(
     stats.pushes(none, function()
       return 128, ""
