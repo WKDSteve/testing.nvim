@@ -150,7 +150,7 @@ a heuristic (a grep) marks its items `warn` itself.
 | SEC-47 | heuristic, warn | `os.tmpname()` and `"/tmp/name"` literals |
 | XP-01 | heuristic, warn | `glob`/`globpath` on a concatenated path |
 | PATH-01 | heuristic, warn | `vim.fs.normalize` without `expand_env`, and `vim.fs.dir/find/root/relpath`, in `lua/`, `plugin/`, `scripts/`: they resolve `$NAME` and `~` in a real path; a line marked `-- literal-paths: <reason>` is exempt |
-| ACT-01 | nice-to-have (info) | a `uses:` of a foreign GitHub Action (not `actions/*`, `WKDSteve/*` or `./`) without a full 40 digit commit SHA and the tag as comment (`docker://`: `@sha256:`), in `.github/workflows/*.yml\|yaml`, `.github/actions/**/action.yml\|yaml` and the root `action.yml\|yaml`; reusable workflows too. A hint only: it fails no gate |
+| ACT-01 | nice-to-have (info) | a `uses:` of a foreign GitHub Action (not `actions/*`, `WKDSteve/*` or `./`) without a full 40 digit commit SHA and the tag as comment (`docker://`: `@sha256:`), in `.github/workflows/*.yml\|yaml`, `.github/actions/**/action.yml\|yaml`, the root `action.yml\|yaml` and what a `./` reference names; reusable workflows too. A hint only: it fails no gate |
 | UI-63 | recommended (warn) | `vim.fn.confirm/input/inputlist(` and a `vim.ui.select` with a literal Yes/No list in `lua/` (not in `lib/nvim/ui/dialog/` or `ui/kit/`); a line marked `-- native-prompt: <reason>` is exempt. The patterns are those of the rule in rules-vault; add `"UI"` to `conformance.rules_bridge.families` to have `--bridge` report drift against it |
 
 ### Manual rules

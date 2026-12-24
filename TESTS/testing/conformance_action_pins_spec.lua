@@ -105,6 +105,85 @@ return function(H)
     "a block scalar is text, the key behind it is not"
   )
 
+  -- ── other shapes of YAML ───────────────────────────────────────────────────────────────────────────
+  local shapes = {
+    {
+      "the value on the next line",
+      { "      - uses:", "          someone/below@v1" },
+      { "1 unpinned someone/below@v1" },
+    },
+    {
+      "the value on the next line, pinned",
+      { "      - uses:", "          someone/x@" .. sha .. " # v1" },
+      {},
+    },
+    {
+      "a folded value",
+      { "      - uses: >-", "          someone/folded@v1" },
+      { "1 unpinned someone/folded@v1" },
+    },
+    {
+      "`uses` as the name of an input",
+      { "  uses:", "    description: what it is used for" },
+      {},
+    },
+    {
+      "a flow sequence",
+      { "    steps: [{ uses: someone/seq@v1 }, {uses: someone/two@v1}]" },
+      { "1 unpinned someone/seq@v1", "1 unpinned someone/two@v1" },
+    },
+    {
+      "a flow mapping in a flow mapping",
+      { "jobs: { a: { uses: someone/deep@v1 } }" },
+      { "1 unpinned someone/deep@v1" },
+    },
+    {
+      "a flow collection over several lines",
+      { "    steps: [", "      { name: x,", "        id: y, uses: someone/wrapped@v1 }", "    ]" },
+      { "3 unpinned someone/wrapped@v1" },
+    },
+    {
+      "behind the flow collection, a comma is text again",
+      { "    with: {a: [b]}", "    run: echo a, uses: someone/x@v1" },
+      {},
+    },
+    { "a comma in a command", { "    run: echo {a}, uses: someone/x@v1" }, {} },
+    { "a comma in quotes", { "    with: { a: 'it''s, uses: someone/x@v1' }" }, {} },
+    {
+      "an anchor",
+      { "      - &step uses: someone/anchored@v1" },
+      { "1 unpinned someone/anchored@v1" },
+    },
+    {
+      "a block scalar as list item",
+      { "  args:", "    - |", "      uses: someone/in-a-text@v1", "    - uses: someone/next@v1" },
+      { "4 unpinned someone/next@v1" },
+    },
+    {
+      "a block scalar below its key",
+      { "    run:", "      |", "      uses: someone/in-a-script@v1" },
+      {},
+    },
+    {
+      "a tag in front of a block indicator",
+      { "    run: !!str |", "      uses: someone/in-a-script@v1" },
+      {},
+    },
+    {
+      "a dash on an empty line ends a block scalar",
+      { "    - |", "      text", "    -", "      uses: someone/after-dash@v1" },
+      { "4 unpinned someone/after-dash@v1" },
+    },
+  }
+  for _, case in ipairs(shapes) do
+    eq(scan(case[2]), case[3], "shape: " .. case[1])
+  end
+  eq(
+    select(2, rule.scan({ "      - uses: ./tools/act", "    uses: ./.github/workflows/x.yml" })),
+    { "./tools/act", "./.github/workflows/x.yml" },
+    "the local references are handed back"
+  )
+
   -- SEC-30: a long line of blanks is read in linear time
   local started = vim.uv.hrtime()
   rule.scan(vim.fn["repeat"]({ (" "):rep(2000) .. "x" }, 200))
@@ -135,6 +214,19 @@ return function(H)
     for _, rel in ipairs(files) do
       S.write(root .. "/" .. rel, "steps:\r\n" .. unpinned .. "\r\n")
     end
+    -- local actions outside `.github/actions`, one naming the next (and itself again)
+    S.write(root .. "/.github/workflows/c.yml", "steps:\r\n      - uses: ./tools/act/\r\n")
+    S.write(
+      root .. "/tools/act/action.yml",
+      "steps:\r\n" .. unpinned .. "\r\n      - uses: ./more\r\n"
+    )
+    S.write(
+      root .. "/more/action.yaml",
+      "steps:\r\n" .. unpinned .. "\r\n      - uses: ./tools/act\r\n"
+    )
+    S.write(root .. "/unused/action.yml", unpinned .. "\n")
+    vim.list_extend(files, { "tools/act/action.yml", "more/action.yaml" })
+
     S.write(root .. "/.github/workflows/notes.md", unpinned .. "\n")
     S.write(root .. "/.github/other.yml", unpinned .. "\n")
 
