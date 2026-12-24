@@ -2,7 +2,8 @@
 -- both steps and of `clipboard = "real"`, the CF_HTML header (byte offsets of UTF-8), the gate (no field, CI, another
 -- system: a reported skip, nothing touched), and a run through the session with a stand-in clipboard: what the steps
 -- set and read, red reasons, and the user's clipboard put back after a green run, a red run and an abort. With
--- TESTING_REAL_CLIPBOARD=1 on Windows also the machine's clipboard (it is written for a moment, then put back).
+-- TESTING_REAL_CLIPBOARD=1 on Windows and Linux also the machine's clipboard (it is written for a moment, then put
+-- back).
 -- @cache-allow time processes
 -- @cache-env TESTING_REAL_CLIPBOARD
 ---@diagnostic disable: missing-fields, need-check-nil, param-type-mismatch
@@ -148,8 +149,8 @@ return function(H)
   has(clipboard.gate({ steps = {} }, { getenv = none }), 'clipboard = "real"', "no field: why")
   has(clipboard.gate({ clipboard = "real" }, { getenv = ci }), "never used on CI", "on CI: why")
   has(
-    clipboard.gate({ clipboard = "real" }, { getenv = none, windows = false }),
-    "Windows only so far",
+    clipboard.gate({ clipboard = "real" }, { getenv = none, windows = false, linux = false }),
+    "Windows and Linux only so far",
     "another system: why"
   )
   eq(
@@ -311,32 +312,49 @@ return function(H)
   eq(log, {}, "nothing started")
   vim.fn.delete(root, "rf")
 
-  -- 5. the machine's clipboard (Windows, on purpose only) ---------------------------------------------------------------
-  if vim.env.TESTING_REAL_CLIPBOARD ~= "1" or vim.fn.has("win32") ~= 1 then
+  -- 5. the machine's clipboard (Windows and Linux, on purpose only) -----------------------------------------------------
+  local windows = vim.fn.has("win32") == 1
+  if vim.env.TESTING_REAL_CLIPBOARD ~= "1" or not (windows or clipboard.is_linux()) then
     return
   end
-  local real = clipboard.windows_backend()
+  local why = clipboard.gate({ clipboard = "real", steps = {} })
+  if why then
+    print("n/a  " .. why)
+    return
+  end
+  local real = clipboard.backend()
   local outer = clipboard.new()
-  ok(outer:save() == nil, "the real clipboard is kept for the end of this spec")
+  local kept = outer:save()
+  ok(kept == nil, "the real clipboard is kept for the end of this spec: " .. tostring(kept))
+  if kept then
+    return
+  end
   local fine, err = pcall(function()
     local before = "testing_sheet_clipboard_spec_before_" .. tostring(vim.uv.hrtime())
-    real.set({ text = before, html = clipboard.cf_html("<p>" .. before .. " ü</p>") })
-    local rr = run(
-      multi({
-        { copy = "Grüße\nzwei", html = "<b>fett ä</b>" },
-        { clipboard = "text", match = "^Grüße\nzwei$" },
-        { clipboard = "html", match = "^<b>fett ä</b>$" },
-        { on = "editor", lua = "return 1" },
-      }),
-      nil
-    )
+    -- the tools of Linux hold one format at a time: the text there, and the HTML in a copy of its own
+    real.set({
+      text = before,
+      html = windows and clipboard.cf_html("<p>" .. before .. " ü</p>") or nil,
+    })
+    local steps = {
+      { copy = "Grüße\nzwei", html = windows and "<b>fett ä</b>" or nil },
+      { clipboard = "text", match = "^Grüße\nzwei$" },
+      { clipboard = "html", match = "^<b>fett ä</b>$" },
+      { on = "editor", lua = "return 1" },
+    }
+    if not windows then
+      table.insert(steps, 3, { copy = "", html = "<b>fett ä</b>" })
+    end
+    local rr = run(multi(steps), nil)
     eq(rr.status, "pass", "the real clipboard: green (" .. table.concat(rr.failures, "; ") .. ")")
     eq(real.read("text"), before, "the real clipboard: the text is back")
-    has(
-      clipboard.fragment(real.read("html") or ""),
-      before .. " ü",
-      "the real clipboard: the HTML is back"
-    )
+    if windows then
+      has(
+        clipboard.fragment(real.read("html") or ""),
+        before .. " ü",
+        "the real clipboard: the HTML is back"
+      )
+    end
   end)
   ok(fine, "the real part ran: " .. tostring(err))
   ok(outer:restore() == nil, "the real clipboard is put back")

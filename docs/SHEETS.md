@@ -1420,15 +1420,25 @@ return {
 * Before the first size the run keeps what the clipboard holds (every format that is data: texts, streams, lists of
   files) and puts it back when it ends: after a green run, a red one and an abort. A harness that is killed cannot.
 * The child editor of an rpc or pty sheet with `clipboard = "real"` has no fake clipboard
-  ([CHILD.md](CHILD.md#environment-determinism-sandbox)): its `+` and `*` reach the machine's (win32yank on Windows).
+  ([CHILD.md](CHILD.md#environment-determinism-sandbox)): its `+` and `*` reach the machine's (win32yank on Windows, `wl-copy` or
+  `xclip` on Linux).
 * A browser sheet with these steps runs step by step through the driver, not as one plan, and with a window:
   headless Chromium keeps a clipboard of its own (measured: `navigator.clipboard.write` of a headless page never
   reached the machine's, the same page in a window did).
 * `text` is read with LF line ends (Windows keeps CR LF); `html` is the fragment of CF_HTML (the header counts bytes
   of UTF-8: `ä` arrives as `ä`); `image` is a PNG, set as PNG and as a bitmap, read back as its size.
-* Windows only so far: one `powershell.exe` per operation (about a second), with the constant text of
-  `lua/testing/sheet/clipboard.ps1` as its command; what varies goes through the environment and files. On Linux and
-  macOS the sheet is a skip that says so.
+* **Windows:** one `powershell.exe` per operation (about a second), with the constant text of
+  `lua/testing/sheet/clipboard.ps1` as its command; what varies goes through the environment and files.
+* **Linux:** `wl-paste` and `wl-copy` (package `wl-clipboard`) under Wayland, else `xclip`, under Wayland too (through
+  Xwayland). Without them the sheet is a skip that names them. Both offer **one format at a time**; a plain text under
+  all of its names (`UTF8_STRING`, `STRING`, `text/plain`, ...) counts as one. So:
+  * a `copy` step with two of text, `html` and `image` makes the sheet a skip that says so. One of them works: a text, or
+    `copy = ""` with `html` or with `image`; `html` is offered as `text/html`, without the header of CF_HTML, `image` as
+    the PNG alone;
+  * a clipboard that holds several formats when the sheet starts (what a browser copies is a text and its HTML) could
+    not be put back: the sheet fails before anything runs, with the formats it found. Copy a plain text first;
+  * an empty clipboard comes back empty under Wayland; under X11 as an empty text (`xclip` cannot give it up).
+* **macOS:** not built yet, a skip that says so.
 
 ## Windows of other programs (`window`, `close`)
 
