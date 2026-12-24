@@ -606,6 +606,7 @@ end
 ---@field matched? integer Process steps: every distinct finding the error format matched, also those a `keep`
 ---dropped.
 ---@field partial? boolean The suite's own verdict was `green-partial`.
+---@field unrun? integer Spec files the suite selected and did not run (`--time-budget`, `--maxfail`).
 ---@field nothing_affected? boolean The suite step's selection reached no spec file (`skipped`, `M.NOTHING_AFFECTED`).
 ---@field notes? string[] What the step output said about how it ran (`Testing.Ci.Planned.notes`, `testing lint`).
 
@@ -1087,6 +1088,8 @@ local function run_inprocess(planned, root, suite_args, sv, o)
         result.findings, result.findings_total = require("testing.ci.report").ir_findings(ir)
         local v = type(ir) == "table" and type(ir.run) == "table" and ir.run.verdict
         verdict = type(v) == "table" and v.kind or nil
+        local unrun = type(v) == "table" and type(v.files) == "table" and tonumber(v.files.unrun)
+        result.unrun = unrun and unrun > 0 and unrun or nil
       end
     end
     -- a later step of the run (the surface gate) reads it; the run removes it at its end
@@ -1949,6 +1952,7 @@ function M.main(argv, sv)
       tool_version = r.tool_version or vim.NIL,
       reason = r.reason or vim.NIL,
       volatile = r.volatile or nil,
+      unrun = r.unrun,
       errors = r.errors,
       output = r.output,
       findings = findings,
