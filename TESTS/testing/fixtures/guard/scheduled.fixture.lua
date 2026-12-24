@@ -103,4 +103,109 @@ B.case("green_allow_pattern", {
   end,
 })
 
+---The error is made by the editor itself, in its own words.
+---@param name string
+---@param make fun()
+local function real(name, make)
+  B.case("real_" .. name, { cfg = only_sched(), body = make })
+end
+
+real("autocmd_lua", function()
+  local id = vim.api.nvim_create_autocmd("User", {
+    pattern = "GuardReal",
+    callback = function()
+      error("boom-real")
+    end,
+  })
+  pcall(vim.api.nvim_exec_autocmds, "User", { pattern = "GuardReal" })
+  vim.api.nvim_del_autocmd(id)
+end)
+
+real("autocmd_vim", function()
+  -- another name than above: Neovim names a place only when it is not that of the error before
+  vim.cmd("autocmd User GuardRealVim call BoomReal()")
+  pcall(vim.api.nvim_exec_autocmds, "User", { pattern = "GuardRealVim" })
+  vim.cmd("autocmd! User GuardRealVim")
+end)
+
+real("function", function()
+  vim.cmd("function! GuardRealFn(...)\n call BoomReal()\nendfunction")
+  vim.cmd("call timer_start(1, 'GuardRealFn')")
+  vim.wait(100)
+end)
+
+real("source", function()
+  local file = vim.fn.tempname() .. ".vim"
+  vim.fn.writefile({ "call BoomReal()" }, file)
+  vim.api.nvim_feedkeys(":source " .. vim.fn.fnameescape(file) .. "\r", "nx", false)
+end)
+
+real("command", function()
+  vim.api.nvim_create_user_command("GuardReal", function()
+    error("boom-real")
+  end, {})
+  vim.api.nvim_feedkeys(":GuardReal\r", "nx", false)
+  vim.api.nvim_del_user_command("GuardReal")
+end)
+
+real("keymap", function()
+  vim.keymap.set("n", "Q", function()
+    error("boom-real")
+  end)
+  vim.api.nvim_feedkeys("Q", "mx", false)
+  vim.keymap.del("n", "Q")
+end)
+
+real("on_key", function()
+  local ns = vim.api.nvim_create_namespace("guard_real")
+  vim.on_key(function()
+    error("boom-real")
+  end, ns)
+  vim.api.nvim_feedkeys("j", "nx", false)
+  vim.on_key(nil, ns)
+end)
+
+real("timer_start", function()
+  vim.fn.timer_start(1, function()
+    error("boom-real")
+  end)
+  vim.wait(100)
+end)
+
+real("job_exit", function()
+  local ended = false
+  vim.fn.jobstart({ vim.v.progpath, "--version" }, {
+    on_exit = function()
+      ended = true
+      error("boom-real")
+    end,
+  })
+  vim.wait(5000, function()
+    return ended
+  end)
+end)
+
+real("luv_fs", function()
+  vim.uv.fs_stat(".", function()
+    error("boom-real")
+  end)
+  vim.wait(100)
+end)
+
+B.case("green_a_plugin_says_error_in", {
+  cfg = only_sched({ notify = "off" }),
+  body = function()
+    for _, text in ipairs({
+      "Error in config: no such key",
+      "Error in the config:",
+      "Error in config:\nno such key",
+      "3 files read. Error in b.lua:",
+      "No Error in function F:",
+    }) do
+      vim.notify(text, vim.log.levels.WARN)
+      vim.api.nvim_echo({ { text } }, true, {})
+    end
+  end,
+})
+
 B.finish()

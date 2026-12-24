@@ -51,5 +51,51 @@ return function(H)
 
   eq(r.green_callbacks_work.findings, {}, "working callbacks and caught errors: no finding")
   eq(r.green_callbacks_work.body_error, nil, "the green body itself ran")
+  -- the editor's own words for an error that nobody caught, in this version
+  local reals = 0
+  for name, case in pairs(r) do
+    if name:find("^real_") then
+      reals = reals + 1
+      eq(#case.findings, 1, name .. ": one error, one finding")
+      local text = vim.inspect(case.findings):lower()
+      ok(text:find("boom%-?real") ~= nil, name .. ": the finding says what went wrong: " .. text)
+    end
+  end
+  eq(reals, 10, "every kind of error was made")
+  eq(r.green_a_plugin_says_error_in.findings, {}, "a plugin's own 'Error in ...' is no error of Neovim")
+
+  -- the words collected from Neovim 0.11.6 and 0.12.2, also those that need a screen to appear
+  local classify = require("testing.guard.scheduled_error").classify
+  local MSG = "scheduled.error_message"
+  for _, case in ipairs({
+    { 'Error in User Autocommands for "X":', "Lua callback: a.lua:1: boom" },
+    { 'Error in TermClose Autocommands for "*":', "some text of :echoerr" },
+    { "Error in function F:", "line    1:" },
+    { "Error in function <SNR>12_f[3]..G:", "line   12:" },
+    { "Error in modelines:", "line    1:" },
+    { "Error in /tmp/a.vim:", "line    1:" },
+    { "Error in /tmp/a.lua:", "E5113: Lua chunk: /tmp/a.lua:1: boom" },
+    { "Error in command line:", "E117: Unknown function: Nope" },
+    { "Lua :command callback: a.lua:1: boom" },
+    { "vim.on_key() callbacks: vim/_core/editor.lua:0: " },
+    { 'Decoration provider "win" (ns=n):', "Lua: a.lua:1: boom" },
+    { 'Error in "grid_destroy" UI event handler (ns=u):', "Lua: a.lua:1: boom" },
+    { "Error executing vim.on_key() callbacks: vim/_editor.lua:0: " },
+    { 'Error in decoration provider "win" (ns=n):', "Error executing lua: a.lua:1: boom" },
+    { "Error detected while processing modelines:", "line    1:" },
+  }) do
+    eq(classify(case[1], case[2]), MSG, "an error of Neovim: " .. case[1])
+  end
+  for _, case in ipairs({
+    { "Error in config: E117: Unknown function", "line    1:" },
+    { "Error in config:", "the key is not known" },
+    { "Error in config:" },
+    { "Plugin: Error in function F:", "line    1:" },
+    { "Lua :command callback" },
+    { "see vim.on_key() callbacks: they are slow" },
+    { 'the Decoration provider "win" (ns=n):' },
+  }) do
+    eq(classify(case[1], case[2]), nil, "a text of a plugin: " .. case[1])
+  end
   eq(r.green_allow_pattern.findings, {}, "allow_patterns lets a deliberate error through")
 end

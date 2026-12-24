@@ -161,7 +161,7 @@ grep.
 | `state.module` | state | `package.loaded` key added (info). |
 | `scheduled.schedule_callback` | scheduled_error | A `vim.schedule` callback threw (message and stack). |
 | `scheduled.luv_callback` | scheduled_error | A luv / timer callback threw. |
-| `scheduled.error_message` | scheduled_error | `E5105` / `E5107` / `E5108` / "Error detected while processing" in `:messages`. |
+| `scheduled.error_message` | scheduled_error | `E5105` / `E5107` / `E5108`, an error in an autocommand, a Vimscript function, a sourced file, a user command, `vim.on_key()`, a decoration provider or a UI event handler in `:messages` ("Error detected while processing ...", since Neovim 0.12 "Error in ...:"). |
 | `scheduled.notify_error` | scheduled_error | `vim.notify(msg, ERROR)` during the case (`notify` severity, default `info`). |
 | `prompt.unanswered` | prompt | A prompt without an answer (the call raised). |
 | `deprecation.used` | deprecation | `vim.deprecate` was called. |

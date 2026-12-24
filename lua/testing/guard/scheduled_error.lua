@@ -9,14 +9,18 @@
 ---   2. `:messages` is scanned after the case (`snapshot` remembers where it was): the text of an
 ---      error in a luv callback / timer (`Error executing luv callback`, `Error executing callback:`,
 ---      `Lua callback:`), of
----      `vim.schedule` (`Error executing vim.schedule lua callback`, `vim.schedule callback:`) and
----      the numbered Lua errors `E5105` / `E5107` / `E5108` that nobody caught;
+---      `vim.schedule` (`Error executing vim.schedule lua callback`, `vim.schedule callback:`),
+---      the numbered Lua errors `E5105` / `E5107` / `E5108` that nobody caught, and the error in an autocommand, a
+---      Vimscript function or a sourced file (`Error detected while processing <where>:`, since Neovim 0.12
+---      `Error in <where>:`);
 ---   3. `vim.notify(msg, vim.log.levels.ERROR)` calls are recorded (severity `notify`, default
 ---      `info`: plugins use it for expected user errors).
 ---
 --- Finding ids: `scheduled.schedule_callback`, `scheduled.luv_callback`, `scheduled.error_message`,
 --- `scheduled.notify_error`. A deliberate error is allowed with `allow_patterns`.
 ---
+--- Limit: Neovim names the place (`Error in <where>:`) only when it is another one than that of the error before, so the
+--- second of two equal errors in a row is a bare `E117: ...` and is not seen; nor is the bare error of a typed command.
 --- Limit: Neovim keeps a bounded message history; a case that prints more than the history holds can
 --- push an error out of `:messages` before the scan (the `vim.schedule` wrapper still has it).
 
@@ -31,8 +35,61 @@ local PATTERNS = {
   { "E5108:", "scheduled.error_message" },
   { "E5107:", "scheduled.error_message" },
   { "E5105:", "scheduled.error_message" },
-  { "Error detected while processing", "scheduled.error_message" },
 }
+
+---Lines that count only when they BEGIN so (Lua patterns): what Neovim 0.12 writes, and 0.11 where it says it otherwise.
+local ANCHORED = {
+  { "^Lua :command callback: ", "scheduled.error_message" },
+  { "^vim%.on_key%(%) callbacks: ", "scheduled.error_message" },
+  { "^Error executing vim%.on_key%(%) callbacks: ", "scheduled.error_message" }, -- 0.11
+  { '^Decoration provider "[^"]+" %(ns=.*%):$', "scheduled.error_message" },
+  { '^Error in decoration provider "[^"]+" %(ns=.*%):$', "scheduled.error_message" }, -- 0.11
+  { '^Error in "[^"]+" UI event handler %(ns=.*%):$', "scheduled.error_message" },
+}
+
+---The first line of an error that names where it happened; the error itself is in the lines after it.
+---`Error in <where>:` (0.12) is also what a plugin may print, so it counts only as Neovim writes it: the line ends with
+---the colon, and `<where>` is a list of autocommands or the next line is a line number or a numbered or Lua error.
+---@param line string
+---@param next_line? string
+---@return boolean
+local function is_header(line, next_line)
+  if line:find("Error detected while processing", 1, true) then
+    return true
+  end
+  if not line:find("^Error in .+:$") then
+    return false
+  end
+  if line:find(' Autocommands for ".*":$') then
+    return true
+  end
+  local after = next_line or ""
+  return after:find("^line%s+%d+:$") ~= nil
+    or after:find("^E%d+: ") ~= nil
+    or after:find("^Lua callback: ") ~= nil
+end
+
+---What the line of `:messages` says, nil when it is no error of Neovim.
+---@param line string
+---@param next_line? string
+---@return string|nil id The finding id.
+---@return boolean header The error itself is in the lines after this one.
+function M.classify(line, next_line)
+  if is_header(line, next_line) then
+    return "scheduled.error_message", true
+  end
+  for _, pat in ipairs(PATTERNS) do
+    if line:find(pat[1], 1, true) then
+      return pat[2], false
+    end
+  end
+  for _, pat in ipairs(ANCHORED) do
+    if line:find(pat[1]) then
+      return pat[2], false
+    end
+  end
+  return nil, false
+end
 
 local MAX_DETAIL_LINES = 14
 
@@ -166,25 +223,26 @@ function G:check(snap, ctx)
   local i = 1
   while i <= #lines do
     local line = lines[i]
-    local hit
-    for _, pat in ipairs(PATTERNS) do
-      if line:find(pat[1], 1, true) then
-        hit = pat
-        break
-      end
-    end
+    local hit, header = M.classify(line, lines[i + 1])
     if hit then
       local block = { line }
       local j = i + 1
+      -- `line    3:` and the error a header announces belong to it: one error, one finding
+      local said = 1
+      if header then
+        while (lines[j] or ""):find("^line%s+%d+:$") do
+          block[#block + 1] = lines[j]
+          j = j + 1
+        end
+        if (lines[j] or "") ~= "" then
+          block[#block + 1] = lines[j]
+          said = #block
+          j = j + 1
+        end
+      end
       while j <= #lines and #block < MAX_DETAIL_LINES do
         local nxt = lines[j]
-        local starts_new = false
-        for _, pat in ipairs(PATTERNS) do
-          if nxt:find(pat[1], 1, true) then
-            starts_new = true
-          end
-        end
-        if starts_new or nxt == "" then
+        if nxt == "" or M.classify(nxt, lines[j + 1]) then
           break
         end
         block[#block + 1] = nxt
@@ -198,13 +256,13 @@ function G:check(snap, ctx)
         end
       end
       if not dup and not allowed(allow, text) then
-        local summary = vim.trim(block[1])
+        local summary = vim.trim(block[said])
         if summary:sub(-1) == ":" and vim.trim(block[2] or "") ~= "" then
           summary = vim.trim(block[2])
         end
         h:finding(
           "scheduled_error",
-          hit[2],
+          hit,
           ("%s: error outside the test body (:messages): %s"):format(label, summary),
           { mode = mode, stack = text }
         )
