@@ -64,6 +64,10 @@ M.QUIT_MS = 10000
 M.PROMPTS = { r = "hit-enter", rm = "more", ["r?"] = "confirm" }
 ---With `watch_prompts`: how often a waiting call asks whether the child stands in a prompt (ms).
 M.PROMPT_PROBE_MS = 50
+---How long `screen()` waits in a prompt for a picture that shows it (ms); then it answers with the picture there is
+---(a plugin may draw the prompt its own way).
+M.PROMPT_DRAW_MS = 2000
+
 ---The mode of an answer of `nvim_get_mode` when it is a prompt that waits for an answer (a key of `M.PROMPTS`), else
 ---nil. For hit-enter the mode alone is not enough: while the editor still works through keys (`nvim_feedkeys` with
 ---`x`, `:normal`) it passes a hit-enter state that the remaining keys end, and then `blocking` is false; only a
@@ -1391,8 +1395,16 @@ local function build_child(S, opts)
     if opts.watch_prompts then
       -- a prompt holds every call back: its screen comes from what the UI was told
       local mode = child.prompt()
-      if mode then
-        return M._ui_screen(S, mode) or error(M.prompt_message(mode, "screen", {}), 0)
+      local deadline = uv.hrtime() + M.PROMPT_DRAW_MS * 1e6
+      while mode do
+        local shot = M._ui_screen(S, mode)
+        if shot and (M._prompt_drawn(shot) or uv.hrtime() >= deadline) then
+          return shot
+        elseif not shot then
+          error(M.prompt_message(mode, "screen", {}), 0)
+        end
+        vim.wait(5)
+        mode = child.prompt()
       end
     end
     local ok, shot = pcall(call, S, "nvim_exec_lua", { "return " .. BOOT .. ".screen()", {} })
@@ -1928,6 +1940,20 @@ function M._ui_screen(S, mode)
   }
   M._by_look(S, shot)
   return shot
+end
+
+---Does a screen taken in a prompt show the prompt? A callback of the child that redraws during a `confirm()` sends a
+---picture without the line of the choices, the cursor in column 1, and the editor draws the line again behind it. The
+---cursor of a drawn prompt stands behind its text, or below it when the text fills the line.
+---@param shot table
+---@return boolean
+function M._prompt_drawn(shot)
+  local row, col = shot.cursor.row, shot.cursor.col
+  if col == 1 then
+    local above = shot.cells[row - 1]
+    return above ~= nil and above[#above] ~= " "
+  end
+  return table.concat(shot.cells[row], "", 1, col - 1):find("%S") ~= nil
 end
 
 ---A table as one string, keys sorted: what an attribute looks like.

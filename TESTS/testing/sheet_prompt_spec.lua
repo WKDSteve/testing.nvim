@@ -289,5 +289,75 @@ return function(H)
     child.kill()
   end
 
+  -- 5b. a redraw during a `confirm()` --------------------------------------------------------------------------------------
+  -- A callback of the child that redraws while the prompt is up sends a picture without the line of the choices (the
+  -- cursor in column 1); the editor draws the line again when the callback is done. The callback stays in between here
+  -- until it is told to go on, what a busy machine did by chance to a `screen` step behind `prompt = "confirm"`.
+  do
+    local rpc = require("testing.rpc")
+    local child = assert(rpc.spawn({
+      root = root,
+      minit = root .. "/TESTS/minimal_init.lua",
+      size = { rows = 10, cols = 40 },
+      guard = false,
+      prompts = "real",
+      watch_prompts = true,
+    }))
+    child.screen()
+    child.lua([[
+      vim.api.nvim_create_autocmd("CmdlineEnter", { callback = function()
+        if vim.api.nvim_get_mode().mode ~= "r?" then return end
+        vim.g.go = 0
+        vim.schedule(function()
+          vim.cmd("redraw")
+          vim.wait(20000, function() return vim.g.go == 1 end, 5)
+        end)
+      end })
+    ]])
+    local function ask()
+      child.input([[:let g:answer = confirm("Save?", "&Yes\n&No")<CR>]])
+      ok(
+        vim.wait(10000, function()
+          local ui = child.ui_screen()
+          return child.prompt() == "r?" and ui ~= nil and ui.cursor.col == 1
+        end, 5),
+        "the picture without the choices is there while the child is in the prompt"
+      )
+    end
+    local function go_on()
+      child.exec_async("vim.g.go = 1", {}, function() end)
+    end
+
+    ask()
+    vim.defer_fn(go_on, 100)
+    has(child.screen().text, "[Y]es, (N)o:", "screen() waits for the line with the choices")
+    child.input("n")
+    ok(
+      vim.wait(10000, function()
+        return child.prompt() == nil
+      end, 5),
+      "the prompt is answered"
+    )
+    eq(child.lua_get("vim.g.answer"), 2, "... with No")
+
+    -- the wait has an end: the picture there is
+    local limit = rpc.PROMPT_DRAW_MS
+    rpc.PROMPT_DRAW_MS = 50
+    ask()
+    local shot = child.screen()
+    rpc.PROMPT_DRAW_MS = limit
+    ok(not shot.text:find("(N)o", 1, true), "after the time limit: the picture without the choices")
+    child.kill()
+
+    local function drawn(line, col, above)
+      local cells = { vim.split(above or "    ", ""), vim.split(line, "") }
+      return rpc._prompt_drawn({ cursor = { row = 2, col = col }, cells = cells })
+    end
+    eq(drawn("ab: ", 4), true, "the cursor behind the text")
+    eq(drawn("    ", 1), false, "an empty line")
+    eq(drawn("    ", 3), false, "blanks before the cursor")
+    eq(drawn("    ", 1, "abc:"), true, "a text that fills its line")
+  end
+
   vim.fn.delete(root, "rf")
 end

@@ -178,7 +178,8 @@ menu with `pumblend` are those before blending (the groups are right). `cursor` 
 A prompt (hit-enter, more, `confirm()`) holds every call back until it is answered, `screen()` too. With
 `watch_prompts` it asks `nvim_get_mode` first and, in a prompt, answers from what the UI was told
 (`grid_line`, `grid_scroll`, ... up to the last `flush`; `ui_screen()`): the same rows, letters and cursor, `mode` is
-the prompt's, and `from_ui = true` says where it came from.
+the prompt's, and `from_ui = true` says where it came from. In a prompt `screen()` waits (at most 2 s) for a picture
+that shows it: a callback that redraws during a `confirm()` sends one without the line of the choices first.
 
 ## Screen snapshots (`testing.screen`)
 
