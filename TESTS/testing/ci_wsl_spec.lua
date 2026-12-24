@@ -734,6 +734,15 @@ return function(H)
     [['it'\''s']],
     "script: a quote in an argument stays one argument"
   )
+  -- the name of the repository is a folder name: quoted like the arguments
+  local named =
+    wsl.script({ repo = "it's `a` $b", root = "E:/r", deps = {}, argv = {}, json = "C:/o" })
+  has(named, [[cd "$W"/'it'\''s `a` $b' || exit 3]], "script: the folder it enters is one word")
+  has(
+    named,
+    [[{ echo 'testing: wsl: cannot mirror it'\''s `a` $b' >&2; exit 3; }]],
+    "script: ... and so is the name in the message"
+  )
 
   -- a linked worktree (`git worktree add`): its .git is a file naming a Windows path WSL cannot follow, so the mirror
   -- fetches from the shared repository at the HEAD the Windows side read, and an unreachable one is one line
