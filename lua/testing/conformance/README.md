@@ -10,7 +10,7 @@ table of checks and the configuration: [docs/CONFORMANCE.md](../../../docs/CONFO
 | [`runner`](runner.lua) | Builds the context, runs the checks under `xpcall`, applies the waivers, summarizes |
 | [`catalog`](catalog.lua) | The checks in order and the manual rules |
 | [`checks/kNN_*.lua`](checks) | One module per check: `{ id, title, rules, kind, level, run(ctx) }` |
-| [`rules/`](rules) | The static rules K15 runs (`tooling`, `layout`, `hygiene`) |
+| [`rules/`](rules) | The static rules K15 runs (`tooling`, `layout`, `hygiene`, `paths`, `actions`) |
 | [`runtime`](runtime.lua) | The child-editor sessions (`main`, `keymaps_off`, `require`) |
 | [`probe`](probe.lua) | The code that runs INSIDE the child editor; returns plain data, judges nothing |
 | [`settings`](settings.lua) | Loads `.testing.lua` and validates the suite's `conformance` table (waivers need a reason) |
