@@ -152,7 +152,7 @@ By default a sheet's processes run for real (`git`, `rg`, a language server, a c
 measured. What a sheet replaces stays replaced: its `fakes` (a browser, `xdg-open`, the trash) and the network stubs
 of its `lua` steps. Those starts are counted, not measured.
 
-* `--real xdg-open,open` takes these programs out of the sheets' `fakes`: the real program runs (a window may open).
+* `--real xdg-open,open` takes these programs out of the sheets' `fakes` (one with an answer too): the real program runs (a window may open).
   `--real all` takes every fake out. A sheet that reads its fake's log then fails at that step; the starts up to
   there are measured.
 * The child gets `TESTING_PERF_REAL` with the list. A step can skip its own stub when the run wants the real thing:

@@ -55,6 +55,46 @@ return function(H)
     "a manual sheet"
   )
 
+  -- names with an answer, alone and mixed with plain names
+  ok(sheet.validate(sheet_of({ fakes = { tmux = { stdout = "3.4" } } })) ~= nil, "a map loads")
+  ok(sheet.validate(sheet_of({
+    fakes = {
+      "xdg-open",
+      tmux = { stdout = "WezTerm 2024", stderr = "", exit_code = 255, sleep_ms = 60000 },
+      ["powershell.exe"] = {},
+    },
+  })) ~= nil, "both forms mixed")
+  refused({ fakes = { ["../tmux"] = {} } }, 'fakes["../tmux"]: a program name', "a path as a key")
+  refused({ fakes = { "tmux", tmux = {} } }, 'fakes["tmux"]: tmux twice', "in both forms")
+  refused(
+    { fakes = { tmux = "3.4" } },
+    'fakes["tmux"]: a table with stdout',
+    "an answer that is no table"
+  )
+  refused(
+    { fakes = { tmux = { stdin = true } } },
+    'fakes["tmux"]: unknown field stdin (stdout, stderr, exit_code, sleep_ms)',
+    "a field no sheet has"
+  )
+  refused({ fakes = { tmux = { stdout = 3 } } }, 'fakes["tmux"].stdout: a text', "stdout")
+  refused(
+    { fakes = { tmux = { exit_code = 256 } } },
+    'fakes["tmux"].exit_code: a whole number',
+    "code"
+  )
+  refused(
+    { fakes = { tmux = { exit_code = 1.5 } } },
+    'fakes["tmux"].exit_code: a whole number',
+    "half"
+  )
+  refused({ fakes = { tmux = { sleep_ms = 60001 } } }, "from 1 to 60000", "too long")
+  refused({ fakes = { [2] = "open" } }, "a list of 1 to", "a list with a hole")
+  refused(
+    { fakes = { "a", "b", "c", "d", "e", "f", "g", h = {}, i = {} } },
+    "a list of 1 to 8",
+    "nine, counted over both forms"
+  )
+
   -- 2. a real child calls the stand-in --------------------------------------------------------------------------------
   local root = vim.fs.normalize(vim.fn.tempname()) .. "-fakes"
   vim.fn.mkdir(root .. "/TESTS/sheets", "p")
@@ -118,10 +158,66 @@ return function(H)
     "a .exe call and an argument with & reach the stand-in"
   )
 
+  -- what a stand-in answers: its output, its exit code, and one that is still running while the sheet looks
+  local answers = assert(sheet.validate(sheet_of({
+    fakes = {
+      "tfopen",
+      tfver = { stdout = "WezTerm 2024 'x' 100%\nzwei", stderr = "warn", exit_code = 7 },
+      tfslow = { stdout = "up\n", sleep_ms = 60000 },
+    },
+    steps = {
+      { lua = "_G.r = vim.system({ 'tfver', '-V' }, { text = true }):wait(10000)" },
+      {
+        expect = [[_G.r.code == 7 and _G.r.stdout == "WezTerm 2024 'x' 100%\nzwei" and _G.r.stderr == "warn"]],
+      },
+      { lua = "_G.r = vim.system({ 'tfopen' }, { text = true }):wait(10000)" },
+      { expect = "_G.r.code == 0 and _G.r.stdout == ''", note = "a plain name beside it" },
+      {
+        lua = [[_G.out = ''
+          _G.p = vim.system({ 'tfslow' }, { text = true, stdout = function(_, d) _G.out = _G.out .. (d or '') end },
+            function(r) _G.ended = r end)]],
+      },
+      { wait = "_G.out == 'up\\n'", timeout = 10000, note = "it has printed" },
+      { expect = "_G.ended == nil and vim.uv.kill(_G.p.pid, 0) == 0", note = "and still runs" },
+      {
+        wait = "vim.fn.has('win32') == 1 or #vim.api.nvim_get_proc_children(_G.p.pid) > 0",
+        timeout = 10000,
+      },
+      { lua = "_G.kids = vim.api.nvim_get_proc_children(_G.p.pid) _G.p:kill('sigterm')" },
+      { wait = "_G.ended ~= nil", timeout = 10000, note = "killed: gone at once" },
+      {
+        wait = "#vim.tbl_filter(function(p) return vim.uv.kill(p, 0) == 0 end, _G.kids) == 0",
+        timeout = 10000,
+        note = "with what it had started",
+      },
+      {
+        expect = "#require('testing.fake_programs').read(vim.env.TESTING_FAKES) == 3",
+        note = "every call was recorded",
+      },
+    },
+  })))
+  local ranswers = sheet.run(answers, { root = root, ci = true })
+  eq({ ranswers.status, ranswers.failures }, { "pass", {} }, "the answers of the stand-ins")
+
   -- a sheet without the field finds no stand-in folder
   local plain =
     assert(sheet.validate(sheet_of({ steps = { { expect = "vim.env.TESTING_FAKES == nil" } } })))
   eq(sheet.run(plain, { root = root, ci = true }).status, "pass", "without fakes: no TESTING_FAKES")
+
+  -- the recorder a start goes to on Windows (a real program, run here too): the same answer, and it runs on as long
+  local fake = require("testing.fake_programs").new({
+    tfrec = { stdout = "x", exit_code = 3, sleep_ms = 400 },
+  })
+  local recorder = vim.fs.dirname(vim.fs.dirname(dir)) .. "/scripts/fake_record.lua"
+  local began = vim.uv.hrtime()
+  local rec = vim
+    .system({ "nvim", "--clean", "--headless", "-l", recorder, fake.dir, "tfrec", "a&b" }, { text = true })
+    :wait(20000)
+  local took = (vim.uv.hrtime() - began) / 1e6
+  eq({ rec.code, rec.stdout }, { 3, "x" }, "the recorder answers as the stand-in")
+  ok(took >= 400, ("the recorder runs for sleep_ms (%d ms)"):format(took))
+  eq(fake:calls("tfrec")[1].argv, { "a&b" }, "and records the call")
+  fake:close()
 
   -- the reader on its own: a folder without a log has no calls
   eq(require("testing.fake_programs").read(root .. "/nothing-here"), {}, "read: no log, no calls")

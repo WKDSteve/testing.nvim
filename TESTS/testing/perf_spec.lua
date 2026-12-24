@@ -1401,6 +1401,22 @@ return function(H)
       "by bare name"
     )
     eq({ run.split_fakes({ "xdg-open" }, { "ALL" }) }, { nil, { "xdg-open" } }, "all")
+    local answer = { stdout = "3.4" }
+    eq(
+      { run.split_fakes({ "xdg-open", "open", tmux = answer, curl = {} }, { "tmux", "open" }) },
+      { { "xdg-open", curl = {} }, { "open", "tmux" } },
+      "one with an answer is taken out like a name, the others keep theirs"
+    )
+    eq(
+      { run.split_fakes({ tmux = answer }, { "xdg-open" }) },
+      { { tmux = answer }, {} },
+      "only answers, none of them real"
+    )
+    eq(
+      { run.split_fakes({ tmux = answer }, { "all" }) },
+      { nil, { "tmux" } },
+      "all, with an answer"
+    )
     local steps = { { n = 1, t0 = 100, t1 = 200 }, { n = 2, t0 = 250, t1 = 300 } }
     eq(run.step_of(steps, 50), "start", "before the first step")
     eq(run.step_of(steps, 150), 1, "inside a step")

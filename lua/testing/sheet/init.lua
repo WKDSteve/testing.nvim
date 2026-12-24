@@ -203,7 +203,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field native_host? { name: string, path: string } The extension's native messaging host for the run: a program of
 ---the project, registered before Chromium starts and removed after (`testing.sheet.native_host`).
 ---@field prompts? "cancel"|"real" rpc: `confirm()`, `input()`, `inputlist()` from Lua answer "cancelled" at once (default) or show their prompt (`"real"`, for a `prompt` step).
----@field fakes? string[] Programs the child finds first on its `PATH` as recording stand-ins (`testing.fake_programs`): rpc only.
+---@field fakes? table<integer|string, string|Testing.FakeProgram> Programs the child finds first on its `PATH` as recording stand-ins (`testing.fake_programs`): names, and `name = { stdout, stderr, exit_code, sleep_ms }`; rpc and pty.
 ---@field args? string[] The child's command line after its own (`+cmd`, `-c cmd`, `--cmd cmd`, a file): rpc only.
 ---@field limits? { wait?: integer, lua?: integer, settle?: integer, expect?: integer } rpc: the default limits of the steps (ms); a step's `timeout` goes first, `settle` waits at least this long.
 ---@field perf? "cli" the sheet measures a headless way (a CLI in the editor) whose waiting is meant (`testing perf`)
@@ -1578,7 +1578,31 @@ end
 ---At most this many stand-ins per sheet (`fakes`).
 M.MAX_FAKES = 8
 
----Why `fakes` (programs the child finds as recording stand-ins, `testing.fake_programs`) is wrong, nil when it is right.
+---The longest a stand-in may run (`sleep_ms`).
+M.MAX_FAKE_MS = 60000
+
+---What a stand-in of `fakes` may answer, and why a value is wrong.
+local FAKE_KEYS = {
+  stdout = function(v)
+    return (type(v) ~= "string" or v:find("%z")) and "a text without NUL" or nil
+  end,
+  stderr = function(v)
+    return (type(v) ~= "string" or v:find("%z")) and "a text without NUL" or nil
+  end,
+  exit_code = function(v)
+    return (type(v) ~= "number" or v ~= math.floor(v) or v < 0 or v > 255)
+        and "a whole number from 0 to 255"
+      or nil
+  end,
+  sleep_ms = function(v)
+    return not pos_int(v, M.MAX_FAKE_MS)
+        and ("milliseconds, a whole number from 1 to %d"):format(M.MAX_FAKE_MS)
+      or nil
+  end,
+}
+
+---Why `fakes` (programs the child finds as recording stand-ins, `testing.fake_programs`) is wrong, nil when it is right:
+---names (`"xdg-open"`), and names with what the stand-in answers (`tmux = { stdout = "3.4" }`), mixed as wanted.
 ---@param fakes any
 ---@param engine string
 ---@return string|nil
@@ -1586,22 +1610,65 @@ function M.check_fakes(fakes, engine)
   if not M.CHILD_ENGINES[engine] then
     return "fakes belongs to an rpc sheet (or a pty one)"
   end
-  if not is_list(fakes) or #fakes == 0 or #fakes > M.MAX_FAKES then
-    return ("fakes: a list of 1 to %d program names"):format(M.MAX_FAKES)
+  local form = ("fakes: a list of 1 to %d program names, or name = { stdout, stderr, exit_code, sleep_ms }"):format(
+    M.MAX_FAKES
+  )
+  if type(fakes) ~= "table" then
+    return form
+  end
+  local names, answers, total = {}, {}, 0
+  for k in pairs(fakes) do
+    total = total + 1
+    if type(k) == "string" then
+      answers[#answers + 1] = k
+    end
+  end
+  table.sort(answers)
+  for i = 1, total - #answers do
+    names[i] = { at = ("fakes[%d]"):format(i), name = fakes[i] }
+    if fakes[i] == nil then
+      return form
+    end
+  end
+  for _, name in ipairs(answers) do
+    names[#names + 1] =
+      { at = ("fakes[%q]"):format(name), name = name, answer = fakes[name], mapped = true }
+  end
+  if total == 0 or total > M.MAX_FAKES then
+    return form
   end
   local seen = {}
-  for i, name in ipairs(fakes) do
+  for _, e in ipairs(names) do
+    local name = e.name
     -- `.exe` only for what WSL calls through Windows interop (`powershell.exe`): there it is a name like any other
     local bare = type(name) == "string" and (name:match("^(.-)%.exe$") or name) or nil
     if not bare or not bare:match("^[%a][%w_%-]*$") or #name > 40 then
-      return ("fakes[%d]: a program name (letters, digits, '_', '-'; no path, no extension but .exe)"):format(
-        i
+      return ("%s: a program name (letters, digits, '_', '-'; no path, no extension but .exe)"):format(
+        e.at
       )
     end
     if seen[name] then
-      return ("fakes[%d]: %s twice"):format(i, name)
+      return ("%s: %s twice"):format(e.at, name)
     end
     seen[name] = true
+    if e.mapped then
+      if type(e.answer) ~= "table" then
+        return e.at .. ": a table with stdout, stderr, exit_code or sleep_ms"
+      end
+      for k, v in pairs(e.answer) do
+        local check = FAKE_KEYS[k]
+        if not check then
+          return ("%s: unknown field %s (stdout, stderr, exit_code, sleep_ms)"):format(
+            e.at,
+            tostring(k)
+          )
+        end
+        local why = check(v)
+        if why then
+          return ("%s.%s: %s"):format(e.at, k, why)
+        end
+      end
+    end
   end
   return nil
 end
