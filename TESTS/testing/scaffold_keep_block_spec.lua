@@ -71,5 +71,18 @@ return function(H)
   eq(count(f.after, "testing:keep begin"), 1, "... with its markers once")
   eq(f.risks, {}, "... and nothing is held back")
 
+  -- two blocks one after the other in scripts/test.sh
+  local two = project("two.nvim")
+  local sh = two .. "/scripts/test.sh"
+  local first = "# testing:keep begin one\nONE=1\n# testing:keep end"
+  local second = "# testing:keep begin two\nTWO=2\n# testing:keep end"
+  local both =
+    slurp(sh):gsub("(\nset %-euo pipefail\n)", "%1" .. first .. "\n" .. second .. "\n", 1)
+  put(sh, both)
+  f = file(update.plan(two, NOFMT), "scripts/test.sh")
+  eq(f.risks, {}, "two blocks: both are placed")
+  eq(f.changed, false, "two blocks: and the file is as it was")
+  eq(f.after, both, "two blocks: byte for byte")
+
   vim.fn.delete(base, "rf")
 end
