@@ -54,9 +54,9 @@ end
 ---@field reaches? { kind: string, stack: string[] }[] lines that ran without a process of their own (`vim.lsp.start`)
 
 ---Which of a list of fake programs stay stand-ins under `real`.
----@param fakes string[]|nil
+---@param fakes table<integer|string, string|Testing.FakeProgram>|nil As a sheet has them: names, and names with an answer.
 ---@param real string[]|nil
----@return string[]|nil kept, string[] made_real
+---@return table<integer|string, string|Testing.FakeProgram>|nil kept, string[] made_real
 function M.split_fakes(fakes, real)
   if not fakes then
     return nil, {}
@@ -70,15 +70,34 @@ function M.split_fakes(fakes, real)
     want[r] = true
   end
   local kept, made = {}, {}
-  for _, name in ipairs(fakes) do
+  ---@param name string
+  ---@return boolean
+  local function is_real(name)
     local bare = name:lower():gsub("%.exe$", "")
-    if all or want[name:lower()] or want[bare] then
+    return all or want[name:lower()] or want[bare] or false
+  end
+  for _, name in ipairs(fakes) do
+    if is_real(name) then
       made[#made + 1] = name
     else
       kept[#kept + 1] = name
     end
   end
-  return #kept > 0 and kept or nil, made
+  local answers = {}
+  for name in pairs(fakes) do
+    if type(name) == "string" then
+      answers[#answers + 1] = name
+    end
+  end
+  table.sort(answers)
+  for _, name in ipairs(answers) do
+    if is_real(name) then
+      made[#made + 1] = name
+    else
+      kept[name] = fakes[name]
+    end
+  end
+  return next(kept) ~= nil and kept or nil, made
 end
 
 ---The step a moment belongs to, and the size it ran at. Every size has its own child: a moment before the first step

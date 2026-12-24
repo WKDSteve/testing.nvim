@@ -295,7 +295,7 @@ function M.decode(text, name)
     return nil, name .. ': kind must be "case", "module" or "list"'
   end
   for _, field in ipairs(LIST_FIELDS[doc.kind] or {}) do
-    if getmetatable(doc[field]) == EMPTY_DICT then
+    if is_object(doc[field]) then
       return nil, ("%s: %s must be a list (a JSON array), not an object"):format(name, field)
     end
   end

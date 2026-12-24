@@ -19,7 +19,7 @@ return {
   minit = "TESTS/minimal_init.lua",      -- default; relative to the project root
   sizes = { { rows = 24, cols = 80 } },  -- one run per size (default 24x80)
   args = { "+Session load x" },          -- optional (rpc): the child's command line after its own, no shell
-  fakes = { "xdg-open" },                -- optional (rpc): recording stand-ins first on the child's PATH (below)
+  fakes = { "xdg-open" },                -- optional (rpc, pty): recording stand-ins first on the child's PATH (below)
   prompts = "real",                      -- optional (rpc): confirm()/input() from Lua show their prompt (default "cancel")
   ui = "before-enter",                   -- optional (rpc): the UI is there at VimEnter (default "after-start", below)
   perf = "cli",                          -- optional: it measures a headless way, its waiting is meant (docs/PERF.md)
@@ -329,7 +329,7 @@ keeps one `manual` line for it ("once with the real network: the title comes").
 ### Stand-ins for programs (`fakes`)
 
 A feature that hands something to the system (`open`, `xdg-open`, `trash`, a browser) must not open a window or move a
-file in a sheet. `fakes = { "xdg-open", "open" }` (rpc only, at most 8 program names, no path, no extension but `.exe`) puts a
+file in a sheet. `fakes = { "xdg-open", "open" }` (rpc and pty, at most 8 program names, no path, no extension but `.exe`) puts a
 fresh folder of recording stand-ins (`testing.fake_programs`, `.cmd` on Windows, `sh` elsewhere) first on the child's
 `PATH` for each size, and names that folder in `TESTING_FAKES`. The feature calls the bare name as it always does; a
 step reads what was called:
@@ -345,6 +345,21 @@ steps = {
   },
 },
 ```
+
+A program that has to answer something gets its answer beside its name; both forms mix:
+
+```lua
+fakes = { "xdg-open", tmux = { stdout = "WezTerm 2024" }, curl = { stderr = "no network\n", exit_code = 6 } },
+```
+
+| Field | The stand-in |
+|---|---|
+| `stdout`, `stderr` | prints this text, as it is (no line end is added) |
+| `exit_code` | ends with it (0 to 255, default 0) |
+| `sleep_ms` | goes on running that long after it has printed (1 to 60000), so a sheet sees a program at work; it can be killed meanwhile |
+
+A plain name is a stand-in that prints nothing and ends with 0. The answer is the same for every call. In a case file
+(`testing-case/1`) `fakes` is a list of names only.
 
 The child sends every start of a stand-in straight to it (`testing.fake_redirect`, installed before the minimal init):
 by its bare name, as `<name>.exe` (`explorer.exe`, `rundll32.exe`, a WSL call through interop) or by its path in the
