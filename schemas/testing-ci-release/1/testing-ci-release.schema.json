@@ -13,6 +13,8 @@
     "repo": { "type": ["string", "null"], "description": "owner/name, as given." },
     "sha": { "$ref": "#/$defs/sha" },
     "repos": { "type": "array", "items": { "$ref": "#/$defs/repo" } },
+    "default_mode": { "enum": ["auto", "always", "off", "solo"], "description": "Step repos: the guard mode of a repository that is not on the list." },
+    "list_state": { "enum": ["read", "partial", "unread"], "description": "Step repos: how much of the list was read. Not `read`: a repository it does not show may have a mode of its own." },
     "commits": { "type": "array", "items": { "$ref": "#/$defs/commit" } },
     "show": { "$ref": "#/$defs/show" },
     "release": { "$ref": "#/$defs/release" }
@@ -33,6 +35,15 @@
         "name": { "type": "string", "minLength": 1 },
         "here": { "type": "boolean", "description": "The repository of the current folder (listed first)." },
         "mode": { "enum": ["auto", "always", "off", "solo", null], "description": "The guard mode on the list; absent: not on it." },
+        "flipped": {
+          "type": ["object", "null"],
+          "description": "Solo mode ended by itself (somebody else was found); no account is named; absent: it did not.",
+          "required": ["by"],
+          "properties": {
+            "by": { "type": "array", "items": { "enum": ["collaborator", "contributor", "pull_request"] }, "description": "What was found, each once; empty: the list does not tell." },
+            "day": { "type": ["string", "null"], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "description": "The day (UTC); absent: the list does not tell." }
+          }
+        },
         "reviewed": { "type": "integer", "minimum": 0 }
       }
     },

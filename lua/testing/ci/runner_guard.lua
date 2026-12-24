@@ -149,6 +149,36 @@ M.repo_key = repo_key
 ---@field shas { sha: string, at: integer, note?: string }[]
 ---@field flipped? string why `solo` turned into `auto` by itself (a foreign party was found)
 
+-- the labels of `solo_sources` in a recorded `flipped`, and the word a document has for each
+local FOUND_AS = {
+  { "^collaborator ", "collaborator" },
+  { "^contributor ", "contributor" },
+  { "^pull request by ", "pull_request" },
+}
+
+---@class Testing.RunnerGuard.SoloEnd
+---@field by string[] What was found: `collaborator`, `contributor`, `pull_request`, each once; empty: not told.
+---@field day string|nil `YYYY-MM-DD` (UTC).
+
+---Why solo mode ended by itself, without the accounts the list names: only the known words and the day leave it.
+---@param flipped string|nil the `flipped` of an entry
+---@return Testing.RunnerGuard.SoloEnd|nil
+function M.solo_end(flipped)
+  if not flipped then
+    return nil
+  end
+  local by, seen = {}, {}
+  for _, part in ipairs(vim.split(flipped, ", ", { plain = true })) do
+    for _, as in ipairs(FOUND_AS) do
+      if part:find(as[1]) and not seen[as[2]] then
+        seen[as[2]] = true
+        by[#by + 1] = as[2]
+      end
+    end
+  end
+  return { by = by, day = flipped:match("%((%d%d%d%d%-%d%d%-%d%d)%)$") }
+end
+
 ---Read the list. Never raises. `keep`: the file may hold more than this reader sees, so a writer must not replace it.
 ---@param path string
 ---@return table<string, Testing.RunnerGuard.Entry> repos
