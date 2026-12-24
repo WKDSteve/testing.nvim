@@ -398,7 +398,7 @@ and the jobs it already had green count for the newer one when nothing they depe
           with: { repository: WKDSteve/testing.nvim, ref: ci-verified, path: .deps/testing.nvim, persist-credentials: false }
         - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
           with: { repository: WKDSteve/lib.nvim, ref: ci-verified, path: .deps/lib.nvim, persist-credentials: false }
-        - uses: rhysd/action-setup-vim@febef33995d6649302e9d88dda81e071b68f16a7 # v1
+        - uses: rhysd/action-setup-vim@6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1
           with: { neovim: true, version: v0.12.2 }
         - id: reuse
           env:
