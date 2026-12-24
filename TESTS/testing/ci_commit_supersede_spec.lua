@@ -101,6 +101,24 @@ return function(H)
     {},
     "supersede_opts: never without a base"
   )
+  -- a run of part of the suite covers no earlier commit: it does not say what it is (it may still be overtaken)
+  for _, suite_args in ipairs({
+    { "--file=x_spec" },
+    { "--only", "x_spec" },
+    { "--filter=case" },
+    { "--shard=1/2" },
+    { "-x" },
+    { "TESTS/x_spec.lua" },
+  }) do
+    local o = opts({ suite_args = suite_args })
+    eq(o.meta, nil, "supersede_opts: a narrowed run covers nothing: " .. suite_args[1])
+    ok(type(o.give_up) == "function", "... and may still be overtaken: " .. suite_args[1])
+  end
+  eq(
+    opts({ suite_args = { "--cached" } }).meta,
+    mine,
+    "supersede_opts: --cached runs the whole suite"
+  )
 
   -- the whole call: a live run for c2 holds the queue, the check of c1 leaves at once
   local lock = S.tmp .. "/heavy.lock"
