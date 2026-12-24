@@ -1035,8 +1035,10 @@ local function run_inprocess(planned, root, suite_args, sv, o)
   for k in pairs(env) do
     saved[k] = vim.uv.os_getenv(k) or false
   end
+  -- `vim.env`, not `uv.os_setenv`: Neovim 0.11 keeps what it read of the environment, and only its own setter drops
+  -- that, so `stdpath()` would go on answering the real directories
   for k, v in pairs(env) do
-    vim.uv.os_setenv(k, v)
+    vim.env[k] = v
   end
   local incomplete ---@type string[]|nil
   local empty_shard ---@type string|nil
@@ -1064,11 +1066,7 @@ local function run_inprocess(planned, root, suite_args, sv, o)
     scratch_traces = isolated.trace_base()
   end
   for k, v in pairs(saved) do
-    if v == false then
-      vim.uv.os_unsetenv(k)
-    else
-      vim.uv.os_setenv(k, v)
-    end
+    vim.env[k] = v or nil
   end
   if scratch then
     -- only out of the scratch state: a step whose own env names XDG_STATE_HOME keeps its traces where they are
@@ -1522,7 +1520,7 @@ function M.main(argv, sv)
   -- the word of `testing ci land` to the pre-push hook (`ci verify` answers `landed`) is for the hook alone: a run the
   -- hook starts (its profile, on a snapshot or in the tree) and every spec in it must never see it
   if vim.uv.os_getenv("TESTING_LAND_PUSH") then
-    vim.uv.os_unsetenv("TESTING_LAND_PUSH")
+    vim.env.TESTING_LAND_PUSH = nil
   end
   local out, err = sv.out, sv.err
   local args, problem = M.parse(argv)

@@ -85,9 +85,10 @@ return function(H)
     has(table.concat(lines, "\n"), "left no mark", "variable without a mark: says why")
 
     -- the pipeline drops the word: no run the hook starts (and no spec in it) sees it
-    vim.uv.os_setenv("TESTING_LAND_PUSH", "1")
+    vim.env.TESTING_LAND_PUSH = "1"
     ci.main({ "--help" }, { out = function() end, err = function() end })
     eq(vim.uv.os_getenv("TESTING_LAND_PUSH"), nil, "land push: testing ci (the pipeline) drops it")
+    eq(vim.env.TESTING_LAND_PUSH, nil, "land push: ... for Neovim as well")
   end
 
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-verify"
