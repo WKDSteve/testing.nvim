@@ -154,11 +154,11 @@ return function(H)
     }, { text = true })
     :wait(30000)
   if vim.trim(probe.stdout or "") ~= "true" then
-    print("n/a  the child's Neovim has no nvim_ui_send (0.11): the stream runs are skipped")
+    print("n/a  the child's Neovim has no nvim_ui_send (0.12): the stream runs are skipped")
     vim.fn.delete(root, "rf")
     return
   end
-  -- what the child sends to its UI (`nvim_ui_send`, 0.11) the TUI writes as it is, the way a plugin draws a hyperlink
+  -- what the child sends to its UI (`nvim_ui_send`, 0.12) the TUI writes as it is, the way a plugin draws a hyperlink
   -- or an image: a cursor move to row 2, col 5, then an OSC 8 hyperlink and an APC image
   local WRITE = [[vim.api.nvim_ui_send('\27[2;5H\27]8;;http://x\27\\L\27]8;;\27\\')]]
     .. [[ vim.api.nvim_ui_send('\27_Ga=T,f=100;aGVsbG8=\27\\')]]

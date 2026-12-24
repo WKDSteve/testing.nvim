@@ -32,7 +32,7 @@ M.ATTACH_TIMEOUT_MS = 30000
 M.ATTACHED = "(function() for _, ui in ipairs(vim.api.nvim_list_uis()) do "
   .. "if ui.stdout_tty or (ui.term_name or '') ~= '' then return true end end return false end)()"
 
----In the child: write a mark through the terminal UI (`nvim_ui_send`, 0.11): it reaches the terminal only after the TUI
+---In the child: write a mark through the terminal UI (`nvim_ui_send`, 0.12): it reaches the terminal only after the TUI
 ---has handled what the child sent it on attach, among it `ttimeout` and `ttimeoutlen`. Keys the TUI reads before
 ---that lose a trailing lone `<Esc>`: without the options it waits for the next byte, and later drops the escape (seen
 ---under load, where the TUI was seconds late, and every time with keys written before it attached). `%s` is the mark.
@@ -43,6 +43,15 @@ M.READY = "if vim.api.nvim_ui_send == nil then error('testing-pty-no-ui-send', 0
 ---(`testing.sheet.pty_tmux`, `Tmux:ready`); any OSC it does not know it drops.
 M.READY_TMUX = "if vim.api.nvim_ui_send == nil then error('testing-pty-no-ui-send', 0) end "
   .. "vim.api.nvim_ui_send('\\27]2;%s\\27\\\\')"
+
+---As `M.READY` for a child without `nvim_ui_send` (Neovim 0.11): the TUI writes the title of its terminal in the order
+---of what the child sends it, so the title carries the mark. `M.READY_TITLE_BACK` puts the options back.
+M.READY_TITLE = "local ei = vim.o.eventignore vim.o.eventignore = 'all' "
+  .. "_G.testing_pty_title = { vim.o.title, vim.o.titlestring } "
+  .. "vim.o.titlestring = '%s' vim.o.title = true vim.o.eventignore = ei vim.cmd('redraw')"
+M.READY_TITLE_BACK = "local ei = vim.o.eventignore vim.o.eventignore = 'all' "
+  .. "vim.o.title, vim.o.titlestring = unpack(_G.testing_pty_title) "
+  .. "_G.testing_pty_title = nil vim.o.eventignore = ei"
 
 ---The probe a `send` step writes after its bytes: `<C-S-F12>` as xterm sends it, which the TUI reads as `<F48>`. The
 ---child counts it and drops it (`M.COUNT_KEYS`), so no mapping of the sheet sees it; once it is counted, the TUI has
@@ -328,36 +337,43 @@ function M.driver(s, opts, ctx)
       release()
       return { failure = ("%s: the child does not count its keys: %s"):format(tag, counting) }
     end
-    -- the TUI has the child's options before the first key (`M.READY`); a child without nvim_ui_send (0.10) goes on
-    -- as before
+    -- the TUI has the child's options before the first key (`M.READY`, for 0.11 `M.READY_TITLE`)
     local ready = ("testing-pty-ready-%d-%d"):format(vim.fn.getpid(), vim.uv.hrtime() % 1e9)
     local sent = child_step({ lua = (tmux and M.READY_TMUX or M.READY):format(ready) })
-    if sent and not sent:find("testing-pty-no-ui-send", 1, true) then
+    local by_title = sent ~= nil and sent:find("testing-pty-no-ui-send", 1, true) ~= nil
+    if by_title then
+      sent = child_step({ lua = M.READY_TITLE:format(ready) })
+    end
+    if sent then
       release()
       return { failure = ("%s: the terminal UI could not be reached: %s"):format(tag, sent) }
     end
-    if not sent then
-      local tt = assert(term)
-      local seen = vim.wait(M.ATTACH_TIMEOUT_MS, function()
-        return tt.stream:find(ready, 1, true) ~= nil or tt.exited ~= nil or ctx.cancelled()
-      end, 10)
-      if not seen or not tt.stream:find(ready, 1, true) then
-        local screen = tt:screen()
+    local seen = vim.wait(M.ATTACH_TIMEOUT_MS, function()
+      return t.stream:find(ready, 1, true) ~= nil or t.exited ~= nil or ctx.cancelled()
+    end, 10)
+    if not seen or not t.stream:find(ready, 1, true) then
+      local screen = t:screen()
+      release()
+      return {
+        failure = ("%s: the terminal UI did not get ready for keys in %d ms%s"):format(
+          tag,
+          M.ATTACH_TIMEOUT_MS,
+          M.screen_text(screen)
+        ),
+      }
+    end
+    if by_title then
+      sent = child_step({ lua = M.READY_TITLE_BACK })
+      if sent then
         release()
-        return {
-          failure = ("%s: the terminal UI did not get ready for keys in %d ms%s"):format(
-            tag,
-            M.ATTACH_TIMEOUT_MS,
-            M.screen_text(screen)
-          ),
-        }
+        return { failure = ("%s: the title was not put back: %s"):format(tag, sent) }
       end
-      if tmux then
-        local terr = tmux:ready()
-        if terr then
-          release()
-          return { failure = ("%s: %s"):format(tag, terr) }
-        end
+    end
+    if tmux then
+      local terr = tmux:ready()
+      if terr then
+        release()
+        return { failure = ("%s: %s"):format(tag, terr) }
       end
     end
     term:quiet(5000)
