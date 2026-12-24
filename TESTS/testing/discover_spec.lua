@@ -292,7 +292,7 @@ return function(H)
     { "c_spec.lua", "a_spec.lua", "ghost_spec.lua", "e_spec.lua", "d_spec.lua" },
     "the runner's list: comments removed, duplicates once, both spellings, in its order"
   )
-  eq(found.runner.sentinel, nil, "the line the runner prints is not taken over")
+  eq(rawget(found.runner, "sentinel"), nil, "the line the runner prints is not taken over")
   eq(rels(found), {
     "TESTS/a_spec.lua",
     "TESTS/b_spec.lua",
