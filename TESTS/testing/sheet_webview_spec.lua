@@ -740,6 +740,55 @@ if (port) {
     return vim.uv.kill(deaf_tree.pid, 0) ~= 0
   end, 50), "... and its tree is gone")
 
+  -- a runner that is killed (or crashes) cannot end its tree: nothing of it may run on, nor what watches over it
+  do
+    vim.fn.delete(log)
+    local here = vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
+    local said = {}
+    local runner = vim.system({ node, here .. "/../../lua/testing/sheet/webview_runner.mjs" }, {
+      stdin = true,
+      stdout = function(_, data)
+        said[#said + 1] = data
+      end,
+    })
+    runner:write(vim.json.encode({
+      cmd = "open",
+      sheet = { id = "w.killed", root = root, out_dir = root .. "/out" },
+      size = { cols = 800, rows = 600 },
+      options = {
+        tauri_driver = { node, fake },
+        msedgedriver = WIN and { node, fake } or "m",
+        cwd = root,
+        application = "app.exe",
+        env = { FAKE_WD_LOG = log },
+      },
+    }) .. "\n")
+    vim.wait(30000, function()
+      return #said > 0
+    end, 20)
+    has(table.concat(said), '"ok":true', "a runner with an open session")
+    local tree = starts()[1] or {}
+    ok(tree.pid and vim.uv.kill(tree.pid, 0) == 0, "... whose driver runs")
+    local children = vim.api.nvim_get_proc_children(runner.pid)
+    ok(vim.tbl_contains(children, tree.pid), "... as its child")
+    runner:kill(9)
+    for _, pid in ipairs(children) do
+      local gone = vim.wait(15000, function()
+        return vim.uv.kill(pid, 0) ~= 0
+      end, 50)
+      ok(
+        gone,
+        (
+          pid == tree.pid and "a killed runner leaves its driver behind (pid %d)"
+          or "a killed runner leaves a helper behind (pid %d)"
+        ):format(pid)
+      )
+      if not gone then
+        vim.uv.kill(pid, 9)
+      end
+    end
+  end
+
   -- testing sheets scan --engine webview: the runner starts the app, opens it, runs SCAN_PAGE in the page ----------
   do
     vim.fn.delete(log)

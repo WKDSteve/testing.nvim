@@ -15,10 +15,10 @@
 // visible one.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
@@ -270,16 +270,63 @@ export function killTree(proc, ms = 5000) {
       done();
     });
   });
+  killPid(proc.pid);
+  return ended;
+}
+
+function killPid(pid) {
   if (process.platform === 'win32') {
-    spawnSync('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
-  } else {
+    spawnSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    return;
+  }
+  for (const target of [-pid, pid]) {
     try {
-      process.kill(-proc.pid, 'SIGKILL');
+      process.kill(target, 'SIGKILL');
+      return;
     } catch {
-      proc.kill('SIGKILL');
+      // no group of that number (a program that is not detached), or gone
     }
   }
-  return ended;
+}
+
+// The programs this runner started must not outlive it, also when it cannot end them itself: killed (its editor ran out
+// of patience, or somebody ended the run) or crashed. tauri-driver has a process group of its own and reads nothing from
+// the runner, so it would run on for good. A second node, away from the runner's group, holds the other end of a pipe:
+// however the runner ends, the system closes that pipe, and the guard ends what the runner had not seen end.
+const GUARD = '--guard';
+function startGuard() {
+  const self = fileURLToPath(import.meta.url);
+  const guard = spawn(process.execPath, [self, GUARD], {
+    // (not in the project: a folder that is somebody's current one cannot be removed on Windows)
+    cwd: dirname(self),
+    stdio: ['pipe', 'ignore', 'ignore'],
+    detached: true,
+    windowsHide: true,
+  });
+  // without a guard the runner still ends its programs itself, as long as it lives
+  guard.on('error', () => {});
+  guard.stdin.on('error', () => {});
+  return (proc) => {
+    if (proc.pid === undefined) return;
+    guard.stdin.write(`+${proc.pid}\n`);
+    // (the number may belong to another program from then on)
+    proc.once('exit', () => guard.stdin.write(`-${proc.pid}\n`));
+  };
+}
+
+function guard() {
+  const running = new Set();
+  const lines = createInterface({ input: process.stdin });
+  lines.on('line', (line) => {
+    const pid = Number(line.slice(1));
+    if (!Number.isInteger(pid) || pid <= 1) return;
+    if (line[0] === '+') running.add(pid);
+    else running.delete(pid);
+  });
+  lines.on('close', () => {
+    for (const pid of running) killPid(pid);
+    process.exit(0);
+  });
 }
 
 function driver() {
@@ -288,6 +335,7 @@ function driver() {
   let base; // http://127.0.0.1:<port>/session/<id>
   let server; // http://127.0.0.1:<port>
   let where;
+  let watched; // tells the guard about a program; started with the first one
   let stopping = false;
   let loaded = false; // the page was seen loaded since `open`
   const answer = (o) => process.stdout.write(`${JSON.stringify({ schema: DRIVER_SCHEMA, ...o })}\n`);
@@ -374,6 +422,7 @@ function driver() {
       windowsHide: true,
     });
     let failed;
+    watched(app);
     app.on('error', (e) => {
       failed = e.message;
     });
@@ -414,6 +463,7 @@ function driver() {
       argv.push('--native-driver', ...programOf(options.msedgedriver).slice(0, 1));
     }
     const attach = DIRECT && Boolean(options.resolver_rules);
+    watched = watched ?? startGuard();
     tauri = spawn(exe, argv, {
       cwd: options.cwd,
       env: { ...process.env, ...(options.env ?? {}) },
@@ -422,6 +472,7 @@ function driver() {
       windowsHide: true,
     });
     let failed;
+    watched(tauri);
     tauri.on('error', (e) => {
       failed = e.message;
     });
@@ -632,4 +683,7 @@ function driver() {
 }
 
 // imported by a spec for `killTree`: no driver then
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) driver();
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  if (process.argv[2] === GUARD) guard();
+  else driver();
+}
