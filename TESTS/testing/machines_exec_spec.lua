@@ -115,8 +115,8 @@ return function(H)
   ok(lock:find(exec.BEAT, 1, true), "lock lines: a script that waits gives signs of life")
 
   -- a real shell: the command ends when nobody reads stderr any more, and its exit code comes through when somebody does
-  if vim.fn.has("win32") == 1 or vim.fn.executable("timeout") ~= 1 then
-    print("n/a  the shell part needs bash and timeout of a Linux machine")
+  if vim.fn.has("win32") == 1 or vim.fn.executable("setsid") ~= 1 then
+    print("n/a  the shell part needs bash, timeout and setsid of a Linux machine")
     return
   end
   local dir = vim.fn.tempname()
@@ -129,9 +129,10 @@ return function(H)
   script("timeout -k 1 60 sh -c 'exit 7' </dev/null >/dev/null 2>&1")
   local r7 = vim.system({ "bash", dir .. "/s.sh" }, { text = true, timeout = 20000 }):wait()
   eq({ r7.code, r7.stdout }, { 7, "rc 7\n" }, "guarded: the exit code of the command")
-  script(
-    ("timeout -k 1 60 sh -c 'echo $$ > %s/pid; sleep 50; :' </dev/null >/dev/null 2>&1"):format(dir)
-  )
+  -- the command starts a process in a session of its own, as the suite of a check stands in one
+  vim.fn.writefile({ ("echo $$ > %s/pid"):format(dir), "sleep 50", ":" }, dir .. "/inner.sh")
+  vim.fn.writefile({ ("setsid sh %s/inner.sh"):format(dir), ":" }, dir .. "/outer.sh")
+  script(("timeout -k 1 60 sh %s/outer.sh </dev/null >/dev/null 2>&1"):format(dir))
   vim
     .system(
       { "bash", "-c", 'bash "$1" 2>&1 >/dev/null | head -n 1', "x", dir .. "/s.sh" },

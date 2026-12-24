@@ -82,13 +82,19 @@ end
 function M.guarded_lines(cmd, beat_s)
   return {
     "trap : PIPE",
+    -- the processes below $1
+    'tree() { ps -eo pid=,ppid= | awk -v r="$1" \'{ k[$2] = k[$2] " " $1 } function w(p, a, n, i) { n = split(k[p], a, " "); for (i = 1; i <= n; i++) { print a[i]; w(a[i]) } } END { w(r) }\'; }',
     cmd .. " &",
     "P=$!",
     -- the `sleep` holds none of the script's streams: what is left of it must not keep the connection open
     "(",
     "  trap : PIPE",
     ("  while sleep %s >/dev/null 2>&1; do"):format(beat_s or M.BEAT_S),
-    ('    echo "%s" >&2 || { kill -TERM "$P"; exit; }'):format(M.BEAT),
+    -- the whole tree, listed before anything ends: a suite stands in a process group of its own, which `timeout` does
+    -- not reach
+    ('    echo "%s" >&2 || { trap "" TERM; T=$(tree "$P"); kill -TERM "$P" $T; sleep 5; kill -KILL $T; exit; } 2>/dev/null'):format(
+      M.BEAT
+    ),
     "  done",
     ") </dev/null >/dev/null 9>&- &",
     "H=$!",
