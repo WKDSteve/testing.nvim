@@ -66,6 +66,12 @@ return function(H)
   -- that a container engine cannot see), below the state directory elsewhere
   do
     local saved_in, saved_temp = snapshot.in_temp, snapshot.temp_dir
+    local saved_env = snapshot.env_dir
+    -- the default is what holds without the variable; this machine may set it
+    local set
+    snapshot.env_dir = function()
+      return set
+    end
     eq(
       snapshot.in_temp,
       require("testing.platform").is_windows(),
@@ -87,7 +93,17 @@ return function(H)
       "/home/u/.local/state/nvim/testing/snap",
       "snap base: elsewhere the state directory"
     )
-    snapshot.in_temp, snapshot.temp_dir = saved_in, saved_temp
+    -- TESTING_SNAPSHOT_DIR goes before both defaults
+    set = vim.fs.normalize(vim.fn.tempname()) .. "-snap-base"
+    for _, in_temp in ipairs({ true, false }) do
+      snapshot.in_temp = in_temp
+      eq(
+        snapshot.base({ state_dir = "/home/u/.local/state/nvim" }),
+        set,
+        "snap base: the directory of the variable, in_temp " .. tostring(in_temp)
+      )
+    end
+    snapshot.in_temp, snapshot.temp_dir, snapshot.env_dir = saved_in, saved_temp, saved_env
   end
 
   -- documentation
