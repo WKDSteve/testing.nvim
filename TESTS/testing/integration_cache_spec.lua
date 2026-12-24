@@ -349,7 +349,10 @@ return function(H)
         store,
         "--state-dir",
         tmp .. "/killed-state",
-      }, { text = true, env = { CI = "", TESTING_TRUST = "1", TESTING_QUEUE = "off" } })
+      }, {
+        text = true,
+        env = { CI = "", TESTING_TRUST = "1", TESTING_QUEUE = "off", TESTING_PRIORITY = "normal" },
+      })
     end
     local job = start()
     local both = vim.wait(50000, function()

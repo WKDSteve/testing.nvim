@@ -616,8 +616,13 @@ return function(H)
   local self_dir = require("testing.deps").self_dir()
   local lib = require("testing.deps").resolve("lib.nvim", self_dir)
   ok(lib ~= nil, "lib.nvim resolves for the real run")
-  local deps_env =
-    vim.tbl_extend("force", env_path, { TESTING_NVIM_DIR = self_dir, LIB_NVIM_DIR = lib.dir })
+  -- its runs wait for no other run of the machine: not in the queue, and not for the CPU with a low priority
+  local deps_env = vim.tbl_extend("force", env_path, {
+    TESTING_NVIM_DIR = self_dir,
+    LIB_NVIM_DIR = lib.dir,
+    TESTING_QUEUE = "off",
+    TESTING_PRIORITY = "normal",
+  })
   local green = run({ bash, "scripts/test.sh" }, run_proj, deps_env)
   eq(
     green.code,

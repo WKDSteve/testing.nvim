@@ -61,6 +61,8 @@ return function(H)
     XDG_CACHE_HOME = base .. "/xdg/cache",
     TESTING_TRUST = "1",
     TESTING_QUEUE = "off",
+    -- beside other work a run with its low priority gets no CPU and passes the limit of `run`
+    TESTING_PRIORITY = "normal",
   }
   local function run(cmd, cwd)
     local res = vim.system(cmd, { cwd = cwd, env = env, text = true }):wait(120000)
