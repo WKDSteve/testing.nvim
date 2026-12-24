@@ -616,7 +616,8 @@ return function(H)
       ok(#l <= 80 or l:find("^summary") ~= nil, "no line of ids is wider than the width: " .. l)
     end
 
-    local proj = vim.fs.normalize(vim.fn.tempname()) .. "-sheets-unrun"
+    -- the root is taken as it is named, whatever characters it has
+    local proj = vim.fs.normalize(vim.fn.tempname()) .. "-sheets-unrun a`b`[c] $d'e"
     vim.fn.mkdir(proj .. "/TESTS/sheets", "p")
     for _, n in ipairs({ "a", "b" }) do
       local fh = assert(io.open(proj .. "/TESTS/sheets/" .. n .. ".sheet.lua", "wb"))
