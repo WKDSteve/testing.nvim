@@ -17,7 +17,7 @@ return function(H)
   local calls = {}
   local lead = windows and { "wsl", "-d", "arch", "--exec", "tmux" } or { "tmux" }
   local function fake(argv)
-    if argv[#lead] == "mktemp" then
+    if vim.list_contains(argv, "mktemp") then
       return { code = 0, stdout = "/tmp/testing-tmux-abc123\n", stderr = "" }
     end
     calls[#calls + 1] = argv
@@ -98,7 +98,7 @@ return function(H)
   local rec = assert(pty.open({ "x" }, {
     run = function(argv, _, bin)
       if vim.list_contains(argv, "mktemp") then
-        return fake(vim.list_extend({}, { "wsl", "-d", "arch", "--exec", "mktemp" }))
+        return fake(argv)
       end
       binary = bin
       return { code = 0, stdout = "x", stderr = "" }
