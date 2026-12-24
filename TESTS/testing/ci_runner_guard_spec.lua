@@ -389,8 +389,12 @@ return function(H)
         return "main\n"
       elseif a == "repos/o/r/commits/main" then
         return SHA2 .. "\n"
-      elseif a == "repos/o/r/commits/" .. SHA then
+      elseif a == "repos/o/r/commits/" .. SHA and args[4] == ".sha" then
         return SHA .. "\n"
+      elseif a == "repos/o/r/commits/" .. SHA2 then
+        -- the files of one commit, as the jq filter leaves them
+        return '[{"filename":"src/a.lua","previous_filename":".github/workflows/old.yml"},'
+          .. '{"filename":"Cargo.lock","previous_filename":null},{"filename":"yarn/x","previous_filename":null}]'
       elseif a == ("repos/o/r/compare/%s...%s"):format(SHA, SHA2) then
         return compare
       end
@@ -409,6 +413,13 @@ return function(H)
     has(text, "Mallory", "show: names the author")
     has(text, "add feature", "show: first line of the message")
     lacks(text, "body", "show: not the body")
+    has(
+      text,
+      "add feature\n    NOT SIGNED; changes .github, lockfile\n",
+      "show: below each commit its signature and what it touches, a renamed file by its old name too"
+    )
+    has(text, "tweak\n    NOT SIGNED; files not read (unexpected", "show: files not read: said")
+    has(text, "2 of 2 commit(s) not shown to come from a registered device", "show: ... counted")
     has(text, "look closely [.github] .github/workflows/ci.yml", "show: flags the workflow")
     has(text, "look closely [scripts] scripts/test.sh", "show: flags a script")
     has(text, "[lockfile] package-lock.json", "show: flags a lock file")
@@ -959,6 +970,89 @@ return function(H)
       code = check(env({ GITHUB_SHA = SHA4, GITHUB_ACTOR = "mallory" }))
       eq(code, 1, "signed: so is a foreign actor")
       eq(#compared, 0, "signed: ... before any signature is looked at")
+
+      -- the review aid before a release: each commit with its signer and what it touches
+      reset()
+      local SHA5, SHA6 = ("e"):rep(40), ("f"):rep(40)
+      local p5, p6 = "tree 3\n\nthird\n", "tree 4\n\nfourth\n"
+      local asked
+      local gone = false
+      local function show(list, extra)
+        asked = {}
+        for i, c in ipairs(list) do
+          c.commit.message, c.commit.author = "commit " .. i, { name = "me" }
+        end
+        local o = sink()
+        local rc = guard.trust_main({ "o/r", SHA6, "--show" }, o.sv, {
+          root = root,
+          env = extra or {},
+          gh = function(args)
+            if args[4] == ".sha" then
+              return SHA6 .. "\n"
+            elseif args[2]:find("/compare/", 1, true) then
+              return vim.json.encode({ status = "ahead", total_commits = #list, commits = list })
+            end
+            asked[#asked + 1] = args[2]:match("commits/(%x+)$")
+            if gone then
+              return nil, "no network"
+            end
+            return '[{"filename":"scripts/x.sh"},{"filename":"scripts/y.sh"}]'
+          end,
+        })
+        eq(rc, 0, "aid: shown")
+        return joined(o)
+      end
+      write(
+        guard.store_path(root),
+        vim.json.encode({
+          v = 1,
+          repos = { ["o/r"] = { mode = "auto", shas = { { sha = SHA, at = 1 } } } },
+        })
+      )
+      local strange = commit(SHA5, p5, sign("theirs", p5))
+      strange.commit.verification.verified = true
+      local tampered = commit(SHA6, p6 .. "more", sign("mine", p6))
+      local four = { commit(SHA3, p3, signed3), commit(SHA4, p4, nil), strange, tampered }
+      text = show(four)
+      has(
+        text,
+        "commit 1\n    signed by me@x; changes scripts\n",
+        "aid: a registered device by name"
+      )
+      has(text, "commit 2\n    NOT SIGNED; changes scripts\n", "aid: no signature")
+      has(
+        text,
+        "commit 3\n    signed, but by no registered device (GitHub knows the key); changes scripts\n",
+        "aid: a key GitHub knows is still no device of the registry"
+      )
+      has(
+        text,
+        "commit 4\n    signed, but by no registered device; changes scripts\n",
+        "aid: a signature over another text is none of mine"
+      )
+      has(text, "3 of 4 commit(s) not shown to come", "aid: the count")
+      -- the foreign ones first, when not all are asked
+      local most = guard.MAX_LISTED
+      guard.MAX_LISTED = 2
+      text = show(four)
+      guard.MAX_LISTED = most
+      eq(asked, { SHA4, SHA5 }, "aid: the commits without a registered signer are asked first")
+      has(text, "signed by me@x; files not read (more than 2 commits)", "aid: the rest is said")
+      gone = true
+      text = show(four)
+      eq(#asked, 1, "aid: a network that is gone costs one request")
+      has(
+        text,
+        "commit 1\n    signed by me@x; files not read (no network)",
+        "aid: ... said of each"
+      )
+      text = show(four, { TESTING_ALLOWED_SIGNERS = root .. "/nope" })
+      has(
+        text,
+        "commit 1\n    signature not checked (no device registry)",
+        "aid: no registry, no claim"
+      )
+      eq(#guard.read(guard.store_path(root))["o/r"].shas, 1, "aid: nothing recorded")
 
       -- the hook script carries the registry: a runner started before the variable was set does not see it
       local hook = guard.hook_text("/x/nvim", "/x/testing.lua", "E:/it's/allowed_signers")

@@ -124,7 +124,20 @@ gh run rerun <id> -R WKDSteve/tasks.nvim           # the refused job, again
 ```
 
 Without a repository the `origin` of the current folder is used. The review aid lists the commits since the last
-reviewed one, their authors, and the files that deserve a close look: `.github/`, `scripts/`, `*.sh`, `*.ps1`,
+reviewed one, their authors, and under each commit who signed it and which of the files below it touches:
+
+```
+  commit 1f0c9a2b3d  Alice                fix(ui): a label
+    signed by STEVESPC
+  commit 7b21d04e55  Mallory              chore: tidy up
+    NOT SIGNED; changes .github, lockfile
+  1 of 2 commit(s) not shown to come from a registered device
+```
+
+The author is what the commit says of itself; only the signature proves where it comes from, checked against the
+[device registry](#your-own-devices-signed-commits). The files are asked per commit (one request each, at most 30, those
+without a registered signer first), because what one commit adds and a later one takes back is in no diff of the range. What
+could not be read is said, never left out. After that come the files of the whole range that deserve a close look: `.github/`, `scripts/`, `*.sh`, `*.ps1`,
 `*.cmd`, `.testing.lua`, `TESTS/`, `package.json` and lock files, `Cargo.toml`, `build.rs`, `.deps/`. It is
 **assistance for you, not a verdict**: a person releases the commit. (A machine reading of the diff can be fooled by
 obfuscated code or by instructions written into it.)

@@ -45,6 +45,7 @@ M.ENV_ROOT = "TESTING_RUNNER_ROOT"
 M.ENV_SIGNERS = "TESTING_ALLOWED_SIGNERS"
 M.MAX_SIGNERS_BYTES = 64 * 1024
 M.MAX_SIGNED = 250 -- the compare API lists at most 250 commits without paging
+M.MAX_LISTED = 30 -- `ci trust` asks GitHub for the files of at most so many commits, one request each
 M.MAX_BASES = 3
 M.MODES = { auto = true, always = true, off = true, solo = true }
 M.DEFAULT_MODE = "solo" -- a repository without an entry: the owner alone needs no release (see `solo_clear`)
@@ -498,6 +499,30 @@ local function query_failure(ctx, err)
   return text
 end
 
+---Who of the device registry signed a commit, as the compare API lists it.
+---@param c any
+---@param kg string ssh-keygen
+---@param signers string the registry
+---@return string|nil who
+---@return string|nil why there is none
+local function commit_signer(c, kg, signers)
+  local id = type(c) == "table" and type(c.sha) == "string" and c.sha:sub(1, 12) or "?"
+  local v = type(c) == "table" and type(c.commit) == "table" and c.commit.verification or nil
+  local sig = type(v) == "table" and v.signature or nil
+  local payload = type(v) == "table" and v.payload or nil
+  if type(sig) ~= "string" or type(payload) ~= "string" or sig:sub(1, #SSH_ARMOR) ~= SSH_ARMOR then
+    return nil, ("commit %s has no SSH signature"):format(id)
+  end
+  if #payload > M.MAX_BYTES or #sig > 16 * 1024 then
+    return nil, ("commit %s: signature or payload too large"):format(id)
+  end
+  local who = M.verify_signature(kg, signers, payload, sig)
+  if not who then
+    return nil, ("commit %s is not signed by a key of the device registry"):format(id)
+  end
+  return who
+end
+
 ---Rule 6: may `sha` run because every commit it adds to a reviewed ancestor is signed by a registered device?
 ---@param repo string `owner/name`
 ---@param sha string
@@ -557,23 +582,9 @@ function M.signed_release(repo, sha, entry, signers, ctx)
   end
   local seen, names = {}, {}
   for _, c in ipairs(commits) do
-    local id = type(c) == "table" and type(c.sha) == "string" and c.sha:sub(1, 12) or "?"
-    local v = type(c) == "table" and type(c.commit) == "table" and c.commit.verification or nil
-    local sig = type(v) == "table" and v.signature or nil
-    local payload = type(v) == "table" and v.payload or nil
-    if
-      type(sig) ~= "string"
-      or type(payload) ~= "string"
-      or sig:sub(1, #SSH_ARMOR) ~= SSH_ARMOR
-    then
-      return false, ("commit %s has no SSH signature"):format(id)
-    end
-    if #payload > M.MAX_BYTES or #sig > 16 * 1024 then
-      return false, ("commit %s: signature or payload too large"):format(id)
-    end
-    local who = M.verify_signature(kg, signers, payload, sig)
+    local who, why = commit_signer(c, kg, signers)
     if not who then
-      return false, ("commit %s is not signed by a key of the device registry"):format(id)
+      return false, tostring(why)
     end
     if not seen[who] then
       seen[who] = true
@@ -1285,6 +1296,7 @@ M.clean = clean
 ---@param sha string
 ---@param ctx? Testing.RunnerGuard.Ctx
 ---@return Testing.RunnerGuard.Compare
+---@return table|nil doc GitHub's answer as it came, for `M.commit_facts`.
 function M.compare(repo, prev, sha, ctx)
   ---@type Testing.RunnerGuard.Compare
   local r =
@@ -1327,7 +1339,102 @@ function M.compare(repo, prev, sha, ctx)
   end
   r.files_total = #r.files
   r.truncated = r.files_total >= 300
-  return r
+  return r, doc
+end
+
+---@class Testing.RunnerGuard.CommitFacts
+---@field sha any
+---@field signer string|nil The device of the registry whose key signed the commit.
+---@field signature string What is known of its signature, for a person.
+---@field flags string[]|nil Why its files deserve a close look (`M.flag`), each once; nil: not read (`problem`).
+---@field problem string|nil
+
+---What a person wants to know of each commit of a range before a release: who signed it, and whether it touches
+---workflows, scripts or dependencies. The files are asked per commit: what one commit adds and a later one takes back is
+---in no diff of the range. Commits without a registered signer are asked first, when there are more than `MAX_LISTED`.
+---@param repo string
+---@param commits any `commits` of GitHub's compare answer.
+---@param ctx? Testing.RunnerGuard.Ctx
+---@param root string The folder of the runners (the device registry).
+---@return Testing.RunnerGuard.CommitFacts[] facts In the order of `commits`, which `M.compare` keeps.
+function M.commit_facts(repo, commits, ctx, root)
+  local kg = keygen(ctx)
+  local signers = M.signers_path(ctx, root)
+  local facts, order = {}, {}
+  for _, c in ipairs(type(commits) == "table" and commits or {}) do
+    if type(c) == "table" then
+      local v = type(c.commit) == "table" and c.commit.verification or nil
+      v = type(v) == "table" and v or {}
+      local fact = { sha = c.sha }
+      if kg and signers then
+        fact.signer = commit_signer(c, kg, signers)
+      end
+      if fact.signer then
+        fact.signature = "signed by " .. clean(fact.signer, 60)
+      elseif type(v.signature) ~= "string" or v.signature == "" then
+        fact.signature = "NOT SIGNED"
+      elseif not (kg and signers) then
+        fact.signature = kg and "signature not checked (no device registry)"
+          or "signature not checked (no ssh-keygen)"
+      else
+        fact.signature = v.verified == true
+            and "signed, but by no registered device (GitHub knows the key)"
+          or "signed, but by no registered device"
+      end
+      facts[#facts + 1] = fact
+      order[#order + 1] = fact
+    end
+  end
+  local place = {}
+  for i, fact in ipairs(order) do
+    place[fact] = i
+  end
+  table.sort(order, function(a, b)
+    if (a.signer == nil) ~= (b.signer == nil) then
+      return a.signer == nil
+    end
+    return place[a] < place[b]
+  end)
+  local stopped
+  for i, fact in ipairs(order) do
+    if stopped then
+      fact.problem = stopped
+    elseif i > M.MAX_LISTED then
+      fact.problem = ("more than %d commits"):format(M.MAX_LISTED)
+    elseif not is_sha(fact.sha) then
+      fact.problem = "no commit id"
+    else
+      local text, err = gh(ctx, {
+        "api",
+        ("repos/%s/commits/%s"):format(repo, fact.sha),
+        "--jq",
+        "[.files[]? | {filename, previous_filename}]",
+      })
+      local ok, files = pcall(vim.json.decode, text or "")
+      if not text or not ok or type(files) ~= "table" then
+        -- one failure ends the asking: a network that is gone would cost a timeout per commit
+        fact.problem = M.gh_reason(text, err)
+        stopped = fact.problem
+      else
+        fact.flags = {}
+        local seen = {}
+        for _, f in ipairs(files) do
+          for _, path in ipairs(type(f) == "table" and { f.filename, f.previous_filename } or {}) do
+            local why = type(path) == "string" and M.flag(path) or nil
+            if why and not seen[why] then
+              seen[why] = true
+              fact.flags[#fact.flags + 1] = why
+            end
+          end
+        end
+        table.sort(fact.flags)
+        if #files >= 300 then
+          fact.problem = "GitHub lists at most 300 files"
+        end
+      end
+    end
+  end
+  return facts
 end
 
 ---@param sv table
@@ -1335,8 +1442,9 @@ end
 ---@param prev string|nil
 ---@param sha string
 ---@param ctx? Testing.RunnerGuard.Ctx
-local function summary(sv, repo, prev, sha, ctx)
-  local r = M.compare(repo, prev, sha, ctx)
+---@param root string
+local function summary(sv, repo, prev, sha, ctx, root)
+  local r, doc = M.compare(repo, prev, sha, ctx)
   if not prev then
     sv.out(
       ("no earlier reviewed commit of %s on the list: review the whole tree at %s"):format(
@@ -1368,9 +1476,34 @@ local function summary(sv, repo, prev, sha, ctx)
       "  note: the new commit is not a plain successor of the last reviewed one (history rewritten or other branch)"
     )
   end
-  for _, c in ipairs(r.commits) do
+  local facts = M.commit_facts(repo, doc and doc.commits, ctx, root)
+  local unknown = 0
+  for i, c in ipairs(r.commits) do
     sv.out(
       ("  commit %s  %-20s %s"):format(c.sha:sub(1, 10), c.author:sub(1, 20), c.title:sub(1, 70))
+    )
+    local fact = facts[i]
+    local parts = { fact.signature }
+    if fact.flags and #fact.flags > 0 then
+      parts[#parts + 1] = "changes " .. table.concat(fact.flags, ", ")
+    end
+    if fact.problem then
+      parts[#parts + 1] = (fact.flags and "not every file read (%s)" or "files not read (%s)"):format(
+        fact.problem
+      )
+    end
+    sv.out("    " .. table.concat(parts, "; "))
+    unknown = unknown + (fact.signer and 0 or 1)
+  end
+  if r.total_commits > #r.commits then
+    sv.out(("  only %d of %d commits are listed"):format(#r.commits, r.total_commits))
+  end
+  if unknown > 0 then
+    sv.out(
+      ("  %d of %d commit(s) not shown to come from a registered device"):format(
+        unknown,
+        #r.commits
+      )
     )
   end
   sv.out(
@@ -1709,7 +1842,7 @@ function M.trust_main(argv, sv, ctx)
       return 0
     end
   else
-    summary(sv, repo, prev, full, ctx)
+    summary(sv, repo, prev, full, ctx, M.root(ctx, a.runners))
   end
   if a.show then
     sv.out("(--show: nothing recorded)")
