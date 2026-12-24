@@ -58,7 +58,8 @@ function M.final_root(kind, argv)
   if not ok or type(args) ~= "table" or args.help then
     return nil
   end
-  if kind == "commit" and (args.quick or #(args.repos_roots or {}) > 0) then
+  -- (`--recall` only reads what is kept: no run, nothing new to export)
+  if kind == "commit" and (args.quick or args.recall or #(args.repos_roots or {}) > 0) then
     return nil
   end
   local root = vim.fs.normalize(vim.fn.fnamemodify(args.root or ".", ":p")):gsub("/$", "")
