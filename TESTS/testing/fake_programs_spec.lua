@@ -430,7 +430,7 @@ return function(H)
       end,
       ["io.popen"] = function()
         local p = assert(io.popen('"' .. path .. '" u'))
-        p:read("*a")
+        local _ = p:read("*a")
         p:close()
       end,
       ["os.execute"] = function()
