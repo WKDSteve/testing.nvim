@@ -1,7 +1,7 @@
 -- TESTS/testing/ci_commit_false_green_spec.lua -- the ways `ci commit` could say more than its runs showed: a commit
 -- run that exits 0 without a document is not clean. The pipeline and the snapshots are stand-ins: no process starts.
 
----@diagnostic disable: need-check-nil, missing-fields, duplicate-set-field
+---@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields, duplicate-set-field
 
 return function(H)
   local ok = H.ok

@@ -47,6 +47,7 @@ M.EXIT_INFRA = 3
 M.NOTHING_AFFECTED_LINE = "no spec file is affected by the changes"
 
 ---@class Testing.Run.Services
+---@field on_incomplete? fun(files: string[]) Told which spec files a stopped, partial or sharded run did not run to the end.
 ---@field out fun(s: string) stdout line sink
 ---@field budget_clock? fun(): number Seconds on a monotonic clock, for `--time-budget` (a seam for specs; default: `vim.uv.hrtime`).
 ---@field events_out? fun(line: string): boolean|nil Writer of `--events -` (the real stdout); `out` is then the stderr writer
