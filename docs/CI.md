@@ -964,7 +964,9 @@ app moves new files of its sessions there into a folder of its own, so they and 
 live lock at the old place (`<temp>/testing/heavy-run-<user>.lock`, a run of an older version) still holds its slot,
 and a live ticket there waits ahead of later ones; both are only read, never removed, and an older version does not see
 the new place. The old place is looked for under this run's own temp directory only: a run of an older version
-with another `TEMP` (`D:\testing-tmp` beside the default) stays unseen until it is updated, as it was before. A lock whose process is gone is taken over. Waiting ends after four hours (exit 3).
+with another `TEMP` (`D:\testing-tmp` beside the default) stays unseen until it is updated, as it was before. A lock whose process is gone is taken over. A lock that cannot be read
+as one (a run creates the file before it writes into it) holds its slot for ten seconds after its last write
+(`testing.queue.UNREADABLE_LOCK_S`) and is taken over only then. Waiting ends after four hours (exit 3).
 
 A pid in a lock or ticket counts only while it names the run that wrote it: the process with that pid must have started
 before the lock's `started` or the ticket's `since` (`testing.proc_start`: Windows `GetProcessTimes`, Linux

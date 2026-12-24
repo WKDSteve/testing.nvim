@@ -81,6 +81,9 @@ end
 M.CI_LANE = "ci"
 ---A ticket that cannot be read as one is removed after this long (one being written is not).
 M.GARBAGE_TICKET_S = 60
+---A lock that cannot be read as one holds its slot this long (seconds since its last write): a run creates the file
+---before it writes into it, so a waiter may read it empty or half.
+M.UNREADABLE_LOCK_S = 10
 
 ---@class Testing.Queue
 ---@field path string The lock file of the first slot (slot n: `<name>-<n>.lock` beside it).
@@ -309,6 +312,14 @@ local function read_lock(path)
   end
   local ok, doc = pcall(vim.json.decode, text)
   return ok and type(doc) == "table" and doc or nil, text
+end
+
+---May the unreadable lock `path` still be being written?
+---@param path string
+---@return boolean
+local function fresh(path)
+  local st = uv.fs_stat(path)
+  return st ~= nil and os.time() - st.mtime.sec < M.UNREADABLE_LOCK_S
 end
 
 ---Has the holder of `doc` kept its slot longer than the queue allows? (`max_hold` nil: `M.MAX_HOLD_S`, false: never.)
@@ -620,6 +631,10 @@ function M.acquire(q, what, say, opts)
         return "broken", tostring(err)
       end
       local cur, text = read_lock(path)
+      if text and not cur and fresh(path) then
+        -- another run created it and has not written it yet: not a left-over
+        return "busy", { pid = "?" }
+      end
       local holder = cur and type(cur.pid) == "number" and math.floor(cur.pid) or nil
       local holder_alive, why = false, nil
       if holder and holder ~= pid then
