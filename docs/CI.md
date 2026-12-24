@@ -359,8 +359,8 @@ first parent), and every finding is sorted:
 A new finding of the suite is confirmed before it counts: its spec files run again at the commit
 (`--step=<suite> -- --file <file>`), up to `testing.ci.commit.CONFIRM_ATTEMPTS` times (3), stopping at the first
 rerun that is not red. A finding still red after every attempt stays as it is; a step that takes no file
-selection keeps its new findings as they are too. The rerun drops `-x`, `--maxfail`, `--time-budget` and `--shard`
-from the options after `--`: a named file that did not run would read as flaky. More than one rerun exists because a single rerun is not always
+selection keeps its new findings as they are too. The rerun drops `-x`, `--maxfail`, `--time-budget`, `--shard` and
+`--skip-uncacheable` from the options after `--`: a named file that did not run would read as flaky. More than one rerun exists because a single rerun is not always
 enough: a busy machine (several self-hosted runners, several sessions) can keep a load-sensitive spec red across
 one rerun too, which is what turned a whole-sheet case of `gitsuite.nvim`'s `TESTS/sheets_spec.lua` into a false
 `regression` (task `ALL/app-ci-wird-rot-wenn-mehrere-runner-gleichzeitig-laufen` and
@@ -540,7 +540,7 @@ commit with nothing new among the kept ones, the verdict is `unclassified` and a
 | `nothing-affected` | the pipeline is green and the suite's selection (`--quick`) reached no spec file: lint and the other steps ran, no spec did | `0` |
 | `docs-only` / `empty` | the commit changes only documentation (`*.md`, `doc/`, `docs/`, `LICENSE*`, `CHANGELOG*`) or nothing; not run (`--include-docs` runs it). A file that matches a glob of `ci_commit.docs_as_code` in the `.testing.lua` the commit carries counts as code (a spec checks it, e.g. `{ "docs/NOTES/CDX/**" }`): a commit of such files runs, and `ci land` does not take it for documentation either | `0` |
 | `regression` | at least one finding is new | `1` |
-| `unclassified` | red, and there is no base (a root commit), the base did not run, a cut list of findings hides whether something is new, a red suite ran with `-x` / `--maxfail` after `--` (the spec files behind the stop did not run), or the suite left spec files unrun, green or red (`--time-budget` ran out; `unrun` of the suite step) with nothing new among the ones that ran; a finding whose spec file did not run to the end at the base (`-x`, `--maxfail`, `--time-budget` hold there too) is not counted as new and leaves the commit unclassified (the report names it: `not compared: <file> ...`), while a new finding in a file the base did run stays a `regression`; none of these is kept | `1` |
+| `unclassified` | red, and there is no base (a root commit), the base did not run, a cut list of findings hides whether something is new, a red suite ran with `-x` / `--maxfail` after `--` (the spec files behind the stop did not run), or the suite left spec files unrun, green or red (`--time-budget` ran out; `unrun` of the suite step) with nothing new among the ones that ran, or the suite left spec files without a cache key out (`--skip-uncacheable`; `left_out` of the suite step) with nothing new among the others; a finding whose spec file did not run to the end at the base (`-x`, `--maxfail`, `--time-budget`, `--skip-uncacheable` hold there too) is not counted as new and leaves the commit unclassified (the report names it: `not compared: <file> ...`), while a new finding in a file the base did run stays a `regression`; none of these is kept | `1` |
 | `error` / `infra` | a usage or pipeline error / git, the snapshot or a tool failed; a run of `testing ci` that gave no verdict of its own names why first: ended at the deadline of one run (60 min, or the profile's `ci.commit_timeouts`), killed by a signal, or no readable document, with the step that was running (`testing ci was ended after 60 min, the deadline of ci commit for one run, during the step web-e2e: ...`), then its last output | `2` / `3` |
 
 Several commits (`<a> <b>`, `--range=<a>..<b>`, oldest first, at most 50): one report each, a tally line first, the
@@ -1990,7 +1990,8 @@ target); see [On Linux and in the devcontainer](#on-linux-and-in-the-devcontaine
 step that decided the exit code; `write_errors` lists reports that could not be written. `verdict` is `green`, `green-partial` (`--step` or a suite
 selection, `partial_why` says which), `red`, `error` (exit 2) or `infra` (exit 3). A step's `state` is `green`,
 `red`, `skipped`, `error` or `infra`; `errors` holds up to 20 of its last output lines. A suite step that left selected
-spec files unrun (`--time-budget`, `--maxfail`) names their number as `unrun`. A suite step that was stopped or left
+spec files unrun (`--time-budget`, `--maxfail`) names their number as `unrun`, one that left files without a cache key out on purpose (`--skip-uncacheable`) as
+`left_out`. A suite step that was stopped or left
 files out names the selected spec files it did not run to the end as `incomplete` (a file the `--maxfail` stop cut
 into counts too).
 
