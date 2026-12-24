@@ -13,6 +13,10 @@ export interface TestingCiRelease {
   sha?: string;
   /** Step repos: the repository of the current folder first, then those on the list. */
   repos?: Repo[];
+  /** Step repos: the guard mode of a repository that is not on the list. */
+  default_mode?: "auto" | "always" | "off" | "solo";
+  /** Step repos: how much of the list was read; not `read`: a repository it does not show may have a mode of its own. */
+  list_state?: "read" | "partial" | "unread";
   /** Step commits: the last --count commits of the default branch, newest first. */
   commits?: Commit[];
   /** Step show: what changed since the last reviewed commit. */
@@ -21,11 +25,20 @@ export interface TestingCiRelease {
   release?: Release;
 }
 
+export interface SoloEnd {
+  /** What was found, each once; empty: the list does not tell. */
+  by: ("collaborator" | "contributor" | "pull_request")[];
+  /** The day (UTC), YYYY-MM-DD; absent: the list does not tell. */
+  day?: string | null;
+}
+
 export interface Repo {
   name: string;
   here: boolean;
   /** The guard mode on the list; absent: not on it. */
   mode?: "auto" | "always" | "off" | "solo" | null;
+  /** Solo mode ended by itself (somebody else was found); no account is named; absent: it did not. */
+  flipped?: SoloEnd | null;
   reviewed: number;
 }
 
