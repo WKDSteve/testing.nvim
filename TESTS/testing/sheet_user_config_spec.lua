@@ -370,6 +370,95 @@ require("lazy").setup({
     eq(skipped.status, "skip", "on CI: a skip")
     has(skipped.skipped, "on CI", "... with the reason")
 
+    -- 4b. the plugins of the config: the project's own is the tree of the run, and a missing one is a skip
+    local data3 = base .. "/user3/nvim-data"
+    local installed = base .. "/installed/project"
+    write(installed .. "/lua/projmod.lua", 'return "installed"\n')
+    write(root .. "/lua/projmod.lua", 'return "the tree of the run"\n')
+    write(base .. "/installed/other/lua/othermod.lua", 'return "other"\n')
+    -- a fake with the parts of lazy.nvim that count: `setup` fills the plugins, then the loader starts them
+    write(
+      data3 .. "/lazy/lazy.nvim/lua/lazy/init.lua",
+      [[
+return {
+  setup = function(spec)
+    local plugins = require("lazy.core.config").plugins
+    for _, p in ipairs(spec) do
+      plugins[p.name] = { name = p.name, dir = p.dir, _ = { installed = vim.fn.isdirectory(p.dir) == 1 } }
+    end
+    require("lazy.core.loader").startup()
+  end,
+}
+]]
+    )
+    write(data3 .. "/lazy/lazy.nvim/lua/lazy/core/config.lua", "return { plugins = {} }\n")
+    write(
+      data3 .. "/lazy/lazy.nvim/lua/lazy/core/loader.lua",
+      [[
+return {
+  startup = function()
+    for name, plugin in pairs(require("lazy.core.config").plugins) do
+      if not plugin._.installed then
+        error("Plugin " .. name .. " is not installed")
+      end
+      vim.opt.rtp:prepend(plugin.dir)
+    end
+  end,
+}
+]]
+    )
+    local function run_config(name, plugins)
+      local dir = base .. "/user3/" .. name
+      write(
+        dir .. "/init.lua",
+        ('vim.opt.rtp:prepend(vim.fn.stdpath("data") .. "/lazy/lazy.nvim")\nrequire("lazy").setup(%s)\n'):format(
+          vim.inspect(plugins)
+        )
+      )
+      local s4 = assert(sheet.validate({
+        id = "uc.plugins",
+        title = "The plugins of the config",
+        config = "user",
+        sizes = { { rows = 10, cols = 60 } },
+        steps = {
+          { expect = "require('projmod') == 'the tree of the run'" },
+          {
+            expect = "require('othermod') == 'other'",
+            note = "another plugin stays the installed one",
+          },
+        },
+      }))
+      s4.path = root .. "/TESTS/sheets/uc-plugins.sheet.lua"
+      return sheet.run(s4, {
+        root = root,
+        getenv = function(n)
+          return ({ TESTING_USER_CONFIG = dir, TESTING_USER_DATA = data3 })[n]
+        end,
+        ci = false,
+      })
+    end
+    local other = { name = "other", dir = base .. "/installed/other" }
+    local own = run_config("own", { { name = "project", dir = installed }, other })
+    eq(
+      { own.status, own.failures },
+      { "pass", {} },
+      "the project's own plugin: the tree of the run"
+    )
+    local alias = run_config("alias", { { name = "renamed", dir = installed }, other })
+    eq({ alias.status, alias.failures }, { "pass", {} }, "... also by the name of its folder")
+    local gone = run_config("gone", {
+      { name = "project", dir = base .. "/nowhere/project" },
+      { name = "zeta", dir = base .. "/nowhere/zeta" },
+      { name = "alpha", dir = base .. "/nowhere/alpha" },
+      other,
+    })
+    eq(
+      { gone.status, gone.skipped, gone.failures },
+      { "skip", uc.MISSING .. "alpha, zeta", {} },
+      "plugins that are not there: a skip that names them, not the project's own"
+    )
+    eq(uc.missing_plugins("the child died: exit code 3"), nil, "another failed start is no skip")
+
     -- 5. the project IS a config (`sheets.user_config = "root"`): its root, not the installed one, even when the
     -- caller names another (a worktree of the nvim config, the commit `ci commit` checks)
     local cfg_root = base .. "/cfg-worktree"

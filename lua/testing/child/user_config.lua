@@ -22,6 +22,11 @@
 ---   plugins, the checker and the change detection, and writes its lock file to a copy in the sandbox. The runtimepath
 ---   keeps testing.nvim and lib.nvim, also when lazy.nvim resets it (behind the plugins: a config that loads its own
 ---   lib.nvim sees that one).
+--- * Right before lazy.nvim loads the plugins of the config: the one that is the project of the run gets the root of the
+---   run as its folder (the checked worktree or commit, not the installed checkout), and when a plugin of the config is
+---   not there (a snapshot on another drive, WSL2, a worker) the child ends and says which: the sheet is a skip
+---   (`M.missing_plugins`), a config that starts without its plugins proves nothing. Another plugin manager loads what
+---   is installed.
 --- * Where it is: `$TESTING_USER_CONFIG` / `$TESTING_USER_DATA`, else the default places of the platform. On CI
 ---   (`CI` set, not `0` or `false`) and without an `init.lua`/`init.vim` the sheet is a skip with the reason.
 ---
@@ -53,11 +58,24 @@ M.LINKS = {
 ---The folders of the user's data folder the child gets a copy of: they are written on a plain start.
 M.COPIES = { "mason/registries" }
 
+---How the child begins the line that names the plugins that are not there; it ends then.
+M.MISSING = "the user's config needs plugins that are not here: "
+
+---The plugins a child that did not start missed, from the reason of its failed start; nil when that was something else.
+---@param err any
+---@return string|nil why
+function M.missing_plugins(err)
+  local text = tostring(err)
+  local at = text:find(M.MISSING, 1, true)
+  return at and text:sub(at):match("^[^\r\n]+") or nil
+end
+
 ---@class Testing.UserConfig
 ---@field config string The user's config folder.
 ---@field data string The user's data folder (where the plugins are).
 ---@field init string Its `init.lua` or `init.vim`.
 ---@field appname? string The child's `NVIM_APPNAME`: the caller's, else `M.APPNAME` (never the folder name).
+---@field project? { name: string, root: string } The project of the run: the plugin of this name is loaded from `root`.
 
 ---@param p string
 ---@return string
@@ -181,11 +199,45 @@ local function read_only(mod)
   mod.__testing_read_only = true
   return mod
 end
+-- lazy.nvim's loader: `startup` runs when the plugins are known and none is loaded yet
+local function checked(mod)
+  if type(mod) ~= "table" or type(mod.startup) ~= "function" or rawget(mod, "__testing_checked") then
+    return mod
+  end
+  local startup = mod.startup
+  mod.startup = function(...)
+    local missing = {}
+    for name, plugin in pairs(require("lazy.core.config").plugins or {}) do
+      local state = plugin._ or {}
+      local folder = type(plugin.dir) == "string" and vim.fs.basename(vim.fs.normalize(plugin.dir))
+      if cfg.project and (name == cfg.project.name or folder == cfg.project.name) then
+        plugin.dir = cfg.project.root
+        state.installed = true
+      elseif state.installed == false then
+        missing[#missing + 1] = name
+      end
+    end
+    if #missing > 0 then
+      table.sort(missing)
+      local more = #missing > 10 and (" and " .. (#missing - 10) .. " more") or ""
+      local f = io.open(cfg.error_file, "wb")
+      if f then
+        f:write(cfg.missing, table.concat(missing, ", ", 1, math.min(#missing, 10)), more, "\n")
+        f:close()
+      end
+      os.exit(3)
+    end
+    return startup(...)
+  end
+  mod.__testing_checked = true
+  return mod
+end
+local wrap = { lazy = read_only, ["lazy.core.loader"] = checked }
 -- A searcher in front of the others, not a preload: a preload that cannot find lazy.nvim yet (a bootstrap's
 -- `pcall(require, "lazy")` before it is on the runtimepath) would have to raise, and a raising loader leaves require's
 -- mark behind ("loop or previous error"). This one says nothing then, and require says "not found" as always.
 local function searcher(name)
-  if name ~= "lazy" then
+  if not wrap[name] then
     return nil
   end
   for _, other in ipairs(package.loaders) do
@@ -193,7 +245,7 @@ local function searcher(name)
       local loader = other(name)
       if type(loader) == "function" then
         return function(...)
-          return read_only(loader(...))
+          return wrap[name](loader(...))
         end
       end
     end
@@ -330,6 +382,10 @@ function M.prepare(user, sandbox, dirs, keep, is_windows)
     lockfile = lockfile,
     keep = keep,
     no_loader = M.nested(sandbox),
+    project = user.project,
+    missing = M.MISSING,
+    -- where the parent reads why a child did not start (`testing.rpc`)
+    error_file = sandbox .. "/boot-error.txt",
   }))
   local f, oerr = io.open(init, "wb")
   if not f then

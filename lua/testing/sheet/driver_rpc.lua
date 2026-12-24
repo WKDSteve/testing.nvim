@@ -593,6 +593,13 @@ function M.new(s, opts, ctx)
       if not user then
         return { skip = why }
       end
+      if mode ~= "root" then
+        -- a plugin's own sheet checks the tree of the run, not the checkout the config has installed
+        user.project = {
+          name = require("testing.sheet.tasks").project_name(ctx.root),
+          root = vim.fs.normalize(vim.fn.fnamemodify(ctx.root, ":p")):gsub("/+$", ""),
+        }
+      end
     end
     if s.app and not app then
       local started, aerr, skip =
@@ -665,6 +672,10 @@ function M.new(s, opts, ctx)
       c, err = nil, c
     end
     if not c then
+      local missing = user and require("testing.child.user_config").missing_plugins(err)
+      if missing then
+        return { skip = missing }
+      end
       if M.start_timeout(err) then
         return M.unstarted_failure(tag, err)
       end

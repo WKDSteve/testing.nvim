@@ -450,6 +450,12 @@ return {
 * **A skip, never green**, on CI (`CI` set, not `0` or `false`) and where there is no `init.lua`/`init.vim`; the
   reason says which. The workstation rule and the trust gate of the project root are those of every sheet. A feature
   sheet with `config = "user"` is a skip on CI too, not red: no workflow has the user's config.
+* **The project's own plugin is the checked tree.** When the config loads the project of the run with lazy.nvim (the
+  plugin, or its folder, has the project's name: `sheets.project`, else the repository's), it is loaded from the root of
+  the run, a worktree or the commit `ci commit` checks, not from the installed checkout. With another plugin manager the
+  sheet checks what is installed.
+* **A plugin of the config is not there**: a skip that names the plugins. A snapshot on another drive, WSL2 and a worker
+  have the config but not always its checkouts, and a config without them proves nothing. `--strict` counts this skip.
 * **A project that is a Neovim config** (the nvim config itself) sets `sheets = { user_config = "root" }` in its
   `.testing.lua`: its `config = "user"` sheets then run on the root of the run, a worktree or the commit `ci commit`
   checks, not on the installed config. `"root"` is the only value; another one fails the sheet. The child's
