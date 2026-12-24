@@ -248,6 +248,14 @@ for (const el of all) {
 return { url: location.href, title: document.title, elements, problems };
 `;
 
+// Is the page of the window there? `about:blank` is what a WebView2 shows before the app gave it its page.
+const PAGE_LOADED = `// testing-loaded
+return document.readyState === 'complete' && (window !== window.top || location.href !== 'about:blank');`;
+
+// What the driver says when a navigation or a reload took the page away under a running script. (Not `navigat`: an error
+// of the page that names `navigator` is one of the sheet.)
+const NAVIGATED = /context was destroyed|cannot find context|no such execution context|document unloaded|\bnavigation\b/i;
+
 // The whole tree: tauri-driver starts msedgedriver, which starts the app; killing only the first leaves the others.
 // Resolves once the root has ended and is reaped (its `exit` event, at most `ms`): a kill only asks, and on Linux the
 // root stays a zombie, a process that still answers a signal 0, until node has handled its SIGCHLD. A next try that
@@ -281,6 +289,7 @@ function driver() {
   let server; // http://127.0.0.1:<port>
   let where;
   let stopping = false;
+  let loaded = false; // the page was seen loaded since `open`
   const answer = (o) => process.stdout.write(`${JSON.stringify({ schema: DRIVER_SCHEMA, ...o })}\n`);
 
   const call = async (method, url, body, ms = 30000) => {
@@ -502,10 +511,18 @@ function driver() {
       const deadline = Date.now() + timeout;
       let last;
       for (;;) {
-        // the app's page may still be loading (an element is not there yet), or reload in between: an error is no
-        // failure of a wait, the next poll asks again; the last one is named at the deadline
+        const wasLoaded = loaded;
+        // Before the first wait the page has to be there: in one that still loads every expression reads nothing. After
+        // that an expression that throws ends the step with its error, as in a browser and an rpc sheet; only a poll that
+        // a navigation cut off asks the new page again.
         // a target: until exactly one visible element matches
-        const probe = typeof step.wait === 'object'
+        const probe = !loaded
+          ? script(PAGE_LOADED).then((there) => {
+              loaded = there === true;
+              last = loaded ? undefined : 'the page is still loading';
+              return false;
+            })
+          : typeof step.wait === 'object'
           ? script(FIND_TARGET, [step.wait]).then((found) => {
               if (found?.[ELEMENT] ?? found?.ELEMENT) return true;
               last = `${found?.count ?? 0} elements match ${targetText(step.wait)}`;
@@ -513,11 +530,14 @@ function driver() {
             })
           : evaluate(step.wait);
         const value = await probe.catch((e) => {
+          if (!NAVIGATED.test(String(e.message))) throw e;
           last = e.message;
           return false;
         });
         if (value) break;
-        if (Date.now() >= deadline) throw new Error(`Timeout ${timeout}ms exceeded.${last ? ` Last error: ${last}` : ''}`);
+        if (Date.now() >= deadline) throw new Error(`Timeout ${timeout}ms exceeded.${last ? ` Last answer: ${last}` : ''}`);
+        // (the page has just come up: the step's own question follows at once)
+        if (!wasLoaded && loaded) continue;
         await new Promise((done) => setTimeout(done, 50));
       }
     } else if (step.expect !== undefined) {
@@ -557,6 +577,7 @@ function driver() {
         }
         const { cols, rows } = cmd.size;
         await session('POST', '/window/rect', { width: cols, height: rows });
+        loaded = false;
         where = { out_dir: cmd.sheet.out_dir, id: cmd.sheet.id, tag: `${cols}x${rows}` };
         answer({ ok: true });
       } catch (e) {
