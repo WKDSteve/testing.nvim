@@ -82,7 +82,7 @@ M.SHA256 = {
 ---The actions, pinned by commit (third-party code runs on the self-hosted runner too). Bump on purpose.
 M.ACTIONS = {
   checkout = "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5",
-  setup_vim = "febef33995d6649302e9d88dda81e071b68f16a7 # v1",
+  setup_vim = "6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1.6.2",
   stylua = "76fd70c03e6340ceaf673366712db9b20560b402 # v5",
   node = "249970729cb0ef3589644e2896645e5dc5ba9c38 # v6",
   go = "924ae3a1cded613372ab5595356fb5720e22ba16 # v6",

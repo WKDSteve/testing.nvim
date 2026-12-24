@@ -31,28 +31,12 @@ jobs:
         with:
           persist-credentials: false
 @@CHECKOUTS|raw@@
-      # action-setup-vim unpacks the Neovim zip with `unzip -q <file>`, which the Windows image no longer has
-      # (rhysd/action-setup-vim#84): an unzip.cmd on PATH hands it to the tar.exe of Windows, which unpacks zip.
-      - if: matrix.hosted && runner.os == 'Windows'
-        run: |
-          $dir = Join-Path $env:RUNNER_TEMP 'unzip'
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          Set-Content -Path (Join-Path $dir 'unzip.cmd') -Encoding ascii -Value @(
-            '@echo off',
-            'if "%~1"=="-q" shift',
-            '"%SystemRoot%\System32\tar.exe" -xf "%~1"'
-          )
-          Add-Content -Path $env:GITHUB_PATH -Value $dir
       # @@TOOLS_TEXT|raw@@
       - uses: rhysd/action-setup-vim@@@SETUP_VIM_ACTION|raw@@
         if: matrix.hosted
         with:
           neovim: true
           version: v@@NVIM_VERSION@@
-      # The shim was for the action only: specs that find an `unzip` call it with options it does not know (-Z1, -o -d)
-      # and fail where they would take tar otherwise.
-      - if: matrix.hosted && runner.os == 'Windows'
-        run: Remove-Item -Recurse -Force (Join-Path $env:RUNNER_TEMP 'unzip')
       # The action installs stylua on PATH; `--version` only proves it is there, the check itself is the pipeline's.
       - uses: JohnnyMorganz/stylua-action@@@STYLUA_ACTION|raw@@
         if: matrix.hosted && matrix.steps == ''
