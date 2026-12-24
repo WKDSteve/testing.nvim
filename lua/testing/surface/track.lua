@@ -38,6 +38,7 @@
 --- sets on `FileType` exists only when a spec opens such a buffer; nothing is attributed to the plugin
 --- here (everything is counted, `testing.surface.coverage` keeps what is in the plugin's surface).
 
+local commands = require("testing.surface.commands")
 local ids = require("testing.surface.ids")
 local patch = require("testing.guard.patch")
 
@@ -558,7 +559,7 @@ end
 ---Count what exists and cannot be wrapped (so the report can say "untracked", never "missing").
 ---@param h Testing.Surface.TrackHandle
 local function note_existing(h)
-  local ok, cmds = pcall(vim.api.nvim_get_commands, {})
+  local ok, cmds = pcall(commands.get)
   local n = 0
   if ok then
     for name, c in pairs(cmds) do
@@ -987,10 +988,10 @@ function Handle:uninstall()
         local live
         if m.buffer then
           if vim.api.nvim_buf_is_valid(m.buffer) then
-            live = vim.api.nvim_buf_get_commands(m.buffer, {})[m.name]
+            live = commands.get(m.buffer)[m.name]
           end
         else
-          live = vim.api.nvim_get_commands({})[m.name]
+          live = commands.get()[m.name]
         end
         if type(live) == "table" and live.callback == m.wrapper then
           local opts = m.opts
