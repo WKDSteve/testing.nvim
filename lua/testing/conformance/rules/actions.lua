@@ -30,9 +30,10 @@ local OWN_OWNERS = { actions = true, wkdsteve = true }
 
 ---The judgement about one reference and what follows it on the line.
 ---@param ref string
----@param tail string
+---@param text string
+---@param behind integer Where in `text` the reference has ended.
 ---@return "unpinned"|"untagged"|nil
-local function judge(ref, tail)
+local function judge(ref, text, behind)
   local owner = (ref:match("^([^/]+)/") or ""):lower()
   if ref:sub(1, 2) == "./" or OWN_OWNERS[owner] then
     return nil
@@ -47,7 +48,7 @@ local function judge(ref, tail)
     return "unpinned"
   end
   -- a YAML comment needs a blank in front of its `#`
-  if not tail:match("%s#%s*%S") then
+  if not text:find("%s#%s*%S", behind) then
     return "untagged"
   end
   return nil
@@ -165,18 +166,24 @@ function M.scan(lines)
         at = anchor and anchor + 1 or at
         local _, colon = body:find("^[\"']?uses[\"']?%s*:%s*", at or #body + 1)
         if colon then
-          local rest = body:sub(colon + 1)
+          -- the line is matched where it is: a copy of its rest for every key, or a search for the blanks in front
+          -- of a comment, is quadratic on a long line (SEC-30)
+          local text, from = body, colon + 1
           -- nothing but a comment or a block indicator: only the last key of a line can be like that, so one
           -- hostile line cannot make the lines below be read over and over (SEC-30)
-          local indicator = rest:gsub("^#.*$", ""):gsub("%s+#.*$", "")
-          if indicator == "" or indicator:match("^[|>][%+%-%d]*%s*$") then
-            rest = value_below(lines, n, #lead + at - 1) or ""
+          if
+            from > #body
+            or body:find("^#", from)
+            or body:find("^[|>][%+%-%d]*%s*$", from)
+            or body:find("^[|>][%+%-%d]*%s+#", from)
+          then
+            text, from = value_below(lines, n, #lead + at - 1) or "", 1
           end
-          local ref, tail = rest:match("^[\"']?([^%s\"'#,}%]]+)[\"']?(.*)$")
+          local ref, behind = text:match("^[\"']?([^%s\"'#,}%]]+)[\"']?()", from)
           if ref and ref:sub(1, 2) == "./" then
             locals[#locals + 1] = ref
           end
-          local kind = ref and judge(ref, tail)
+          local kind = ref and judge(ref, text, behind)
           if kind then
             out[#out + 1] = { line = n, ref = ref, kind = kind }
           end
@@ -188,7 +195,8 @@ function M.scan(lines)
   return out, locals
 end
 
----The files a local reference can mean: a workflow by its name, or the action file of a folder.
+---The files a local reference can mean: a workflow by its name, or the action file of a folder. A `..` in it
+---cannot lead out of the repository: `ctx.fs` reads nothing outside its root.
 ---@param ref string Starts with `./`.
 ---@return string[]
 local function local_files(ref)

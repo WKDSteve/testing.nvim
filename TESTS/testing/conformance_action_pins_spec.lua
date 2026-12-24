@@ -188,6 +188,16 @@ return function(H)
   local started = vim.uv.hrtime()
   rule.scan(vim.fn["repeat"]({ (" "):rep(2000) .. "x" }, 200))
   ok((vim.uv.hrtime() - started) / 1e6 < 5000, "200 long blank lines are read quickly")
+  -- the same behind the value and with many keys on one line (twice the length may not cost four times as much)
+  for name, line in pairs({
+    ["blanks behind the value"] = "      - uses: someone/x@v1" .. (" "):rep(200000) .. "x",
+    ["blanks behind a block indicator"] = "      - uses: |" .. (" "):rep(200000) .. "x",
+    ["many keys"] = "    steps: [" .. ("uses: a/b, "):rep(20000) .. "]",
+  }) do
+    started = vim.uv.hrtime()
+    rule.scan({ line })
+    ok((vim.uv.hrtime() - started) / 1e6 < 5000, "a long line is read quickly: " .. name)
+  end
 
   -- ── through K15 ────────────────────────────────────────────────────────────────────────────────────
   S.run(function()
@@ -195,6 +205,19 @@ return function(H)
       local report = conformance.run(root, { only = { "K15" }, settings = {} })
       return S.check(report, "K15")
     end
+
+    -- a `./` reference with `..` names no file here: it could lead out of the repository
+    local outer = S.new_repo()
+    S.write(outer .. "/out/action.yml", "      - uses: someone/outside@v1\n")
+    S.write(
+      outer .. "/repo/.github/workflows/a.yml",
+      "      - uses: ./../out\n      - uses: ./x/../../out\n"
+    )
+    eq(
+      k15(outer .. "/repo").rule_status["ACT-01"],
+      { status = "pass", count = 0 },
+      "a reference that leads out of the repository is not followed"
+    )
 
     local root = S.new_repo()
     eq(
