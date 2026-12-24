@@ -62,7 +62,11 @@ return function(H)
     end
   end
   eq(reals, 10, "every kind of error was made")
-  eq(r.green_a_plugin_says_error_in.findings, {}, "a plugin's own 'Error in ...' is no error of Neovim")
+  eq(
+    r.green_a_plugin_says_error_in.findings,
+    {},
+    "a plugin's own 'Error in ...' is no error of Neovim"
+  )
 
   -- the words collected from Neovim 0.11.6 and 0.12.2, also those that need a screen to appear
   local classify = require("testing.guard.scheduled_error").classify
