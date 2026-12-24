@@ -407,10 +407,13 @@ return function(H)
       end,
       ["uv.spawn"] = function()
         local over = false
-        local h
+        local h ---@type uv.uv_process_t?
+        ---@diagnostic disable-next-line: missing-fields
         h = vim.uv.spawn(path, { args = { "u" } }, function()
           over = true
-          h:close()
+          if h then
+            h:close()
+          end
         end)
         vim.wait(20000, function()
           return over or not h
@@ -431,7 +434,7 @@ return function(H)
         p:close()
       end,
       ["os.execute"] = function()
-        os.execute('"' .. path .. '" u')
+        local _ = os.execute('"' .. path .. '" u')
       end,
     }
     for way, start in pairs(ways) do
@@ -619,6 +622,7 @@ return function(H)
 
     -- on Windows a command string goes to cmd.exe, where `start x` alone is enough
     local is_windows = platform.is_windows
+    ---@diagnostic disable-next-line: duplicate-set-field
     platform.is_windows = function()
       return true
     end

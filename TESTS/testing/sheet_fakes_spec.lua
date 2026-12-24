@@ -261,6 +261,7 @@ return function(H)
   -- one that comes after the last step is asked for when the size is closed (a driver made up here: no race)
   local rpc = require("testing.sheet.driver_rpc")
   local real_new, closed = rpc.new, false
+  ---@diagnostic disable-next-line: duplicate-set-field
   rpc.new = function()
     return {
       open_size = function() end,
