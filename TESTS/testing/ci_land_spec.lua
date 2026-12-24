@@ -1633,6 +1633,45 @@ return function(H)
     has(w.text, "could not be started again", "mac on, rerun refused: says why")
     eq(#w.mac_records, 0, "mac on, rerun refused: nothing written down")
 
+    -- `gh run cancel` takes the publish job with it, which never runs on a check branch (testing.nvim, run 51549810548)
+    local cancelled = mac_run(2, "no_runner")
+    cancelled.os.other = { state = "no_runner", job = land.PUBLISH_JOB }
+    local function with(name)
+      local list = jobs3("success", mac_none)
+      list[4] = {
+        name = name,
+        status = "completed",
+        conclusion = "cancelled",
+        labels = {},
+        no_runner = true,
+      }
+      return list
+    end
+    w = scenario({
+      mac_later = true,
+      states = { cancelled },
+      attempts = { jobs3("success", mac_none), with(land.PUBLISH_JOB) },
+    })
+    eq({ w.code, #w.mac_records }, { 0, 1 }, "the publish job cancelled too: lands, macOS open")
+    -- a gate without a runner beside it: nothing checked what it checks
+    w = scenario({
+      mac_later = true,
+      states = { cancelled },
+      attempts = { jobs3("success", mac_none), with("stylua") },
+    })
+    eq({ w.code, #w.mac_records }, { land.EXIT_INFRA, 0 }, "a gate without a runner: no landing")
+    has(w.text, "the job stylua got no runner either", "a gate without a runner: named")
+    local other_gate = mac_run(2, "no_runner")
+    other_gate.os.other = { state = "no_runner", job = "stylua" }
+    ok(not land.mac_only(other_gate), "mac_only: another job without a runner: never")
+    local publish =
+      require("lib.nvim.fs.read")("lua/testing/scaffold/templates/ci_publish_job.yml.tpl")
+    has(
+      publish,
+      "name: " .. land.PUBLISH_JOB .. "\n",
+      "the publish job has the name of the template"
+    )
+
     -- a commit whose run lacks macOS is never taken as green before the push (`all_green_before`)
     w = scenario({
       before = mac_run(2, "no_runner"),

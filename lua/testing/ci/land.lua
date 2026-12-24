@@ -58,6 +58,10 @@ M.NO_RUN_S = 300
 ---to this many rounds in all (decided for the task ci-land-nach-gruen-gewandertes-main-rebasen, 2026-12-13).
 M.ROUNDS = 3
 
+---The job of the generated workflow that moves `ci-verified`. It never runs on a check branch: there it is skipped, or
+---cancelled without a runner when the run is cancelled (testing.nvim, run 51549810548), which says nothing.
+M.PUBLISH_JOB = "publish ci-verified branch"
+
 M.USAGE = table.concat({
   "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>] [--mac-later] [--open-mac [--rerun]]",
   "  <rev>             the commit to land (default HEAD); a <remote>/<branch> that moved meanwhile is",
@@ -117,7 +121,9 @@ function M.mac_only(rec)
     end
   end
   for sys, cell in pairs(cells) do
-    if sys ~= "macos" and not GREEN[cell.state] then
+    -- (a gate without a runner beside the publish job shares its cell: `M.mac_history` looks at each job)
+    local publish = sys == "other" and cell.state == "no_runner" and cell.job == M.PUBLISH_JOB
+    if sys ~= "macos" and not GREEN[cell.state] and not publish then
       return false
     end
   end
@@ -128,15 +134,16 @@ end
 ---attempt failed (`vain`), and whether it ran and was red in any (`red`). An attempt in which Linux or Windows failed
 ---does not count as vain (fail-fast cancels the macOS job then: it never had its chance). Nothing and the reason when
 ---an attempt cannot be read: land then gives no verdict, as without the switch.
+---`idle`: another job of the newest attempt that got no runner either (a gate: nothing checked what it checks).
 ---@param d table `M.deps`
 ---@param rec table The record of the run (`run.id`, `run.attempt`, `owner`, `repo`).
----@return { vain: integer, red: boolean }|nil
+---@return { vain: integer, red: boolean, idle: string|nil }|nil
 ---@return string? err
 function M.mac_history(d, rec)
   local remote = require("testing.ci.remote")
   local run = type(rec.run) == "table" and rec.run or {}
   local attempts = math.max(1, tonumber(run.attempt) or 1)
-  local vain, red = 0, false
+  local vain, red, idle = 0, false, nil
   for n = 1, attempts do
     local jobs, err = d.attempt_jobs(rec.owner, rec.repo, run.id, n)
     if not jobs then
@@ -150,6 +157,8 @@ function M.mac_history(d, rec)
         mac_state = state
       elseif state == "failure" or state == "cancelled" then
         other_failed = true
+      elseif state == "no_runner" and n == attempts and job.name ~= M.PUBLISH_JOB then
+        idle = job.name
       end
     end
     if mac_state == "no_runner" then
@@ -160,7 +169,7 @@ function M.mac_history(d, rec)
       red = true
     end
   end
-  return { vain = vain, red = red }
+  return { vain = vain, red = red, idle = idle }
 end
 
 ---` on <branch>` of a run record, or nothing.
@@ -1629,6 +1638,13 @@ local function land_once(args, say, state_dir)
         elseif hist.red then
           say(
             "land: the macOS job ran and was red in an earlier attempt: that is no missing runner, no verdict as without --mac-later"
+          )
+          mac_allowed = false
+        elseif hist.idle then
+          say(
+            ("land: the job %s got no runner either, nothing checked it: no verdict as without --mac-later"):format(
+              hist.idle
+            )
           )
           mac_allowed = false
         elseif hist.vain >= 2 then

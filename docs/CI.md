@@ -722,7 +722,8 @@ decided 2026-12-23: GitHub's macOS runners were out for days and every land stoo
 everything above holds. With it the narrow case below lands, nothing else:
 
 - only the **macOS** job, and only one that never got a runner (`no_runner`: not one step ran); Linux (`ubuntu`) **and**
-  Windows must both be there and `success`, any other cell green, every other workflow (`also`) green. A macOS job
+  Windows must both be there and `success`, any other cell green, every other workflow (`also`) green (the publish
+  job alone does not count: it never runs on a check branch, and cancelling the run cancels it). A macOS job
   that ran and is red is red as always (exit `1`); a missing or red Linux or Windows cell never lands.
 - only when the macOS job got no runner in **two attempts** of the run, and in none of them ran and was red. `land`
   reads each attempt (`gh api repos/<o>/<r>/actions/runs/<id>/attempts/<n>/jobs`): an attempt counts as vain when the
