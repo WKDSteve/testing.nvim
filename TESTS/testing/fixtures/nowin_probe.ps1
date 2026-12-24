@@ -151,6 +151,13 @@ public static class NoWinProbe {
     return image != null && image.EndsWith("\\conhost.exe", StringComparison.OrdinalIgnoreCase);
   }
 
+  // the image of a process, also of one that has just ended: as it was read while it lived (under `gate`)
+  static string NameOf(int pid) {
+    string image = ImageOf(pid);
+    if (image != null) images[pid] = image; else images.TryGetValue(pid, out image);
+    return image;
+  }
+
   // read a window now; `how` is the source (create, show, poll)
   static void Note(IntPtr hwnd, string how) {
     if (GetAncestor(hwnd, GA_ROOT) != hwnd) return;
@@ -167,17 +174,19 @@ public static class NoWinProbe {
       if (!windows.TryGetValue(hwnd, out w)) {
         w = new Dictionary<string, object>();
         w["hwnd"] = hwnd.ToInt64(); w["class"] = cls; w["title"] = TitleOf(hwnd); w["pid"] = pid;
-        w["image"] = ImageOf(pid); w["in_job"] = inJob; w["first_seen"] = how; w["visible"] = false;
+        w["image"] = NameOf(pid); w["in_job"] = inJob; w["first_seen"] = how; w["visible"] = false;
         w["owner"] = 0L; w["owner_class"] = null; w["owner_pid"] = 0;
         windows[hwnd] = w;
       }
       if (inJob == true) w["in_job"] = true;
       if ((int)w["pid"] != pid) {
         // a console window belongs to conhost before its program is attached and again once the program has ended: the
-        // program stays the one named, else the name would hang on when the last look fell
-        string image = ImageOf(pid);
-        if (!IsConhost(image) || w["image"] == null || IsConhost((string)w["image"])) {
-          w["pid"] = pid; w["image"] = image; w["in_job"] = inJob;
+        // program stays the one named, else the name would hang on when the last look fell. A process that ended before
+        // its name was read does not take the place of a named program either
+        string image = NameOf(pid), before = (string)w["image"];
+        if (before == null || IsConhost(before) || (image != null && !IsConhost(image))) {
+          w["pid"] = pid; w["image"] = image;
+          w["in_job"] = inJob ?? (treePids.Contains(pid) ? true : (bool?)null);
         }
       }
       if (visible) w["visible"] = true;
@@ -291,6 +300,9 @@ public static class NoWinProbe {
     var counted = new List<object>();
     lock (gate) {
       foreach (var w in windows.Values) {
+        // the job may have told the name after the last look at the window
+        string late;
+        if (w["image"] == null && images.TryGetValue((int)w["pid"], out late)) w["image"] = late;
         all.Add(w);
         if (Counts(w)) counted.Add(w);
       }

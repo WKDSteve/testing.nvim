@@ -264,7 +264,7 @@ return function(H)
         "  if not done then",
         "    done = true",
         "    system({ 'pwsh', '-NoProfile', '-NonInteractive', '-Command',",
-        "      '1..5 | ForEach-Object { Start-Process ping -ArgumentList 127.0.0.1,-n,2 -WindowStyle Hidden -PassThru }'",
+        "      '1..5 | ForEach-Object { Start-Process ping -ArgumentList 127.0.0.1,-n,4 -WindowStyle Hidden -PassThru }'",
         "      .. ' | Wait-Process' }):wait()",
         "  end",
         "  return system(...)",
