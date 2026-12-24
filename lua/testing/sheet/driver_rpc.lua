@@ -612,6 +612,10 @@ function M.new(s, opts, ctx)
       env = app_paths
       live_env = vim.tbl_extend("force", app_values, live_env or {})
     end
+    if opts.child_env then
+      -- what the engine around this driver gives the child, as it is (the pty engine's tmux)
+      live_env = vim.tbl_extend("force", live_env or {}, opts.child_env)
+    end
     if s.fakes then
       -- stand-ins first on the child's PATH, a fresh log per size; a step reads it with
       -- `require("testing.fake_programs").read(vim.env.TESTING_FAKES)`
