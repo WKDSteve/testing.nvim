@@ -195,6 +195,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field config? "user" The child runs the user's installed config, read only, instead of the minit (rpc only).
 ---@field live? Testing.Sheet.Live Real keys and network, only with `testing sheets run --live` (`testing.sheet.live`).
 ---@field extension? string An unpacked browser extension (folder with `manifest.json`, relative to the root) Chromium loads: browser only.
+---@field chromium? string The Chromium an extension sheet runs in, by its name in `sheets.browser.chromium` of `.testing.lua` (the path stands there); without it Playwright's own.
 ---@field touch? boolean The page runs on a phone-like touch screen (Playwright `hasTouch` and `isMobile`): `(pointer: coarse)` and `(hover: none)` hold, `ontouchstart` exists; browser only. A `tap` step needs it (Playwright refuses a tap on a page without touch support).
 ---@field media? string[] Fake camera, microphone and screen for getUserMedia/getDisplayMedia, no prompt: browser only.
 ---@field pick_dir? string The folder (relative to the root) window.showDirectoryPicker answers with, as a throwaway copy: browser only.
@@ -249,6 +250,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field unstarted? true Every failure is a child that did not start in time (a busy machine, a low CPU priority): the sheet is red, but its steps did not run (`testing.sheet.driver_rpc.unstarted_failure`).
 ---@field failures string[] One line per failed step (size, step number, what).
 ---@field snapshots string[] The messages of the screen steps (written, matched, updated).
+---@field browser? string The version of the Chromium a sheet with `chromium` ran in, as that browser says it.
 ---@field measures? Testing.Sheet.Measure[] What the `measure` steps measured, in order.
 ---@field timings? Testing.Sheet.Timing[] How long each step that ran took, in order.
 
@@ -350,6 +352,7 @@ local SHEET_KEYS = {
   live = "table",
   fakes = "table",
   extension = "string",
+  chromium = "string",
   native_host = "table",
   media = "table",
   touch = "boolean",
@@ -1470,6 +1473,15 @@ function M.validate(s)
     -- Chromium splits `--load-extension` on commas: one folder would become two
     if e:find(",", 1, true) then
       return nil, "extension: no comma in the folder name (Chromium reads a list there)"
+    end
+  end
+  if s.chromium ~= nil then
+    if s.extension == nil then
+      return nil, "chromium belongs to a browser sheet with an extension"
+    end
+    if not s.chromium:find("^%w[%w._-]*$") then
+      return nil,
+        "chromium: a name of sheets.browser.chromium in .testing.lua (letters, digits, '.', '_', '-'), not a path"
     end
   end
   if s.media ~= nil then

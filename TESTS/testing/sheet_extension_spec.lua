@@ -1,6 +1,7 @@
 -- TESTS/testing/sheet_extension_spec.lua -- `extension = "<dir>"` in a browser sheet: the field is checked (browser
 -- only, a folder relative to the root), and where node, playwright-core and Chromium exist, Chromium loads the
 -- fixture extension (fixtures/sheet_extension, a fixed id through its `key`) and a step opens its own page.
+-- `chromium = "<name>"`: the program `.testing.lua` gives that name, a skip where it is not there, never another one.
 -- @cache-allow time processes
 -- @cache-inputs TESTS/testing/fixtures/sheet_extension/
 ---@diagnostic disable: missing-fields, need-check-nil, param-type-mismatch
@@ -48,6 +49,15 @@ return function(H)
     engine = "rpc",
     steps = { { expect = "true" } },
   }, "extension belongs to a browser sheet", "an rpc sheet")
+
+  ok(sheet.validate(sheet_of({ extension = "ext", chromium = "chrome-116" })) ~= nil, "a chromium")
+  refused({ chromium = "chrome-116" }, "with an extension", "a chromium without an extension")
+  refused({ extension = "ext", chromium = "C:/chrome.exe" }, "not a path", "a path in the sheet")
+  refused(
+    { extension = "ext", chromium = "../chrome" },
+    "not a path",
+    "a relative path in the sheet"
+  )
 
   -- 2. the plan names the absolute folder -----------------------------------------------------------------------------
   local root = vim.fs.normalize(vim.fn.tempname()) .. "-ext"
@@ -102,6 +112,50 @@ return function(H)
     "... a sheet without one keeps it"
   )
 
+  -- the program a sheet names: its path is the project's, and nothing starts when it is not there
+  local named = vim.deepcopy(s)
+  named.chromium = "old"
+  local ran
+  local function plan_with(chromium)
+    ran, planned = false, nil
+    return browser.run(named, {
+      root = root,
+      node = "node",
+      playwright_dir = root,
+      chromium = chromium,
+      run = function(argv)
+        ran = true
+        planned = vim.json.decode(table.concat(vim.fn.readfile(argv[#argv]), " "))
+        return {
+          code = 0,
+          stdout = '{"failures":[],"shots":[],"browser":"116.0.5845.96"}',
+          stderr = "",
+        }
+      end,
+    })
+  end
+  for what, chromium in pairs({
+    ["no path for the name"] = { other = root .. "/ext/page.html" },
+    ["an empty path"] = { old = "" },
+    ["a folder"] = { old = root .. "/ext" },
+    ["a missing file"] = { old = root .. "/chrome" },
+  }) do
+    local res = plan_with(chromium)
+    ok(res.status == "skip" and not ran, what .. ": a skip, and no browser starts")
+    has(res.skipped, 'the Chromium "old"', what .. ": the reason names it")
+  end
+  -- a file of this spec stands for the program; relative to the root, and from the project's file
+  local f = assert(io.open(root .. "/.testing.lua", "wb"))
+  f:write('return { sheets = { browser = { chromium = { old = "ext/page.html" } } } }')
+  f:close()
+  local res = plan_with(nil)
+  ok(
+    planned and vim.fs.normalize(planned.chromium) == vim.fs.normalize(root .. "/ext/page.html"),
+    "the path of .testing.lua, below the root: " .. tostring(res.skipped)
+  )
+  ok(res.browser == "116.0.5845.96", "the verdict has the version the runner says")
+  vim.fn.delete(root .. "/.testing.lua")
+
   -- 3. a real Chromium, where node, playwright-core and Chromium exist --------------------------------------------------
   local pw_dir = browser.playwright_dir(repo)
   local real = sheet.run(s, { root = root, playwright_dir = pw_dir })
@@ -114,6 +168,45 @@ return function(H)
     without.extension = nil
     local red = sheet.run(without, { root = root, playwright_dir = pw_dir })
     ok(not red.ok, "without the extension its page is not there")
+
+    -- a file that is no browser: the sheet's own path is what starts, Playwright's Chromium does not step in
+    local broken = sheet.run(
+      named,
+      { root = root, playwright_dir = pw_dir, chromium = { old = root .. "/ext/page.html" } }
+    )
+    ok(broken.status == "skip", "no other browser: " .. broken.status)
+    has(broken.skipped, "cannot be started", "... and why")
+
+    -- the program by its path, here Playwright's own: the same steps, and its version in the verdict, in the suite and
+    -- step by step
+    local where = vim
+      .system({
+        "node",
+        "-e",
+        "process.stdout.write(require('playwright-core').chromium.executablePath())",
+      }, { cwd = pw_dir, text = true })
+      :wait(20000)
+    local bopts = { root = root, playwright_dir = pw_dir, chromium = { old = where.stdout } }
+    for how, run in pairs({
+      ["in one go"] = function()
+        return sheet.run(named, bopts)
+      end,
+      ["step by step"] = function()
+        local session = require("testing.sheet.session").open(named, bopts)
+        while session:peek() do
+          session:step()
+        end
+        session:close()
+        return session:result()
+      end,
+    }) do
+      local got = run()
+      ok(got.ok, how .. ": " .. tostring(got.skipped) .. table.concat(got.failures, "; "))
+      ok(
+        tostring(got.browser):find("^%d+%.%d+%.%d+%.%d+$") ~= nil,
+        how .. ": the version: " .. tostring(got.browser)
+      )
+    end
   end
   vim.fn.delete(root, "rf")
 end

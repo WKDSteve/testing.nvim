@@ -392,7 +392,7 @@ function registerHost(host, extension, profile) {
   };
 }
 
-async function launchWithExtension(chromium, headless, channel, extension, nativeHost, media) {
+async function launchWithExtension(chromium, headless, channel, extension, nativeHost, media, executable) {
   if (!existsSync(join(extension, 'manifest.json'))) {
     throw new Error(`the extension ${extension} has no manifest.json`);
   }
@@ -413,9 +413,11 @@ async function launchWithExtension(chromium, headless, channel, extension, nativ
   try {
     context = await chromium.launchPersistentContext(profile, {
       headless,
-      channel: channel || 'chromium',
+      // the program the sheet names (`chromium`), else Playwright's own. Up to Chrome 131 a bare `--headless` is the old
+      // mode, which loads no extension: the new one is asked for by name
+      ...(executable ? { executablePath: executable } : { channel: channel || 'chromium' }),
       locale: browserLocale,
-      args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`, ...mediaArgs(media)],
+      args: [...(executable && headless ? ['--headless=new'] : []), `--disable-extensions-except=${extension}`, `--load-extension=${extension}`, ...mediaArgs(media)],
       // Chromium hands its environment to the host it starts: the sheet's `native_host.env` reaches the host this way
       ...(nativeHost && nativeHost.env ? { env: { ...process.env, ...nativeHost.env } } : {}),
     });
@@ -425,6 +427,8 @@ async function launchWithExtension(chromium, headless, channel, extension, nativ
     throw new Error(`chromium with the extension cannot be started (${String(e.message).split('\n')[0]})`);
   }
   return {
+    // said only of a program the sheet names: the verdict then tells which version it was
+    named: executable ? context.browser()?.version() : undefined,
     newPage: async (opts = {}) => {
       const page = await context.newPage();
       if (opts.viewport) await page.setViewportSize(opts.viewport);
@@ -447,14 +451,14 @@ function touchOptions(touch) {
 }
 
 // Answers with the browser, or throws an Error whose message is the reason for the skip.
-async function launch(playwrightDir, headless, channel, extension, nativeHost, media) {
+async function launch(playwrightDir, headless, channel, extension, nativeHost, media, executable) {
   let chromium;
   try {
     ({ chromium } = createRequire(resolve(playwrightDir, 'package.json'))('playwright-core'));
   } catch {
     throw new Error('playwright-core cannot be loaded');
   }
-  if (extension) return launchWithExtension(chromium, headless, channel, extension, nativeHost, media);
+  if (extension) return launchWithExtension(chromium, headless, channel, extension, nativeHost, media, executable);
   const args = mediaArgs(media);
   // the project asked for this browser (sheets.browser of .testing.lua): nothing else proves what it wants proved
   if (channel) {
@@ -499,7 +503,15 @@ async function wholePlan(planPath) {
   setLocale(plan.locale);
   let browser;
   try {
-    browser = await launch(plan.playwright_dir, true, plan.channel, plan.extension, plan.native_host, plan.media);
+    browser = await launch(
+      plan.playwright_dir,
+      true,
+      plan.channel,
+      plan.extension,
+      plan.native_host,
+      plan.media,
+      plan.chromium,
+    );
   } catch (e) {
     if (e.sheetFailure) {
       console.log(JSON.stringify({ failures: [String(e.message).split('\n')[0]], shots: [] }));
@@ -538,7 +550,7 @@ async function wholePlan(planPath) {
     dropPick();
   }
   // the answer first: what the steps found does not wait for the browser to go
-  console.log(JSON.stringify({ failures, shots, steps }));
+  console.log(JSON.stringify({ failures, shots, steps, browser: browser.named }));
   await closeWithin(browser);
   leaveWith(0);
 }
@@ -671,6 +683,7 @@ function driver() {
             cmd.options.extension,
             cmd.options.native_host,
             cmd.options.media,
+            cmd.options.chromium,
           );
         } catch (e) {
           answer(e.sheetFailure ? { ok: false, error: e.message } : { ok: false, skip: e.message });
@@ -691,7 +704,7 @@ function driver() {
         await limitHosts(page, cmd.options.live_hosts, blocked);
       }
       where = { root: cmd.sheet.root, out_dir: cmd.sheet.out_dir, id: cmd.sheet.id, tag: `${cols}x${rows}` };
-      answer({ ok: true });
+      answer({ ok: true, browser: browser.named });
     } else if (cmd.cmd === 'step') {
       if (!page) {
         answer({ ok: false, error: 'step before open' });

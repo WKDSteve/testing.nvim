@@ -148,6 +148,35 @@ function M.channel_for(s, opts)
   return opts.channel
 end
 
+---The program of the Chromium an extension sheet names (`chromium`). Its path stands in the project's `.testing.lua`
+---(`sheets.browser.chromium`), never in the sheet: a sheet is data and names no program of the machine.
+---@param root string
+---@param s Testing.Sheet
+---@param opts Testing.Sheet.BrowserOpts
+---@return string|nil path nil: the sheet names none, or it is not there (`why`).
+---@return string|nil why The reason of the skip: a sheet never runs in another browser than the one it names.
+function M.chromium_path(root, s, opts)
+  if not s.chromium then
+    return nil
+  end
+  local named = type(opts.chromium) == "table" and opts.chromium[s.chromium] or nil
+  if type(named) ~= "string" or named == "" then
+    return nil,
+      ('the Chromium "%s" has no path here (sheets.browser.chromium of .testing.lua)'):format(
+        s.chromium
+      )
+  end
+  local path = vim.fs.normalize(named)
+  if not (path:find("^/") or path:find("^%a:/")) then
+    path = vim.fs.normalize(root .. "/" .. path)
+  end
+  local st = vim.uv.fs_stat(path)
+  if not st or st.type ~= "file" then
+    return nil, ('the Chromium "%s" is not installed (%s)'):format(s.chromium, path)
+  end
+  return path
+end
+
 ---The absolute folder of the sheet's unpacked extension (`extension`, relative to the project root), nil without one.
 ---@param root string
 ---@param s Testing.Sheet
@@ -192,6 +221,7 @@ end
 ---@field playwright_dir? string
 ---@field run? fun(argv: string[], limit?: integer): { code: integer, stdout: string, stderr: string } Injectable runner for specs.
 ---@field channel? string An installed browser instead of Playwright's Chromium (`chrome`, `msedge`).
+---@field chromium? table<string, string> Chromium programs by name, for the `chromium` of an extension sheet (`sheets.browser.chromium`).
 ---@field locale? string The language of the browser (`sheets.browser.locale`, default `M.DEFAULT_LOCALE`), the same for a scan and a run.
 ---@field headed? boolean A visible window (a stepped run only; the suite stays headless).
 ---@field driver_argv? string[] Another driver process that speaks `testing-sheet-driver/1` (specs).
@@ -216,6 +246,9 @@ local function with_config(root, opts)
   end
   if out.channel == nil and type(cfg.channel) == "string" then
     out.channel = cfg.channel
+  end
+  if out.chromium == nil and type(cfg.chromium) == "table" then
+    out.chromium = cfg.chromium
   end
   if out.locale == nil and type(cfg.locale) == "string" then
     out.locale = cfg.locale
@@ -276,6 +309,10 @@ function M.run(s, opts)
   if not node then
     return skip(pw)
   end
+  local chromium, missing = M.chromium_path(root, s, opts)
+  if missing then
+    return skip(missing)
+  end
 
   local steps, app = s.steps, nil
   if s.app then
@@ -335,6 +372,7 @@ function M.run(s, opts)
     channel = M.channel_for(s, opts),
     locale = M.locale_for(opts),
     extension = M.extension_dir(root, s),
+    chromium = chromium,
     native_host = host,
     media = s.media,
     touch = s.touch == true or nil,
@@ -383,6 +421,7 @@ function M.run(s, opts)
     result.failures[1] = ("the browser runner failed (exit %s): %s"):format(tostring(res.code), why)
     return result
   end
+  result.browser = type(decoded.browser) == "string" and decoded.browser or nil
   local timings, measures, broken = M.timings_of(decoded.steps, steps)
   if #timings > 0 then
     result.timings = timings
@@ -498,7 +537,7 @@ end
 ---@return table driver See `testing.sheet.driver_rpc`.
 function M.driver(s, opts, ctx)
   opts = with_config(ctx.root, opts)
-  local pw, host
+  local pw, host, chromium
   return require("testing.sheet.driver_proc").new(s, opts, ctx, {
     label = "browser driver",
     prepare = function()
@@ -507,6 +546,11 @@ function M.driver(s, opts, ctx)
         return nil, dir
       end
       pw = dir
+      local missing
+      chromium, missing = M.chromium_path(ctx.root, s, opts)
+      if missing then
+        return nil, missing
+      end
       if s.native_host and not host then
         local herr
         host, herr = require("testing.sheet.native_host").prepare(
@@ -536,6 +580,7 @@ function M.driver(s, opts, ctx)
         channel = M.channel_for(s, opts),
         locale = M.locale_for(opts),
         extension = M.extension_dir(ctx.root, s),
+        chromium = chromium,
         native_host = with_env,
         media = s.media,
         touch = s.touch == true or nil,

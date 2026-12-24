@@ -75,6 +75,7 @@ function M.result_doc(o, entries, red, results, exit, problem)
       id = e.sheet and e.sheet.id or e.rel,
       status = e.case and e.case.status or "fail",
       unstarted = e.case and e.case.unstarted or nil,
+      browser = e.result and e.result.browser or nil,
       -- `--repeat`: how often it ran, and per step and measure the readings with median and spread
       runs = t and t.runs or nil,
       timings = t and t.rows or nil,
@@ -660,7 +661,8 @@ function M.main(argv, sv, deps)
         e.sheet.id,
         -- a child that did not start in time is no finding of the sheet: the line says so before the reason
         e.case.unstarted and (res.status .. " (did not start, no finding)") or res.status,
-        (status == "fail" or status == "skip") and (": " .. tostring(e.case.message)) or ""
+        ((status == "fail" or status == "skip") and (": " .. tostring(e.case.message)) or "")
+          .. (res.browser and (" [Chromium %s]"):format(line(res.browser)) or "")
       ))
       if e.timing then
         if #runs < repeats then

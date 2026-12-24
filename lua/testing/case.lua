@@ -40,6 +40,7 @@ M.ORDER = {
     "ui",
     "fakes",
     "extension",
+    "chromium",
     "native_host",
     "media",
     "touch",

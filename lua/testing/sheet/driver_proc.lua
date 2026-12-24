@@ -271,6 +271,9 @@ function M.new(s, opts, ctx, how)
     if not answer.ok then
       return { failure = ("%s: %s"):format(tag, tostring(answer.error or answer.reason)) }
     end
+    if type(answer.browser) == "string" then
+      return { browser = answer.browser }
+    end
     return nil
   end
 

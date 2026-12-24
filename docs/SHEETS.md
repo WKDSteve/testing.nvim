@@ -271,7 +271,7 @@ spec does not follow the case, and nothing makes a case of a spec.
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
 - The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
   example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
-  `ui`, `fakes`, `extension`, `native_host`, `media`, `touch`, `pick_dir`, `device`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`, `limits`, `tmux`), `steps`, `judge`, `manual`,
+  `ui`, `fakes`, `extension`, `chromium`, `native_host`, `media`, `touch`, `pick_dir`, `device`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`, `limits`, `tmux`), `steps`, `judge`, `manual`,
   `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
   `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
 - `steps`, `cases` and `targets` have one item per line, indented by four (`[]` or `{}` when empty). Every other value
@@ -524,7 +524,7 @@ end)
 ```
 
 `sheet.expect(H.ok, s, opts)` hands the verdict to a collecting harness instead of raising; `sheet.run(s, opts)`
-returns `{ ok, status, failures, snapshots, measures, timings }` (`measures`: what the `measure` steps read; `timings`: how long each step that ran took). A project whose process guard is strict lists `nvim` in
+returns `{ ok, status, failures, snapshots, measures, timings, browser }` (`measures`: what the `measure` steps read; `timings`: how long each step that ran took; `browser`: the version, for a sheet with `chromium`). A project whose process guard is strict lists `nvim` in
 `guard_allow.spawn` (the sheet starts a child editor). A `manual` sheet runs nothing (status `manual`).
 
 The run's report names the sheets that ran: the line of a spec file with sheet cases counts them
@@ -705,6 +705,7 @@ Exit 1 is a red sheet and a task that could not be written alike, and the lines 
 | `exit` | the exit code of the command |
 | `task` | the task of `--task`; `null` for `--all` and `--sheet` |
 | `sheets` | each sheet of the run with its `status`: `pass` (also one that waits for a person), `fail` (also one that does not load, named by its file), `skip` |
+| `sheets[].browser` | only of a sheet with `chromium`: the version it ran in |
 | `red` | a sheet is red; under `--strict` a skipped one too (not one skipped by a gate CI closes on purpose) |
 | `tasks` | with `--tasks`: each task with its `outcome` (`changed`, `unchanged`, `would_change`: the block stands; `failed`, `missing`, `truncated`: it does not) and, when it does not, the `message` |
 | `written` | every block stands; `false`: one does not, or tasks.nvim could not be reached (`problem`, exit 3); `null`: nothing was to be written (no `--tasks`) |
@@ -1019,7 +1020,8 @@ return {
 * `sheets.browser`: `playwright_dir` is the folder (relative to the root) whose `node_modules` holds `playwright-core`;
   `channel` runs an installed browser (`chrome`, `msedge`) instead of Playwright's Chromium, and without it the sheet is
   a skip, not a run in another browser. A sheet with an `extension` leaves `channel` aside and always runs in
-  Playwright's Chromium: branded Chrome refuses an unpacked extension. `locale` is the language of the browser (default
+  Playwright's Chromium: branded Chrome refuses an unpacked extension. `chromium` names other Chromium programs for such
+  a sheet ([An extension](#browser-sheets-enginebrowser)). `locale` is the language of the browser (default
   `en-US`, never the machine's): a page that reads `navigator.language` shows its text in it, so the `{ role, name }`
   targets of `testing sheets scan` (whose document names it in `locale`) are the ones a run of the same repository finds,
   on a German machine and in an English CI alike. A page that takes its language from a setting of its app is not
@@ -1723,6 +1725,23 @@ extension's own pages (`open = "chrome-extension://<id>/page.html"`; a `key` in 
 Playwright's full Chromium (the new headless mode; the project's `channel` does not apply): the headless shell cannot load
 extensions, and branded Chrome refuses `--load-extension` (`ERR_BLOCKED_BY_CLIENT`). Where that Chromium cannot start
 the sheet is a reported skip.
+
+**In a Chromium of its own choice** (`chromium = "chrome-116"`, with an `extension`): the sheet runs in the program that
+`.testing.lua` gives that name, for example the oldest version the manifest allows (`minimum_chrome_version`), as a build
+of Chrome for Testing. The sheet names it, the path stands in the project's trusted file:
+
+```lua
+sheets = { browser = { chromium = { ["chrome-116"] = vim.env.CHROME_116 or "" } } }
+```
+
+* The path is absolute or relative to the project root. Without one, or when the file is not there, the sheet is a
+  reported skip with the reason, never a run in another browser. testing.nvim downloads nothing: the CI job (or the
+  person) puts the program there and checks its hash.
+* The run says the version the browser gives (`sheet ext.oldest: pass [Chromium 116.0.5845.96]`, `sheets[].browser` with
+  `--result`, `browser` of the result of `sheet.run`), so a path that points at another version shows.
+* How old a version may be is up to the `playwright-core` of the project; it promises only its own Chromium.
+* With a `native_host` on Windows: the host is registered under the key of Chromium, and whether another build reads
+  that key is not measured.
 
 **Its native messaging host** (`native_host = { name = "io.example.app", path = "target/debug/app-host${exe}" }`, with an
 `extension`; `path` relative to the project root, `${exe}` is `.exe` on Windows and nothing elsewhere, `name` by

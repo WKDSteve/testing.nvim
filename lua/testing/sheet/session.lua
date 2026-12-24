@@ -220,6 +220,7 @@ function Session:peek()
     local size = s.sizes[self.size_i]
     self.tag = ("%dx%d"):format(size.cols, size.rows)
     local answer = self.driver.open_size(size)
+    self.browser = answer and answer.browser or self.browser
     if answer and answer.skip then
       self.skipped, self.skip_ci = answer.skip, answer.skip_ci
       self:_notify(self.tag, "skip", answer.skip)
@@ -365,6 +366,7 @@ function Session:result()
     snapshots = self.snapshots,
     measures = self.measures,
     timings = self.timings,
+    browser = self.browser,
   }
   if self.aborted then
     -- nothing is proved by half a run, whatever its steps did so far
