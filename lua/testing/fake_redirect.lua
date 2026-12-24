@@ -1,4 +1,6 @@
 ---@module 'testing.fake_redirect'
+-- @cache-allow outside
+-- (the folders of Windows and of the system are names a start is compared with; nothing in them is read)
 ---@brief Sends the starts of stood-in programs straight to their stand-in, past cmd.exe and the `.exe` search.
 ---@description
 --- A sheet's `fakes` (`testing.fake_programs`) put a folder of stand-ins first on the child's `PATH`. On Windows that
@@ -6,7 +8,8 @@
 --- `x&cursor=1` started the real `cursor`), and a call of `explorer.exe` or a bare `uv.spawn("curl")` does not look
 --- for `.cmd` at all and starts the real program. Installed in the child before the minimal init (`job.preload`, so
 --- an outer spawn trace still sees the call as the plugin made it), this module rewrites every start whose program
---- is a stand-in (by its bare name, by `<name>.exe`, or by its path in the folder):
+--- is a stand-in (by its bare name, with and without `.exe`, by its path in the folder, or by a full path below the folder of
+--- Windows: `C:\Windows\System32\rundll32.exe`, `/mnt/c/Windows/explorer.exe` under WSL):
 ---
 --- * Windows: to `nvim -l <recorder> <dir> <name> <args...>`. nvim is a real program, so the arguments arrive as
 ---   given and the recorder (`scripts/fake_record.lua`) writes them to the log one by one.
@@ -39,6 +42,51 @@ local function key(s)
   return WINDOWS and s:lower() or s
 end
 
+---Whether `p` names something below the folder of Windows: `%SystemRoot%` or `%windir%`, and under WSL
+---`/mnt/<drive>/Windows`. Any case, any slash. (`uv.os_getenv`, not `vim.env`: a start may come from a uv callback.)
+---@param p string
+---@return boolean
+local function below_windows(p)
+  p = p:gsub("[/\\]+", "/"):lower()
+  if vim.list_contains(vim.split(p, "/", { plain = true }), "..") then
+    return false
+  end
+  if p:find("^/mnt/%a/windows/") then
+    return true
+  end
+  for _, folder in ipairs({ uv.os_getenv("SystemRoot") or "", uv.os_getenv("windir") or "" }) do
+    local root = folder:gsub("[/\\]+", "/"):gsub("/$", ""):lower()
+    if root:find("^%a:/.") and vim.startswith(p, root .. "/") then
+      return true
+    end
+  end
+  return false
+end
+
+---The stand-in for a program name: `rundll32` and `rundll32.exe` are the same program, whichever of them is in the
+---list; with both in it each stands for itself.
+---@param base string
+---@param any_case boolean
+---@return string?
+local function listed(base, any_case)
+  assert(state)
+  local plain = base:gsub("%.[Ee][Xx][Ee]$", "")
+  local forms = plain == base and { plain, plain .. ".exe" } or { plain .. ".exe", plain }
+  for _, form in ipairs(forms) do
+    if state.names[key(form)] then
+      return state.names[key(form)]
+    end
+    if any_case then
+      for _, name in pairs(state.names) do
+        if name:lower() == form:lower() then
+          return name
+        end
+      end
+    end
+  end
+  return nil
+end
+
 ---@param p string
 ---@return string
 local function norm(p)
@@ -55,14 +103,18 @@ function M.match(prog)
   local p = prog:gsub("\\", "/")
   local base = p:match("([^/]+)$") or p
   if base ~= p then
-    -- a path: only one into the folder of the stand-ins (`exepath()` of a stand-in), never a real program's
+    -- a path: one into the folder of the stand-ins (`exepath()` of a stand-in), or a program of Windows, which
+    -- lib.nvim starts by its full path; any other path is left alone
+    if below_windows(p) then
+      return listed(base, true)
+    end
     if norm(vim.fs.dirname(p)) ~= norm(state.dir) then
       return nil
     end
     base = base:gsub("%.[Cc][Mm][Dd]$", "")
   end
-  local k = key(base)
-  return state.names[k] or state.names[(k:gsub("%.exe$", ""))]
+  -- a name with `.exe` is a program of Windows (WSL), where case does not count
+  return listed(base, base:lower():find("%.exe$") ~= nil)
 end
 
 ---The program and the arguments to run instead of `name args...`.

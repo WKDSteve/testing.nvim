@@ -370,6 +370,82 @@ return function(H)
     vim.fn.getcwd() .. "/tfopener",
     "redirect: a path outside the folder of the stand-ins is left as it is"
   )
+
+  -- a program of Windows by its full path (`lib.nvim` starts `%SystemRoot%\System32\rundll32.exe`): the stand-in too, on
+  -- every way to start. SystemRoot and the folder of a WSL drive are made up here: `tfopener` is in none of them
+  local saved_env = { SystemRoot = vim.env.SystemRoot, windir = vim.env.windir }
+  vim.env.SystemRoot, vim.env.windir = "C:\\Windows", "D:/WinNT/"
+  local full = {
+    "C:\\Windows\\System32\\tfopener.exe",
+    "C:\\Windows\\System32\\tfopener",
+    "c:/WINDOWS/system32/TFOPENER.EXE",
+    "C:\\Windows/tfopener.exe",
+    "d:\\winnt\\tfopener.exe",
+    "/mnt/c/Windows/System32/tfopener.exe",
+    "/mnt/d/WINDOWS/TfOpener.Exe",
+  }
+  for _, path in ipairs(full) do
+    eq(redirect.match(path), "tfopener", "redirect: " .. path)
+  end
+  for _, path in ipairs({
+    "C:\\WindowsApps\\tfopener.exe",
+    "C:\\Windows\\..\\Tools\\tfopener.exe",
+    "C:\\Tools\\tfopener.exe",
+    "E:\\Windows\\tfopener.exe",
+    "/mnt/c/Tools/tfopener.exe",
+    "/mnt/data/Windows/tfopener.exe",
+    "/usr/bin/tfopener",
+    "C:\\Windows\\System32\\other.exe",
+  }) do
+    eq(redirect.match(path), nil, "redirect: left alone: " .. path)
+  end
+  for _, path in ipairs({ full[1], full[6] }) do
+    ---@type table<string, fun()>
+    local ways = {
+      ["vim.system"] = function()
+        vim.system({ path, "u" }):wait(20000)
+      end,
+      ["uv.spawn"] = function()
+        local over = false
+        local h
+        h = vim.uv.spawn(path, { args = { "u" } }, function()
+          over = true
+          h:close()
+        end)
+        vim.wait(20000, function()
+          return over or not h
+        end, 20)
+      end,
+      ["vim.fn.system"] = function()
+        vim.fn.system({ path, "u" })
+      end,
+      ["vim.fn.systemlist"] = function()
+        vim.fn.systemlist({ path, "u" })
+      end,
+      ["vim.fn.jobstart"] = function()
+        vim.fn.jobwait({ vim.fn.jobstart({ path, "u" }) }, 20000)
+      end,
+      ["io.popen"] = function()
+        local p = assert(io.popen('"' .. path .. '" u'))
+        p:read("*a")
+        p:close()
+      end,
+      ["os.execute"] = function()
+        os.execute('"' .. path .. '" u')
+      end,
+    }
+    for way, start in pairs(ways) do
+      rf:reset()
+      pcall(start)
+      eq(
+        rf:calls("tfopener")[1] and rf:calls("tfopener")[1].argv,
+        { "u" },
+        ("redirect: %s of %s reaches the stand-in"):format(way, path)
+      )
+    end
+  end
+  vim.env.SystemRoot, vim.env.windir = saved_env.SystemRoot, saved_env.windir
+
   redirect.uninstall()
   eq(vim.system == orig_system, true, "redirect: uninstall puts vim.system back")
   eq(redirect.match("tfopener"), nil, "redirect: nothing matches after uninstall")
@@ -379,4 +455,34 @@ return function(H)
     "redirect: a folder without specs.json"
   )
   rf:close()
+
+  -- a name in the list stands for the program with and without `.exe`, whichever of the two is called. The first case is
+  -- the one of open.nvim's `open.office-open`: `rundll32.exe` in the list, and the sheet's own fixture had taken the
+  -- folder and the ending off the call
+  local office = { "explorer", "open", "xdg-open", "explorer.exe", "rundll32.exe" }
+  local ef = fp.new(office)
+  redirect.install({ dir = ef.dir })
+  local asked = { "rundll32", "url.dll,FileProtocolHandler", "C:\\tmp\\report.docx" }
+  eq(
+    redirect.argv(asked)[1] ~= asked[1],
+    true,
+    "redirect: `rundll32` with `rundll32.exe` in the list does not go to the real one"
+  )
+  eq(redirect.match("rundll32"), "rundll32.exe", "redirect: rundll32.exe stands for rundll32")
+  eq(
+    redirect.match("/mnt/c/Windows/System32/rundll32"),
+    "rundll32.exe",
+    "redirect: ... in its folder"
+  )
+  eq(redirect.match("RunDll32.EXE"), "rundll32.exe", "redirect: ... in any case")
+  eq(redirect.match("explorer"), "explorer", "redirect: with both in the list each is itself")
+  eq(
+    redirect.match("explorer.exe"),
+    "explorer.exe",
+    "redirect: with both in the list each is itself (.exe)"
+  )
+  eq(redirect.match("open.exe"), "open", "redirect: a plain name stands for .exe")
+  eq(redirect.match("notepad"), nil, "redirect: what is not in the list")
+  redirect.uninstall()
+  ef:close()
 end

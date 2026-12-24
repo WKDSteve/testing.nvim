@@ -377,11 +377,14 @@ of both forms: in a case file (`testing-case/1`) `fakes` is a list of names or a
 `"xdg-open": {}`.
 
 The child sends every start of a stand-in straight to it (`testing.fake_redirect`, installed before the minimal init):
-by its bare name, as `<name>.exe` (`explorer.exe`, `rundll32.exe`, a WSL call through interop) or by its path in the
-folder. On Windows the start goes to a recorder that is a real program (`nvim -l`), not to the `.cmd` file: cmd.exe
-never parses the arguments, so `&`, `|`, `<`, `>`, `^`, `%`, quotes and line breaks arrive as given and no part of an
-argument runs as a command, and a bare `vim.uv.spawn("curl")` reaches the stand-in instead of the real `curl.exe`.
-A name with `.exe` in `fakes` stands only for that name; the bare name covers both.
+by its bare name, with and without `.exe` (`explorer.exe`, `rundll32.exe`, a WSL call through interop), by its path in the
+folder, or by a full path below the folder of Windows (`%SystemRoot%`, `%windir%`, `/mnt/<drive>/Windows` under WSL;
+any case, either slash): `C:\Windows\System32\rundll32.exe` reaches the stand-in `rundll32`.
+Any other full path starts what it names. On Windows the start goes to a recorder that is a real program (`nvim -l`),
+not to the `.cmd` file: cmd.exe never parses the arguments, so `&`, `|`, `<`, `>`, `^`, `%`, quotes and line breaks
+arrive as given and no part of an argument runs as a command, and a bare `vim.uv.spawn("curl")` reaches the stand-in instead of the real `curl.exe`.
+`rundll32` and `rundll32.exe` in `fakes` are the same program: either name catches both calls, and the call is recorded
+under the name in the list. With both in the list each stands for itself.
 
 `read(dir, program?)` gives `{ program, argv, cwd }` per call, in order. It proves what would be called, not what the
 system does with it: keep one `manual` line for the real effect. Covered are `vim.system`, `vim.uv.spawn`,
