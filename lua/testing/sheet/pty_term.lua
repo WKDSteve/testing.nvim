@@ -349,6 +349,9 @@ function M.open(opts)
   }, Term)
   t.buf = vim.api.nvim_create_buf(false, true)
   t.chan = vim.api.nvim_open_term(t.buf, {
+    -- the bytes come from a pty, which has made its own line ends: a bare LF moves down and keeps the column
+    -- (tmux draws a pane on the right that way), and by default Neovim would send the cursor back to column 1
+    force_crlf = false,
     -- the terminal's replies (device attributes, cursor position) go back to the program
     on_input = function(_, _, _, data)
       if t.job and not t.exited and not t.closed then

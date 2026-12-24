@@ -60,6 +60,24 @@ return function(H)
   )
   eq(term.cell_of(row, 9), "", "a cell past the text is blank")
 
+  -- 2b. a bare line feed keeps the column (a program that turned the pty's own line ends off: tmux) ------------------
+  if vim.fn.has("win32") == 0 then
+    local lf = assert(term.open({
+      argv = { "sh", "-c", [[stty -opost; printf '\033[1;11Hab\ncd\r\nef'; sleep 5]] },
+      cols = 40,
+      rows = 5,
+    }))
+    vim.wait(3000, function()
+      return lf:shows("ef")
+    end, 20)
+    eq(
+      vim.list_slice(lf:screen(), 1, 3),
+      { (" "):rep(10) .. "ab", (" "):rep(12) .. "cd", "ef" },
+      "LF moves down only, CR LF starts the next line"
+    )
+    lf:close()
+  end
+
   -- 3. a real Neovim in a pseudo-terminal ---------------------------------------------------------------------------
   local t, oerr = term.open({
     argv = {
