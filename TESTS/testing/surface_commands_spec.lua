@@ -24,7 +24,11 @@ return function(H)
 
   local all = commands.get()
   eq(all.TscPlain.callback == global, true, "a command made in Lua has its function")
-  eq(all.TscDescribed.callback == described, true, "one with a description, flags and arguments too")
+  eq(
+    all.TscDescribed.callback == described,
+    true,
+    "one with a description, flags and arguments too"
+  )
   eq(all.TscNoFile.callback == no_file, true, "and one whose code is in no file")
   eq(all.TscString.callback, nil, "a command given as a string has none")
   eq(all.TscBoth.callback == shadowed, true, "a global command is not the buffer's of that name")
