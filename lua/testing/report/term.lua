@@ -612,7 +612,10 @@ function M.sheets_unrun(result)
   if not root or root:sub(1, 1) == "<" then
     return nil
   end
-  local n = #vim.fn.glob(root .. "/TESTS/sheets/*.sheet.lua", true, true)
+  local n = 0
+  for name in vim.fs.dir(root .. "/TESTS/sheets") do
+    n = n + (name:match("^[^.].*%.sheet%.lua$") and 1 or 0)
+  end
   if n == 0 then
     return nil
   end
