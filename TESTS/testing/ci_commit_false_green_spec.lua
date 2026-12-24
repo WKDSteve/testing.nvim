@@ -97,6 +97,44 @@ return function(H)
   land.luals_conditions, land.luals_lint = saved_land.conditions, saved_land.lint
   land.luals_findings = saved_land.findings
 
+  -- the reruns of new findings run every file named: an early stop or a shard would leave one out, and a file that
+  -- did not run is not red, so it read as flaky. Both files here are red every time they run.
+  commit.run_ci = function(_, _, _, suite_args)
+    local files, early = {}, false
+    for i, a in ipairs(suite_args) do
+      if a == "--file" then
+        files[#files + 1] = suite_args[i + 1]
+      end
+      early = early or a == "-x" or a:find("^%-%-maxfail") ~= nil or a:find("^%-%-shard") ~= nil
+    end
+    table.sort(files)
+    local findings = {}
+    for i, f in ipairs(files) do
+      if i == 1 or not early then
+        findings[#findings + 1] = { file = f, spec = f, text = "boom" }
+      end
+    end
+    return 1, { steps = { { name = "suite", state = "red", findings = findings } } }, ""
+  end
+  local two = {
+    { step = "suite", file = "TESTS/a_spec.lua", spec = "TESTS/a_spec.lua", text = "boom" },
+    { step = "suite", file = "TESTS/b_spec.lua", spec = "TESTS/b_spec.lua", text = "boom" },
+  }
+  for _, suite_args in ipairs({
+    { "-x" },
+    { "--maxfail=1" },
+    { "--maxfail", "1", "--cached" },
+    { "--shard=1/2" },
+    { "--shard", "1/2" },
+  }) do
+    local still, flaky = commit.confirm({}, tmp, "full", two, suite_args)
+    eq(
+      { #still, #flaky },
+      { 2, 0 },
+      "rerun runs every file named: " .. table.concat(suite_args, " ")
+    )
+  end
+
   snapshot.create, snapshot.remove = saved.create, saved.remove
   snapshot.parent, snapshot.changed_files = saved.parent, saved.changed
   commit.run_ci, commit.runner_key = saved.run_ci, saved.runner_key

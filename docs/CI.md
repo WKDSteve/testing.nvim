@@ -359,7 +359,8 @@ first parent), and every finding is sorted:
 A new finding of the suite is confirmed before it counts: its spec files run again at the commit
 (`--step=<suite> -- --file <file>`), up to `testing.ci.commit.CONFIRM_ATTEMPTS` times (3), stopping at the first
 rerun that is not red. A finding still red after every attempt stays as it is; a step that takes no file
-selection keeps its new findings as they are too. More than one rerun exists because a single rerun is not always
+selection keeps its new findings as they are too. The rerun drops `-x`, `--maxfail` and `--shard` from the
+options after `--`: a named file that did not run would read as flaky. More than one rerun exists because a single rerun is not always
 enough: a busy machine (several self-hosted runners, several sessions) can keep a load-sensitive spec red across
 one rerun too, which is what turned a whole-sheet case of `gitsuite.nvim`'s `TESTS/sheets_spec.lua` into a false
 `regression` (task `ALL/app-ci-wird-rot-wenn-mehrere-runner-gleichzeitig-laufen` and
