@@ -140,7 +140,8 @@ return function(H)
       { cell = "\240\159\152\128x", row = 1, col = 7 },
       { cell = "x", row = 1, col = 9, note = "the emoji takes two cells" },
       {
-        expect = [[(function() for _, u in ipairs(vim.api.nvim_list_uis()) do if u.stdout_tty then return true end end end)()]],
+        -- by its name: on 0.11 a remote UI on a terminal says `stdout_tty = false`, and no sheet got past the start
+        expect = pty.ATTACHED,
         note = "a UI on a terminal is attached",
       },
       { screen = "typed" },

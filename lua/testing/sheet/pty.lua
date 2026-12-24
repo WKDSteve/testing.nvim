@@ -26,9 +26,11 @@ local M = {}
 ---How long the terminal UI may take to attach to the child (ms).
 M.ATTACH_TIMEOUT_MS = 30000
 
----In the child: a UI on a terminal is attached (the TUI of the pseudo-terminal; the rpc driver's UI is none).
-M.ATTACHED = "(function() for _, ui in ipairs(vim.api.nvim_list_uis()) do if ui.stdout_tty then return true end end "
-  .. "return false end)()"
+---In the child: a UI on a terminal is attached (the TUI of the pseudo-terminal; the rpc driver's UI is none). Known by
+---the name of its terminal, which the rpc driver's has not: a `--remote-ui` of Neovim 0.11 says `stdout_tty = false`
+---on a terminal too (0.12 says true).
+M.ATTACHED = "(function() for _, ui in ipairs(vim.api.nvim_list_uis()) do "
+  .. "if ui.stdout_tty or (ui.term_name or '') ~= '' then return true end end return false end)()"
 
 ---In the child: write a mark through the terminal UI (`nvim_ui_send`, 0.11): it reaches the terminal only after the TUI
 ---has handled what the child sent it on attach, among it `ttimeout` and `ttimeoutlen`. Keys the TUI reads before
