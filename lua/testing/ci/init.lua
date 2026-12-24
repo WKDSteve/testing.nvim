@@ -607,7 +607,7 @@ end
 ---dropped.
 ---@field partial? boolean The suite's own verdict was `green-partial`.
 ---@field unrun? integer Spec files the suite selected and did not run (`--time-budget`, `--maxfail`).
----@field incomplete? string[] Spec files the suite did not run to the end (stopped or partial runs only).
+---@field incomplete? string[] Spec files the suite did not run to the end (stopped, partial or sharded runs only).
 ---@field left_out? integer Spec files without a cache key the suite left out on purpose (`--skip-uncacheable`).
 ---@field nothing_affected? boolean The suite step's selection reached no spec file (`skipped`, `M.NOTHING_AFFECTED`).
 ---@field notes? string[] What the step output said about how it ran (`Testing.Ci.Planned.notes`, `testing lint`).

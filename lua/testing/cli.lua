@@ -63,7 +63,7 @@ M.OWN_ARGS = { migrate = true, conformance = true, surface = true }
 ---@field env? table<string, string|nil> Environment that chooses the reporter (`TESTING_REPORTER`, `TESTING_AGENT`, `AI_AGENT`, `CLAUDECODE`), the cache home and the repositories root of `testing call` (`TESTING_REPOS_ROOT`); only `scripts/testing.lua` sets it.
 ---@field trust? Testing.Trust.Ctx Arms the workspace trust gate for this call (`testing.trust`); only `scripts/testing.lua` sets it, so a Lua caller of `main` is not gated. `--trust` in the arguments sets its `save`.
 ---@field getenv? fun(name: string): string|nil Replaces the environment read of the machine role (`testing.machine`; specs).
----@field on_incomplete? fun(files: string[]) Told which selected spec files a stopped or partial run did not run to the end (`testing.ci`).
+---@field on_incomplete? fun(files: string[]) Told which spec files a stopped, partial or sharded run did not run to the end (`testing.ci`).
 ---@field script? string Path of the entry script (the `rerun:` line of the agent reporter).
 ---@field budget? table Replaces single seams of `testing budget` (`testing.budget.main`): `run`, `machine`.
 ---@field cache_dir? string Replaces `stdpath('cache')` for the result cache (specs).
@@ -81,6 +81,7 @@ M.OWN_ARGS = { migrate = true, conformance = true, surface = true }
 ---@field argv string[] The effective arguments (stored in the IR header).
 ---@field stamp? table The own flags of `testing stamp` (`--out`, `--note`): the run writes a stamp after a complete green verdict.
 ---@field last_report? table The report of the run (`run_measured`), for the metrics line.
+---@field sharded_out? string[] Spec files of the other shards (`--shard`), which this run does not run.
 
 ---Parse; kept as a delegate for callers of the M0 API.
 ---@param argv string[]
@@ -472,6 +473,17 @@ apply_shard = function(plan, sv)
       info.balance
     )
   )
+  -- the files of the other shards did not run either: whoever compares two runs has to hear of them
+  local in_shard, elsewhere = {}, {}
+  for _, f in ipairs(mine) do
+    in_shard[f.rel] = true
+  end
+  for _, f in ipairs(ordered) do
+    if not in_shard[f.rel] then
+      elsewhere[#elsewhere + 1] = f.rel
+    end
+  end
+  plan.sharded_out = elsewhere
   local paths = {}
   for _, f in ipairs(mine) do
     local keep = #args.paths == 0
