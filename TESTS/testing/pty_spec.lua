@@ -15,11 +15,14 @@ return function(H)
 
   -- 1. the argument vectors, with a fake runner ---------------------------------------------------------------------
   local calls = {}
+  local lead = windows and { "wsl", "-d", "arch", "--exec", "tmux" } or { "tmux" }
   local function fake(argv)
+    if argv[#lead] == "mktemp" then
+      return { code = 0, stdout = "/tmp/testing-tmux-abc123\n", stderr = "" }
+    end
     calls[#calls + 1] = argv
     return { code = 0, stdout = "tmux 3.7c\n", stderr = "" }
   end
-  local lead = windows and { "wsl", "-d", "arch", "--exec", "tmux" } or { "tmux" }
   local opts = { distro = "arch", run = fake, cols = 80, rows = 24 }
 
   local available, version = pty.available(opts)
@@ -32,8 +35,23 @@ return function(H)
   )
 
   calls = {}
+  local leave_before = #vim.api.nvim_get_autocmds({ event = "VimLeavePre" })
   local session = assert(pty.open({ "nvim", "it's" }, opts))
-  eq(calls[1][#lead + 1], "new-session", "a detached session is created first")
+  eq(
+    #vim.api.nvim_get_autocmds({ event = "VimLeavePre" }),
+    leave_before + 1,
+    "a server still open ends with this editor"
+  )
+  vim.list_extend(lead, { "-S", session.socket })
+  for i, argv in ipairs(calls) do
+    eq(vim.list_slice(argv, 1, #lead), lead, ("call %d names the socket of the session"):format(i))
+  end
+  eq(
+    vim.list_slice(calls[1], #lead + 1, #lead + 2),
+    { "-f", "/dev/null" },
+    "the server reads no configuration of the user"
+  )
+  eq(calls[1][#lead + 3], "new-session", "a detached session is created first")
   local joined = table.concat(calls[1], " ")
   ok(joined:find("-x 80 -y 24", 1, true) ~= nil, "... with the asked size")
   local expected = "exec 'nvim' 'it'" .. string.char(92) .. "''s'"
@@ -51,25 +69,37 @@ return function(H)
   session:send({ "a b" }, true)
   eq(calls[2][#lead + 4], "-l", "literal text uses -l")
 
-  -- close: the session goes; the recording is removed without a process on this machine (a spec's process guard
+  -- close: the server goes; the recording is removed without a process on this machine (a spec's process guard
   -- would block an `rm` it was not told about), through WSL with rm
   calls = {}
   session:close()
-  eq(calls[1][#lead + 1], "kill-session", "close ends the tmux session")
+  eq(calls[1], vim.list_extend(vim.deepcopy(lead), { "kill-server" }), "close ends its own server")
   if windows then
     eq(
       calls[2],
-      { "wsl", "-d", "arch", "--exec", "rm", "-f", session.raw_path },
+      { "wsl", "-d", "arch", "--exec", "rm", "-rf", session.dir },
       "close: rm through WSL"
     )
   else
     eq(#calls, 1, "close: no process for the recording on this machine")
+    eq(vim.uv.fs_stat(session.dir), nil, "close removes the folder of the socket")
   end
+  calls = {}
+  session:close()
+  eq(#calls, 0, "a second close does nothing")
+  eq(
+    #vim.api.nvim_get_autocmds({ event = "VimLeavePre" }),
+    leave_before,
+    "nothing is left to do when this editor leaves (the state guard of a suite reports an autocmd)"
+  )
 
   -- raw() reads the recording in binary mode: a text-mode read folds CRLF into LF (on Windows)
   local binary
   local rec = assert(pty.open({ "x" }, {
-    run = function(_, _, bin)
+    run = function(argv, _, bin)
+      if vim.list_contains(argv, "mktemp") then
+        return fake(vim.list_extend({}, { "wsl", "-d", "arch", "--exec", "mktemp" }))
+      end
       binary = bin
       return { code = 0, stdout = "x", stderr = "" }
     end,
@@ -133,6 +163,47 @@ return function(H)
     "the raw stream keeps CRLF"
   )
   crlf:close()
+
+  -- 3. a server of its own, also where $TMUX names another one (a runner started inside tmux): the sessions of
+  -- `testing.pty` ran on the user's server, beside the user's own
+  if windows then
+    print(
+      "n/a  $TMUX of this process does not reach tmux in WSL: the case with another server is skipped"
+    )
+  else
+    local other = assert(vim.uv.fs_mkdtemp(vim.fs.dirname(s.dir) .. "/testing-tmux-XXXXXX"))
+    local function on_other(...)
+      return vim
+        .system({ "tmux", "-S", other .. "/s", "-f", "/dev/null", ... }, { text = true })
+        :wait(15000)
+    end
+    eq(on_other("new-session", "-d", "-s", "user", "sleep 60").code, 0, "another server runs")
+    local saved = vim.env.TMUX
+    vim.env.TMUX = other .. "/s,1,0"
+    local own, own_err = pty.open({
+      "sh",
+      "-c",
+      "tmux display-message -p 'inner #{socket_path}'; sleep 60",
+    }, { cols = 120, rows = 10 })
+    local names = on_other("list-sessions", "-F", "#{session_name}").stdout
+    local dir = own and own.dir
+    if own then
+      ok(own:wait_for("inner ", 30000), "tmux called in the session answers")
+      ok(
+        own:screen():find("inner " .. tostring(own.socket), 1, true) ~= nil,
+        "... from the server of the session (fzf-tmux opens its pane there): " .. own:screen()
+      )
+      own:close()
+    end
+    vim.env.TMUX = saved
+    local left = on_other("list-sessions", "-F", "#{session_name}").stdout
+    on_other("kill-server")
+    vim.fn.delete(other, "rf")
+    ok(own ~= nil, "a session starts: " .. tostring(own_err))
+    eq(names, "user\n", "the other server got no session")
+    eq(left, "user\n", "close leaves the other server alone")
+    ok(dir ~= nil and vim.uv.fs_stat(dir) == nil, "close removes the folder of the socket")
+  end
 
   ok(select(
     2,
