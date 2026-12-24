@@ -528,6 +528,30 @@ return function(H)
     eq(doc_of(red).partial_why, "suite options", "suite: ... and the document says why")
     eq(doc_of(red).suite_args, { "--file", "TESTS/a_spec.lua" }, "suite: the options are recorded")
 
+    -- more shards than spec files: the empty one ran nothing on purpose, which is no missing result
+    res = run(red, "--", "--shard=3/3")
+    eq(res.code, 0, "empty shard: exit 0, as without testing ci (" .. res.err .. ")")
+    lacks(res.out, ci.SENTINEL, "empty shard: no sentinel")
+    local empty = doc_of(red)
+    eq(empty.verdict, "green-partial", "empty shard: partial, not infra")
+    eq(empty.steps[1].state, "skipped", "empty shard: the suite step is skipped")
+    has(
+      empty.steps[1].reason,
+      ci.NOTHING_AFFECTED .. ": shard 3/3 has no",
+      "empty shard: ... and why"
+    )
+    eq(
+      empty.steps[1].incomplete,
+      { "TESTS/a_spec.lua", "TESTS/b_spec.lua" },
+      "empty shard: the files of the other shards did not run"
+    )
+    res = run(red, "--", "--shard=3/3", "TESTS/nowhere")
+    eq(
+      res.code,
+      2,
+      "empty shard: a path without any spec file is the usage error it is without --shard"
+    )
+
     res = run(root, "--", "--jobs", "1")
     eq(res.last, ci.SENTINEL, "suite: an option that selects nothing keeps the run complete")
 

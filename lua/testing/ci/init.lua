@@ -35,8 +35,8 @@ M.SCHEMA = "testing-ci/1"
 ---The last line of a run that is green over a whole profile (a script may read it; a partial run never prints it).
 M.SENTINEL = "TESTING_CI_OK"
 
----How the `reason` of a suite step begins when its selection (`--affected`, `--changed`, `--since`) reached no spec
----file: the step is `skipped`, not infra (nothing ran, and that is the answer), and a surface gate after it is skipped
+---How the `reason` of a suite step begins when its selection (`--affected`, `--changed`, `--since`, `--shard`) reached no
+---spec file: the step is `skipped`, not infra (nothing ran, and that is the answer), and a surface gate after it is skipped
 ---too. `testing ci commit` turns a green run with such a suite into the verdict `nothing-affected`.
 M.NOTHING_AFFECTED = "nothing affected"
 
@@ -1038,6 +1038,7 @@ local function run_inprocess(planned, root, suite_args, sv, o)
     vim.uv.os_setenv(k, v)
   end
   local incomplete ---@type string[]|nil
+  local empty_shard ---@type string|nil
   -- every service of the outer run (state and cache directory, colour, the specs' fakes), only the sinks are ours
   local ok, code = pcall(
     require("testing.cli").main,
@@ -1052,6 +1053,9 @@ local function run_inprocess(planned, root, suite_args, sv, o)
       export_after = false,
       on_incomplete = function(files)
         incomplete = files
+      end,
+      on_empty_shard = function(why)
+        empty_shard = why
       end,
     })
   )
@@ -1121,9 +1125,12 @@ local function run_inprocess(planned, root, suite_args, sv, o)
     -- `--cache-clear`, a run that wrote nothing) proves nothing
     if code == 0 and (verdict == "green" or verdict == "green-partial") then
       result.state, result.partial = "green", verdict == "green-partial"
-    elseif code == 0 and nothing_affected then
+    elseif code == 0 and (nothing_affected or empty_shard) then
       result.state = "skipped"
-      result.reason = M.NOTHING_AFFECTED .. ": the selection reached no spec file, no spec ran"
+      result.reason = ("%s: %s, no spec ran"):format(
+        M.NOTHING_AFFECTED,
+        empty_shard or "the selection reached no spec file"
+      )
       result.nothing_affected = true
     elseif code == 0 then
       result.state, result.reason = "infra", "the suite wrote no result (Result-IR)"

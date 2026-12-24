@@ -200,8 +200,8 @@ The findings themselves are worked off with the rules of the LuaLS diagnostics (
 The in-process presets do not start `nvim -l` inside `nvim -l`: they run through `testing.cli` in the same process
 and with the same services. The suite step is green only when its Result-IR says so: exit `0` without a result is
 `infra` ("the suite wrote no result"), and a `--json` file left from an earlier run is not read. One exception: a
-suite whose selection (`--affected`, `--changed`, `--since`) reached no spec file ran nothing on purpose; the step is
-`skipped` with the reason `nothing affected: ...`, the run is partial (`suite: nothing affected`), and a surface gate
+suite whose selection (`--affected`, `--changed`, `--since`, a `--shard` that got no file) reached no spec file ran
+nothing on purpose; the step is `skipped` with the reason `nothing affected: ...`, the run is partial (`suite: nothing affected`), and a surface gate
 after it is skipped too (there are no hits to compare). A selection that does reach spec files skips the surface gate
 as well (`the suite ran a selection: its hits are not the whole surface`): its baseline is that of a whole run. Options after `--` go to the `suite` step: `testing ci -- --jobs 4`. Without a suite step
 in the run, an option that selects part of the suite is an error, one that only says how it runs (`--cached`,

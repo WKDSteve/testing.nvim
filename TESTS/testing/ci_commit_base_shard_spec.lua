@@ -39,11 +39,18 @@ return function(H)
     has(r.out, "not compared: TESTS/c_spec.lua", "... and the finding is named")
   end
 
-  -- the base's shard holds none of the files of the path: nothing runs there, the base gives no result
+  -- the base's shard holds none of the files of the path: nothing runs there, on purpose, and
+  -- the base names the file as one it did not run
   do
     local r = call(root, c2, "--agent", "--force", "--", "--shard=2/2", "TESTS/c_spec.lua")
     has(r.first, "UNCLASSIFIED", "an empty shard at the base: not a regression")
-    has(r.out, "the base did not run", "... and said so")
+    has(r.out, "not compared: TESTS/c_spec.lua", "... and the finding is named")
+  end
+
+  -- the same at the commit: its shard holds none of the files of the path
+  do
+    local r = call(root, c2, "--agent", "--force", "--", "--shard=1/2", "TESTS/c_spec.lua")
+    has(r.first, "NOTHING-AFFECTED", "an empty shard at the commit: its own verdict, not infra")
   end
 
   -- a file the base's shard did run keeps its regression
