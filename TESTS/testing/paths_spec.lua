@@ -150,7 +150,7 @@ return function(H)
     )
     eq(#entries(mine, { depth = 2 }), 5, "dir: depth is a limit")
     -- a link to a directory (Windows may refuse to make one)
-    if uv.fs_symlink(mine .. "/sub", mine .. "/skipped/link") then
+    if uv.fs_symlink(mine .. "/sub", mine .. "/skipped/link", { dir = true }) then
       local function deep(follow)
         return vim.tbl_contains(
           entries(mine, { depth = 9, follow = follow }),
