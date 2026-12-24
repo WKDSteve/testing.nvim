@@ -14,6 +14,7 @@
 --- `merge` is that rule on a state somebody has in hand; `of` reads the result file itself and keeps
 --- what it needs of it until the file changes (one `stat` per call).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 local uv = vim.uv
@@ -22,12 +23,14 @@ local uv = vim.uv
 ---@param root string
 ---@return string[]
 function M.named(root)
-  local found = vim.fs.find(function(name)
-    return name:match("_spec%.lua$") ~= nil
-  end, { path = root .. "/TESTS", type = "file", limit = 1000 })
   local out = {}
-  for _, path in ipairs(found) do
-    out[#out + 1] = require("lib.nvim.fs.relpath")(path, root)
+  for name, kind in testing_paths.dir(root .. "/TESTS", { depth = math.huge }) do
+    if kind == "file" and name:match("_spec%.lua$") then
+      out[#out + 1] = "TESTS/" .. name
+      if #out >= 1000 then
+        break
+      end
+    end
   end
   table.sort(out)
   return out

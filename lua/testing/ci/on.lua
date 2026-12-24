@@ -30,6 +30,7 @@
 --- `testing ci verify --on=<target>` reads. The host document gets `targets` with every container document of the run.
 --- The report ends with a table: a row per step, a column per target. The exit code is the worst of the targets.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.TARGETS = { host = true, linux = true, ["darwin-like"] = true, devcontainer = true }
@@ -199,9 +200,9 @@ function M.image_of(target, root, pipeline, copts, opts)
   if type(dockerfile) ~= "string" then
     return nil, ("%s names no image and no build.dockerfile"):format(path), 2
   end
-  local file = vim.fs.normalize(dir .. "/" .. dockerfile)
+  local file = testing_paths.norm(dir .. "/" .. dockerfile)
   local context =
-    vim.fs.normalize(dir .. "/" .. (type(build.context) == "string" and build.context or "."))
+    testing_paths.norm(dir .. "/" .. (type(build.context) == "string" and build.context or "."))
   local df = io.open(file, "rb")
   if not df then
     return nil, ("the Dockerfile %s of the devcontainer cannot be read"):format(file), 2
@@ -248,7 +249,7 @@ end
 local function checkouts(root, pipeline)
   local deps = require("testing.deps")
   local function same(a, b)
-    return vim.fs.normalize(a):lower() == vim.fs.normalize(b):lower()
+    return testing_paths.norm(a):lower() == testing_paths.norm(b):lower()
   end
   local mounts, env = { [root] = "/repo" }, {}
   local self = deps.self_dir()
@@ -453,7 +454,7 @@ function M.run_target(target, argv, root, pipeline, sv)
   if not queued then
     return 3, nil, { ("%s: queue: %s"):format(target, tostring(waited)) }
   end
-  local out_dir = vim.fs.normalize(vim.fn.tempname()) .. "-ci-" .. target
+  local out_dir = testing_paths.norm(vim.fn.tempname()) .. "-ci-" .. target
   vim.fn.mkdir(out_dir .. "/state", "p")
   -- a container of this name that an earlier run left when it had ended; a running one (another run of this
   -- repository) is never stopped here
@@ -693,7 +694,7 @@ function M.main(argv, args, root, sv)
     end
     return ci.EXIT_USAGE
   end
-  local state_dir = args.state_dir and vim.fn.fnamemodify(args.state_dir, ":p") or sv.state_dir
+  local state_dir = args.state_dir and testing_paths.root(args.state_dir) or sv.state_dir
   local dir = require("testing.state").dir(root, { state_dir = state_dir })
   local docs, exits, worst = {}, {}, 0
   local host_doc

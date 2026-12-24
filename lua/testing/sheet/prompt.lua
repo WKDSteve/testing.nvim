@@ -17,6 +17,7 @@
 --- What the model sees is exactly the document (docs/SHEETS.md, "Hand over to an AI"). A vault or root whose path names
 --- `tricentis` is refused: its tasks may carry customer data.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.USAGE = table.concat({
@@ -163,7 +164,7 @@ function M.draft(argv, sv, deps)
     return 2
   end
   local new = require("testing.sheet.new")
-  local repo = vim.fs.normalize(vim.fn.fnamemodify(o.repo or vim.fn.getcwd(), ":p")):gsub("/+$", "")
+  local repo = testing_paths.root(o.repo or vim.fn.getcwd()):gsub("/+$", "")
   local getenv = deps.getenv or vim.uv.os_getenv
   local vault
   local call = deps.call
@@ -438,7 +439,7 @@ function M.accept(argv, sv, deps)
   if not repo then
     local r, tried = require("testing.sheet.run").area_root(
       o.id:match("^[^/]+"),
-      o.vault and vim.fs.normalize(vim.fn.fnamemodify(o.vault, ":p")):gsub("/+$", "") or nil,
+      o.vault and testing_paths.root(o.vault):gsub("/+$", "") or nil,
       deps.getenv or vim.uv.os_getenv
     )
     if not r then
@@ -449,7 +450,7 @@ function M.accept(argv, sv, deps)
     end
     repo = r
   end
-  repo = vim.fs.normalize(vim.fn.fnamemodify(repo, ":p")):gsub("/+$", "")
+  repo = testing_paths.root(repo):gsub("/+$", "")
   -- checked as a file of its own first: what is written is what loaded
   local tmp = vim.fn.tempname() .. ".sheet.lua"
   local tf = assert(io.open(tmp, "wb"))

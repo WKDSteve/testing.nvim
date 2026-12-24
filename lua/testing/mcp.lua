@@ -14,6 +14,7 @@
 --- the machine (or prove a commit) without the person who reads the verdict; until a policy for that exists there is
 --- none.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@param argv string[]
@@ -59,7 +60,7 @@ local function dir_or_cwd(dir)
   if dir:sub(1, 1) == "-" then
     error("dir must not start with '-' (it would be read as an option of testing call)", 0)
   end
-  return vim.fs.normalize(vim.fn.fnamemodify(dir, ":p"))
+  return testing_paths.root(dir)
 end
 
 ---The server. `opts.repos_root` is the root of `testing_fleet` and of a `repo` key (nil: `$TESTING_REPOS_ROOT`, then

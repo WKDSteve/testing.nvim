@@ -24,6 +24,7 @@
 ---
 --- A caller that cannot continue without the dependency reports `format_failure` and exits 3.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@class Testing.Deps.Opts
@@ -95,7 +96,7 @@ end
 ---@param s string
 ---@return string
 local function norm(s)
-  return (vim.fs.normalize(vim.fn.fnamemodify(s, ":p")):gsub("/+$", ""))
+  return (testing_paths.root(s):gsub("/+$", ""))
 end
 
 ---@param path string
@@ -399,7 +400,7 @@ end
 ---@return string
 function M.self_dir()
   local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
-  return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(here))))
+  return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(testing_paths.norm(here))))
 end
 
 ---Add a resolved checkout to the runtimepath unless it is on it already.

@@ -8,6 +8,7 @@
 --- `testing trust add <root>` writes) and the caller starts the run again, no leaves the refusal as it is.
 --- Without a UI (a headless nvim) nobody can answer: no question, the refusal stands.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.YES = "Yes, trust it and save that"
@@ -34,7 +35,7 @@ end
 ---@param root string
 ---@return string
 local function key(root)
-  return (vim.fs.normalize(root):gsub("/+$", ""))
+  return (testing_paths.norm(root):gsub("/+$", ""))
 end
 
 ---Grant `root` one run without storing anything.

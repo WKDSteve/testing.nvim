@@ -25,6 +25,7 @@
 --- library; a `.luarc.json` that cannot be read is a configuration error (exit 2). Paths are written with forward
 --- slashes.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The file below the project's state directory.
@@ -170,7 +171,7 @@ end
 ---@param s string
 ---@return string
 local function path_key(s)
-  local p = slashes(vim.fs.normalize(s)):gsub("/+$", "")
+  local p = slashes(testing_paths.norm(s)):gsub("/+$", "")
   return require("testing.platform").is_case_insensitive() and p:lower() or p
 end
 
@@ -311,7 +312,7 @@ function M.build(root, o)
       "$VIMRUNTIME is not set: the check would not know `vim` (run it from Neovim: testing lint, testing ci)"
     infra = true
   else
-    local lua_dir = slashes(vim.fs.normalize(vr)):gsub("/+$", "") .. "/lua"
+    local lua_dir = slashes(testing_paths.norm(vr)):gsub("/+$", "") .. "/lua"
     if vim.fn.isdirectory(lua_dir) ~= 1 then
       problems[#problems + 1] = ("$VIMRUNTIME/lua (%s) is not a directory"):format(lua_dir)
       infra = true
@@ -361,7 +362,7 @@ function M.build(root, o)
         left_out[#left_out + 1] = ("%s is this project (%s), left out"):format(name, self_why)
       elseif not added[key] then
         added[key] = true
-        library[#library + 1] = slashes(vim.fs.normalize(r.dir)):gsub("/+$", "") .. "/lua"
+        library[#library + 1] = slashes(testing_paths.norm(r.dir)):gsub("/+$", "") .. "/lua"
         dep_names[#dep_names + 1] = name
       end
     end
@@ -398,7 +399,7 @@ end
 ---@return string
 function M.path(root, state_dir)
   local dir = require("testing.history").dir(root, { state_dir = state_dir })
-  return slashes(vim.fs.normalize(dir)) .. "/" .. M.FILE
+  return slashes(testing_paths.norm(dir)) .. "/" .. M.FILE
 end
 
 ---Write a configuration file (its folder is created).

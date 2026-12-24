@@ -36,6 +36,7 @@
 --- nothing about the snapshot). The trust gate applies to the repository and to the `.testing.lua` HEAD carries
 --- (`testing.trust.check_commit_file`). Refused on the workstation like every run.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_FAILED, M.EXIT_USAGE, M.EXIT_INFRA = 0, 1, 2, 3
@@ -166,7 +167,7 @@ local function keep_proof(dir, path, doc)
     return
   end
   local files = {}
-  for name, kind in vim.fs.dir(dir) do
+  for name, kind in testing_paths.dir(dir) do
     local st = kind == "file" and vim.uv.fs_stat(dir .. "/" .. name) or nil
     if st and name:match("%.json$") then
       files[#files + 1] = { path = dir .. "/" .. name, time = st.mtime.sec }
@@ -294,7 +295,7 @@ function M.covering_proof(root, state_dir, tree, pipeline, profile)
   local sha = vim.fn.sha256(require("lib.nvim.json.canonical").encode(pipeline.digest_input))
   local dir = proof_path(root, state_dir, tree, profile)
   local prefix = tree:sub(1, 20) .. "-"
-  local ok, iter = pcall(vim.fs.dir, dir)
+  local ok, iter = pcall(testing_paths.dir, dir)
   if not ok then
     return nil
   end
@@ -351,7 +352,7 @@ function M.main(args, root, sv)
     err("testing ci --snapshot: --reuse is for the working tree; a snapshot always runs the suite")
     return M.EXIT_USAGE
   end
-  local state_dir = args.state_dir and vim.fn.fnamemodify(args.state_dir, ":p") or sv.state_dir
+  local state_dir = args.state_dir and testing_paths.root(args.state_dir) or sv.state_dir
   local refused = require("testing.trust").check(root)
   if refused then
     err("testing ci --snapshot: " .. refused)

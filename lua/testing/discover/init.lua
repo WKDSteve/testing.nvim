@@ -41,6 +41,7 @@
 --- the helpers the file uses (`testing.discover.harness_profile`); the finding `project_harness`
 --- says why. An explicit dialect (config or override) is never second-guessed.
 
+local testing_paths = require("testing.paths")
 local harness_profile = require("testing.discover.harness_profile")
 local harness_project = require("testing.dialect.harness_project")
 local lua_text = require("testing.discover.lua_text")
@@ -547,7 +548,7 @@ end
 ---@return Testing.Discover.Result
 function M.discover(root, opts)
   opts = opts or {}
-  root = slashes(vim.fs.normalize(root)):gsub("/+$", "")
+  root = slashes(testing_paths.norm(root)):gsub("/+$", "")
   local roots = opts.roots
   if type(roots) ~= "table" or #roots == 0 then
     roots = { "TESTS" }

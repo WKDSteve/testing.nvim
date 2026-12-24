@@ -23,6 +23,7 @@
 ---
 --- It changes nothing: no cache entry is written, no history is touched.
 
+local testing_paths = require("testing.paths")
 local stamp = require("testing.stamp")
 
 local M = {}
@@ -176,7 +177,7 @@ local function read_text(plan, sv, own, get_facts, run)
     local text, why = collect.note_read(plan.root, facts.tree, run)
     return text, why, "git note refs/notes/testing"
   end
-  local path = own.stamp and vim.fs.normalize(vim.fn.fnamemodify(own.stamp, ":p"))
+  local path = own.stamp and testing_paths.root(own.stamp)
     or stamp.path(plan.root, { state_dir = sv.state_dir })
   local st = vim.uv.fs_stat(path)
   if not st then

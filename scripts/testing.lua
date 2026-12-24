@@ -11,7 +11,7 @@
 -- run: the message names all four places and the exit code is 3.
 
 local this = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
-local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this)))
+local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this, { expand_env = false })))
 
 ---@param msg string
 local function die(msg)

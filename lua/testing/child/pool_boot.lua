@@ -458,12 +458,26 @@ local function list(dir)
   if vim.fn.isdirectory(dir) ~= 1 then
     return out, false
   end
-  for name, typ in vim.fs.dir(dir, { depth = 12 }) do
-    n = n + 1
-    if n > M.MAX_ENTRIES then
-      return out, true
+  -- by hand: `vim.fs.dir` takes a folder called `$NAME` for the one the variable names, and `testing.paths` is not to be
+  -- loaded in the pool child before the snapshot
+  local queue = { { rel = "", level = 1 } }
+  while #queue > 0 do
+    local at = table.remove(queue, 1)
+    local handle = vim.uv.fs_scandir(dir .. "/" .. at.rel)
+    while handle do
+      local name, typ = vim.uv.fs_scandir_next(handle)
+      if not name then
+        break
+      end
+      n = n + 1
+      if n > M.MAX_ENTRIES then
+        return out, true
+      end
+      out[at.rel .. name] = typ
+      if typ == "directory" and at.level < 12 then
+        queue[#queue + 1] = { rel = at.rel .. name .. "/", level = at.level + 1 }
+      end
     end
-    out[name] = typ
   end
   return out, false
 end
@@ -519,14 +533,14 @@ function M.init(opts)
   for _, kind in ipairs({ "config", "data", "state", "cache", "log" }) do
     local ok, p = pcall(vim.fn.stdpath, kind)
     if ok and type(p) == "string" then
-      stdpaths[#stdpaths + 1] = vim.fs.normalize(p)
+      stdpaths[#stdpaths + 1] = vim.fs.normalize(p, { expand_env = false })
     end
   end
   for name, dir in pairs(opts.dirs or {}) do
     state.dirs[name] = dir
     state.baseline[name] = (list(dir))
     local keep = {}
-    local base = vim.fs.normalize(dir):gsub("/+$", "")
+    local base = vim.fs.normalize(dir, { expand_env = false }):gsub("/+$", "")
     for _, p in ipairs(stdpaths) do
       if p:sub(1, #base + 1) == base .. "/" then
         local rel = p:sub(#base + 2)

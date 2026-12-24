@@ -26,6 +26,7 @@
 --- `TESTS/sheets`; a symbolic link is not followed here), read through `ctx.fs` and loaded as data
 --- (`testing.sheet.load_text`, under its instruction limit).
 
+local testing_paths = require("testing.paths")
 local util = require("testing.conformance.util")
 
 local M = {
@@ -46,7 +47,7 @@ M.MAX_DEPTH = 4
 local function connect(ctx)
   local t = ctx.tasks or {}
   if t.call then
-    return t.call, {}, t.vault and { vault = vim.fs.normalize(t.vault), at = t.call_at } or nil
+    return t.call, {}, t.vault and { vault = testing_paths.norm(t.vault), at = t.call_at } or nil
   end
   local vault =
     require("testing.sheet.new").find_vault(ctx.root, t.vault, t.getenv or vim.uv.os_getenv)

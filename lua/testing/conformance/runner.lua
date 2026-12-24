@@ -13,6 +13,7 @@
 ---
 --- `run` never raises and never writes into the checked repository (SEC-47).
 
+local testing_paths = require("testing.paths")
 local catalog = require("testing.conformance.catalog")
 local fsx = require("testing.conformance.fsx")
 local settings_mod = require("testing.conformance.settings")
@@ -30,7 +31,7 @@ M.MAX_SOURCES = 4000
 ---@param root string
 ---@return string
 local function normalize_root(root)
-  return (vim.fs.normalize(vim.fn.fnamemodify(root, ":p")):gsub("/+$", ""))
+  return (testing_paths.root(root):gsub("/+$", ""))
 end
 
 ---Choose the plugin's Lua module root.

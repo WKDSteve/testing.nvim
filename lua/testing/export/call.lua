@@ -32,6 +32,7 @@
 --- look for `params.repo`, a key of `fleet`), and the state folder, the data classes and the metrics file (`state_dir`,
 --- `areas`, `metrics`) as parameters, never through the environment, since the child cannot find them by itself.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE, M.EXIT_INFRA = 0, 2, 3
@@ -408,7 +409,7 @@ function M.finding(args, state_dir, sv, as_document)
     sv.err(("testing call: %s is not a directory"):format(dir))
     return M.EXIT_USAGE
   end
-  dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
   local finding = require("testing.finding")
   local docs, err, kind
   require("testing.export").with_secrets(function()
@@ -471,7 +472,7 @@ function M.cases(args, sv, state_dir)
     sv.err(("testing call: %s is not a directory"):format(dir))
     return M.EXIT_USAGE
   end
-  dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
   local export = require("testing.export")
   -- a key costs git calls: the one of the request was just found to be this repository's
   local key = args.repo
@@ -514,7 +515,7 @@ function M.targets(args, sv, state_dir)
     sv.err(("testing call: %s is not a directory"):format(dir))
     return M.EXIT_USAGE
   end
-  dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
   local targets = require("testing.targets")
   local okd, doc, err = pcall(targets.document, dir, { state_dir = state_dir })
   if not okd or not doc then
@@ -605,8 +606,7 @@ function M.main(argv, sv)
   elseif args.method == "fleet" and #args.roots == 0 and #args.repos_roots == 0 and root then
     args.repos_roots = { root }
   end
-  local state_dir = args.state_dir
-      and vim.fs.normalize(vim.fn.fnamemodify(args.state_dir, ":p")):gsub("([^:/])/+$", "%1")
+  local state_dir = args.state_dir and testing_paths.root(args.state_dir):gsub("([^:/])/+$", "%1")
     or sv.state_dir
   if args.method == "finding" then
     return M.finding(args, state_dir, sv, by_params)

@@ -24,6 +24,7 @@
 --- `real(name)` tells a sheet which stand-ins the run wants real (`TESTING_PERF_REAL`, `testing perf --real=...`): a
 --- step can skip its network stub with `if not require("testing.perf.trace").real("network") then ... end`.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Lines written at most (a feature that starts processes in a loop must not fill the disk).
@@ -941,7 +942,7 @@ end
 function M.child_files(path)
   local dir, name = vim.fs.dirname(path), vim.fs.basename(path)
   local out = {}
-  for entry, kind in vim.fs.dir(dir) do
+  for entry, kind in testing_paths.dir(dir) do
     if kind == "file" and entry:sub(1, #name + 7) == name .. ".child-" then
       out[#out + 1] = dir .. "/" .. entry
     end

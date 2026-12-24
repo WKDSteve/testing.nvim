@@ -59,6 +59,7 @@
 ---
 --- State is per process: `M.counters` and the hashers are cleared IN PLACE by `M.reset` (PERF-47).
 
+local testing_paths = require("testing.paths")
 local scan = require("testing.affected.scan")
 local hash = require("testing.cache.hash")
 local store = require("testing.cache.store")
@@ -280,7 +281,7 @@ function M.runner_version(ctx)
   if memo.runner then
     return memo.runner
   end
-  local here = vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))
+  local here = testing_paths.norm(debug.getinfo(1, "S").source:sub(2))
   local runner_dir = vim.fs.dirname(vim.fs.dirname(here)) -- .../lua/testing
   local digest, why = hasher_of(ctx):tree(runner_dir)
   memo.runner = digest or ("unhashable:" .. runner_dir)
@@ -480,7 +481,7 @@ local function list_lua(listings, base, dir, stem)
       unreadable = ("unreadable directory: %s"):format(tostring(errors[1]))
     end
     for _, p in ipairs(paths) do
-      p = vim.fs.normalize(p)
+      p = testing_paths.norm(p)
       if p:sub(-4) == ".lua" then
         local name = p:match("([^/]+)$")
         if stem == "" or name:sub(1, #stem) == stem or p:sub(#top + 2):find("/", 1, true) then
@@ -498,7 +499,7 @@ end
 ---@param ctx Testing.Cache.Ctx
 ---@return string[]
 local function bases_of(ctx)
-  local first = vim.fs.normalize(ctx.root):gsub("/+$", "")
+  local first = testing_paths.norm(ctx.root):gsub("/+$", "")
   local bases, seen = { first }, { [first] = true }
   local extra = ctx.dep_roots
   if extra == nil then
@@ -506,7 +507,7 @@ local function bases_of(ctx)
     extra = ok and rtp or {}
   end
   for _, b in ipairs(extra) do
-    b = vim.fs.normalize(b):gsub("/+$", "")
+    b = testing_paths.norm(b):gsub("/+$", "")
     if not seen[b] then
       seen[b] = true
       bases[#bases + 1] = b
@@ -552,7 +553,7 @@ local function resolve_module(listings, name, bases, ctx)
   -- a rock or any other `package.path` entry of this process
   local found = package.searchpath(name, package.path)
   if found then
-    found = vim.fs.normalize(found)
+    found = testing_paths.norm(found)
     listings[ck] = { found, vim.fs.dirname(found) }
     return found, vim.fs.dirname(found)
   end
@@ -655,7 +656,7 @@ local function tree_of(ctx, hasher, dir, variant, opts, data)
     -- whose key takes in that folder (`not written: an input changed while the run was going`)
     -- both absolute: a run can name its root relatively (`.`), the directories below it are then relative as well
     local function abs(p)
-      return (vim.fs.normalize(vim.fn.fnamemodify(p, ":p")):gsub("/+$", ""))
+      return (testing_paths.root(p):gsub("/+$", ""))
     end
     local root = ctx.root and abs(ctx.root)
     local norm = abs(dir)
@@ -769,7 +770,7 @@ local function runtime_lua(ctx, root)
         unreadable = unreadable or tostring(why)
       else
         for _, p in ipairs(paths) do
-          p = vim.fs.normalize(p)
+          p = testing_paths.norm(p)
           local rel = p:sub(#root + 2)
           if p:sub(-4) == ".lua" and not rel:find("^after/plugin/") then
             out[#out + 1] = p
@@ -801,7 +802,7 @@ end
 ---@return Testing.Cache.Member[]|nil members The files of the closure (not the spec) with their analysis.
 ---@return Testing.Cache.Detail|nil detail The structured form of `why`.
 local function closure_lines(file_info, spec_info, ctx, hasher)
-  local root = vim.fs.normalize(ctx.root):gsub("/+$", "")
+  local root = testing_paths.norm(ctx.root):gsub("/+$", "")
   local lines = {}
   if file_info.deps_complete and type(file_info.deps) == "table" then
     local deps = vim.deepcopy(file_info.deps) or {}
@@ -1171,7 +1172,7 @@ local function outside_files(root, literals)
       local real = vim.uv.fs_realpath(cand)
       if real then
         any = true
-        if not is_subpath(vim.fs.normalize(real), vim.fs.normalize(real_root), {}) then
+        if not is_subpath(testing_paths.norm(real), testing_paths.norm(real_root), {}) then
           return lit, {}
         end
       end
@@ -1209,7 +1210,7 @@ local function aggregate(spec_info, spec_abs, members, ctx, env_covered)
     vouched = {},
     env = {},
   }
-  local root_prefix = ctx.root and (vim.fs.normalize(ctx.root):gsub("/+$", "") .. "/") or nil
+  local root_prefix = ctx.root and (testing_paths.norm(ctx.root):gsub("/+$", "") .. "/") or nil
   ---@param abs string
   ---@return string
   local function shown(abs)
@@ -1376,7 +1377,7 @@ end
 ---@return string[]|nil lines
 ---@return string|nil why
 local function input_lines(file_info, spec_info, ctx, hasher, agg, force_tree)
-  local root = vim.fs.normalize(ctx.root):gsub("/+$", "")
+  local root = testing_paths.norm(ctx.root):gsub("/+$", "")
   local lines = {}
   local patterns = ctx.spec_pattern or { "_spec%.lua$" }
   local function is_spec(rel)
@@ -1563,7 +1564,7 @@ local function key_once(file_info, ctx)
   then
     return nil, "no file or root", nil, { kind = "input" }
   end
-  local root = vim.fs.normalize(ctx.root):gsub("/+$", "")
+  local root = testing_paths.norm(ctx.root):gsub("/+$", "")
   local rel = file_info.file:gsub("\\", "/")
   if rel:find("..", 1, true) or rel:find("^/") or rel:find("^%a:") then
     return nil, "spec path leaves the project", nil, { kind = "path" }

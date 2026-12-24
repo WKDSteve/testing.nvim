@@ -19,6 +19,7 @@
 --- does not come back from `bodies` and is reported as missing. The engine is found like a dependency:
 --- `$TASKS_NVIM_DIR`, `<vault>/.deps/tasks.nvim`, `<vault>/../tasks.nvim`, `stdpath('data')/lazy/tasks.nvim`.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@type table<string, { stamp: string, name: string }>
@@ -33,7 +34,7 @@ M._names = {}
 ---@param root string
 ---@return string
 function M.project_name(root)
-  root = vim.fs.normalize(root):gsub("/+$", "")
+  root = testing_paths.norm(root):gsub("/+$", "")
   local path = root .. "/.testing.lua"
   local st = vim.uv.fs_stat(path)
   local stamp = st and ("%d.%d:%d"):format(st.mtime.sec, st.mtime.nsec, st.size) or ""

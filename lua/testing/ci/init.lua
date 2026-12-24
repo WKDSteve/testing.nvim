@@ -24,6 +24,7 @@
 --- Every process this module starts itself (git facts, tool versions) is started together and waited for together:
 --- on a machine whose endpoint protection inspects each start, one spawn costs a large part of a second.
 
+local testing_paths = require("testing.paths")
 local schema = require("testing.ci.schema")
 
 local M = {}
@@ -304,7 +305,7 @@ local function unshim(path)
   if not target or not vim.uv.fs_stat(target) then
     return path
   end
-  return vim.fs.normalize(target)
+  return testing_paths.norm(target)
 end
 
 ---Look up a tool.
@@ -341,8 +342,8 @@ end
 ---@param rel string
 ---@return boolean
 local function below_root(root, rel)
-  local full = vim.fs.normalize(root .. "/" .. rel)
-  local base = vim.fs.normalize(root)
+  local full = testing_paths.norm(root .. "/" .. rel)
+  local base = testing_paths.norm(root)
   local a, b = full, base .. "/"
   if require("testing.platform").is_windows() then
     a, b = a:lower(), b:lower()
@@ -877,7 +878,7 @@ local function move_traces(from, to, errors)
     if kind == "directory" and not uv.fs_rename(src, dst) then
       -- another volume, or a folder of that name already there: copy what is inside
       vim.fn.mkdir(dst, "p")
-      for file, fkind in vim.fs.dir(src) do
+      for file, fkind in testing_paths.dir(src) do
         if fkind == "file" and not uv.fs_copyfile(src .. "/" .. file, dst .. "/" .. file) then
           keep_error(errors, ("testing ci: a trace could not be kept: %s/%s"):format(src, file))
         end
@@ -1534,7 +1535,7 @@ function M.main(argv, sv)
     out(M.USAGE)
     return M.EXIT_OK
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   if vim.fn.isdirectory(root) ~= 1 then
     local not_dir = ("root %s is not a directory"):format(args.root)
     err("testing ci: " .. not_dir)
@@ -1579,7 +1580,7 @@ function M.main(argv, sv)
   if agent == nil then
     agent = require("testing.report.agent").choose(nil, sv.env) == "agent"
   end
-  local state_dir = args.state_dir and vim.fn.fnamemodify(args.state_dir, ":p") or sv.state_dir
+  local state_dir = args.state_dir and testing_paths.root(args.state_dir) or sv.state_dir
 
   ---A run that stops before its first step still leaves its document (never yesterday's green one) and its
   ---reports; the problems go to stderr, the agent report's first line is the verdict.

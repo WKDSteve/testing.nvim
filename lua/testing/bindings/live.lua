@@ -15,6 +15,7 @@
 --- (`events_reader`). It is a convenience: a file that cannot be opened or read means no live view, and the
 --- result of the run shows when it has ended, as without this module.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---How often the event file of a run is read (ms).
@@ -83,7 +84,7 @@ end
 ---@param dir string
 local function sweep(dir)
   local now = os.time()
-  for name, kind in vim.fs.dir(dir) do
+  for name, kind in testing_paths.dir(dir) do
     if kind == "file" and name:match("^events%-%d+%-%d+%.ndjson$") then
       local stat = uv.fs_stat(dir .. "/" .. name)
       if stat and now - stat.mtime.sec > M.LEFTOVER_S then

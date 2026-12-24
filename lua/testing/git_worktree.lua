@@ -11,6 +11,7 @@
 ---   linked_main     a decision (workspace trust): the files and the back link must agree, without a process;
 ---   git_agrees      then git must read them the same (started only for a trusted main checkout); else nil (fail closed)
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 local uv = vim.uv or vim.loop
@@ -62,7 +63,7 @@ local function resolve(base, p)
     end
     p = base .. "/" .. p
   end
-  local n = vim.fs.normalize(p)
+  local n = testing_paths.norm(p)
   if #n > 1 and not n:match("^%a:/$") then
     n = n:gsub("/+$", "")
   end

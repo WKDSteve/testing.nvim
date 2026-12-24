@@ -26,6 +26,7 @@
 --- with a note on stderr. The editor (`:Testing ci repos --export=<dir>`) passes its setting `ci.export_remote`, an
 --- `ask` answered there.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_RED, M.EXIT_USAGE, M.EXIT_INFRA = 0, 1, 2, 3
@@ -184,8 +185,7 @@ end
 ---@param dir string
 ---@return string
 local function norm(dir)
-  -- normalize first: it expands `$VAR` and `~`, which `:p` would take for file names
-  return (vim.fs.normalize(vim.fn.fnamemodify(vim.fs.normalize(dir), ":p")):gsub("/+$", ""))
+  return (testing_paths.root(dir):gsub("/+$", ""))
 end
 
 ---Split Lua source into words, strings and single punctuation characters; comments (line and block) are dropped and
@@ -690,7 +690,7 @@ function M.main(argv, sv)
       rows[i] = {
         name = r.name,
         -- absolute: a reader resolves the findings' file names against it, from whatever directory it runs in
-        dir = (vim.fs.normalize(vim.fn.fnamemodify(r.dir, ":p")):gsub("([^:/])/+$", "%1")),
+        dir = (testing_paths.root(r.dir):gsub("([^:/])/+$", "%1")),
         verify = r.verify or vim.NIL,
         state = r.state or "infra",
         code = r.code,

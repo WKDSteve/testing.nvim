@@ -21,6 +21,7 @@
 --- dependency; a marker inside a string is not a marker). Pure Lua apart from `index`, which walks the
 --- file system.
 
+local testing_paths = require("testing.paths")
 local lua_text = require("testing.discover.lua_text")
 
 local M = {}
@@ -1206,7 +1207,7 @@ end
 function M.index(root, opts)
   opts = opts or {}
   local read = opts.read or M.read_text
-  root = vim.fs.normalize(root):gsub("/+$", "")
+  root = testing_paths.norm(root):gsub("/+$", "")
   local idx = { root = root, modules = {}, files = {}, unreadable = {} }
   local rels = {}
   if vim.fn.isdirectory(root .. "/lua") == 1 then
@@ -1216,7 +1217,7 @@ function M.index(root, opts)
       end,
     })
     for _, p in ipairs(abs) do
-      p = vim.fs.normalize(p)
+      p = testing_paths.norm(p)
       if p:sub(-4) == ".lua" and p:sub(1, #root + 1) == root .. "/" then
         rels[#rels + 1] = p:sub(#root + 2)
       end

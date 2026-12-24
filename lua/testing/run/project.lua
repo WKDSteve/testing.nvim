@@ -27,6 +27,7 @@
 --- Sentinel (`TESTING_OK`, or the name of `--sentinel`, printed last): only on exit 0 of a COMPLETE run
 --- with no skipped case. A filtered, partial or skip-containing run prints a distinct last line instead.
 
+local testing_paths = require("testing.paths")
 local util = require("testing.report.util")
 
 ---@param s any
@@ -256,7 +257,7 @@ local function reporter_plan(args, effective, env)
     sanitized[#sanitized + 1] = { name = "github", opts = { only_na = true, summary = false } }
   end
   if args.junit then
-    local path = vim.fs.normalize(vim.fn.fnamemodify(args.junit, ":p"))
+    local path = testing_paths.root(args.junit)
     sanitized[#sanitized + 1] = { name = "junit", path = path }
   end
   return primary, sanitized
@@ -1036,7 +1037,7 @@ local function write_reports(ctx)
   end
   local json_failed
   if args.json then
-    local path = vim.fs.normalize(vim.fn.fnamemodify(args.json, ":p"))
+    local path = testing_paths.root(args.json)
     local wrote, werr =
       require("lib.nvim.fs.write.atomic")(path, json_text --[[@as string]], { mkdirp = true })
     if not wrote then

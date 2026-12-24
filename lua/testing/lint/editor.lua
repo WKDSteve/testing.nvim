@@ -23,6 +23,7 @@
 --- whose findings were cut at the cap clears nothing (a file without a listed finding may have been cut off).
 --- `--fix` is refused while a buffer of a file in its scope has unsaved changes (save first).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Hard limit of one lint run in the editor.
@@ -58,9 +59,9 @@ end
 ---@return string
 local function resolve(file, root)
   if file:sub(1, 1) == "/" or file:sub(1, 2) == "\\\\" or file:match("^%a:") then
-    return vim.fs.normalize(file)
+    return testing_paths.norm(file)
   end
-  return vim.fs.normalize(root .. "/" .. file)
+  return testing_paths.norm(root .. "/" .. file)
 end
 
 ---@param v any
@@ -305,7 +306,7 @@ function M.unsaved(root, files)
     if name ~= "" and vim.bo[buf].modified then
       local k = key(name)
       if (wanted and wanted[k]) or (not wanted and k:sub(1, #base) == base) then
-        out[#out + 1] = vim.fs.normalize(name)
+        out[#out + 1] = testing_paths.norm(name)
       end
     end
   end
@@ -456,7 +457,7 @@ function M.on_save(buf)
       st.proc = M.run({
         root = root,
         scope = "file",
-        files = { vim.fs.normalize(saved_file) },
+        files = { testing_paths.norm(saved_file) },
         on_save = true,
         quiet = true,
         current = function()
@@ -482,7 +483,7 @@ function M.lintable(root, file)
   if not vim.uv.fs_stat(root .. "/.testing.lua") and vim.fn.isdirectory(root .. "/lua") ~= 1 then
     return false
   end
-  return require("testing.lint").relative(root, vim.fs.normalize(file)) ~= nil
+  return require("testing.lint").relative(root, testing_paths.norm(file)) ~= nil
 end
 
 ---The file patterns the check on save reacts to: every extension of a lint preset that may run on save.

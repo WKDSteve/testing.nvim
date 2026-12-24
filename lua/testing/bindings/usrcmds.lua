@@ -33,6 +33,7 @@
 --- of the keypress, the `--file=` candidates from the spec files that exist below the project root now.
 --- No keymap is bound here; keymaps are the user's opt-in (`keymaps.lua`).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 local registered = false
@@ -61,7 +62,7 @@ end
 ---@param path string
 ---@return string
 local function abs(path)
-  return (vim.fs.normalize(vim.fn.fnamemodify(path, ":p")):gsub("/+$", ""))
+  return (testing_paths.root(path):gsub("/+$", ""))
 end
 
 ---The project root of a command: the explicit directory, else the nearest ancestor of `from` (the
@@ -459,7 +460,7 @@ function M.lint_files(values, bufname)
       if bufname == "" then
         return nil, "--file checks the file of the current buffer, and it has none"
       end
-      out[#out + 1] = vim.fs.normalize(bufname)
+      out[#out + 1] = testing_paths.norm(bufname)
     elseif type(v) == "string" and v ~= "" then
       out[#out + 1] = v
     end
@@ -535,7 +536,7 @@ end
 ---@param root string
 ---@return string[]
 function M.recent_commits(root)
-  local k = vim.fs.normalize(root)
+  local k = testing_paths.norm(root)
   local c = recent[k] or {}
   recent[k] = c
   if not c.loading and (not c.at or os.time() - c.at >= M.RECENT_TTL_S) then
@@ -667,7 +668,7 @@ function M.export_run(ctx)
     local editor = require("testing.ci.editor")
     -- the child runs in the project root of the buffer: a relative folder would land somewhere else than named here
     local argv = editor.export_argv({
-      out = abs(vim.fs.normalize(dir)),
+      out = abs(dir),
       roots = roots,
       exclude = cfg.repos.exclude,
       remote = remote,

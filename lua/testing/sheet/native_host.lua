@@ -12,6 +12,7 @@
 --- the run (red, the key is left alone); one an earlier run left behind (it crashed) is removed. After the run, however
 --- it ended, the key is removed when it still points into this run's folder.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Where Chromium looks for hosts of the user on Windows.
@@ -110,7 +111,7 @@ end
 local function under(a, b)
   local function norm(p)
     -- a registry value has backslashes; normalize keeps them off Windows
-    return (vim.fs.normalize((p:gsub("\\", "/"))):gsub("/+$", ""):lower())
+    return (testing_paths.norm((p:gsub("\\", "/"))):gsub("/+$", ""):lower())
   end
   local na, nb = norm(a), norm(b)
   return na == nb or na:sub(1, #nb + 1) == nb .. "/"
@@ -161,7 +162,7 @@ function M.prepare(root, spec, opts)
   end
   -- `${exe}` is the suffix of a program on this system: one sheet names a host built for Windows and for Linux
   local rel = spec.path:gsub("%${exe}", windows and ".exe" or "")
-  local path = vim.fs.normalize(root .. "/" .. rel)
+  local path = testing_paths.norm(root .. "/" .. rel)
   if vim.fn.filereadable(path) ~= 1 then
     return nil, ("native_host.path %s is no file (build the host first)"):format(rel)
   end

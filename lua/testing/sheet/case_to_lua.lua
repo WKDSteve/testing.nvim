@@ -8,6 +8,7 @@
 ---
 --- A failed check stops a sheet and is recorded in a spec, which goes on: the verdict is the same.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.USAGE = "usage: testing sheets spec <file.case.json> [--out <file>_spec.lua]"
@@ -281,7 +282,7 @@ function M.main(argv, sv)
     sv.err("testing sheets: --out: a spec is a file *_spec.lua, no other one is run")
     return 2
   end
-  path = vim.fs.normalize(vim.fn.fnamemodify(path, ":p"))
+  path = testing_paths.root(path)
   -- checked as a sheet, then rendered from what the file says (a loaded sheet has the defaults filled in)
   local case = require("testing.case")
   local valid, lerr = case.load_sheet(path)

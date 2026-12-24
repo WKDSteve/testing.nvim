@@ -28,6 +28,7 @@
 --- **Only saved text is current.** A buffer with unsaved changes is worded as outdated ("unsaved changes"): the
 --- result belongs to the file as it was run.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The group of the one-time retry of the registration (see `M.setup`).
@@ -297,7 +298,7 @@ end
 ---@return string|nil rel
 local function project_rel(name)
   local root = require("testing.bindings.usrcmds").resolve_root(nil, name)
-  local rel = require("lib.nvim.fs.relpath")(vim.fs.normalize(name), root)
+  local rel = require("lib.nvim.fs.relpath")(testing_paths.norm(name), root)
   if rel:sub(1, 3) == "../" or rel:match("^%a:") or rel:sub(1, 1) == "/" then
     return nil
   end
@@ -408,10 +409,7 @@ function M.for_path(path, opts)
   if not plausible(path) or not spec_name(path) then
     return nil
   end
-  local p = vim.fs.normalize(path)
-  if not p:match("^%a:") and p:sub(1, 1) ~= "/" then
-    p = vim.fs.normalize((opts.base or vim.fn.getcwd()) .. "/" .. p)
-  end
+  local p = testing_paths.root(path, { cwd = opts.base })
   if vim.fn.filereadable(p) ~= 1 then
     return nil
   end

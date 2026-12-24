@@ -14,6 +14,7 @@
 --- When the child ends, its verdict shows like any run (notification, quickfix, diagnostics). No timeout: a session
 --- at a breakpoint takes as long as it takes. Nothing here loads dap.nvim before the command is used.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The line the child writes on stderr; the port is its capture.
@@ -40,7 +41,7 @@ function M.osv_dir()
     return nil
   end
   -- <dir>/lua/osv/init.lua -> <dir>
-  return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(hit))))
+  return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(testing_paths.norm(hit))))
 end
 
 ---The attach configuration of a port.

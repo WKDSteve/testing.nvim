@@ -14,6 +14,7 @@
 --- removes the snapshots a crashed run left behind (older than `M.MAX_AGE`) and prunes their entries in `root`.
 --- Nothing here raises: a failure is `nil` and a message.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Seconds after which a leftover snapshot is swept (a run never takes that long).
@@ -129,7 +130,7 @@ function M.configured()
   if type(dir) ~= "string" or vim.trim(dir) == "" then
     return nil
   end
-  return vim.fs.normalize(vim.fn.fnamemodify(vim.trim(dir), ":p"))
+  return testing_paths.root(vim.trim(dir))
 end
 
 ---The base directory of all snapshots: the directory `M.ENV` names when it is set, else `<temp>/testing/snap` on
@@ -142,7 +143,7 @@ function M.base(opts)
     return set
   end
   local dir = M.in_temp and M.temp_dir() or (opts and opts.state_dir) or vim.fn.stdpath("state")
-  return vim.fs.normalize(dir) .. "/testing/snap"
+  return testing_paths.norm(dir) .. "/testing/snap"
 end
 
 ---A revision as the command line may name it: no leading `-` (an option to git), no blank, no shell character.
@@ -300,7 +301,7 @@ function M.note_root(dir, root)
   pcall(
     require("lib.nvim.fs.write.atomic"),
     dir .. "/root",
-    vim.fs.normalize(root) .. "\n",
+    testing_paths.norm(root) .. "\n",
     { mkdirp = true }
   )
 end
@@ -363,7 +364,7 @@ end
 ---@return string dir
 ---@return string lock
 function M.warm_dir(root, opts)
-  local key = vim.fn.sha256(vim.fs.normalize(root)):sub(1, 12)
+  local key = vim.fn.sha256(testing_paths.norm(root)):sub(1, 12)
   local dir = ("%s/warm-%s"):format(M.base(opts), key)
   return dir, dir .. ".lock"
 end
@@ -537,7 +538,7 @@ end
 local function owner_git_dir(tree)
   local text = require("lib.nvim.fs.read")(tree .. "/.git") or ""
   local gitdir = vim.trim(text):match("^gitdir:%s*(.+)$")
-  local common = gitdir and vim.fs.normalize(gitdir):match("^(.*)/worktrees/[^/]+$")
+  local common = gitdir and testing_paths.norm(gitdir):match("^(.*)/worktrees/[^/]+$")
   return common and vim.fn.isdirectory(common) == 1 and common or nil
 end
 
@@ -552,7 +553,7 @@ function M.sweep(root, opts)
   local base = M.base(opts)
   local now = (opts and opts.now) or os.time()
   local removed = 0
-  local ok_dir, iter = pcall(vim.fs.dir, base)
+  local ok_dir, iter = pcall(testing_paths.dir, base)
   if not ok_dir then
     return 0
   end

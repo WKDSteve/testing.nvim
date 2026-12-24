@@ -22,6 +22,7 @@
 --- libraries are in the file cache after the first start); it is the cost of a start with a warm file
 --- cache, and with the antivirus scan the platform adds to every process start.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@class Testing.Budget.Ctx
@@ -206,7 +207,7 @@ M.ALL = {
     desc = "the cache keys of 100 spec files with closures of 8 modules out of 40 shared ones (the index is warm)",
     kind = "inproc",
     setup = function(ctx)
-      local root = vim.fs.normalize(ctx.tmp("keys"))
+      local root = testing_paths.norm(ctx.tmp("keys"))
       -- 40 modules in a chain of five-module groups; every spec requires the head of one group
       for m = 1, 40 do
         local nxt = (m % 8 ~= 0) and ('require("bench.m%d")\n'):format(m + 1) or ""

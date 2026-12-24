@@ -13,6 +13,7 @@
 --- `driver` is the same runner one step at a time, for `testing.sheet.session`: a process that takes one JSON line per
 --- command on stdin and answers one line on stdout (`testing-sheet-driver/1`, schema under `schemas/`).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The checkout a linked worktree belongs to, from the files git writes (`testing.git_worktree.main_checkout`: lexical,
@@ -29,7 +30,7 @@ function M.playwright_candidates(root)
   local out, seen = {}, {}
   local function add(dir)
     if dir and dir ~= "" then
-      dir = vim.fs.normalize(dir)
+      dir = testing_paths.norm(dir)
       local key = require("testing.platform").is_case_insensitive() and dir:lower() or dir
       if not seen[key] then
         seen[key] = true
@@ -103,7 +104,7 @@ end
 ---@return string
 local function runner_path()
   local here = debug.getinfo(1, "S").source:sub(2)
-  return vim.fs.dirname(vim.fs.normalize(here)) .. "/browser_runner.mjs"
+  return vim.fs.dirname(testing_paths.norm(here)) .. "/browser_runner.mjs"
 end
 
 ---What the engine needs: node and the folder of playwright-core; nil and the reason of the skip without them.
@@ -166,9 +167,9 @@ function M.chromium_path(root, s, opts)
         s.chromium
       )
   end
-  local path = vim.fs.normalize(named)
+  local path = vim.fs.normalize(named, { expand_env = true })
   if not (path:find("^/") or path:find("^%a:/")) then
-    path = vim.fs.normalize(root .. "/" .. path)
+    path = testing_paths.norm(root .. "/" .. path)
   end
   local st = vim.uv.fs_stat(path)
   if not st or st.type ~= "file" then
@@ -185,7 +186,7 @@ function M.extension_dir(root, s)
   if not s.extension then
     return nil
   end
-  local dir = vim.fs.normalize(root .. "/" .. s.extension)
+  local dir = testing_paths.norm(root .. "/" .. s.extension)
   return require("testing.platform").is_windows() and (dir:gsub("/", "\\")) or dir
 end
 
@@ -198,7 +199,7 @@ function M.pick_dir(root, s)
   if not s.pick_dir then
     return nil
   end
-  local dir = vim.fs.normalize(root .. "/" .. s.pick_dir)
+  local dir = testing_paths.norm(root .. "/" .. s.pick_dir)
   return require("testing.platform").is_windows() and (dir:gsub("/", "\\")) or dir
 end
 
@@ -296,8 +297,7 @@ end
 function M.run(s, opts)
   opts = opts or {}
   local result = { ok = true, status = "pass", failures = {}, snapshots = {} }
-  local root =
-    vim.fs.normalize(vim.fn.fnamemodify(opts.root or vim.fn.getcwd(), ":p")):gsub("/+$", "")
+  local root = testing_paths.root(opts.root or vim.fn.getcwd()):gsub("/+$", "")
 
   local function skip(why)
     result.status, result.skipped = "skip", why

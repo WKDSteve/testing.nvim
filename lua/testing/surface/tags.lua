@@ -19,6 +19,7 @@
 --- it hit is marked `tagged` in the report so a reader can tell it from a tracked execution.
 --- Pure except `file_covers`, which reads the first bytes of a spec (`apply` resolves the path first).
 
+local testing_paths = require("testing.paths")
 local ids = require("testing.surface.ids")
 
 local M = {}
@@ -144,7 +145,7 @@ function M.apply(hits, root)
         real_root = real_root or vim.uv.fs_realpath(root) or root
         local real = vim.uv.fs_realpath(root .. "/" .. rel)
         local is_subpath = require("lib.nvim.fs.is_subpath")
-        if real and is_subpath(vim.fs.normalize(real), vim.fs.normalize(real_root), {}) then
+        if real and is_subpath(testing_paths.norm(real), testing_paths.norm(real_root), {}) then
           by_file[rel] = M.file_covers(real)
         end
       end

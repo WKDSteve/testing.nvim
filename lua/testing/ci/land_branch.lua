@@ -15,6 +15,7 @@
 --- A repository that lands through the hosted CI (`ci.workflow.land = true`) is refused: `testing ci land` is its way.
 --- The registry is only read, and nothing is ever released for a runner here.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK = 0
@@ -251,13 +252,12 @@ end
 ---@return integer
 function M.run(args, say)
   local git = M.deps.git
-  local tc, top =
-    git(vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")), { "rev-parse", "--show-toplevel" })
+  local tc, top = git(testing_paths.root(args.root), { "rev-parse", "--show-toplevel" })
   if tc ~= 0 or trim(top) == "" then
     say(("land-branch: %s is no git checkout"):format(args.root))
     return M.EXIT_USAGE
   end
-  local root = vim.fs.normalize(trim(top))
+  local root = testing_paths.norm(trim(top))
   for _, name in ipairs({ args.cloud, args.branch }) do
     if git(root, { "check-ref-format", "refs/heads/" .. name }) ~= 0 then
       say(("land-branch: not a branch name: %s"):format(name))
@@ -269,7 +269,7 @@ function M.run(args, say)
   local rg = require("testing.ci.runner_guard")
   local signers, note
   if args.signers then
-    signers = vim.fs.normalize(vim.fn.fnamemodify(args.signers, ":p"))
+    signers = testing_paths.root(args.signers)
     if vim.fn.filereadable(signers) ~= 1 then
       signers, note = nil, signers .. " cannot be read"
     end

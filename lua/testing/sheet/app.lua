@@ -37,6 +37,7 @@
 --- as `${LOCALAPPDATA}/...` or a name on PATH): where it is missing the sheet is a reported skip "<program> is not
 --- installed", not a failure. Without it a program that does not start fails the sheet: the project's own app must.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.BUILD_MS = 600000
@@ -657,7 +658,7 @@ function M.start(name, root, opts)
     end
   end
 
-  local temp = vim.fs.normalize(vim.fn.tempname()) .. "-app"
+  local temp = testing_paths.norm(vim.fn.tempname()) .. "-app"
   vim.fn.mkdir(temp, "p")
   local vars = { temp = temp }
   if spec.prepare then

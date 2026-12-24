@@ -31,6 +31,7 @@
 ---
 --- Exit 0 only for `verified`, 1 for any other answer, 2 a usage or pipeline error, 3 an internal failure.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_NOT_PROVEN, M.EXIT_USAGE, M.EXIT_INFRA = 0, 1, 2, 3
@@ -229,8 +230,8 @@ local function check(args, sv)
   local ci = require("testing.ci")
   local schema = require("testing.ci.schema")
   local internal = ci.internal
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
-  local state_dir = args.state_dir and vim.fn.fnamemodify(args.state_dir, ":p") or sv.state_dir
+  local root = testing_paths.root(args.root):gsub("/$", "")
+  local state_dir = args.state_dir and testing_paths.root(args.state_dir) or sv.state_dir
   ---@type Testing.Ci.Verify.Result
   local res = { status = "invalid", reasons = {}, rerun = {}, exit = M.EXIT_NOT_PROVEN }
   local function fail(status, exit, reason)
@@ -567,7 +568,7 @@ function M.main(argv, sv)
     land_push = vim.uv.os_getenv("TESTING_LAND_PUSH")
   end
   if type(land_push) == "string" and land_push ~= "" and not args.json then
-    local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+    local root = testing_paths.root(args.root):gsub("/$", "")
     local mark = (sv.read_mark or require("testing.ci.land_mark").read)(root, land_push)
     if mark then
       sv.out("ci verify: landed (a push of testing ci land with its mark: the hosted CI checks it)")

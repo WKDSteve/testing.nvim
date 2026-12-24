@@ -16,6 +16,7 @@
 --- that changed and recounts the stale files (one `stat` per spec file). Nothing here loads a window, a buffer or a
 --- keymap.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Seconds after which the component looks at `last.json` and the spec files again.
@@ -129,7 +130,7 @@ end
 ---@param root? string Default: the project of the current buffer.
 ---@return string
 function M.statusline(root)
-  root = vim.fs.normalize(root or buffer_root(vim.api.nvim_buf_get_name(0)))
+  root = testing_paths.norm(root or buffer_root(vim.api.nvim_buf_get_name(0)))
   local entry = M.cache[root]
   if not entry or os.time() - (entry.at or 0) >= M.REFRESH_AFTER then
     local ok, fresh = pcall(M.refresh, root)
@@ -141,7 +142,7 @@ end
 ---Look at the result again at the next draw; the text stays until then (a run just ended).
 ---@param root string
 function M.expire(root)
-  local entry = M.cache[vim.fs.normalize(root)]
+  local entry = M.cache[testing_paths.norm(root)]
   if entry then
     entry.at = 0
   end
@@ -151,7 +152,7 @@ end
 ---@param root? string
 function M.reset(root)
   if root then
-    M.cache[vim.fs.normalize(root)] = nil
+    M.cache[testing_paths.norm(root)] = nil
   else
     M.cache, M.root_of, root_count = {}, {}, 0
   end

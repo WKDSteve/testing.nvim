@@ -39,6 +39,7 @@
 --- both modes, in-process and isolated (the child gets it in its job), so it is one rule with one
 --- implementation.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---@class Testing.Run.Options
@@ -456,12 +457,12 @@ function M.child_rtp(plan)
   end
   append[#append + 1] = plan.root
   for _, dir in ipairs((plan.args or {}).rtp or {}) do
-    append[#append + 1] = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p"))
+    append[#append + 1] = testing_paths.root(dir)
   end
   -- READ-ONLY: the real `stdpath('data')/site` holds the installed Tree-sitter parsers and queries
   -- that a plenary run (default runtimepath) finds; the child's own `stdpath('data')` is a sandbox
   -- (nothing is written there), so without this every spec that needs a real grammar would skip.
-  local site = vim.fs.normalize(vim.fn.stdpath("data") .. "/site")
+  local site = testing_paths.norm(vim.fn.stdpath("data") .. "/site")
   if vim.fn.isdirectory(site) == 1 then
     append[#append + 1] = site
   end

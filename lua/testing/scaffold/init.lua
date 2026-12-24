@@ -38,6 +38,7 @@
 ---   -- result.errors: one "<path>: <reason>" string each (an empty list = success)
 ---   -- exit code: 0 when #errors == 0, otherwise 3 (infrastructure); skipped is not an error.
 
+local testing_paths = require("testing.paths")
 local render = require("testing.scaffold.render")
 
 local M = {}
@@ -179,7 +180,7 @@ local MAX_NAME = 64
 ---@return string
 function M.template_dir()
   local here = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
-  return vim.fs.dirname(vim.fs.normalize(here)) .. "/templates"
+  return vim.fs.dirname(testing_paths.norm(here)) .. "/templates"
 end
 
 ---Make a name usable as a path component, a Lua module name and a shell word (SEC-42): escape
@@ -557,7 +558,7 @@ function M.init(root, opts)
       fail("no root given")
       return
     end
-    local abs = vim.fs.normalize(vim.fn.fnamemodify(root, ":p")):gsub("/+$", "")
+    local abs = testing_paths.root(root):gsub("/+$", "")
     if vim.fn.isdirectory(abs) ~= 1 then
       fail(("%s: not a directory"):format(abs))
       return

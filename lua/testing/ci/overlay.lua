@@ -7,6 +7,7 @@
 --- its index and its branches are not touched: files are only read from the working tree and written into the snapshot.
 ---
 --- Paths are relative to the root, inside it, never below `.git`. At most `MAX_FILES` files are copied.
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.MAX_FILES = 2000
@@ -59,7 +60,7 @@ end
 ---@return boolean ok
 ---@return string|nil problem
 local function walk(dir, rel, out)
-  for name, kind in vim.fs.dir(dir) do
+  for name, kind in testing_paths.dir(dir) do
     local child = rel .. "/" .. name
     if kind == "directory" then
       if name:lower() ~= ".git" then

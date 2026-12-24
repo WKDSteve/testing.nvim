@@ -6,7 +6,7 @@
 -- same runner type; `testing.budget.median_baseline`). Exit 0 written, 2 usage / nothing readable, 3 no lib.nvim.
 
 local this = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
-local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this)))
+local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this, { expand_env = false })))
 vim.opt.rtp:prepend(repo)
 
 local deps = require("testing.deps")

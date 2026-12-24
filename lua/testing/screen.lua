@@ -45,6 +45,7 @@
 --- through a path the scanner cannot follow, are declared with `-- @cache-inputs <dir>/`.
 --- Folder: `opts.dir`, else the project's `snapshots.dir` (TESTING_SNAPSHOTS_DIR), else `TESTS/__snapshots__`.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.VERSION = 1
@@ -538,7 +539,7 @@ end
 ---@param p string
 ---@return string
 local function norm_path(p)
-  return (vim.fs.normalize(p):gsub("/+$", ""))
+  return (testing_paths.norm(p):gsub("/+$", ""))
 end
 
 ---The nearest `*_spec.lua` on the call stack.

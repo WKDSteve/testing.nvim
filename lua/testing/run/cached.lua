@@ -29,6 +29,7 @@
 --- never selects fewer files than needed (unknown changes select everything, with the reason named). A run
 --- with fewer files than the project has is a PARTIAL run: it prints no sentinel.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Flags of `.testing.lua` / the command line that make no difference to what a spec does.
@@ -103,9 +104,9 @@ local function config_digest(plan, run_opts, cache_dir)
     -- the runner's own cache folder is allowed in the fs guard (cli.lua): a path that differs per machine and per
     -- checkout must not make every key and every stamp of that run a different one
     local own =
-      vim.fs.normalize(require("testing.cache.store").dir(plan.root, { cache_dir = cache_dir }))
+      testing_paths.norm(require("testing.cache.store").dir(plan.root, { cache_dir = cache_dir }))
     run.guard_allow.fs = vim.tbl_filter(function(p)
-      return vim.fs.normalize(p) ~= own
+      return testing_paths.norm(p) ~= own
     end, run.guard_allow.fs)
   end
   local args = plan.args
@@ -954,7 +955,7 @@ function M.consumers_dir(plan)
     path = base .. "/" .. path
   end
   path = vim.uv.fs_realpath(path) or vim.fn.fnamemodify(path, ":p")
-  return (vim.fs.normalize(path):gsub("/+$", ""))
+  return (testing_paths.norm(path):gsub("/+$", ""))
 end
 
 ---Narrow the selected files to the ones the changes can reach.

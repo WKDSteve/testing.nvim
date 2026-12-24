@@ -13,6 +13,7 @@
 --- file in testing's own state folder and the command for Claude Code in the clipboard register `+`; nothing is started
 --- or sent (rule `PRIN-60`).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Seams for specs: the engines (`testing.act` `Testing.Act.Engines`), the question, the choice and the input.
@@ -51,8 +52,8 @@ local function relative(root, file)
   if not file or file == "" then
     return nil
   end
-  local abs = vim.fs.normalize(vim.fn.fnamemodify(file, ":p"))
-  local prefix = vim.fs.normalize(root) .. "/"
+  local abs = testing_paths.root(file)
+  local prefix = testing_paths.norm(root) .. "/"
   if require("testing.platform").is_case_insensitive() then
     if abs:lower():sub(1, #prefix) == prefix:lower() then
       return abs:sub(#prefix + 1)

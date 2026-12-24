@@ -11,6 +11,7 @@
 --- `origin/main` already (HEAD descends from it) needs no snapshot. One snapshot per commit and set of areas is
 --- kept; those of older commits are removed when a new one is written.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.REF = "origin/main"
@@ -43,7 +44,7 @@ end
 ---Where the snapshots live.
 ---@return string
 function M.default_dir()
-  return vim.fs.normalize(vim.fn.stdpath("cache")) .. "/testing/vault-origin"
+  return testing_paths.norm(vim.fn.stdpath("cache")) .. "/testing/vault-origin"
 end
 
 ---The part of `origin/main` the engine needs for `areas`, as a folder to hand it as the vault; nil when the checkout

@@ -19,6 +19,7 @@
 --- `--repos-root` of `ci commit`. The export never changes the verdict or the exit code of the run: one line says what
 --- became of it. Nothing is committed or pushed (`testing-results/export.sh` does that by hand).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The folder to write; unset or empty: off.
@@ -62,8 +63,9 @@ function M.final_root(kind, argv)
   if kind == "commit" and (args.quick or args.recall or #(args.repos_roots or {}) > 0) then
     return nil
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root or ".", ":p")):gsub("/$", "")
-  local state = args.state_dir and args.state_dir ~= "" and vim.fs.normalize(args.state_dir) or nil
+  local root = testing_paths.root(args.root or "."):gsub("/$", "")
+  local state = args.state_dir and args.state_dir ~= "" and testing_paths.root(args.state_dir)
+    or nil
   return root, state
 end
 
@@ -144,7 +146,7 @@ function M.after_run(root, state_dir, sv, opts)
   if type(auto) ~= "table" or type(auto.dir) ~= "string" then
     return nil
   end
-  local state = state_dir and state_dir ~= "" and vim.fs.normalize(state_dir) or nil
+  local state = state_dir and state_dir ~= "" and testing_paths.root(state_dir) or nil
   if opts and opts.selected then
     sv.out(
       ("export (%s): not written after a selected run (--file, --filter, ...): the next whole run writes it"):format(
@@ -153,7 +155,7 @@ function M.after_run(root, state_dir, sv, opts)
     )
     return false
   end
-  return write(auto, (vim.fs.normalize(root):gsub("/$", "")), state, sv)
+  return write(auto, (testing_paths.norm(root):gsub("/$", "")), state, sv)
 end
 
 return M

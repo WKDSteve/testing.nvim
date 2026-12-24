@@ -17,6 +17,7 @@
 --- anything: with `--tasks <vault>` its state goes into the task's block, and a question answered yes ticks its box.
 --- Same gates as `testing sheets run`: the workstation rule and the trust of the root.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.SCHEMA = "testing-sheet-session/1"
@@ -284,7 +285,7 @@ end
 ---@param root string
 ---@return string
 function M.root_hash(root)
-  local key = vim.fs.normalize(root):gsub("/+$", "")
+  local key = testing_paths.norm(root):gsub("/+$", "")
   if require("testing.platform").is_case_insensitive() then
     key = key:lower()
   end
@@ -433,7 +434,7 @@ local function find_sheet(o)
   local target = o.target
   local path
   local function abs(p)
-    return vim.fs.normalize(vim.fn.fnamemodify(p, ":p"))
+    return testing_paths.root(p)
   end
   if vim.fn.filereadable(target) == 1 then
     path = abs(target)
@@ -577,7 +578,7 @@ function M.main(argv, sv, deps)
     end
     if not call then
       local tasks = require("testing.sheet.tasks")
-      local vault = vim.fs.normalize(vim.fn.fnamemodify(o.vault, ":p")):gsub("/+$", "")
+      local vault = testing_paths.root(o.vault):gsub("/+$", "")
       local cli, lerr = tasks.locate(vault, { cli = o.cli })
       if not cli then
         sv.err("testing sheets: " .. tostring(lerr))
@@ -612,13 +613,13 @@ function M.main(argv, sv, deps)
     local copy = vim.deepcopy(fields)
     copy.root = nil
     if type(copy.path) == "string" then
-      local p = vim.fs.normalize(copy.path)
-      local r = vim.fs.normalize(root) .. "/"
+      local p = testing_paths.norm(copy.path)
+      local r = testing_paths.norm(root) .. "/"
       copy.path = p:sub(1, #r) == r and p:sub(#r + 1) or vim.fs.basename(p)
     end
     for _, k in ipairs({ "image", "shot" }) do
       if type(copy[k]) == "string" then
-        copy[k] = vim.fs.basename(vim.fs.normalize(copy[k]))
+        copy[k] = vim.fs.basename(testing_paths.norm(copy[k]))
       end
     end
     recording:write(vim.json.encode(copy), "\n")

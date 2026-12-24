@@ -13,6 +13,7 @@
 ---
 --- `setup({ diagnostics = false })` turns it off; `clear()` removes every diagnostic of this namespace.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The diagnostic namespace of the run results.
@@ -24,7 +25,7 @@ end
 ---@param file string
 ---@return string
 local function norm(file)
-  return (vim.fs.normalize(file):gsub("\\", "/"))
+  return (testing_paths.norm(file):gsub("\\", "/"))
 end
 
 ---The diagnostics per file of a verdict.

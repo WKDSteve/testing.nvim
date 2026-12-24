@@ -14,6 +14,7 @@
 ---     green (the hosted CI has checked them); the check branch and a deletion release nothing.
 --- So `TESTING_LAND_PUSH=1 git push` is no way around the hook: without a mark it is an ordinary push.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---How long a mark stays valid: a push with its hook, not the wait for the hosted CI.
@@ -27,7 +28,7 @@ M.PREFIX = "testing-land-push-"
 ---@param p string
 ---@return string
 local function absolute(p)
-  return (vim.fs.normalize(vim.fn.fnamemodify(p, ":p")):gsub("(.)/$", "%1"))
+  return (testing_paths.root(p):gsub("(.)/$", "%1"))
 end
 
 ---The git directory `<root>/.git` names, read as git reads it: the folder itself, or the `gitdir: <path>` line of the

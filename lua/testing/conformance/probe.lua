@@ -16,6 +16,7 @@
 --- registries (`keymap.registered`, `usercmd.registered`, `autocmd.registered`, `composer.registry`) are
 --- read in addition, when lib.nvim is there.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 local uv = vim.uv
@@ -213,7 +214,7 @@ function M.source_plugin(root)
   local out = {}
   local by_ext = { vim = {}, lua = {} }
   local function collect(dir, rel)
-    local ok, iter = pcall(vim.fs.dir, dir)
+    local ok, iter = pcall(testing_paths.dir, dir)
     if not ok then
       return
     end

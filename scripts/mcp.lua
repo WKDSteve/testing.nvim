@@ -7,7 +7,7 @@
 -- on its stdin/stdout; run by hand it waits for a line. lib.nvim is found as for scripts/testing.lua.
 
 local this = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
-local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this)))
+local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this, { expand_env = false })))
 
 ---@param msg string
 local function die(msg)

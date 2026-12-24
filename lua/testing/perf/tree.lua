@@ -14,6 +14,7 @@
 --- spawn trace has it with its duration, the tree only adds memory and CPU to the longer ones. Command lines are
 --- redacted (`testing.core.ledger.redact_secrets`).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.DEFAULT_INTERVAL_MS = 500
@@ -78,7 +79,7 @@ function M.parse_line(line)
 end
 
 local function start_windows(T, root, interval)
-  local here = vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))
+  local here = testing_paths.norm(debug.getinfo(1, "S").source:sub(2))
   local script = (here:gsub("tree%.lua$", "tree.ps1"))
   local stdout = assert(uv.new_pipe(false))
   local buf = ""

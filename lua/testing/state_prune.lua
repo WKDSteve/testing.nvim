@@ -17,6 +17,7 @@
 --- `ci commit --cached` gave the suite a cache folder there; since then all worktrees share the cache of the main
 --- checkout, nothing reads the old folder and nothing bounds it (`cache.prune` only looks at the folder in use).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The cache folder `ci commit` kept below a project's state folder before testing.nvim@fe9918b, relative to it.
@@ -81,7 +82,7 @@ end
 ---@param now integer
 ---@return boolean
 local function busy(dir, now)
-  for name, kind in vim.fs.dir(dir, { depth = 3 }) do
+  for name, kind in testing_paths.dir(dir, { depth = 3 }) do
     if kind == "file" and name:match("%.lock$") then
       local st = vim.uv.fs_stat(dir .. "/" .. name)
       if st and now - st.mtime.sec < M.BUSY_S then
@@ -104,13 +105,13 @@ end
 ---@return Testing.StatePrune.Entry[]
 function M.scan(base, now)
   now = now or os.time()
-  local top = vim.fs.normalize(base) .. "/testing"
+  local top = testing_paths.norm(base) .. "/testing"
   local out = {}
   if not vim.uv.fs_stat(top) then
     return out
   end
   local names = {}
-  for name, kind in vim.fs.dir(top) do
+  for name, kind in testing_paths.dir(top) do
     -- `kind` from the directory listing: a link is "link", never followed
     if kind == "directory" and name:match("^.+%-%x%x%x%x%x%x%x%x%x%x%x%x$") then
       names[#names + 1] = name

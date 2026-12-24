@@ -25,6 +25,7 @@
 --- Exit codes of `main`: 0 done (below a threshold of 0 is a report), 1 a threshold or the baseline
 --- failed, 2 usage or configuration error, 3 the surface could not be read.
 
+local testing_paths = require("testing.paths")
 local coverage = require("testing.surface.coverage")
 local ids = require("testing.surface.ids")
 local render = require("testing.surface.render")
@@ -214,7 +215,7 @@ function M.report(root, opts)
   if not surface then
     local minit
     if type(project.minit) == "string" and project.minit ~= "" then
-      local abs = vim.fs.normalize(root .. "/" .. project.minit)
+      local abs = testing_paths.norm(root .. "/" .. project.minit)
       if vim.uv.fs_stat(abs) then
         minit = abs
       end
@@ -658,8 +659,7 @@ function M.main(argv, services)
   if args.help then
     return M.EXIT_OK, M.USAGE .. "\n"
   end
-  local root =
-    vim.fs.normalize(vim.fn.fnamemodify(args.root or services.cwd or vim.fn.getcwd(), ":p"))
+  local root = testing_paths.root(args.root or services.cwd or vim.fn.getcwd())
   root = root:gsub("/+$", "")
   -- nil leaves the decision to `surface.tags` of `.testing.lua`; `--no-tags` is the only way to say false here
   local tags_flag

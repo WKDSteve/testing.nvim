@@ -28,6 +28,7 @@
 --- Exit 0 when nothing that went away is still called, 1 when it is (a line per call), 2 usage, 3 when git cannot
 --- answer.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_FOUND, M.EXIT_USAGE, M.EXIT_FAILED = 0, 1, 2, 3
@@ -61,7 +62,7 @@ M.MAX_FILE_BYTES = 1024 * 1024
 ---@param p string
 ---@return string
 local function norm(p)
-  return (vim.fs.normalize(p):gsub("/+$", ""))
+  return (testing_paths.norm(p):gsub("/+$", ""))
 end
 
 ---The module a repository path names: `lua/a/b.lua` and `lua/a/b/init.lua` are `a.b`.
@@ -268,7 +269,7 @@ function M.fleet(getenv)
   local repos = getenv("REPOS_DIR")
   if repos and repos ~= "" and vim.fn.isdirectory(repos) == 1 then
     local names = {}
-    for name, kind in vim.fs.dir(repos) do
+    for name, kind in testing_paths.dir(repos) do
       if kind == "directory" then
         names[#names + 1] = name
       end
@@ -493,7 +494,7 @@ function M.sources(roots)
     end
     if not listed then
       for name, kind in
-        vim.fs.dir(dir, {
+        testing_paths.dir(dir, {
           depth = math.huge,
           skip = function(d)
             return not M.SKIP_DIRS[vim.fs.basename(d)]
@@ -562,7 +563,7 @@ function M.main(argv, sv)
   end
   local io_ = sv.callers_io or M.io
   local cwd = sv.cwd or vim.fn.getcwd()
-  local root = norm(vim.fn.fnamemodify(args.root or cwd, ":p"))
+  local root = norm(testing_paths.root(args.root or cwd))
   local top = io_.git(root, { "rev-parse", "--show-toplevel" })
   if not top then
     sv.err(("testing callers: %s is no git checkout"):format(root))

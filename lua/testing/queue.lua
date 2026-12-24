@@ -31,6 +31,7 @@
 --- run of the pre-push hook), `--watch`. `ci commit --quick` queues in a lane of its own (`M.lane`): it waits for
 --- another quick run, never behind a full one.
 
+local testing_paths = require("testing.paths")
 local create_exclusive = require("lib.nvim.fs.create_exclusive")
 local proc_start = require("testing.proc_start")
 
@@ -139,7 +140,7 @@ local function norm(path)
   if not path or path == "" then
     return nil
   end
-  return (vim.fs.normalize(path):gsub("/+$", ""))
+  return (testing_paths.norm(path):gsub("/+$", ""))
 end
 
 ---Is `path` at or below `dir`? (Case ignored: the places are Windows ones.)
@@ -384,7 +385,7 @@ local function tickets_ahead(dir, mine, pid, say, legacy_dir)
   local entries = {}
   for _, d in ipairs({ dir, legacy_dir or false }) do
     if d and uv.fs_stat(d) then
-      for name, kind in vim.fs.dir(d) do
+      for name, kind in testing_paths.dir(d) do
         if kind == "file" and name:match("%.json$") then
           entries[#entries + 1] = { name = name, path = d .. "/" .. name, legacy = d == legacy_dir }
         end
@@ -466,7 +467,7 @@ function M.others(q)
   end
   local dir = M.waiting_dir(q.path)
   if uv.fs_stat(dir) then
-    for name, kind in vim.fs.dir(dir) do
+    for name, kind in testing_paths.dir(dir) do
       if kind == "file" and name:match("%.json$") then
         add((read_lock(dir .. "/" .. name)))
       end
@@ -517,7 +518,7 @@ function M.list(q)
   local dir = M.waiting_dir(q.path)
   if uv.fs_stat(dir) then
     local names = {}
-    for name, kind in vim.fs.dir(dir) do
+    for name, kind in testing_paths.dir(dir) do
       if kind == "file" and name:match("%.json$") then
         names[#names + 1] = name
       end

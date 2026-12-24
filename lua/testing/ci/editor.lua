@@ -12,6 +12,7 @@
 ---
 --- Names for completion (`M.list`) come from `testing ci list`, run in a child: the editor never executes `.testing.lua`.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Hard limit of one pipeline run in the editor.
@@ -68,7 +69,7 @@ end
 ---@param root string
 ---@return string
 local function key(root)
-  return (vim.fs.normalize(root):gsub("/+$", ""))
+  return (testing_paths.norm(root):gsub("/+$", ""))
 end
 
 ---The start of every child: a headless nvim running the driver.
@@ -753,7 +754,7 @@ function M.repos_args(ci_cfg, flags)
   local args = {}
   local roots = flags["repos-root"] and { flags["repos-root"] } or ci_cfg.repos.roots
   for _, root in ipairs(roots) do
-    args[#args + 1] = "--repos-root=" .. vim.fs.normalize(root)
+    args[#args + 1] = "--repos-root=" .. testing_paths.root(root)
   end
   if #ci_cfg.repos.include > 0 then
     args[#args + 1] = "--repos-include=" .. table.concat(ci_cfg.repos.include, ",")
@@ -773,7 +774,7 @@ function M.repos_args(ci_cfg, flags)
     args[#args + 1] = "--profile=" .. flags.profile
   end
   if flags.export then
-    args[#args + 1] = "--export=" .. vim.fs.normalize(flags.export)
+    args[#args + 1] = "--export=" .. testing_paths.root(flags.export)
     args[#args + 1] = "--export-remote="
       .. (flags["export-remote"] or ci_cfg.export_remote or "always")
   end
@@ -790,9 +791,9 @@ M.EXPORT_TIMEOUT = 600
 function M.export_argv(o)
   local argv = driver_argv()
   argv[#argv + 1] = "export"
-  argv[#argv + 1] = "--out=" .. vim.fs.normalize(o.out)
+  argv[#argv + 1] = "--out=" .. testing_paths.root(o.out)
   for _, root in ipairs(o.roots) do
-    argv[#argv + 1] = "--repos-root=" .. vim.fs.normalize(root)
+    argv[#argv + 1] = "--repos-root=" .. testing_paths.root(root)
   end
   if o.exclude and #o.exclude > 0 then
     argv[#argv + 1] = "--exclude=" .. table.concat(o.exclude, ",")

@@ -20,6 +20,7 @@
 --- a minute and must not wait behind a Windows run of ten); inside WSL queue and metrics are off. What is
 --- Windows-specific is checked by the windows leg of the hosted CI, not here.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---The mirror folder inside WSL (`$HOME` there).
@@ -33,7 +34,7 @@ M.REPOS = ".repos"
 ---@return string|nil
 M.repos_dir = function()
   local dir = vim.env.REPOS_DIR
-  return dir and dir ~= "" and vim.fs.normalize(dir) or nil
+  return dir and dir ~= "" and testing_paths.root(dir) or nil
 end
 
 ---How long a run in WSL may take once it holds the mirror lock, in milliseconds. The wait for the lock does not count:
@@ -190,12 +191,12 @@ function M.worktree_of(path)
     return nil
   end
   local function key(p)
-    return vim.fs.normalize((p:gsub("\\", "/"))):lower()
+    return testing_paths.norm((p:gsub("\\", "/"))):lower()
   end
   if key(gitdir) == key(common) then
     return nil
   end
-  return { src = vim.fs.normalize((common:gsub("\\", "/"))), head = head }
+  return { src = testing_paths.norm((common:gsub("\\", "/"))), head = head }
 end
 
 ---A Windows path as WSL sees it (`E:/repos/x` -> `/mnt/e/repos/x`).
@@ -203,7 +204,7 @@ end
 ---@return string
 function M.wsl_path(path)
   -- the backslashes by hand: vim.fs.normalize turns them into slashes only on Windows
-  local p = vim.fs.normalize((path:gsub("\\", "/")))
+  local p = testing_paths.norm((path:gsub("\\", "/")))
   local drive, rest = p:match("^(%a):/(.*)$")
   if drive then
     return ("/mnt/%s/%s"):format(drive:lower(), rest)
@@ -468,7 +469,7 @@ end
 function M.checkouts()
   local dir, found = M.repos_dir(), {}
   if dir then
-    for name in vim.fs.dir(dir) do
+    for name in testing_paths.dir(dir) do
       local stat = vim.uv.fs_stat(dir .. "/" .. name .. "/.git")
       if stat and stat.type == "directory" and require("testing.deps").is_valid_name(name) then
         found[name] = dir .. "/" .. name
@@ -820,7 +821,7 @@ end
 ---@return integer|nil lock_ms How long the run waited for the mirror lock.
 ---@return { sync?: { seconds: integer, mirrors: integer }, undeclared: string[] }|nil info
 function M.run(root, argv, deps)
-  local json = vim.fs.normalize(vim.fn.tempname()) .. "-wsl-commit.json"
+  local json = testing_paths.norm(vim.fn.tempname()) .. "-wsl-commit.json"
   local repo = vim.fs.basename(root)
   local checkouts = M.checkouts()
   local declared, hosted = M.reads(root)

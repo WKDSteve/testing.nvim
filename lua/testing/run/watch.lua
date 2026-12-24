@@ -54,6 +54,7 @@
 --- to a plugin module is visible in the next in-process run. Child editors (`--isolated file`) start
 --- fresh anyway.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Quiet time before a run starts (ms) when nothing else is configured.
@@ -1128,7 +1129,7 @@ function M.reads_own_config(root, config_arg)
   end
   return require("lib.nvim.fs.same_path")(
     -- `..` resolved by the spelling: a realpath cannot resolve it through a folder that does not exist (POSIX)
-    vim.fs.normalize(vim.fn.fnamemodify(config_arg, ":p")),
+    testing_paths.root(config_arg),
     root .. "/.testing.lua",
     { realpath = true }
   )

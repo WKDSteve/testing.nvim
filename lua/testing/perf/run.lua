@@ -16,6 +16,7 @@
 --- child through `TESTING_PERF_REAL` (a step may skip its network stub, `testing.perf.trace.real("network")`).
 --- Sheets of another engine (browser, desktop, webview, manual) are listed, not measured.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 local uv = vim.uv or vim.loop
@@ -347,7 +348,7 @@ end
 ---@param o { dir: string, real?: string[], sheets?: string[], features?: string[], tree?: Testing.Perf.Tree, getenv?: (fun(n: string): string|nil), user_config_dir?: string, session?: table, settle_ms?: integer, keep_traces?: boolean, on_sheet?: (fun(r: Testing.Perf.SheetRun, repo: string)), interval_ms?: integer, lib_root?: string }
 ---@return Testing.Perf.RootRun
 function M.run_root(root, o)
-  root = vim.fs.normalize(vim.fn.fnamemodify(root, ":p")):gsub("/+$", "")
+  root = testing_paths.root(root):gsub("/+$", "")
   local main = M.main_checkout(root)
   -- a worktree is named after its repository, and finds the dependencies its siblings would give the checkout
   local repo = vim.fs.basename(main or root)
@@ -441,7 +442,7 @@ function M.main_checkout(root)
     -- `worktree.useRelativePaths`: relative to the worktree
     gitdir = (uv.fs_realpath(root .. "/" .. gitdir) or (root .. "/" .. gitdir)) --[[@as string]]
   end
-  local main = vim.fs.normalize(gitdir):match("^(.*)/%.git/worktrees/[^/]+$")
+  local main = testing_paths.norm(gitdir):match("^(.*)/%.git/worktrees/[^/]+$")
   return main
 end
 
@@ -482,9 +483,9 @@ end
 ---@param dir string
 ---@return string[]
 function M.roots_below(dir)
-  dir = vim.fs.normalize(dir):gsub("/+$", "")
+  dir = testing_paths.norm(dir):gsub("/+$", "")
   local out = {}
-  for name, kind in vim.fs.dir(dir) do
+  for name, kind in testing_paths.dir(dir) do
     if kind == "directory" or kind == "link" then
       local root = dir .. "/" .. name
       if

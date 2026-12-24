@@ -4,6 +4,7 @@
 --- Runs in the command-line driver, never in the editor: reading the `ci` section executes `.testing.lua`, and the
 --- editor does not execute the configuration of a project on a keypress. Exit 0, 2 for a missing or invalid section.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE = 0, 2
@@ -52,7 +53,7 @@ function M.main(argv, sv)
       return M.EXIT_USAGE
     end
   end
-  root = vim.fs.normalize(vim.fn.fnamemodify(root, ":p")):gsub("/$", "")
+  root = testing_paths.root(root):gsub("/$", "")
   local list, problem = M.load(root)
   if not list then
     sv.err("testing ci list: " .. tostring(problem))

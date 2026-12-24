@@ -118,16 +118,13 @@ return function(H)
 
   -- `scripts/test.sh` names the real state with --state-dir on the command line: the export reads that one, not the
   -- throwaway stdpath("state") (an export from there is empty and replaces the full one)
+  local real_state = require("testing.paths").root("real/state")
   eq(
-    auto.after("commit", { "--state-dir=D:/real/state", "HEAD" }, sv),
+    auto.after("commit", { "--state-dir=" .. real_state, "HEAD" }, sv),
     true,
     "after: with --state-dir"
   )
-  eq(
-    calls[2].state_dir,
-    "D:/real/state",
-    "after: the state of the command line wins over the services'"
-  )
+  eq(calls[2].state_dir, real_state, "after: the state of the command line wins over the services'")
 
   -- a warning of the export (a file in the way, its repository left out) is said under the summary
   result.warn =

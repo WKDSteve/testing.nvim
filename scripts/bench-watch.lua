@@ -49,7 +49,7 @@ end
 if file:match("^/") or file:match("^%a:") or file:find("..", 1, true) then
   die("<file> must be a path below <project> (no absolute path, no '..'): " .. file)
 end
-project = vim.fs.normalize(vim.fn.fnamemodify(project, ":p")):gsub("/$", "")
+project = vim.fs.normalize(vim.fn.fnamemodify(project, ":p"), { expand_env = false }):gsub("/$", "")
 local path = project .. "/" .. file
 local st = uv.fs_lstat(path)
 if not st or st.type ~= "file" then
@@ -73,7 +73,8 @@ local function restore()
 end
 
 local this = debug.getinfo(1, "S").source:sub(2)
-local runner = vim.fs.normalize(vim.fn.fnamemodify(this, ":p:h")) .. "/testing.lua"
+local runner = vim.fs.normalize(vim.fn.fnamemodify(this, ":p:h"), { expand_env = false })
+  .. "/testing.lua"
 local cmd = {
   vim.v.progpath,
   "-n",

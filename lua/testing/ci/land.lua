@@ -43,6 +43,7 @@
 --- Exit codes: 0 landed (or already there), 1 red or `<branch>` moved, 2 usage (no land in the workflow), 3 git, GitHub
 --- or the wait failed (no run appeared, the deadline passed, no GitHub token: said at once, without the wait).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_RED, M.EXIT_USAGE, M.EXIT_INFRA = 0, 1, 2, 3
@@ -473,7 +474,7 @@ M.deps = {
   ---@return integer code
   ---@return string output
   luals_run = function(root, sha, step)
-    local driver = vim.fs.normalize(
+    local driver = testing_paths.norm(
       vim.fn.fnamemodify(debug.getinfo(1, "S").source:gsub("^@", ""), ":p:h:h:h:h")
     ) .. "/scripts/testing.lua"
     -- the worktree is trusted as `ci commit` trusts its snapshots: only when the repository itself passed the gate
@@ -563,11 +564,11 @@ M.deps = {
     -- by listing, not `glob`: a folder name with `[`, `{` or `,` is a pattern to `glob`
     local paths = {}
     local root = state_dir .. "/testing"
-    local ok_root, projects = pcall(vim.fs.dir, root)
+    local ok_root, projects = pcall(testing_paths.dir, root)
     for project, kind in ok_root and projects or function() end do
       if kind == "directory" then
         local dir = root .. "/" .. project .. "/ci-commit"
-        local ok_dir, files = pcall(vim.fs.dir, dir)
+        local ok_dir, files = pcall(testing_paths.dir, dir)
         for name, fkind in ok_dir and files or function() end do
           if fkind == "file" and name:sub(1, #sha + 1) == sha .. "-" and name:match("%.json$") then
             paths[#paths + 1] = dir .. "/" .. name
@@ -611,7 +612,7 @@ end
 ---@return string|nil dir
 ---@return string|nil problem
 function M.worktree(root, sha, git)
-  local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-land-wt"
+  local tmp = testing_paths.norm(vim.fn.tempname()) .. "-land-wt"
   local c, _, e = git(root, { "worktree", "add", "--detach", "--quiet", tmp, sha })
   if c ~= 0 then
     return nil, "git worktree add: " .. vim.trim(e or "")
@@ -806,7 +807,7 @@ end
 ---@return string output
 function M.luals_lint(root, tree, step, driver)
   driver = driver
-    or vim.fs.normalize(
+    or testing_paths.norm(
         vim.fn.fnamemodify(debug.getinfo(1, "S").source:gsub("^@", ""), ":p:h:h:h:h")
       )
       .. "/scripts/testing.lua"
@@ -1110,7 +1111,7 @@ end
 ---@return { sha: string, base: string }|nil again Green, but `<branch>` moved meanwhile: land this tip once more.
 local function land_once(args, say, state_dir)
   local d = M.deps
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   local function git(...)
     return d.git(root, { ... })
   end
@@ -2212,7 +2213,7 @@ end
 ---@return integer code
 function M.run(args, say, state_dir)
   local d = M.deps
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   local lq = require("testing.ci.land_queue")
   local turn = {}
   if args.queue and not args.queue.off and not args.no_queue then
@@ -2400,13 +2401,13 @@ function M.main(argv, sv)
     sv.out(M.USAGE)
     return M.EXIT_OK
   end
-  local state_dir = args.state_dir and vim.fn.fnamemodify(args.state_dir, ":p")
+  local state_dir = args.state_dir and testing_paths.root(args.state_dir)
     or sv.state_dir
     or vim.fn.stdpath("state")
   if args.open_mac then
     return M.open_mac(args, sv.out, state_dir --[[@as string]])
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   local c, out = M.deps.git(root, { "rev-parse", "--verify", "--quiet", args.rev .. "^{commit}" })
   local started = M.deps.now()
   args.queue = (sv --[[@as table]]).queue

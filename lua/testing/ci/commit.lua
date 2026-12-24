@@ -40,6 +40,7 @@
 --- fixed); submodules are not checked out. The snapshot of a trusted repository is trusted (`TESTING_TRUST=1` for the
 --- child, after `testing.trust.check` passed for the repository itself).
 
+local testing_paths = require("testing.paths")
 local baseline = require("testing.ci.baseline")
 local snapshot = require("testing.ci.snapshot")
 
@@ -322,7 +323,7 @@ end
 ---@return string
 function M.own_dir()
   -- lua/testing/ci/commit.lua: four levels up
-  local here = vim.fs.normalize(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
+  local here = testing_paths.root(debug.getinfo(1, "S").source:sub(2))
   return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(here))))
 end
 
@@ -1216,7 +1217,7 @@ local function superseder_has_verdict(root, prefix, profile, state_dir)
     return false
   end
   local dir = memory_dir(root, state_dir)
-  for name in vim.fs.dir(dir) do
+  for name in testing_paths.dir(dir) do
     local text = vim.startswith(name, prefix)
         and name:find("-", #prefix + 1, true)
         and vim.endswith(name, ".json")
@@ -1268,7 +1269,7 @@ function M.supersede_opts(root, sha, base, args)
   if code ~= 0 then
     return {}
   end
-  common = vim.fs.normalize(vim.trim(common))
+  common = testing_paths.norm(vim.trim(common))
   local mine = { sha = sha, base = base, profile = args.profile or "", repo = common }
   return {
     -- a run of part of the suite does not say what it is: it covers no earlier commit of the line
@@ -2141,7 +2142,7 @@ local function plan_repo(dir, args)
     entry.problem = ("%s is not a git repository"):format(dir)
     return entry
   end
-  local root = vim.fs.normalize(vim.trim(top))
+  local root = testing_paths.norm(vim.trim(top))
   entry.root = root
   local refused = require("testing.trust").check(root)
   if refused then
@@ -2371,7 +2372,7 @@ end
 function M.recall(root, shas, state_dir)
   local dir = memory_dir(root, state_dir)
   local names = {}
-  local ok_dir, iter = pcall(vim.fs.dir, dir)
+  local ok_dir, iter = pcall(testing_paths.dir, dir)
   if ok_dir then
     for name, kind in iter do
       if kind == "file" and name:match("%.json$") then
@@ -2410,7 +2411,7 @@ function M.recall(root, shas, state_dir)
     end
     local code, tree = git({ "rev-parse", "--verify", "--quiet", sha .. "^{tree}" }, root)
     tree = code == 0 and vim.trim(tree or "") or ""
-    local ok_p, piter = pcall(vim.fs.dir, proofs_dir)
+    local ok_p, piter = pcall(testing_paths.dir, proofs_dir)
     if tree:match("^%x+$") and ok_p then
       local prefix = tree:sub(1, 20) .. "-"
       for name, kind in piter do
@@ -2458,7 +2459,7 @@ function M.main_recall(args, sv)
     err("testing ci commit --recall: name at least one commit")
     return M.EXIT_USAGE
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   local shas = {}
   for _, rev in ipairs(args.revs) do
     local sha, problem = snapshot.resolve(root, rev)
@@ -2782,7 +2783,7 @@ function M.main_wsl(argv, args, sv, machine)
     err(("testing ci commit: %s checks one repository (not with --repos-root)"):format(target))
     return M.EXIT_USAGE
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   -- the workspace trust, as without --wsl (`plan_repo`: the root and the `.testing.lua` each commit carries): the
   -- mirror runs with TESTING_TRUST=1, and WSL2 is no boundary (it sees /mnt/c), so this side decides before it. A
   -- revision or range that names nothing goes on as before: the run in WSL2 refuses it before anything runs
@@ -3008,7 +3009,7 @@ function M.main_on(argv, args, sv)
   if require("testing.machine").narrow(sv.getenv) then
     return fail(M.EXIT_USAGE, "not on the workstation")
   end
-  local root = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+  local root = testing_paths.root(args.root):gsub("/$", "")
   local why = worker.windows_only(root, args.profile)
   local machine
   if args.on == "pool" or args.on == "auto" then
@@ -3081,7 +3082,7 @@ function M.main(argv, sv)
     out(M.USAGE)
     return M.EXIT_OK
   end
-  args.state_dir = args.state_dir and vim.fn.fnamemodify(args.state_dir, ":p") or sv.state_dir
+  args.state_dir = args.state_dir and testing_paths.root(args.state_dir) or sv.state_dir
   if args.recall then
     return M.main_recall(args, sv)
   end
@@ -3134,7 +3135,7 @@ function M.main(argv, sv)
     end
     dirs = repos
   else
-    dirs[1] = vim.fs.normalize(vim.fn.fnamemodify(args.root, ":p")):gsub("/$", "")
+    dirs[1] = testing_paths.root(args.root):gsub("/$", "")
   end
 
   local plans, total = {}, 0

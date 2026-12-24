@@ -29,6 +29,7 @@
 --- different one is reported (a note, not a failure: a CI runner is a different machine on purpose, and the
 --- check there is a nightly job with its own baseline, never a merge gate).
 
+local testing_paths = require("testing.paths")
 local harness = require("testing.budget.harness")
 
 local M = {}
@@ -357,7 +358,7 @@ function M.run(opts)
     self_dir = opts.self_dir or require("testing.deps").self_dir(),
     sizes = vim.tbl_extend("force", cases_mod.SIZES, opts.sizes or {}),
     tmp = function(name)
-      local dir = vim.fs.normalize(vim.fn.tempname()) .. "-budget-" .. name
+      local dir = testing_paths.norm(vim.fn.tempname()) .. "-budget-" .. name
       vim.fn.mkdir(dir, "p")
       made[#made + 1] = dir
       return dir
@@ -370,7 +371,7 @@ function M.run(opts)
         return ctx.tmp(name)
       end
       made[#made + 1] = dir
-      return vim.fs.normalize(dir)
+      return testing_paths.norm(dir)
     end,
   }
   local results = {}
@@ -475,10 +476,8 @@ function M.main(plan, sv, over)
   over = over or {}
   local args, cfg = plan.args, plan.project
   local factor = args.factor or cfg.budget.factor
-  local path = vim.fs.normalize(
-    args.baseline and vim.fn.fnamemodify(args.baseline, ":p")
-      or (plan.root .. "/" .. cfg.budget.baseline)
-  )
+  local path = args.baseline and testing_paths.root(args.baseline)
+    or testing_paths.norm(plan.root .. "/" .. cfg.budget.baseline)
 
   local results = (over.run or M.run)({
     filter = args.filter,

@@ -22,6 +22,7 @@
 --- The engines are found like dependencies: the tasks CLI from the vault (`--vault`, `$TASKS_VAULT`;
 --- `testing.sheet.tasks.locate`), the rules CLI next to the repository (`$RULES_NVIM_DIR`, `.deps`, a sibling checkout).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.SCHEMA = "wkd-intent/1"
@@ -483,7 +484,7 @@ function M.main(argv, sv)
     sv.err(("testing act: %s is not a directory"):format(dir))
     return M.EXIT_USAGE
   end
-  dir = vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
   local state_dir = flags["state-dir"] or sv.state_dir
   local docs, err, kind = M.findings(dir, { state_dir = state_dir, areas = flags.areas })
   if not docs then

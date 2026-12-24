@@ -28,6 +28,7 @@
 --- not record (its machine is gone after the job). The file is cut at `MAX_BYTES`: the older half moves to
 --- `metrics.1.jsonl` (replacing an older one).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.SCHEMA_V = 1
@@ -86,7 +87,7 @@ function M.from_env(getenv)
   end
   local ok, host = pcall(vim.uv.os_gethostname)
   return {
-    path = vim.fs.normalize(file),
+    path = vim.fs.normalize(file, { expand_env = true }),
     host = ok and type(host) == "string" and host or "?",
   }
 end
@@ -133,7 +134,7 @@ end
 ---@param root string
 ---@return string
 function M.repo_name(root)
-  root = vim.fs.normalize(root)
+  root = testing_paths.norm(root)
   local base = vim.fs.basename(root)
   local st = vim.uv.fs_stat(root .. "/.git")
   if not st or st.type ~= "file" then
@@ -149,9 +150,9 @@ function M.repo_name(root)
   if not gitdir or gitdir == "" then
     return base
   end
-  gitdir = vim.fs.normalize(gitdir)
+  gitdir = testing_paths.norm(gitdir)
   if not (gitdir:match("^/") or gitdir:match("^%a:")) then
-    gitdir = vim.fs.normalize(root .. "/" .. gitdir)
+    gitdir = testing_paths.norm(root .. "/" .. gitdir)
   end
   local main = gitdir:match("^(.*)/%.git/worktrees/[^/]+$")
   if not main or main == "" then

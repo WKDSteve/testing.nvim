@@ -17,6 +17,7 @@
 --- will fail later in another entry (the command-line runner), `info` for what is merely not
 --- checked or not applicable.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Modules of lib.nvim the plugin calls, with the reason (shown on a failure).
@@ -289,7 +290,7 @@ end
 ---@return table|nil project The project's configuration when `.testing.lua` evaluated to a table here.
 local function check_project(health)
   health.start("testing.nvim: project (.testing.lua)")
-  local cwd = vim.fs.normalize(M.project_dir())
+  local cwd = testing_paths.norm(M.project_dir())
   local path = cwd .. "/.testing.lua"
   if not (vim.uv or vim.loop).fs_stat(path) then
     health.info(
@@ -443,7 +444,7 @@ end
 ---@param health Testing.Health.Reporter
 local function check_extensions(health)
   health.start("testing.nvim: cache, affected selection, conformance, surface")
-  local root = vim.fs.normalize(M.project_dir())
+  local root = testing_paths.norm(M.project_dir())
 
   local okc, cache = pcall(require, "testing.cache")
   if not okc then
@@ -563,7 +564,7 @@ end
 ---@param project table|nil The project's `.testing.lua` table when it could be evaluated here.
 ---@return table<string, string>
 local function lint_needs(project)
-  local root = vim.fs.normalize(M.project_dir())
+  local root = testing_paths.norm(M.project_dir())
   local needed = {}
   if project == nil and vim.uv.fs_stat(root .. "/.testing.lua") then
     return needed
@@ -734,11 +735,11 @@ end
 ---@return string|nil root
 function M.plugin_root(plugin)
   if vim.fn.isdirectory(plugin) == 1 then
-    return (vim.fs.normalize(vim.fn.fnamemodify(plugin, ":p")):gsub("/+$", ""))
+    return (testing_paths.root(plugin):gsub("/+$", ""))
   end
   local wanted = { [plugin] = true, [plugin .. ".nvim"] = true, ["nvim-" .. plugin] = true }
   for _, dir in ipairs(vim.api.nvim_list_runtime_paths()) do
-    local norm = (vim.fs.normalize(dir):gsub("/+$", ""))
+    local norm = (testing_paths.norm(dir):gsub("/+$", ""))
     if wanted[vim.fs.basename(norm)] then
       return norm
     end

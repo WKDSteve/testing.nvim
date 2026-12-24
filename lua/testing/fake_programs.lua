@@ -20,6 +20,7 @@
 --- part after `&` runs as a command), and a call of `<name>.exe` or a bare `uv.spawn` does not find a `.cmd` at all.
 --- A sheet's child is past both: `testing.fake_redirect` sends its starts to a recorder that is a real program.
 
+local testing_paths = require("testing.paths")
 local uv = vim.uv or vim.loop
 
 ---@class Testing.FakeProgram
@@ -206,7 +207,7 @@ function M.new(programs)
       specs[k] = v
     end
   end
-  local dir = vim.fs.normalize(vim.fn.tempname())
+  local dir = testing_paths.norm(vim.fn.tempname())
   assert(vim.fn.mkdir(dir, "p") == 1, "fake_programs: cannot create " .. dir)
   local log = dir .. "/calls.log"
   write(log, "")

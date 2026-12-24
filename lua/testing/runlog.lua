@@ -17,6 +17,7 @@
 --- used as a path. A case id is the id of the run: relative to the repository, cut, and cleaned again where it leaves
 --- the machine (`testing.export`).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.VERSION = 1
@@ -791,10 +792,7 @@ function M.main(argv, sv)
     sv.err(("testing history: %s is not a directory"):format(dir))
     return 2
   end
-  local path = M.path(
-    vim.fs.normalize(vim.fn.fnamemodify(dir, ":p")),
-    { state_dir = args.state_dir or sv.state_dir }
-  )
+  local path = M.path(testing_paths.root(dir), { state_dir = args.state_dir or sv.state_dir })
   local entries, days, notes = M.read(path)
   for _, n in ipairs(notes) do
     sv.err("testing history: note: " .. n)

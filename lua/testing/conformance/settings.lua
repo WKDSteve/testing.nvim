@@ -27,6 +27,7 @@
 ---     rules_bridge = { rulesets = { "<path>" }, families = { "NEW", "REL" } },
 ---   }
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 ---Defaults of the suite's own keys.
@@ -287,7 +288,7 @@ function M.load(root, ids)
   }
   loaded.config.plugin = derive_plugin(root)
 
-  local path = vim.fs.normalize(root .. "/" .. project.FILE_NAME)
+  local path = testing_paths.norm(root .. "/" .. project.FILE_NAME)
   local lst = vim.uv.fs_lstat(path)
   local raw
   if lst then

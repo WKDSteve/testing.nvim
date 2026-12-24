@@ -24,6 +24,7 @@
 --- caller named (`run_dir`), otherwise the absolute path (the IR encoder then turns the temp
 --- directory into `<TMP>`).
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.MAX_CALLS = 50
@@ -338,9 +339,9 @@ end
 ---@param run_dir? string
 ---@return string
 function M.artifact_path(path, run_dir)
-  local p = vim.fs.normalize(path)
+  local p = testing_paths.norm(path)
   if run_dir and run_dir ~= "" then
-    local base = vim.fs.normalize(run_dir):gsub("/+$", "")
+    local base = testing_paths.norm(run_dir):gsub("/+$", "")
     local ci = require("testing.platform").is_windows()
     local a, b = ci and p:lower() or p, ci and base:lower() or base
     if a:sub(1, #b + 1) == b .. "/" then

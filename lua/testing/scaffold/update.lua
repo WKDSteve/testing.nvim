@@ -32,6 +32,7 @@
 ---
 --- Never raises: problems end in `errors` (whole plan) or `risks` (one file).
 
+local testing_paths = require("testing.paths")
 local scaffold = require("testing.scaffold")
 local legacy_init = require("testing.migrate.legacy_init")
 local text = require("testing.migrate.text")
@@ -639,7 +640,7 @@ function M.no_lua_setup(abs, dot)
     return vim.fs.basename(sub):sub(1, 1) ~= "."
   end
   for _, r in ipairs(M.SPEC_ROOTS) do
-    for rel in vim.fs.dir(abs .. "/" .. r, { depth = 100, skip = enter, follow = true }) do
+    for rel in testing_paths.dir(abs .. "/" .. r, { depth = 100, skip = enter, follow = true }) do
       if vim.fs.basename(rel):match("^[^.].*_spec%.lua$") then
         return nil
       end
@@ -667,7 +668,7 @@ function M.plan(root, opts)
       plan.errors[#plan.errors + 1] = "no root given"
       return
     end
-    local abs = vim.fs.normalize(vim.fn.fnamemodify(root, ":p")):gsub("/+$", "")
+    local abs = testing_paths.root(root):gsub("/+$", "")
     plan.root = abs
     if vim.fn.isdirectory(abs) ~= 1 then
       plan.errors[#plan.errors + 1] = abs .. ": not a directory"

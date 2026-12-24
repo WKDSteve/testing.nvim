@@ -33,6 +33,7 @@
 --- others up. A machine that does not answer is `asleep` when the list says it can be woken and `offline` otherwise; reading
 --- never wakes one (`--no-probe` asks nobody and says `unknown`). Only reads: not allowed on the workstation.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.SCHEMA = "testing-machines/1"
@@ -217,18 +218,18 @@ function M.list_path(getenv)
   getenv = getenv or os.getenv
   local file = getenv("TESTING_MACHINES_FILE")
   if file and file ~= "" then
-    return vim.fs.normalize(file)
+    return vim.fs.normalize(file, { expand_env = true })
   end
   local xdg = getenv("XDG_CONFIG_HOME")
   if xdg and xdg ~= "" then
-    return vim.fs.normalize(xdg .. "/testing/machines.lua")
+    return vim.fs.normalize(xdg .. "/testing/machines.lua", { expand_env = true })
   end
   local home = getenv("HOME")
   if not (home and home ~= "") then
     home = getenv("USERPROFILE")
   end
   if home and home ~= "" then
-    return vim.fs.normalize(home .. "/.config/testing/machines.lua")
+    return vim.fs.normalize(home .. "/.config/testing/machines.lua", { expand_env = true })
   end
   return nil
 end
@@ -480,7 +481,7 @@ function M.ssh_program(getenv)
   if require("testing.platform").is_windows() then
     local sys = (getenv("SystemRoot") or "C:/Windows") .. "/System32/OpenSSH/ssh.exe"
     if vim.uv.fs_stat(sys) then
-      return vim.fs.normalize(sys)
+      return testing_paths.norm(sys)
     end
   end
   return "ssh"

@@ -19,6 +19,7 @@
 --- The result is plain data (JSON-encodable) except `texts`, the files that were read (the plan edits
 --- exactly those bytes). Nothing here raises: a problem becomes a `risks` entry.
 
+local testing_paths = require("testing.paths")
 local fleet = require("testing.migrate.fleet")
 local scaffold = require("testing.scaffold")
 local text = require("testing.migrate.text")
@@ -39,7 +40,7 @@ local M = {}
 ---@param p string
 ---@return string
 local function norm(p)
-  return (vim.fs.normalize(vim.fn.fnamemodify(p, ":p")):gsub("/+$", ""))
+  return (testing_paths.root(p):gsub("/+$", ""))
 end
 
 ---@param path string
@@ -184,7 +185,7 @@ local function tests_text(root)
   if not is_dir(dir) then
     return ""
   end
-  for name, kind in vim.fs.dir(dir, { depth = 6 }) do
+  for name, kind in testing_paths.dir(dir, { depth = 6 }) do
     if
       kind == "file"
       and name:match("%.lua$")

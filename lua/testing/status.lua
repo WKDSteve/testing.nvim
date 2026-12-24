@@ -17,6 +17,7 @@
 --- * Exit 0 only when every repository is `proven` (and, with `--remote`, its CI is green); 1 otherwise; 2 usage;
 ---   3 internal failure.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_NOT_OK, M.EXIT_USAGE = 0, 1, 2
@@ -117,15 +118,14 @@ function M.main(argv, sv)
     sv.err("testing status: cannot work out the repositories")
     return M.EXIT_USAGE
   end
-  local cfg = overview.config(vim.fs.normalize(vim.fn.fnamemodify(".", ":p")):gsub("/$", ""))
+  local cfg = overview.config(testing_paths.root("."):gsub("/$", ""))
   local dirs, info = overview.resolve(oargs, cfg)
   if not dirs or #dirs == 0 then
     sv.err("testing status: " .. (dirs and "no repository found" or tostring(info)))
     return M.EXIT_USAGE
   end
   ---@cast info { excluded: string[], missing: string[] }
-  local state_dir = args.state_dir
-      and vim.fs.normalize(vim.fn.fnamemodify(args.state_dir, ":p")):gsub("/$", "")
+  local state_dir = args.state_dir and testing_paths.root(args.state_dir):gsub("/$", "")
     or sv.state_dir
   local now = overview.deps.now()
   local records =

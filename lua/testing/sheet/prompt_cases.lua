@@ -17,6 +17,7 @@
 --- A root whose path names `tricentis` is refused, and `prompt cases` is refused on the workstation: the source of the
 --- function goes to the model.
 
+local testing_paths = require("testing.paths")
 local M = {}
 
 M.USAGE = table.concat({
@@ -95,9 +96,7 @@ end
 ---@param dir string|nil
 ---@return string
 local function root_of(dir)
-  return (
-    vim.fs.normalize(vim.fn.fnamemodify(dir or vim.fn.getcwd(), ":p")):gsub("([^:/])/+$", "%1")
-  )
+  return (testing_paths.root(dir or vim.fn.getcwd()):gsub("([^:/])/+$", "%1"))
 end
 
 ---A fence that the text inside cannot close.
@@ -168,7 +167,7 @@ local function cases_of(root, module, fn)
   local case = require("testing.case")
   local dir = root .. "/" .. M.CASES_DIR
   local paths = {}
-  for name in vim.fs.dir(dir) do
+  for name in testing_paths.dir(dir) do
     if name:sub(1, 1) ~= "." and vim.endswith(name, case.SUFFIX.case) then
       paths[#paths + 1] = dir .. "/" .. name
     end
