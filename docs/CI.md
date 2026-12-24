@@ -955,7 +955,9 @@ and a live ticket there waits ahead of later ones; both are only read, never rem
 the new place. The old place is looked for under this run's own temp directory only: a run of an older version
 with another `TEMP` (`D:\testing-tmp` beside the default) stays unseen until it is updated, as it was before. A lock whose process is gone is taken over. A lock that cannot be read
 as one (a run creates the file before it writes into it) holds its slot for ten seconds after its last write
-(`testing.queue.UNREADABLE_LOCK_S`) and is taken over only then. Waiting ends after four hours (exit 3).
+(`testing.queue.UNREADABLE_LOCK_S`) and is taken over only then. A create of the lock that fails for another reason than "it exists" (Windows: `EPERM` while
+the last delete is still pending) is asked again for two seconds; only then does the run go on without the queue, and
+says so (`no lock file (...)`). Waiting ends after four hours (exit 3).
 
 A pid in a lock or ticket counts only while it names the run that wrote it: the process with that pid must have started
 before the lock's `started` or the ticket's `since` (`testing.proc_start`: Windows `GetProcessTimes`, Linux

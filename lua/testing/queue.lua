@@ -84,6 +84,11 @@ M.GARBAGE_TICKET_S = 60
 ---A lock that cannot be read as one holds its slot this long (seconds since its last write): a run creates the file
 ---before it writes into it, so a waiter may read it empty or half.
 M.UNREADABLE_LOCK_S = 10
+---How long a refused create of the lock that is not "it exists" is asked again before the run goes on without the
+---queue: on Windows a lock whose delete is still pending refuses the next create (EPERM) for a moment.
+M.CREATE_GRACE_MS = 2000
+---Pause between those attempts.
+M.CREATE_RETRY_MS = 50
 
 ---@class Testing.Queue
 ---@field path string The lock file of the first slot (slot n: `<name>-<n>.lock` beside it).
@@ -622,6 +627,13 @@ function M.acquire(q, what, say, opts)
         meta = opts.meta,
       }) .. "\n"
       local ok, err = create_exclusive(path, body)
+      for _ = 1, math.ceil(M.CREATE_GRACE_MS / M.CREATE_RETRY_MS) do
+        if ok or create_exclusive.is_exists(err) then
+          break
+        end
+        sleep(M.CREATE_RETRY_MS)
+        ok, err = create_exclusive(path, body)
+      end
       if ok then
         held = { token = token, path = path, depth = 1, env_before = vim.env[M.TOKEN_ENV] }
         vim.env[M.TOKEN_ENV] = token
@@ -766,7 +778,7 @@ function M.acquire(q, what, say, opts)
           return { held = held, waited_s = (now() - wait_from) / 1000 }
         elseif state == "broken" then
           leave()
-          -- a temp directory that refuses the file: run, and say that nothing was queued
+          -- a folder that keeps refusing the file: run, and say that nothing was queued
           say(("testing: queue: no lock file (%s): %s runs without waiting"):format(detail, what))
           return { noop = true }
         end
