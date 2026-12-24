@@ -13,7 +13,7 @@ return function(H)
     call_timeout_ms = 20000,
   })
   if child then
-    child.stop()
+    child.kill()
   end
   ok(not child, "no child without its init file")
   ok(
