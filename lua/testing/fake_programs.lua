@@ -26,6 +26,7 @@ local uv = vim.uv or vim.loop
 ---@field exit_code? integer Exit code of the stand-in (default 0).
 ---@field stdout? string Text the stand-in prints (default none).
 ---@field stderr? string Text the stand-in prints on stderr (default none).
+---@field sleep_ms? integer How long the stand-in goes on running after it has printed (ms, default 0).
 ---@field stdin? boolean Record standard input too (POSIX only; off by default, because reading an inherited terminal blocks).
 
 ---@class Testing.FakePrograms.Call
@@ -123,6 +124,14 @@ local function posix_script(name, spec, log)
   if spec.stderr and spec.stderr ~= "" then
     lines[#lines + 1] = ("printf '%%s' %s >&2"):format(sq(spec.stderr))
   end
+  if spec.sleep_ms then
+    -- the `sleep` holds no pipe of the caller and ends with the stand-in: a killed one is gone at once
+    vim.list_extend(lines, {
+      ("sleep %.3f </dev/null >/dev/null 2>&1 &"):format(spec.sleep_ms / 1000),
+      "trap 'kill $! 2>/dev/null; exit 143' TERM INT HUP",
+      "wait $!",
+    })
+  end
   lines[#lines + 1] = ("exit %d"):format(spec.exit_code or 0)
   return table.concat(lines, "\n") .. "\n"
 end
@@ -166,6 +175,10 @@ local function cmd_script(name, spec, log)
   }
   vim.list_extend(lines, echo_lines(spec.stdout))
   vim.list_extend(lines, echo_lines(spec.stderr, true))
+  if spec.sleep_ms then
+    -- in whole seconds; a sheet's child starts the recorder instead, which keeps the milliseconds
+    lines[#lines + 1] = ("ping -n %d 127.0.0.1 >nul"):format(math.ceil(spec.sleep_ms / 1000) + 1)
+  end
   lines[#lines + 1] = ("exit /b %d"):format(spec.exit_code or 0)
   vim.list_extend(lines, {
     ":testing_fake_record",
@@ -182,7 +195,7 @@ local function cmd_script(name, spec, log)
 end
 
 ---Create stand-ins in a fresh temporary folder.
----@param programs (string|table<string, Testing.FakeProgram>)[]|table<string, Testing.FakeProgram> Names (default behaviour) or `name = spec`.
+---@param programs table<integer|string, string|Testing.FakeProgram> Names (default behaviour), `name = spec`, or both.
 ---@return Testing.FakePrograms
 function M.new(programs)
   local specs = {}

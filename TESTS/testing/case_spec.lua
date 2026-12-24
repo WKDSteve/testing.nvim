@@ -272,6 +272,12 @@ return function(H)
       field .. ": {} is refused"
     )
     ok(case.decode(with("[]"), "e.case.json") ~= nil, field .. ": [] reads as before")
+    eq(
+      select(2, case.decode(with('{"a":{}}'), "e.case.json")),
+      ("e.case.json: %s must be a list (a JSON array), not an object"):format(field),
+      field
+        .. ": an object with a field is refused too (a sheet's `fakes` takes one, a case does not)"
+    )
   end
   eq(
     select(
