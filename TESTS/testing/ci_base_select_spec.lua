@@ -82,6 +82,17 @@ return function(H)
       "a line only for an unchanged file, each test once, the shard overridden"
     )
     eq(whole, {}, "nothing runs whole")
+    -- the tree is taken as it is named: a space, an umlaut, pattern characters
+    for _, name in ipairs({ "my b\195\164se", "a`b`[c] $d'e" }) do
+      local tree = S.tmp .. "/" .. name
+      S.write(tree .. "/ui/package.json", '{"scripts":{"e2e":"playwright test"}}')
+      S.write(tree .. "/ui/e2e/a.spec.ts", same)
+      S.write(tree .. "/ui/node_modules/x/e2e/a.spec.ts", same)
+      S.write(tree .. "/.cache/e2e/a.spec.ts", same)
+      local doc = { steps = { { name = "e2e" } } }
+      args = select_.plan({ item("a.spec.ts", 3) }, doc, pipeline, head, tree)
+      eq(args.e2e, { "ui/e2e/a.spec.ts:3", "--shard=1/1" }, "the tree " .. name)
+    end
     args, _, whole = plan({ item("a.spec.ts", 3), item("c.spec.ts", 1) })
     eq(args.e2e, nil, "a red file that is not at the base: not narrowed")
     has(whole[1] and whole[1].why, "c.spec.ts is not at the base", "... and why")
