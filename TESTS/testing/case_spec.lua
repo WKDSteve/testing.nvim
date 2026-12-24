@@ -23,8 +23,13 @@ return function(H)
   end
 
   -- the examples: valid against the schema, and written back byte for byte
-  local examples =
-    { "sign-in.case.json", "float.case.json", "login.module.json", "smoke.list.json" }
+  local examples = {
+    "sign-in.case.json",
+    "float.case.json",
+    "in-tmux.case.json",
+    "login.module.json",
+    "smoke.list.json",
+  }
   for _, name in ipairs(examples) do
     local path = dir .. "/examples/" .. name
     local text = read(path)
@@ -252,7 +257,6 @@ return function(H)
   for _, field in ipairs({
     "sizes",
     "args",
-    "fakes",
     "media",
     "requires",
     "steps",
@@ -275,8 +279,7 @@ return function(H)
     eq(
       select(2, case.decode(with('{"a":{}}'), "e.case.json")),
       ("e.case.json: %s must be a list (a JSON array), not an object"):format(field),
-      field
-        .. ": an object with a field is refused too (a sheet's `fakes` takes one, a case does not)"
+      field .. ": an object with a field is refused too"
     )
   end
   eq(
@@ -323,6 +326,64 @@ return function(H)
     case.encode(assert(case.decode(read(limits_case("canon", '{"wait":5000}')), "canon.case.json"))),
     '{\n  "schema": "testing-case/1",\n  "kind": "case",\n  "id": "canon",\n  "title": "t",\n  "engine": "rpc",\n  "limits": {"wait":5000},\n  "steps": [\n    {"ask":"ok?"}\n  ]\n}\n',
     "limits: written between perf and steps"
+  )
+  -- `fakes`: a list of names or an object of names with an answer; the schema and the loader agree on both
+  local function head_case(id, engine, head)
+    local path = write(
+      "empty-object/" .. id .. ".case.json",
+      ('{"schema":"testing-case/1","kind":"case","id":"%s","title":"t","engine":"%s",%s,"steps":[{"ask":"ok?"}]}'):format(
+        id,
+        engine,
+        head
+      )
+    )
+    return path, #valid(vim.json.decode(read(path))) == 0
+  end
+  for i, head in ipairs({
+    '"fakes":["git","gh"]',
+    '"fakes":{"git":{}}',
+    '"fakes":{"git":{"stdout":"2.50\\n","stderr":"","exit_code":255,"sleep_ms":60000},"powershell.exe":{}}',
+  }) do
+    local path, fits = head_case("fk" .. i, "rpc", head)
+    eq({ load_err(path), fits }, { "", true }, "loads and fits the schema: " .. head)
+  end
+  for i, bad in ipairs({
+    { '"fakes":{"git":"2.50"}', 'fakes["git"]: a table with stdout' },
+    { '"fakes":{"git":{"stdin":true}}', "unknown field stdin" },
+    { '"fakes":{"git":{"stdout":1}}', 'fakes["git"].stdout' },
+    { '"fakes":{"git":{"exit_code":256}}', 'fakes["git"].exit_code' },
+    { '"fakes":{"git":{"exit_code":1.5}}', 'fakes["git"].exit_code' },
+    { '"fakes":{"git":{"sleep_ms":0}}', 'fakes["git"].sleep_ms' },
+    { '"fakes":{"git":{"sleep_ms":60001}}', 'fakes["git"].sleep_ms' },
+    { '"fakes":"git"', "fakes must be a table" },
+    { '"tmux":{"passthrough":true}', "tmux: unknown field passthrough", "pty" },
+    { '"tmux":{"allow_passthrough":"on"}', "allow_passthrough must be a boolean", "pty" },
+    { '"tmux":true', "tmux must be a table", "pty" },
+  }) do
+    local path, fits = head_case("bad" .. i, bad[3] or "rpc", bad[1])
+    ok(load_err(path):find(bad[2], 1, true) ~= nil, bad[1] .. " is refused: " .. load_err(path))
+    ok(not fits, bad[1] .. ": the schema refuses it too")
+  end
+  -- what only the loader checks (the schema cannot say it)
+  for i, bad in ipairs({
+    { '"fakes":{}', "fakes: a list of 1 to 8 program names" },
+    { '"fakes":[]', "fakes: a list of 1 to 8 program names" },
+    { '"fakes":{"bin/git":{}}', "a program name" },
+    { '"tmux":{}', "tmux belongs to a pty sheet" },
+  }) do
+    ok(
+      load_err((head_case("only" .. i, "rpc", bad[1]))):find(bad[2], 1, true) ~= nil,
+      bad[1] .. " is refused by the loader"
+    )
+  end
+  -- written back: an object by the bytes of its names, `tmux` between `limits` and `steps`, unknown fields last
+  local mixed = '{"schema":"testing-case/1","kind":"case","id":"w","title":"t","engine":"pty","zzz":1,'
+    .. '"tmux":{},"fakes":{"gh":{},"git":{"stdout":"x","exit_code":1}},"steps":[{"ask":"ok?"}]}'
+  eq(
+    case.encode(assert(case.decode(mixed, "w.case.json"))),
+    '{\n  "schema": "testing-case/1",\n  "kind": "case",\n  "id": "w",\n  "title": "t",\n  "engine": "pty",\n'
+      .. '  "fakes": {"gh":{},"git":{"exit_code":1,"stdout":"x"}},\n  "tmux": {},\n  "steps": [\n    {"ask":"ok?"}\n  ],\n  "zzz": 1\n}\n',
+    "the canonical form of fakes and tmux"
   )
   p = case_with("d", "browser", '{"open":"x"},{"keys":"q"}')
   eq(

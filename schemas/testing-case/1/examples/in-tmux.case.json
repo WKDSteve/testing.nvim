@@ -1,0 +1,14 @@
+{
+  "schema": "testing-case/1",
+  "kind": "case",
+  "id": "in-tmux",
+  "title": "An image inside tmux",
+  "engine": "pty",
+  "sizes": [{"cols":80,"rows":24}],
+  "fakes": {"magick":{"exit_code":1,"stderr":"no such file"},"wezterm":{"stdout":"wezterm 20240203"},"xdg-open":{}},
+  "tmux": {"allow_passthrough":true},
+  "steps": [
+    {"keys":":Images show a.png<CR>"},
+    {"stream":"\\e_G","note":"unwrapped: tmux took the envelope off"}
+  ]
+}
