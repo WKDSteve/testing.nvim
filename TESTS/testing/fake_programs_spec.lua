@@ -485,4 +485,169 @@ return function(H)
   eq(redirect.match("notepad"), nil, "redirect: what is not in the list")
   redirect.uninstall()
   ef:close()
+
+  -- the guard: an opener of the system that is no stand-in does not start, on every way to start. What starts for real
+  -- is replaced below the redirect for these checks, so nothing opens on any system, also when the guard is broken
+  local gf = fp.new({ "tfopener", "xdg-open" })
+  local reached = {}
+  local below = {
+    { vim, "system" },
+    { vim.uv, "spawn" },
+    { vim.fn, "system" },
+    { vim.fn, "systemlist" },
+    { vim.fn, "jobstart" },
+    { vim.fn, "termopen" },
+    { io, "popen" },
+    { os, "execute" },
+  }
+  for _, b in ipairs(below) do
+    b[3] = b[1][b[2]]
+    b[1][b[2]] = function(cmd, opts)
+      if type(cmd) == "string" and type(opts) == "table" and opts.args then
+        cmd = vim.list_extend({ cmd }, opts.args)
+      end
+      reached[#reached + 1] = type(cmd) == "table" and table.concat(cmd, " ") or cmd
+      return nil
+    end
+  end
+  ---Start `cmd` (a list) on every way there is, each time through the guard.
+  ---@return integer starts how many got through
+  ---@return string[] errors what the caller was told
+  local function start_all(cmd)
+    reached = {}
+    local errors = {}
+    local line = table.concat(cmd, " ")
+    for _, start in ipairs({
+      function()
+        vim.system(cmd)
+      end,
+      function()
+        local spawned, err = vim.uv.spawn(cmd[1], { args = vim.list_slice(cmd, 2) })
+        if not spawned and err then
+          error(err, 0)
+        end
+      end,
+      function()
+        vim.fn.system(cmd)
+      end,
+      function()
+        vim.fn.system(line)
+      end,
+      function()
+        vim.fn.systemlist(cmd)
+      end,
+      function()
+        vim.fn.jobstart(cmd)
+      end,
+      function()
+        vim.fn.termopen(cmd)
+      end,
+      function()
+        io.popen(line)
+      end,
+      function()
+        os.execute(line)
+      end,
+    }) do
+      local went, err = pcall(start)
+      if not went then
+        errors[#errors + 1] = tostring(err)
+      end
+    end
+    return #reached, errors
+  end
+  local WAYS = 9
+  local guarded, gerr = pcall(function()
+    redirect.install({ dir = gf.dir, guard = true })
+    for shown, cmds in pairs({
+      explorer = {
+        { "explorer", "x" },
+        { "Explorer.EXE", "x" },
+        { "/mnt/c/Windows/explorer.exe", "x" },
+      },
+      rundll32 = { { "rundll32.exe", "url.dll,FileProtocolHandler", "x" } },
+      open = { { "open", "x" }, { "/usr/bin/open", "x" } },
+      wslview = { { "wslview", "x" }, { "/usr/bin/wslview", "x" } },
+      ["powershell with Start-Process"] = {
+        { "powershell", "-NoProfile", "-Command", "Start-Process", "x" },
+        { "PowerShell.exe", "-Command", "start-process -FilePath x" },
+        {
+          "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+          "-c",
+          "Start-Process x",
+        },
+      },
+      ["pwsh with Start-Process"] = { { "pwsh", "-c", "&{Start-Process x}" } },
+      ["cmd /c start"] = {
+        { "cmd", "/c", "start", "", "x" },
+        { "cmd.exe", "/d", "/s", "/C", "START", "x" },
+        { "cmd", "/c", "cd x && start y" },
+        { "cmd", "/c", '"start x"' },
+      },
+    }) do
+      for _, cmd in ipairs(cmds) do
+        local n, errors = start_all(cmd)
+        local what = "guard: " .. table.concat(cmd, " ")
+        eq(n, 0, what .. " is not started")
+        eq(#errors, WAYS, what .. ": the caller is told on every way")
+        ok(
+          (errors[1] or ""):find("the start of " .. shown .. " was prevented", 1, true) ~= nil
+            and (errors[1] or ""):find("to fakes", 1, true) ~= nil,
+          what .. ": the message names it and `fakes` (got " .. tostring(errors[1]) .. ")"
+        )
+      end
+    end
+    ok(#redirect.prevented(gf.dir) > 0, "guard: noted in the folder of the stand-ins")
+    os.remove(gf.dir .. "/prevented.log")
+    for _, cmd in ipairs({
+      { "xdg-open", "x" }, -- a stand-in
+      { "tfopener", "open" }, -- an argument, not the program
+      { "git", "open", "explorer" },
+      { "/some/project/open", "x" },
+      { "cmd", "/c", "dir" },
+      { "cmd", "/c", "echo", '"a & start b"' },
+      { "cmd", "/c", "startup.bat" },
+      { "cmd", "/k" },
+      { "powershell", "-NoProfile", "-Command", "Get-Process" },
+      { "pwsh", "-c", "Restart-Process-Tool" },
+      { "explorer-tool", "x" },
+    }) do
+      local n, errors = start_all(cmd)
+      eq({ n, errors }, { WAYS, {} }, "guard: starts as before: " .. table.concat(cmd, " "))
+    end
+    eq(redirect.prevented(gf.dir), {}, "guard: nothing noted for them")
+
+    -- on Windows a command string goes to cmd.exe, where `start x` alone is enough
+    local is_windows = platform.is_windows
+    platform.is_windows = function()
+      return true
+    end
+    package.loaded["testing.fake_redirect"] = nil
+    local loaded, on_windows = pcall(require, "testing.fake_redirect")
+    platform.is_windows = is_windows
+    package.loaded["testing.fake_redirect"] = redirect
+    assert(loaded, on_windows)
+    redirect.uninstall()
+    on_windows.install({ dir = gf.dir, guard = true })
+    reached = {}
+    local went = pcall(io.popen, "start x")
+    local went_on = pcall(io.popen, "dir start")
+    local saved = vim.o.shell
+    vim.o.shell = "pwsh"
+    local pwsh = pcall(vim.fn.system, "Start-Process x")
+    vim.o.shell = saved
+    on_windows.uninstall()
+    eq(pwsh, false, "guard: `Start-Process x` to a PowerShell in 'shell'")
+    eq({ went, went_on, reached }, { false, true, { "dir start" } }, "guard: `start x` to cmd.exe")
+
+    -- without `guard` (a spec that installs the redirect itself) nothing is prevented
+    redirect.install({ dir = gf.dir })
+    eq((start_all({ "explorer", "x" })), WAYS, "guard: only where it is asked for")
+  end)
+  redirect.uninstall()
+  for _, b in ipairs(below) do
+    b[1][b[2]] = b[3]
+  end
+  gf:close()
+  ok(guarded, "guard: the checks ran (" .. tostring(gerr) .. ")")
 end

@@ -382,7 +382,8 @@ folder, or by a full path below the folder of Windows (`%SystemRoot%`, `%windir%
 any case, either slash): `C:\Windows\System32\rundll32.exe` reaches the stand-in `rundll32`.
 Any other full path starts what it names. On Windows the start goes to a recorder that is a real program (`nvim -l`),
 not to the `.cmd` file: cmd.exe never parses the arguments, so `&`, `|`, `<`, `>`, `^`, `%`, quotes and line breaks
-arrive as given and no part of an argument runs as a command, and a bare `vim.uv.spawn("curl")` reaches the stand-in instead of the real `curl.exe`.
+arrive as given and no part of an argument runs as a command, and a bare `vim.uv.spawn("curl")` reaches the
+stand-in instead of the real `curl.exe`.
 `rundll32` and `rundll32.exe` in `fakes` are the same program: either name catches both calls, and the call is recorded
 under the name in the list. With both in the list each stands for itself.
 
@@ -393,6 +394,15 @@ system does with it: keep one `manual` line for the real effect. Covered are `vi
 real program). Not covered: a start from Vimscript (`system()`, `:!`) or one another program makes; on Windows that
 one finds the `.cmd` stand-in on the `PATH`, and an argument without blanks that holds `&`, `|`, `<`, `>` or `^`
 does not reach it as given.
+
+In a sheet with `fakes` no opener of the system starts by accident: a start of `explorer`, `rundll32`, `xdg-open`, `open`,
+`wslview`, `cmd /c start` or `powershell`/`pwsh` with `Start-Process` that is not in the list is prevented, and the sheet
+is red, also when the plugin swallows the error:
+`the start of xdg-open was prevented, an opener of the system that is not in the sheet's fakes: add "xdg-open" to fakes`.
+Only the program counts, never an argument called `open`; `cmd` without `start` and
+PowerShell without `Start-Process` run, and so does an `open`, `xdg-open` or `wslview` by a full path outside the folders of the system (`/bin`, `/usr/bin`, `/usr/local/bin`, `/opt/homebrew/bin`). It sees the
+same starts as the stand-ins do, so not one from Vimscript, not one another program makes (`sh -c "xdg-open x"`), not a
+later word of a command string for `sh`, and no `Start-Process` in a script file, behind an alias or `-EncodedCommand`. A sheet without `fakes` is not watched.
 
 ### The environment of the child
 

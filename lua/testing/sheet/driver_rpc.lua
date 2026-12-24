@@ -10,6 +10,7 @@
 ---   open_size(size)  start the target for one size; nil, or { failure = line } or { skip = reason }
 ---   run(step, n)     one step; { reason = why } when it failed, { raised = err } when it raised, else {}
 ---   close_size()     the target of this size goes away
+---   prevented()      optional: why the size fails although no step did (an opener that is not in `fakes`), once each
 ---   close()          everything goes away; safe to call twice
 
 local M = {}
@@ -527,6 +528,7 @@ function M.new(s, opts, ctx)
   local child, size
   ---@type Testing.FakePrograms|nil
   local fake
+  local prevented_seen = 0
   -- a live sheet: the values of its variables, masked wherever the run shows something (`testing.sheet.live`)
   local live = s.live and require("testing.sheet.live") or nil
   local mask = function(text)
@@ -634,6 +636,7 @@ function M.new(s, opts, ctx)
         fake:close()
       end
       fake = require("testing.fake_programs").new(s.fakes)
+      prevented_seen = 0
       env = vim.tbl_extend("force", env or {}, {
         PATH = fake:path(vim.env.PATH or ""),
         TESTING_FAKES = fake.dir,
@@ -666,7 +669,8 @@ function M.new(s, opts, ctx)
     if fake then
       -- the starts of the stand-ins go straight to them (past cmd.exe and the `.exe` search on Windows); installed
       -- FIRST, so a spawn trace of `opts.spawn` (`testing perf`) wraps it and still sees the call as the plugin made it
-      local preload = { { module = "testing.fake_redirect", opts = { dir = fake.dir } } }
+      local preload =
+        { { module = "testing.fake_redirect", opts = { dir = fake.dir, guard = true } } }
       spawn.preload = vim.list_extend(preload, spawn.preload or {})
     end
     -- a spawn that raises is a failure of this size, not an error out of `run` (expect hands the
@@ -819,6 +823,19 @@ function M.new(s, opts, ctx)
     end
     return "the live sheet reached what it does not name (live.hosts): "
       .. table.concat(lines, "; ")
+  end
+
+  ---The openers of the system that the child would have started since the last call and that are not in `fakes`; nil
+  ---when there were none.
+  ---@return string|nil
+  function D.prevented()
+    if not fake then
+      return nil
+    end
+    local all = require("testing.fake_redirect").prevented(fake.dir)
+    local new = vim.list_slice(all, prevented_seen + 1)
+    prevented_seen = #all
+    return #new > 0 and table.concat(new, "; ") or nil
   end
 
   function D.close_size()
