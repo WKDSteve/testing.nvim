@@ -1423,6 +1423,9 @@ return {
   ([below](#the-control-interface-of-an-app-control)).
 * `wait` and `expect` are JavaScript expressions, run as the body of a function (no `eval`, which the app's
   Content-Security-Policy may refuse); a promise is awaited. A selector that matches nothing is waited for 5 s.
+  A `wait` whose expression throws fails at once with that error, as in an rpc and a browser sheet: ask for the element
+  first (`document.querySelector('#a')?.textContent === 'x'`). The first `wait` waits until the page has loaded
+  (`document.readyState`), and a poll that a navigation or a reload cut off is repeated on the new page.
 * `press` takes Playwright's key names (`Enter`, `Tab`, `Escape`, `ArrowDown`, `Control+k`, one character).
 * The driver programs are `$TESTING_NODE`, `$TESTING_TAURI_DRIVER` and `$TESTING_MSEDGEDRIVER`, else on the PATH
   (`testing doctor` lists them); msedgedriver's version must match the installed WebView2 (after an update of WebView2 every

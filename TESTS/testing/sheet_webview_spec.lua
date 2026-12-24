@@ -140,7 +140,10 @@ return function(H)
     "fake_tauri_driver.mjs",
     [[
 import { createServer } from 'node:http';
-import { appendFileSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+// the page: for how many questions it still loads (a file beside the log), and whether a reload cut a script off
+let loading = existsSync(process.env.FAKE_WD_LOG + '.loading') ? Number(readFileSync(process.env.FAKE_WD_LOG + '.loading', 'utf8')) : 0;
+let reloaded = false;
 // as tauri-driver (--port N --native-driver X, elsewhere) or as msedgedriver itself (--port=N, Windows)
 const arg = (name) => {
   const i = process.argv.indexOf(name);
@@ -224,7 +227,15 @@ createServer((req, res) => {
       if (json.script.includes('const roleOf')) {
         return send(200, json.args[0].text === 'nope' ? { count: 0 } : { [E]: 'e2' });
       }
-      if (json.script.includes('THROWS')) return send(500, { error: 'javascript error', message: 'boom' });
+      if (json.script.startsWith('// testing-loaded')) return send(200, loading-- <= 0);
+      if (json.script.includes('RELOADS') && !reloaded) {
+        reloaded = true;
+        return send(500, { error: 'javascript error', message: 'document unloaded while waiting for result' });
+      }
+      if (json.script.includes('NAVIGATOR')) {
+        return send(500, { error: 'javascript error', message: "null is no object (reading 'navigator')" });
+      }
+      if (json.script.includes('THROWS') || (json.script.includes('LOADED') && loading > 0)) return send(500, { error: 'javascript error', message: 'boom' });
       return send(200, json.script.includes('activeElement') ? '' : !json.script.includes('FALSY'));
     }
     if (path.endsWith('/screenshot')) return send(200, Buffer.from('png').toString('base64'));
@@ -459,7 +470,8 @@ if (port) {
     paths[#paths + 1] = calls[i].method .. " " .. calls[i].path:gsub("^/session/s1", "")
   end
   eq(paths, {
-    "POST /execute/sync", -- wait
+    "POST /execute/sync", -- wait: is the page there?
+    "POST /execute/sync", -- ... and the sheet's own question
     "POST /actions", -- press
     "DELETE /actions",
     "POST /element", -- click
@@ -486,13 +498,13 @@ if (port) {
     { { id = { ["element-6066-11e4-a52e-4f735466cecf"] = "e1" } }, { id = vim.NIL } },
     "frame: Switch To Frame with the element of the selector, then with null (the window)"
   )
-  local press = calls[5] and calls[5].body.actions[1].actions or {}
+  local press = calls[6] and calls[6].body.actions[1].actions or {}
   eq(#press, 4, "Control+k: two keys down, two up")
   eq(press[1] and press[1].value, string.char(0xEE, 0x80, 0x89), "... Control as its key point")
   eq(press[2] and press[2].value, "k", "... and the letter")
   eq(press[4] and press[4].type, "keyUp", "... released in reverse")
   has(
-    calls[4] and calls[4].body.script,
+    calls[5] and calls[5].body.script,
     "document.title !== ''",
     "a wait is the sheet's expression"
   )
@@ -529,6 +541,41 @@ if (port) {
     "a missing element fails the step"
   )
   has(one({ expect = "THROWS" }), "javascript error: boom", "a throwing expression fails the step")
+
+  -- a wait ends at the error its expression throws, not at the end of its time; only a page that still loads and a
+  -- navigation are waited for
+  local function waited(expr, timeout)
+    local why = one({ wait = expr, timeout = timeout })
+    local asked = 0
+    for _, line in ipairs(vim.fn.readfile(log)) do
+      local doc = vim.json.decode(line)
+      if doc.path == "/session/s1/execute/sync" and doc.body.script:find(expr, 1, true) then
+        asked = asked + 1
+      end
+    end
+    return why, asked
+  end
+  local why, asked = waited("THROWS", 8000)
+  has(why, "javascript error: boom", "a wait whose expression throws fails with that error")
+  eq(asked, 1, "... at the first one, not at the end of its time")
+  why, asked = waited("NAVIGATOR", 8000)
+  has(why, "reading 'navigator'", "an error that only names the navigator is one of the sheet")
+  eq(asked, 1, "... not a navigation")
+  why, asked = waited("RELOADS", 20000)
+  eq({ why, asked }, { "", 2 }, "a poll that a reload cut off is asked again")
+  write("wd.log.loading", "3")
+  why, asked = waited("LOADED", 20000)
+  eq({ why, asked }, { "", 1 }, "the first wait asks only once the page is there")
+  write("wd.log.loading", "100000")
+  why, asked = waited("LOADED", 300)
+  has(why, "the page is still loading", "a page that never comes up is named at the end")
+  eq(asked, 0, "... and nothing was asked of it")
+  vim.fn.delete(log .. ".loading")
+  has(
+    waited("FALSY", 300),
+    "Timeout 300ms exceeded",
+    "an expression that stays false runs out of time"
+  )
   has(one({ press = "Hyper" }), 'unknown key "Hyper"', "an unknown key is refused")
 
   -- a target by role or text is found by a script in the page (WebDriver has no role locator); `fill` clears the
@@ -580,7 +627,8 @@ if (port) {
       "POST /element/e2/value",
       "POST /execute/sync", -- the button, by text
       "POST /element/e2/click",
-      "POST /execute/sync", -- the wait, by text
+      "POST /execute/sync", -- the wait: is the page there?
+      "POST /execute/sync", -- ... and the search by text
       "DELETE ",
     },
     "each target is a search in the page, then the WebDriver call on its element"
