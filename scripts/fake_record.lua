@@ -74,7 +74,9 @@ if type(spec.stderr) == "string" then
 end
 io.stdout:flush()
 io.stderr:flush()
-if tonumber(spec.sleep_ms) then
-  vim.uv.sleep(tonumber(spec.sleep_ms))
+local sleep_ms = tonumber(spec.sleep_ms)
+if sleep_ms then
+  ---@cast sleep_ms integer
+  vim.uv.sleep(sleep_ms)
 end
 os.exit(tonumber(spec.exit_code) or 0)

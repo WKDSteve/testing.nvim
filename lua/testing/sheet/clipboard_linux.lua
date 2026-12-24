@@ -78,7 +78,7 @@ local function run_tool(argv, stdin)
     opts.stdout, opts.stderr = false, false
   end
   local ok, obj = pcall(vim.system, argv, opts)
-  if not ok then
+  if not ok or not obj then
     return { code = 127, stdout = "", stderr = tostring(obj) }
   end
   local done = obj:wait(M.CALL_MS)

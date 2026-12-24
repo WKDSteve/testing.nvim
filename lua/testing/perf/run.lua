@@ -77,6 +77,7 @@ function M.split_fakes(fakes, real)
     return all or want[name:lower()] or want[bare] or false
   end
   for _, name in ipairs(fakes) do
+    ---@cast name string
     if is_real(name) then
       made[#made + 1] = name
     else
