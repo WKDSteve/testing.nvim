@@ -32,6 +32,8 @@ return {
         }
         vim.fn.writefile(lines, root .. "/.testing.lua")
         vim.env.TESTING_TRUST = "1"
+        -- the pipeline would lower itself: with the CPU at 100 % it took 96 to 121 s then instead of 5 s
+        vim.env.TESTING_PRIORITY = "normal"
         vim.cmd.cd(vim.fn.fnameescape(root))
         _G.sheet_root = root
         _G.sheet_notes = {}
