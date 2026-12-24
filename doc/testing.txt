@@ -392,8 +392,11 @@ each other in a queue lane of their own (`--no-queue` skips it,
 With a luals stage in the hosted CI it runs the LuaLS step on the commit
 before the push; findings stop it (`--no-luals` skips that).
 `--mac-later` (or `ci.workflow.land = { mac_later = true }`) lands when only the
-macOS job never got a runner, twice (land starts it once more itself); the
-macOS check is made up on the branch, `ci land --open-mac` lists what is open
+macOS job got no runner: it waited `--mac-wait={min}` minutes in vain (default
+30, or `mac_wait` beside `mac_later`), or was cancelled without one twice (land
+starts it once more itself); a job that runs is waited for, a red one holds.
+A second land of the same commit waits for a run that still goes. The macOS
+check is made up on the branch, `ci land --open-mac` lists what is open
 (`--rerun` starts runs without a macOS runner again; a macOS job that ran and is
 red shows as RED). It says where it
 differs from the hosted stage: the LuaLS version, and a worktree (docs/CI.md).

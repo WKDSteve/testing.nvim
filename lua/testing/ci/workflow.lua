@@ -47,6 +47,16 @@ local M = {}
 ---Where the workflow lives.
 M.PATH = ".github/workflows/ci.yml"
 
+---`land.mac_wait` without a value: minutes a macOS job may wait for a runner before `testing ci land` goes on without it.
+M.MAC_WAIT_MIN = 30
+
+---Is this a number of minutes `land.mac_wait` (`--mac-wait`) takes?
+---@param n any
+---@return boolean
+function M.is_mac_wait(n)
+  return type(n) == "number" and n == math.floor(n) and n >= 1 and n <= 600
+end
+
 ---Width the generated comments are wrapped at.
 M.WIDTH = 120
 
@@ -214,6 +224,7 @@ local KEYS = {
 ---@field land boolean `testing ci land`: a push to `ci/**` runs the hosted legs, and a push to main of a commit that was
 ---green there only publishes (docs/CI.md, "Land through the hosted CI"). `land = { also = { "native" } }` is true too.
 ---@field land_also string[] Other workflows (by name) `testing ci land` waits for besides CI; the file is the same.
+---@field land_mac_wait integer Minutes the macOS job may wait for a runner then (`land = { mac_later = true, mac_wait = 30 }`).
 ---@field land_mac_later boolean `land = { mac_later = true }`: `testing ci land` lands when only the macOS job never got a runner (twice); the generated file is the same.
 ---@field timeout integer
 ---@field min_nvim? { version: string, why: string } An extra hosted ubuntu leg on that Neovim release (layout hosted).
@@ -676,19 +687,28 @@ function M.validate(raw)
   cfg.land = false
   cfg.land_also = {}
   cfg.land_mac_later = false
+  cfg.land_mac_wait = M.MAC_WAIT_MIN
   local land = raw.land
   if type(land) == "table" then
     -- { also = { "native" } }: land, and `testing ci land` waits for these workflows of the repository too;
-    -- { mac_later = true }: a macOS job that never got a runner does not hold the land (docs/CI.md)
+    -- { mac_later = true }: a macOS job that never got a runner does not hold the land (docs/CI.md), after
+    -- mac_wait minutes
     local fine = true
     for k in pairs(land) do
-      if k ~= "also" and k ~= "mac_later" then
+      if k ~= "also" and k ~= "mac_later" and k ~= "mac_wait" then
         bad(".land: unknown key %s", tostring(k))
         fine = false
       end
     end
     if land.mac_later ~= nil and type(land.mac_later) ~= "boolean" then
       bad(".land.mac_later: true or false")
+      fine = false
+    end
+    if land.mac_wait ~= nil and not M.is_mac_wait(land.mac_wait) then
+      bad(".land.mac_wait: minutes, a whole number from 1 to 600")
+      fine = false
+    elseif land.mac_wait ~= nil and land.mac_later ~= true then
+      bad(".land.mac_wait: only with mac_later = true")
       fine = false
     end
     if land.also == nil and land.mac_later == nil then
@@ -714,6 +734,7 @@ function M.validate(raw)
     if fine then
       cfg.land_also = vim.deepcopy(raw.land.also or {})
       cfg.land_mac_later = raw.land.mac_later == true
+      cfg.land_mac_wait = raw.land.mac_wait or M.MAC_WAIT_MIN
     end
   end
   if land ~= nil then

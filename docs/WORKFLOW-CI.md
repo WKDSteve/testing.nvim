@@ -159,8 +159,9 @@ ci = {
     publish = { why = "<who checks out ci-verified>" },   -- optional (or `true`): the job that moves `ci-verified`
     land = true,                                   -- optional: `testing ci land` (layouts public and hosted);
                                                    -- { also = { "native" } }: land waits for that workflow too;
-                                                   -- { mac_later = true }: a macOS job that never got a runner, twice,
-                                                   -- does not hold the land (docs/CI.md)
+                                                   -- { mac_later = true, mac_wait = 30 }: a macOS job that got no
+                                                   -- runner within mac_wait minutes (default 30, 1 to 600; or
+                                                   -- twice) does not hold the land (docs/CI.md)
     min_nvim = { version = "0.11.4", why = "<what promises it>" },   -- optional (hosted): a leg on the minimum
     extra_nvim = { { version = "stable", why = "<what it checks>" } },  -- optional (hosted): more legs
     timeout = 30,                                  -- optional: minutes of a leg

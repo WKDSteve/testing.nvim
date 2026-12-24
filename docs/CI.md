@@ -696,7 +696,7 @@ stylua, luacheck or node): `testing ci --on=darwin-like --step=suite,conformance
 ## Land through the hosted CI: `testing ci land`
 
 ```
-testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>]
+testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>] [--mac-later] [--mac-wait=<minutes>]
 ```
 
 For a public repository the hosted runners are free and check all three systems; the machine then need not run the
@@ -715,7 +715,10 @@ the rerun is green already; without a rerun it pushes anew, for a new run. A `no
 a job without a runner in one workflow does not end the wait while another workflow still runs, and a red one wins
 (exit `1`, the red workflow named), whatever the order. Only when no workflow is red and none still runs is it no
 verdict. Inside one run the same holds: a job without a runner while other jobs of the run still go is waited for.
-A timeout with a job without a runner keeps the check branch as well.
+A timeout with a job without a runner keeps the check branch as well, and so does a timeout while the run still goes:
+land the same commit again and it waits for that run instead of starting a second one, also when the check branch is
+gone and only the run is left. When `<branch>` moved, the tip a land rebased is kept per commit and base
+(`<state dir>/testing/land-rebased/`), so a second land of the commit onto the same base finds that run too.
 
 **Landing without macOS** (`ci.workflow.land = { mac_later = true }` in `.testing.lua`, or `--mac-later` for one land;
 decided 2026-12-23: GitHub's macOS runners were out for days and every land stood still). Off by default; without it
@@ -725,7 +728,14 @@ everything above holds. With it the narrow case below lands, nothing else:
   Windows must both be there and `success`, any other cell green, every other workflow (`also`) green (the publish
   job alone does not count: it never runs on a check branch, and cancelling the run cancels it). A macOS job
   that ran and is red is red as always (exit `1`); a missing or red Linux or Windows cell never lands.
-- only when the macOS job got no runner in **two attempts** of the run, and in none of them ran and was red. `land`
+- when the macOS job **waited 30 minutes** for a runner in vain while everything else is green (decided 2026-12-24;
+  `--mac-wait=<minutes>`, or `mac_wait = <minutes>` beside `mac_later`, 1 to 600; without `mac_later` it means
+  nothing). The wait counts from the moment the job was created, over all attempts of the run; an attempt in which
+  another job failed does not count. `land` reads the jobs anew right before it goes on: a macOS job that has its
+  runner by then is waited for, and its verdict counts. The run itself is left alone (the push to `<branch>` makes
+  macOS up); a queued job of the check branch ends or runs on its own.
+- or, before that time is over, when the macOS job got no runner in **two attempts** of the run (GitHub cancelled it).
+  In both cases no attempt may have run macOS red. `land`
   reads each attempt (`gh api repos/<o>/<r>/actions/runs/<id>/attempts/<n>/jobs`): an attempt counts as vain when the
   macOS job had no step and nothing else of that attempt failed (a red Linux job cancels the macOS job through
   fail-fast, which was no missing runner); a macOS job that ran and was red in any attempt holds the land (`no
@@ -734,7 +744,7 @@ everything above holds. With it the narrow case below lands, nothing else:
   runner for <sha> (run <id>): its job is started once more`), and waits on (the `--timeout` runs on). A rerun that
   fails, or a macOS job that gets its runner, changes nothing else: no verdict as before, or an ordinary landing.
 - it ends with `land: <sha> landed on <branch>, macOS OPEN: Linux and Windows are green, the macOS job got no runner in
-  <n> attempts (run <id>, <url>)` and exit `0`. A rebased round goes the same way, with its own run.
+  <n> min (run <id>, <url>)` and exit `0`. A rebased round goes the same way, with its own run.
 - nothing is forgotten: the entry is written to `<state dir>/testing/land-open-mac/<sha12>-<owner>_<repo>.json` (one
   file each, so lands of two repositories at once lose none) **before** `<branch>` moves; when it cannot be written,
   `land` does not land (`not landed, the check branch stays`, exit `3`), and when the push then fails the entry is taken

@@ -87,6 +87,25 @@ return function(H)
     eq(g("status", "--porcelain"), "?? dirty.txt", "clean: the working tree is untouched")
     eq(worktrees(), 1, "clean: the worktree of the rebase is gone")
 
+    -- the tip is kept for a second land of the same commit onto the same main, and only for that
+    local state = base .. "/state"
+    eq(land.rebased_tip(root, state, feat, moved, git), nil, "kept: nothing before the first land")
+    land.keep_rebased(state, feat, moved, done --[[@as table]])
+    eq(land.rebased_tip(root, state, feat, moved, git), done, "kept: the same tip again")
+    eq(land.rebased_tip(root, state, feat, fork, git), nil, "kept: another base is another rebase")
+    land.keep_rebased(state, feat, moved, { sha = feat, fork = fork, count = 2 })
+    eq(
+      land.rebased_tip(root, state, feat, moved, git),
+      nil,
+      "kept: a tip not on that main is refused"
+    )
+    land.keep_rebased(state, feat, moved, { sha = ("0"):rep(40), fork = fork, count = 2 })
+    eq(
+      land.rebased_tip(root, state, feat, moved, git),
+      nil,
+      "kept: a commit that is gone is refused"
+    )
+
     -- a conflict: the file is named, the rebase is aborted, nothing changed
     g("checkout", "-q", "-b", "clash", fork)
     local clash = commit("b.txt", "b clash", "clash")

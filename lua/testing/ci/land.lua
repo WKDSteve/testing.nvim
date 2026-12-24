@@ -58,12 +58,16 @@ M.NO_RUN_S = 300
 ---to this many rounds in all (decided for the task ci-land-nach-gruen-gewandertes-main-rebasen, 2026-12-13).
 M.ROUNDS = 3
 
+---Minutes a macOS job may wait for a runner before a land with `mac_later` goes on without it (`--mac-wait`,
+---`ci.workflow.land.mac_wait`; decided 2026-12-24).
+M.MAC_WAIT_MIN = require("testing.ci.workflow").MAC_WAIT_MIN
+
 ---The job of the generated workflow that moves `ci-verified`. It never runs on a check branch: there it is skipped, or
 ---cancelled without a runner when the run is cancelled (testing.nvim, run 51549810548), which says nothing.
 M.PUBLISH_JOB = "publish ci-verified branch"
 
 M.USAGE = table.concat({
-  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>] [--mac-later] [--open-mac [--rerun]]",
+  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>] [--mac-later] [--mac-wait=<minutes>] [--open-mac [--rerun]]",
   "  <rev>             the commit to land (default HEAD); a <remote>/<branch> that moved meanwhile is",
   "                    rebased onto (in a worktree of its own; a conflict stops it, nothing changes)",
   "  --branch=<name>   the branch that moves to it when the hosted CI is green (default main)",
@@ -79,9 +83,14 @@ M.USAGE = table.concat({
   "                    at most 3 rounds)",
   "  --no-queue        land without waiting for the lands before it (other sessions of this machine, same repository and branch)",
   "  --queue-wait=<min> how long to wait for those lands at most (default 240, at most 270; then exit 3, nothing pushed)",
-  "  --mac-later       land when Linux and Windows are green and only the macOS job never got a runner, twice (land starts",
-  "                    it once more itself); the macOS check is made up on main, `--open-mac` lists what is open.",
+  "  --mac-later       land when Linux and Windows are green and only the macOS job got no runner: it waited --mac-wait",
+  "                    minutes in vain, or GitHub cancelled it twice (land starts it once more itself). A macOS job that",
+  "                    runs is waited for, a red one holds. It is made up on main, `--open-mac` lists what is open.",
   "                    Also ci.workflow.land = { mac_later = true } in .testing.lua. Never for tags and releases",
+  ("  --mac-wait=<min>  with --mac-later: how long the macOS job may wait for a runner, all attempts of the run together (default %d,"):format(
+    M.MAC_WAIT_MIN
+  ),
+  "                    or ci.workflow.land = { mac_later = true, mac_wait = <min> })",
   "  --open-mac        list the commits landed with macOS open (asks the hosted CI; drops the ones green now, or",
   "                    whose descendant on the branch is green on every system); a macOS job that ran and is red",
   "                    shows as RED. Exit 1 while something is open or red",
@@ -106,13 +115,13 @@ local function done_green(rec)
     and rec.run.status == "completed"
 end
 
----Is the only thing missing in this run that its macOS job never got a runner (no step ran)? Linux and Windows must both
----be there and green, every other cell green too; a macOS job that ran and is red is not this (`M.RED` holds the land).
+---Is the macOS cell of a run in `state` and everything else green, Linux and Windows both there?
 ---@param rec table A record of `testing ci remote`.
+---@param state string
 ---@return boolean
-function M.mac_only(rec)
+local function all_but_mac(rec, state)
   local cells = type(rec) == "table" and type(rec.os) == "table" and rec.os or {}
-  if not (cells.macos and cells.macos.state == "no_runner") then
+  if not (cells.macos and cells.macos.state == state) then
     return false
   end
   for _, sys in ipairs({ "ubuntu", "windows" }) do
@@ -130,46 +139,71 @@ function M.mac_only(rec)
   return true
 end
 
+---Is the only thing missing in this run that its macOS job never got a runner (no step ran)? Linux and Windows must both
+---be there and green, every other cell green too; a macOS job that ran and is red is not this (`M.RED` holds the land).
+---@param rec table A record of `testing ci remote`.
+---@return boolean
+function M.mac_only(rec)
+  return all_but_mac(rec, "no_runner")
+end
+
+---Does this run wait for nothing but a runner for its macOS job? One that has its runner is `running`, not this.
+---@param rec table A record of `testing ci remote`.
+---@return boolean
+function M.mac_waits(rec)
+  local run = type(rec) == "table" and type(rec.run) == "table" and rec.run or {}
+  return run.id ~= nil and run.status ~= "completed" and all_but_mac(rec, "queued")
+end
+
 ---What the attempts of a run say about its macOS job: in how many it never got a runner while nothing else of that
 ---attempt failed (`vain`), and whether it ran and was red in any (`red`). An attempt in which Linux or Windows failed
 ---does not count as vain (fail-fast cancels the macOS job then: it never had its chance). Nothing and the reason when
 ---an attempt cannot be read: land then gives no verdict, as without the switch.
----`idle`: another job of the newest attempt that got no runner either (a gate: nothing checked what it checks).
+---`waited`: the seconds the macOS job waited for a runner, over those attempts and the one that still waits (of several
+---macOS jobs the one that waited least). `busy`: a macOS job of the newest attempt has (or had) its runner. `idle`: another job of the newest
+---attempt that got no runner either (a gate: nothing checked what it checks).
 ---@param d table `M.deps`
 ---@param rec table The record of the run (`run.id`, `run.attempt`, `owner`, `repo`).
----@return { vain: integer, red: boolean, idle: string|nil }|nil
+---@param now? integer
+---@return { vain: integer, red: boolean, waited: integer, busy: boolean, idle: string|nil }|nil
 ---@return string? err
-function M.mac_history(d, rec)
+function M.mac_history(d, rec, now)
   local remote = require("testing.ci.remote")
   local run = type(rec.run) == "table" and rec.run or {}
   local attempts = math.max(1, tonumber(run.attempt) or 1)
-  local vain, red, idle = 0, false, nil
+  local vain, red, waited, busy, idle = 0, false, 0, false, nil
   for n = 1, attempts do
     local jobs, err = d.attempt_jobs(rec.owner, rec.repo, run.id, n)
     if not jobs then
       return nil,
         ("attempt %d of run %s cannot be read: %s"):format(n, tostring(run.id), tostring(err))
     end
-    local mac_state, other_failed
+    local mac, other_failed, least = {}, false, nil
     for _, job in ipairs(jobs) do
       local state = remote.job_state(job, 0)
       if remote.job_os(job) == "macos" then
-        mac_state = state
+        mac[state] = true
+        if state == "no_runner" or state == "queued" then
+          local from = remote.epoch(job.created_at)
+          local to = state == "queued" and now or remote.epoch(job.completed_at)
+          local s = from and to and math.max(0, to - from) or 0
+          least = math.min(least or s, s)
+        end
       elseif state == "failure" or state == "cancelled" then
         other_failed = true
       elseif state == "no_runner" and n == attempts and job.name ~= M.PUBLISH_JOB then
         idle = job.name
       end
     end
-    if mac_state == "no_runner" then
-      if not other_failed then
-        vain = vain + 1
-      end
-    elseif mac_state == "failure" or mac_state == "cancelled" then
+    if mac.failure or mac.cancelled then
       red = true
+    elseif (mac.no_runner or mac.queued) and not other_failed then
+      vain = vain + (mac.no_runner and 1 or 0)
+      waited = waited + (least or 0)
     end
+    busy = n == attempts and (mac.running or not (mac.queued or mac.no_runner)) or false
   end
-  return { vain = vain, red = red, idle = idle }
+  return { vain = vain, red = red, waited = waited, busy = busy, idle = idle }
 end
 
 ---` on <branch>` of a run record, or nothing.
@@ -294,6 +328,26 @@ M.deps = {
     local cfg = require("testing.ci.workflow").validate(wf)
     return cfg ~= nil and cfg.land_mac_later == true
   end,
+  ---`ci.workflow.land = { mac_wait = <minutes> }` of the checkout's `.testing.lua`, nil without it.
+  ---@param dir string
+  ---@return integer|nil
+  mac_wait = function(dir)
+    local loaded = require("testing.config.project").load(dir)
+    local ci = not loaded.error and loaded.config.ci or nil
+    local wf = type(ci) == "table" and ci.workflow or nil
+    local cfg = wf ~= nil and require("testing.ci.workflow").validate(wf) or nil
+    return cfg and cfg.land_mac_wait or nil
+  end,
+  ---The tip an earlier land of `sha` got when it rebased onto `onto` (`M.rebased_tip`, `M.keep_rebased`): each rebase
+  ---gives new commits, so without it a second land would not find the hosted run of the first one.
+  rebased = {
+    read = function(root, state_dir, sha, onto)
+      return M.rebased_tip(root, state_dir, sha, onto, M.deps.git)
+    end,
+    write = function(state_dir, sha, onto, done)
+      return M.keep_rebased(state_dir, sha, onto, done)
+    end,
+  },
   ---Start the failed jobs of a run again (`gh run rerun <id> --failed`).
   ---@param owner string
   ---@param repo string
@@ -354,6 +408,8 @@ M.deps = {
           name = tostring(j.name or ""),
           status = j.status,
           conclusion = j.conclusion,
+          created_at = j.created_at,
+          completed_at = j.completed_at,
           labels = type(j.labels) == "table" and j.labels or {},
           no_runner = type(j.steps) == "table"
             and #j.steps == 0
@@ -647,6 +703,72 @@ function M.rebase(root, onto, sha, git)
   return { sha = new, fork = fork, count = count }
 end
 
+---@param state_dir string
+---@param sha string
+---@param onto string
+---@return string
+local function rebased_path(state_dir, sha, onto)
+  return ("%s/testing/land-rebased/%s-%s.json"):format(state_dir, sha:sub(1, 20), onto:sub(1, 20))
+end
+
+---Keep what `M.rebase` made of `sha` on `onto`, for a second land of the same commit.
+---@param state_dir string
+---@param sha string
+---@param onto string The commit it was rebased onto.
+---@param done { sha: string, fork: string, count: integer }
+function M.keep_rebased(state_dir, sha, onto, done)
+  local path = rebased_path(state_dir, sha, onto)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  pcall(
+    require("lib.nvim.fs.write.atomic"),
+    path,
+    vim.json.encode({
+      from = sha,
+      onto = onto,
+      sha = done.sha,
+      fork = done.fork,
+      count = done.count,
+    })
+  )
+end
+
+---The rebased tip an earlier land kept, when the repository still has it and it stands on `onto`.
+---@param root string
+---@param state_dir string
+---@param sha string
+---@param onto string
+---@param git fun(dir: string, args: string[]): integer, string, string
+---@return { sha: string, fork: string, count: integer }|nil
+function M.rebased_tip(root, state_dir, sha, onto, git)
+  local f = io.open(rebased_path(state_dir, sha, onto), "rb")
+  if not f then
+    return nil
+  end
+  local ok, doc = pcall(vim.json.decode, f:read("*a") or "")
+  f:close()
+  if
+    not ok
+    or type(doc) ~= "table"
+    or doc.from ~= sha
+    or doc.onto ~= onto
+    or type(doc.sha) ~= "string"
+    or not doc.sha:match("^%x+$")
+    or #doc.sha ~= #sha
+    or type(doc.fork) ~= "string"
+    or not doc.fork:match("^%x+$")
+    or type(doc.count) ~= "number"
+  then
+    return nil
+  end
+  if
+    git(root, { "cat-file", "-e", doc.sha .. "^{commit}" }) ~= 0
+    or git(root, { "merge-base", "--is-ancestor", onto, doc.sha }) ~= 0
+  then
+    return nil
+  end
+  return { sha = doc.sha, fork = doc.fork, count = doc.count }
+end
+
 ---How a LuaLS check here differs from the hosted luals stage (`scripts/luals-ci.sh`): the version, and always the
 ---place, a worktree of the commit instead of the hosted checkout. Which type LuaLS infers for a field assigned in
 ---several files can hang on the order it reads them in (2026-12-13: a fake `usrcmds.ask` clean in the land worktree,
@@ -834,6 +956,7 @@ end
 ---@field no_rebase boolean Stop at a `<remote>/<branch>` that moved instead of rebasing onto it (`--no-rebase`).
 ---@field no_luals boolean Push the check branch without the local LuaLS check (`--no-luals`).
 ---@field mac_later boolean Land when only the macOS job never got a runner (`--mac-later`; or `ci.workflow.land.mac_later`).
+---@field mac_wait? integer Minutes the macOS job may wait for a runner (`--mac-wait`; or `ci.workflow.land.mac_wait`).
 ---@field rerun boolean With `--open-mac`: start the runs with a macOS job without a runner again.
 ---@field open_mac boolean List the commits landed with macOS open (`--open-mac`).
 ---@field no_queue boolean Land without the line of lands of this machine (`--no-queue`).
@@ -852,6 +975,7 @@ local VALUED = {
   also = true,
   ["state-dir"] = true,
   ["queue-wait"] = true,
+  ["mac-wait"] = true,
 }
 
 ---@param argv string[] The arguments after `land`.
@@ -914,6 +1038,12 @@ function M.parse(argv)
           return nil, "--timeout: minutes, a whole number from 1 to 600"
         end
         args.timeout = n
+      elseif key == "mac-wait" then
+        local n = tonumber(value)
+        if not require("testing.ci.workflow").is_mac_wait(n) then
+          return nil, "--mac-wait: minutes, a whole number from 1 to 600"
+        end
+        args.mac_wait = n
       elseif key == "queue-wait" then
         local n = tonumber(value)
         local max = require("testing.ci.land_queue").WAIT_MAX_MIN
@@ -1087,7 +1217,17 @@ local function land_once(args, say, state_dir)
 
   -- another session landed meanwhile: rebase onto it (in a worktree of its own) and land the new tip
   if pos == "moved" and not args.no_rebase then
-    local done, failed = d.rebase(root, upstream, sha)
+    local onto = tostring(base)
+    local done, failed = d.rebased.read(root, state_dir, sha, onto), nil
+    local kept = done ~= nil
+    if not done then
+      done, failed = d.rebase(root, upstream, sha)
+      -- (another session's fetch may have moved the ref since: then the tip stands on another commit)
+      local oc, now_at = git("rev-parse", "--verify", "--quiet", upstream .. "^{commit}")
+      if done and oc == 0 and vim.trim(now_at or "") == onto then
+        d.rebased.write(state_dir, sha, onto, done)
+      end
+    end
     if not done then
       failed = failed or {}
       if failed.conflict then
@@ -1114,9 +1254,10 @@ local function land_once(args, say, state_dir)
       return M.EXIT_RED
     end
     say(
-      ("land: %s moved meanwhile (%s): rebased %d commit(s) onto it, %s -> %s; landing %s (the branch here still points at %s: git rebase %s)"):format(
+      ("land: %s moved meanwhile (%s): %s %d commit(s) onto it, %s -> %s; landing %s (the branch here still points at %s: git rebase %s)"):format(
         upstream,
         tostring(base):sub(1, 7),
+        kept and "an earlier land rebased" or "rebased",
         done.count,
         short,
         done.sha:sub(1, 7),
@@ -1304,8 +1445,11 @@ local function land_once(args, say, state_dir)
   if not all_green_before then
     local lc, lout = git("ls-remote", args.remote, "refs/heads/" .. check)
     left_here = lc == 0 and (lout or ""):match("^(%x+)") == sha
-    waits = left_here
-    for _, wf in ipairs(left_here and workflows or {}) do
+    -- a run goes on when its check branch is gone (a land that gave up at its deadline once deleted it): asked for when
+    -- the commit has a run that still goes
+    local brun = type(before[1].run) == "table" and before[1].run or {}
+    waits = left_here or (lc == 0 and brun.status ~= nil and brun.status ~= "completed")
+    for _, wf in ipairs(waits and workflows or {}) do
       local r
       r, token = d.remote(root, sha, state_dir, wf or nil, token, check)
       local run = type(r.run) == "table" and r.run or nil
@@ -1410,9 +1554,11 @@ local function land_once(args, say, state_dir)
   if not all_green_before then
     if waits then
       say(
-        ("land: %s is there already from an earlier land and its run still goes: waiting for it, no new run"):format(
-          check
-        )
+        (
+          left_here
+            and "land: %s is there already from an earlier land and its run still goes: waiting for it, no new run"
+          or "land: the run of an earlier land on %s still goes: waiting for it, no new run"
+        ):format(check)
       )
     else
       -- the check branch of an earlier land is still at the commit, without a run to wait for: a push of it changes
@@ -1461,7 +1607,7 @@ local function land_once(args, say, state_dir)
         return M.EXIT_INFRA
       end
     end
-    pushed = true
+    pushed = left_here or not waits
     -- the hosted CI takes minutes: rule CI-10, the next small task meanwhile
     require("testing.ci.hint").say(say)
 
@@ -1550,9 +1696,18 @@ local function land_once(args, say, state_dir)
     end
     local last = {}
     local mac_allowed = args.mac_later or d.mac_later(root)
+    local mac_wait = args.mac_wait or d.mac_wait(root) or M.MAC_WAIT_MIN
+    if args.mac_wait and not mac_allowed then
+      say(
+        "land: --mac-wait counts only with --mac-later (or ci.workflow.land.mac_later): macOS is waited for"
+      )
+    end
+    -- when to ask next how long the macOS job has waited: the attempts are a request each
+    local mac_ask_at, mac_said = 0, nil
     local rerun_done = false
     while true do
       local all_green = true
+      local others_green = true
       -- the first workflow whose job got no runner: no verdict, but only once no other workflow is red or still runs
       -- (a red later workflow wins, whatever the order; review-welle7b, 2026-12-08)
       local idle_wf
@@ -1596,6 +1751,7 @@ local function land_once(args, say, state_dir)
         end
         if not GREEN[state] then
           all_green = false
+          others_green = others_green and i == 1
         end
         -- `no_run` only while no run of this push exists: a queued or running one (also an earlier one of the same
         -- commit) is waited for until the deadline
@@ -1631,7 +1787,7 @@ local function land_once(args, say, state_dir)
       if mac_allowed and not red_wf and idle_wf == 1 and settled and M.mac_only(recs[1]) then
         local mrun = type(recs[1].run) == "table" and recs[1].run or {}
         local attempt = tonumber(mrun.attempt) or 1
-        local hist, herr = M.mac_history(d, recs[1])
+        local hist, herr = M.mac_history(d, recs[1], d.now())
         if not hist then
           say(("land: %s: no verdict as without --mac-later"):format(herr))
           mac_allowed = false
@@ -1647,8 +1803,8 @@ local function land_once(args, say, state_dir)
             )
           )
           mac_allowed = false
-        elseif hist.vain >= 2 then
-          mac_open = { run = mrun, attempt = attempt, vain = hist.vain }
+        elseif hist.vain >= 2 or hist.waited >= mac_wait * 60 then
+          mac_open = { run = mrun, attempt = attempt, vain = hist.vain, waited = hist.waited }
           idle_wf = nil
           all_green = true
         else
@@ -1676,6 +1832,48 @@ local function land_once(args, say, state_dir)
           end
         end
       end
+      -- everything else is green and the macOS job still waits for a runner: after `mac_wait` minutes the land goes on
+      -- without it (decided 2026-12-24). The jobs are read anew right before that: one that has its runner is waited for
+      if
+        mac_allowed
+        and not red_wf
+        and others_green
+        and M.mac_waits(recs[1])
+        and d.now() >= mac_ask_at
+      then
+        local now = d.now()
+        local mrun = recs[1].run
+        local hist, herr = M.mac_history(d, recs[1], now)
+        local note
+        if not hist then
+          note = ("land: %s: macOS is waited for"):format(herr)
+          mac_ask_at = now + 300
+        elseif hist.red then
+          note =
+            "land: the macOS job ran and was red in an earlier attempt: it is waited for, as without --mac-later"
+          mac_allowed = false
+        elseif hist.busy then
+          mac_ask_at = now
+        elseif hist.waited >= mac_wait * 60 then
+          mac_open = {
+            run = mrun,
+            attempt = tonumber(mrun.attempt) or 1,
+            vain = hist.vain,
+            waited = hist.waited,
+          }
+          all_green = true
+        else
+          mac_ask_at = now + mac_wait * 60 - hist.waited
+          note = ("land: only macOS is missing, it waits for a runner (%d min so far); without one the land goes on after %d min"):format(
+            math.floor(hist.waited / 60),
+            mac_wait
+          )
+        end
+        if note and note ~= mac_said then
+          say(note)
+          mac_said = note
+        end
+      end
       if not red_wf and idle_wf and settled then
         red_wf = idle_wf
       end
@@ -1684,7 +1882,10 @@ local function land_once(args, say, state_dir)
       end
       if d.now() >= deadline then
         local states = {}
+        local going = false
         for i, wf in ipairs(workflows) do
+          local run = type(recs[i].run) == "table" and recs[i].run or {}
+          going = going or (run.status ~= nil and run.status ~= "completed")
           states[i] = wf and (wf .. " " .. tostring(last[i])) or tostring(last[i])
         end
         say(
@@ -1697,6 +1898,13 @@ local function land_once(args, say, state_dir)
         if idle_wf then
           -- a job got no runner: the check branch stays for its rerun and a second land, as below
           say(("land: a job got no runner; the check branch %s stays"):format(check))
+        elseif going then
+          say(
+            ("land: its run still goes, the check branch %s stays: land %s again and it waits for that run, no new one"):format(
+              check,
+              short
+            )
+          )
         else
           drop_check()
         end
@@ -1927,10 +2135,11 @@ local function land_once(args, say, state_dir)
   elseif mac_open then
     local mrun = mac_open.run
     say(
-      ("land: %s landed on %s, macOS OPEN: Linux and Windows are green, the macOS job got no runner in %d attempts (run %s%s)"):format(
+      ("land: %s landed on %s, macOS OPEN: Linux and Windows are green, the macOS job got no runner %s (run %s%s)"):format(
         short,
         args.branch,
-        mac_open.vain,
+        mac_open.waited > 0 and ("in %d min"):format(math.floor(mac_open.waited / 60))
+          or ("in %d attempts"):format(mac_open.vain),
         tostring(mrun.id),
         mrun.url and (", " .. mrun.url) or ""
       )

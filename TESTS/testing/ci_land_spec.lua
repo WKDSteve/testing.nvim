@@ -199,6 +199,23 @@ return function(H)
     land.deps.mac_later = function()
       return o.mac_later or false
     end
+    land.deps.mac_wait = function()
+      return o.mac_wait
+    end
+    -- `o.kept_rebase`: the tip an earlier land kept for this commit and base; what this one keeps
+    w.kept = {}
+    land.deps.rebased = {
+      read = function(_, _, sha, onto)
+        w.kept_read = sha .. " " .. onto
+        if o.kept_rebase then
+          w.onto[o.kept_rebase.sha] = onto
+        end
+        return o.kept_rebase
+      end,
+      write = function(_, sha, onto, done)
+        w.kept[#w.kept + 1] = { sha, onto, done.sha }
+      end,
+    }
     land.deps.rerun = function(_, _, id)
       w.reruns[#w.reruns + 1] = id
       if o.rerun_fail then
@@ -524,6 +541,35 @@ return function(H)
       "no runner: the hint says what a second land does"
     )
 
+    -- its check branch is gone (a land that gave up at its deadline once deleted it), the run still goes: the same
+    local gone = scenario({ before = going, left = { going, ended("success") }, states = green })
+    eq(
+      { gone.code, gone.pushes },
+      { 0, { MAIN } },
+      "run going without its branch: waited for, no new push, nothing to delete"
+    )
+    has(gone.text, "the run of an earlier land on", "run going without its branch: says so")
+
+    -- main moved: the tip an earlier land rebased is taken again (a new rebase is a new commit and would start a new
+    -- run), a new one is kept for the next land
+    local OLD, TIP = ("d"):rep(40), ("e"):rep(40)
+    local kept = scenario({
+      base = OLD,
+      kept_rebase = { sha = TIP, fork = BASE, count = 1 },
+      states = green,
+    })
+    eq({ kept.code, kept.rebased, kept.asked }, { 0, {}, TIP }, "kept rebase: its tip is landed")
+    has(kept.text, "an earlier land rebased 1 commit(s)", "kept rebase: says so")
+    local fresh = scenario({
+      base = OLD,
+      rebase = { { sha = TIP, fork = BASE, count = 1 } },
+      states = green,
+    })
+    eq({ fresh.code, fresh.kept }, { 0, { { SHA, OLD, TIP } } }, "a new rebase is kept")
+    -- a run of the commit on another branch is none of this check branch
+    local on_other = scenario({ before = going, states = green })
+    eq(#on_other.pushes, 3, "a run going elsewhere: the check branch is pushed")
+
     -- the run is completed and not green (no rerun was started): pushed anew, as with no run at all
     for _, state in ipairs({ "no_runner", "failure", "cancelled" }) do
       local over = scenario({
@@ -560,10 +606,6 @@ return function(H)
       remote_refs = there,
     })
     eq({ half.code, half.pushes }, { 0, ANEW }, "left run going, native red: pushed anew")
-
-    -- a run that goes, but the check branch is not there: nothing left to wait on, the push as ever
-    local elsewhere_run = scenario({ before = going, left = { going }, states = green })
-    eq(#elsewhere_run.pushes, 3, "a run going without the check branch: pushed")
 
     local elsewhere = scenario({
       states = { { overall = "success", run = { url = "https://x/run/8" } } },
@@ -1633,11 +1675,151 @@ return function(H)
     has(w.text, "could not be started again", "mac on, rerun refused: says why")
     eq(#w.mac_records, 0, "mac on, rerun refused: nothing written down")
 
-    -- `gh run cancel` takes the publish job with it, which never runs on a check branch (testing.nvim, run 51549810548)
-    local cancelled = mac_run(2, "no_runner")
+    -- the macOS job still waits for a runner (2026-12-24): after `mac_wait` minutes the land goes on without it. The
+    -- clock of a scenario starts at 1000 s and each look at it takes 31 s
+    local MAIN = "push --quiet origin " .. SHA .. ":refs/heads/main"
+    local function going_run(mac, extra)
+      local r = mac_run(1, mac, extra)
+      r.run.status, r.overall = "in_progress", mac
+      return r
+    end
+    local function waiting(created, status, conclusion, completed)
+      return {
+        name = "macos",
+        status = status or "queued",
+        conclusion = conclusion,
+        labels = { "macos-latest" },
+        created_at = created,
+        completed_at = completed,
+        no_runner = true,
+      }
+    end
+    local AT_0, AT_900 = "1970-01-01T00:00:00Z", "1970-01-01T00:15:00Z"
+    ok(land.mac_waits(going_run("queued")), "mac_waits: the case")
+    ok(not land.mac_waits(going_run("running")), "mac_waits: a job with its runner is not")
+    ok(not land.mac_waits(mac_run(1, "queued")), "mac_waits: a completed run is not")
+
+    -- not yet 30 minutes (15 min before the start of the clock): waited for, up to the limit
+    w = scenario({
+      mac_later = true,
+      states = { going_run("queued") },
+      attempts = { jobs3("success", waiting(AT_900)) },
+    }, { "--timeout=2" })
+    eq(w.code, land.EXIT_INFRA, "mac wait, not yet: no landing")
+    ok(not vim.tbl_contains(w.pushes, MAIN), "mac wait, not yet: main does not move")
+    has(w.text, "without one the land goes on after 30 min", "mac wait, not yet: says the limit")
+    eq(#w.attempts_asked, 1, "mac wait, not yet: the attempts are not asked at every look")
+    eq(#w.pushes, 1, "mac wait, not yet: at the deadline the check branch stays, its run goes")
+    has(w.text, "land " .. SHA:sub(1, 7) .. " again", "mac wait, not yet: ... and says what to do")
+
+    -- over: it lands, written down as open, with nothing started again
+    w = scenario({
+      mac_later = true,
+      states = { going_run("queued") },
+      attempts = { jobs3("success", waiting(AT_900)) },
+    })
+    eq(w.code, 0, "mac wait over: landed")
+    ok(vim.tbl_contains(w.pushes, MAIN), "mac wait over: main moved")
+    has(w.text, "no runner in 30 min", "mac wait over: says how long")
+    has(w.text, "macOS OPEN", "mac wait over: open")
+    eq(#w.mac_records, 1, "mac wait over: written down")
+    eq(w.reruns, {}, "mac wait over: no rerun")
+    local looks = w.looks
+    w = scenario({
+      mac_later = true,
+      mac_wait = 60,
+      states = { going_run("queued") },
+      attempts = { jobs3("success", waiting(AT_900)) },
+    })
+    ok(w.code == 0 and w.looks > looks, "mac wait: the setting is a longer limit")
+    w = scenario({
+      mac_later = true,
+      mac_wait = 60,
+      states = { going_run("queued") },
+      attempts = { jobs3("success", waiting(AT_0)) },
+    }, { "--mac-wait=10" })
+    eq({ w.code, w.looks }, { 0, 1 }, "mac wait: the flag wins over the setting")
+
+    -- the job has its runner: waited for, and its verdict counts
+    w = scenario({
+      mac_later = true,
+      states = { going_run("running"), going_run("running"), mac_run(1, "success") },
+      attempts = { jobs3("success", waiting(AT_0)) },
+    }, { "--mac-wait=1" })
+    eq({ w.code, w.looks, #w.mac_records }, { 0, 3, 0 }, "mac runs: waited for, nothing open")
+    w = scenario({
+      mac_later = true,
+      states = { going_run("queued"), mac_run(1, "failure") },
+      -- the list of jobs is newer than the record: the job just got its runner
+      attempts = { jobs3("success", { name = "macos", status = "in_progress", labels = {} }) },
+    }, { "--mac-wait=1" })
+    eq(w.code, land.EXIT_RED, "mac just started, then red: red")
+    ok(not vim.tbl_contains(w.pushes, MAIN), "mac just started, then red: main does not move")
+
+    -- the attempt before waited an hour in vain, the job of this one just got its runner, or is done already
+    for _, status in ipairs({ "in_progress", "completed" }) do
+      local second = going_run("queued")
+      second.run.attempt = 2
+      w = scenario({
+        mac_later = true,
+        states = { second, second, mac_run(2, "success") },
+        attempts = {
+          jobs3("success", waiting(AT_0, "completed", "cancelled", "1970-01-01T01:00:00Z")),
+          jobs3("success", {
+            name = "macos",
+            status = status,
+            conclusion = status == "completed" and "success" or nil,
+            labels = {},
+          }),
+        },
+      })
+      eq(
+        { w.code, w.looks, #w.mac_records },
+        { 0, 3, 0 },
+        "waited long before, now " .. status .. ": its verdict is waited for"
+      )
+    end
+
+    -- Linux still runs, or another workflow does: never
+    local linux_open = going_run("queued")
+    linux_open.os.ubuntu = { state = "running" }
+    w = scenario({
+      mac_later = true,
+      states = { linux_open },
+      attempts = { jobs3("success", waiting(AT_0)) },
+    }, { "--mac-wait=1", "--timeout=2" })
+    eq({ w.code, #w.mac_records }, { land.EXIT_INFRA, 0 }, "mac wait over, Linux open: no landing")
+    w = scenario({
+      mac_later = true,
+      also = { "native" },
+      states = { going_run("queued") },
+      also_states = { native = { { overall = "running" } } },
+      attempts = { jobs3("success", waiting(AT_0)) },
+    }, { "--mac-wait=1", "--timeout=2" })
+    eq({ w.code, #w.mac_records }, { land.EXIT_INFRA, 0 }, "mac wait over, native open: no landing")
+
+    -- macOS was red in the attempt before: never; and without mac_later the limit means nothing
+    local again = going_run("queued")
+    again.run.attempt = 2
+    w = scenario({
+      mac_later = true,
+      states = { again },
+      attempts = { jobs3("success", mac_ran_red), jobs3("success", waiting(AT_0)) },
+    }, { "--mac-wait=1", "--timeout=2" })
+    eq({ w.code, #w.mac_records }, { land.EXIT_INFRA, 0 }, "mac wait over, red before: no landing")
+    w = scenario({
+      states = { going_run("queued") },
+      attempts = { jobs3("success", waiting(AT_0)) },
+    }, { "--mac-wait=1", "--timeout=2" })
+    eq({ w.code, #w.mac_records }, { land.EXIT_INFRA, 0 }, "no mac_later: no landing")
+    has(w.text, "--mac-wait counts only with --mac-later", "no mac_later: says so")
+
+    -- cancelled after it waited long enough: no second attempt is needed; `gh run cancel` takes the publish job with it,
+    -- which never runs on a check branch (testing.nvim, run 51549810548)
+    local cancelled = mac_run(1, "no_runner")
     cancelled.os.other = { state = "no_runner", job = land.PUBLISH_JOB }
-    local function with(name)
-      local list = jobs3("success", mac_none)
+    local function with(job, name)
+      local list = jobs3("success", job)
       list[4] = {
         name = name,
         status = "completed",
@@ -1647,23 +1829,32 @@ return function(H)
       }
       return list
     end
+    local long = waiting(AT_0, "completed", "cancelled", "1970-01-01T00:30:00Z")
     w = scenario({
       mac_later = true,
       states = { cancelled },
-      attempts = { jobs3("success", mac_none), with(land.PUBLISH_JOB) },
+      attempts = { with(long, land.PUBLISH_JOB) },
     })
-    eq({ w.code, #w.mac_records }, { 0, 1 }, "the publish job cancelled too: lands, macOS open")
+    eq({ w.code, w.reruns }, { 0, {} }, "cancelled after 30 min: landed, no second attempt")
     -- a gate without a runner beside it: nothing checked what it checks
     w = scenario({
       mac_later = true,
       states = { cancelled },
-      attempts = { jobs3("success", mac_none), with("stylua") },
+      attempts = { with(long, "stylua") },
     })
     eq({ w.code, #w.mac_records }, { land.EXIT_INFRA, 0 }, "a gate without a runner: no landing")
     has(w.text, "the job stylua got no runner either", "a gate without a runner: named")
     local other_gate = mac_run(2, "no_runner")
     other_gate.os.other = { state = "no_runner", job = "stylua" }
     ok(not land.mac_only(other_gate), "mac_only: another job without a runner: never")
+    -- the same with two vain attempts that say nothing about the time
+    cancelled.run.attempt = 2
+    w = scenario({
+      mac_later = true,
+      states = { cancelled },
+      attempts = { jobs3("success", mac_none), with(mac_none, land.PUBLISH_JOB) },
+    })
+    eq({ w.code, #w.mac_records }, { 0, 1 }, "the publish job cancelled too: lands, macOS open")
     local publish =
       require("lib.nvim.fs.read")("lua/testing/scaffold/templates/ci_publish_job.yml.tpl")
     has(
@@ -1671,6 +1862,10 @@ return function(H)
       "name: " .. land.PUBLISH_JOB .. "\n",
       "the publish job has the name of the template"
     )
+
+    for _, bad in ipairs({ "0", "601", "1.5", "x" }) do
+      ok(land.parse({ "--mac-wait=" .. bad }) == nil, "--mac-wait=" .. bad .. ": refused")
+    end
 
     -- a commit whose run lacks macOS is never taken as green before the push (`all_green_before`)
     w = scenario({

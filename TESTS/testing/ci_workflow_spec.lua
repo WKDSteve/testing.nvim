@@ -456,6 +456,24 @@ return function(H)
       "mac_later: off with also alone"
     )
     refused({ name = "x", land = { mac_later = "yes" } }, ".land.mac_later", "mac_later: a boolean")
+    eq(later.land_mac_wait, 30, "mac_wait: 30 minutes without a value")
+    eq(
+      workflow.validate({ name = "x", land = { mac_later = true, mac_wait = 45 } }).land_mac_wait,
+      45,
+      "mac_wait: the value"
+    )
+    for _, bad in ipairs({ 0, 601, 1.5, "30" }) do
+      refused(
+        { name = "x", land = { mac_later = true, mac_wait = bad } },
+        ".land.mac_wait: minutes",
+        "mac_wait: " .. tostring(bad)
+      )
+    end
+    refused(
+      { name = "x", land = { also = { "n" }, mac_wait = 30 } },
+      ".land.mac_wait: only with mac_later",
+      "mac_wait: without mac_later"
+    )
     refused({ name = "x", land = {} }, ".land: a table names", "land: an empty table says nothing")
     refused({ name = "x", land = { also = {} } }, ".land.also", "land also: at least one")
     refused({ name = "x", land = { also = "native" } }, ".land.also", "land also: a list")

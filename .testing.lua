@@ -176,7 +176,7 @@ return {
       },
       publish = { why = "Every repository of the fleet checks testing.nvim out at ci-verified." },
       -- `testing ci land`: a check branch ci/** runs the hosted legs, main moves only once it is green there
-      -- mac_later: a macOS job that never got a runner (twice) does not hold the land (docs/CI.md)
+      -- mac_later: a macOS job that got no runner (30 minutes, or twice) does not hold the land (docs/CI.md)
       land = { mac_later = true },
     },
     steps = {
