@@ -1138,6 +1138,20 @@ local function superseder_has_verdict(root, prefix, profile, state_dir)
   return false
 end
 
+---Do the suite options run less than the whole suite, or stop it early? The rule of a stamp
+---(`testing.stamp.write.refuse`), so `--filter`, `--tags`, `--shard`, `-x`, `--maxfail` and a path count, not only the
+---options of `M.selects`. Options the parser does not take count as well: nothing is claimed for them.
+---@param root string
+---@param suite_args string[]
+---@return boolean
+function M.partial_suite(root, suite_args)
+  if #suite_args == 0 then
+    return false
+  end
+  local parsed = require("testing.args").parse(vim.list_extend({ "run", root }, suite_args))
+  return not parsed or require("testing.stamp.write").refuse(parsed) ~= nil
+end
+
 ---The queue options of a full check that may be overtaken while it waits (`--quick`, `--force`, `--keep`,
 ---`--no-supersede` and a call of several commits never are): what this run is, and the question asked at every look.
 ---@param root string
@@ -1158,7 +1172,8 @@ function M.supersede_opts(root, sha, base, args)
   common = vim.fs.normalize(vim.trim(common))
   local mine = { sha = sha, base = base, profile = args.profile or "", repo = common }
   return {
-    meta = mine,
+    -- a run of part of the suite does not say what it is: it covers no earlier commit of the line
+    meta = not M.partial_suite(root, args.suite_args or {}) and mine or nil,
     give_up = function()
       return M.overtaken_by(root, mine, require("testing.queue").others(args.queue))
     end,
