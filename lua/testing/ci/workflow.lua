@@ -1695,6 +1695,16 @@ function M.run(root, mode, sv, opts)
       sv.out(("workflow in sync: %s"):format(M.PATH))
       return 0
     end
+    if
+      have and have == require("testing.ci.workflow_previous").before(want, M.ACTIONS.setup_vim)
+    then
+      sv.out(
+        ("workflow in the form before the last change of the template, still taken: %s (testing init --workflow=public --force writes it anew)"):format(
+          M.PATH
+        )
+      )
+      return 0
+    end
     if not have then
       sv.out(("workflow missing: %s (testing init --workflow=public)"):format(M.PATH))
       return 1

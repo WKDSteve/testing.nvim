@@ -269,7 +269,9 @@ testing init --workflow=public --check    # compare byte for byte, print a diff,
   green on that release. A version that already runs (the pin, `min_nvim`) is refused.
 - **Kept in sync.** The preset step `workflow-in-sync` runs the `--check`: a repository that names it in a profile is red
   as soon as the file and `.testing.lua` disagree. It is opt-in: a repository without `ci.workflow` is not generated and
-  not checked.
+  not checked. For a while after a change of the template the check also takes the form before it and says so, so that
+  the repositories can be written anew one after the other (`testing.ci.workflow_previous`: the pin of
+  action-setup-vim below v1.6.2 with its `unzip` shim); `--fleet` lists such a repository as a difference.
 - **First users.** rules.nvim and tasks.nvim: their hand-written workflows were the model; tasks.nvim's is generated
   byte for byte, rules.nvim's differs only in the comment above the publish job. testing.nvim's own workflow is
   generated too (layout `hosted`, `land`, Node for its contract step, lib.nvim as a checkout since its `deps` stays
