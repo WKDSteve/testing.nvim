@@ -50,21 +50,36 @@ M.PROBE = "\27[24;6~"
 
 ---In the child: count the keys read from a UI (`typed` is empty for the keys a mapping gives), and the probes of `send`
 ---steps apart, dropped (`on_key` drops a key for which it returns "", Neovim 0.11; `testing_pty_probe_ok` says so).
+---The keys of a mapping come as one call with all of them in `typed` (`<Space>oi`), those of a mapping that was not
+---completed one by one: so the keys in `typed` are counted, not the calls. The unit is the sender's
+---(`testing.sheet.pty_term`, `key_chunks`): one per `<...>` of the notation and per character, not per byte. A probe
+---at the end of a mapping of the sheet is counted, and the mapping keeps it.
 M.COUNT_KEYS = [[
 _G.testing_pty_keys = 0
 _G.testing_pty_probes = 0
 _G.testing_pty_probe_ok = vim.fn.has('nvim-0.11') == 1
 local probe_ok = _G.testing_pty_probe_ok
+_G.testing_pty_count = function(typed)
+  local names = vim.fn.keytrans(typed)
+  local probe = names:match('<F48>$') or names:match('<C%-S%-F12>$')
+  -- keytrans writes a typed '<' as <lt>; '>' is the one key whose name holds one (<C->>)
+  local rest, named = names:gsub('<[^<>]*%->>', '')
+  local more
+  rest, more = rest:gsub('<[^<>]+>', '')
+  local _, characters = rest:gsub('[^\128-\191]', '')
+  return named + more + characters, probe, names
+end
 vim.on_key(function(_, typed)
   if typed ~= nil and typed ~= "" then
-    if probe_ok then
-      local name = vim.fn.keytrans(typed)
-      if name == '<F48>' or name == '<C-S-F12>' then
-        _G.testing_pty_probes = _G.testing_pty_probes + 1
+    local keys, probe, names = _G.testing_pty_count(typed)
+    if probe_ok and probe then
+      _G.testing_pty_probes = _G.testing_pty_probes + 1
+      if names == probe then
         return ''
       end
+      keys = keys - 1
     end
-    _G.testing_pty_keys = _G.testing_pty_keys + 1
+    _G.testing_pty_keys = _G.testing_pty_keys + keys
   end
 end, vim.api.nvim_create_namespace("testing.sheet.pty"))
 ]]
