@@ -308,6 +308,10 @@ return function(H)
       CI = "",
       TESTING_TRUST = "",
       TESTING_TRUST_ROOTS = "",
+      -- `ci` would stand in the queue of this machine behind the runs of others, and with its low priority get no CPU
+      -- beside them: both took it past the 120 s below
+      TESTING_QUEUE = "off",
+      TESTING_PRIORITY = "normal",
     }
     local function run_entry(args)
       local argv = { vim.v.progpath, "-n", "-i", "NONE", "--headless", "-u", "NONE", "-l", entry }
