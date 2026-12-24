@@ -282,6 +282,25 @@ return function(H)
   valid_utf8.cases[1].notes = { "caf\195\169" }
   round = json.decode(enc(valid_utf8))
   eq(round.cases[1].notes, { "caf\195\169" }, "valid UTF-8 stays as it is")
+  -- well-formed bytes that are no character: a strict reader (Python, Rust) refuses the whole file for one of them
+  utf.cases[1].notes = {
+    "\237\182\152", -- U+DD98, a surrogate
+    "\224\128\175", -- an overlong "/"
+    "\240\128\128\175", -- an overlong "/", four bytes
+    "\244\144\128\128", -- U+110000
+    "\237\159\191 \238\128\128 \224\160\128 \240\144\128\128 \244\143\191\191", -- the characters next to them
+  }
+  local encoded = enc(utf)
+  for _, bad in ipairs({ "\237\182", "\224\128", "\240\128", "\244\144" }) do
+    ok(not encoded:find(bad, 1, true), ("%q is not in the JSON"):format(bad))
+  end
+  eq(json.decode(encoded).cases[1].notes, {
+    "???",
+    "???",
+    "????",
+    "????",
+    "\237\159\191 \238\128\128 \224\160\128 \240\144\128\128 \244\143\191\191",
+  }, "surrogates, overlong forms and code points above U+10FFFF become ?, their neighbours stay")
 
   -- ---------------------------------------------------------------------------------------------
   -- Placeholders
