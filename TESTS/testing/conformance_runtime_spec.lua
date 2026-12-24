@@ -278,6 +278,28 @@ return function(H)
     ok(S.check(report, "K2").reason:find("no setup()", 1, true) ~= nil, "and says why")
     eq(status(report, "K11"), "pass", "K11 still looks at the load")
 
+    -- a global of a dependency is a note; one that no source spells stays the plugin's
+    local base = S.new_repo()
+    S.write(base .. "/lua/k11dep/init.lua", "_G.__k11dep_state = {}\nreturn {}\n")
+    local leaning = S.new_repo()
+    S.write(leaning .. "/lua/goodp/init.lua", 'require("k11dep")\nreturn {}\n')
+    local dep_env = vim.env.K11DEP_NVIM_DIR
+    vim.env.K11DEP_NVIM_DIR = base
+    local k11 = { only = { "K11" }, config = { deps = { "k11dep.nvim" } } }
+    report = conformance.run(leaning, k11)
+    eq(status(report, "K11"), "pass", "a dependency's global: " .. S.messages(report, "K11"))
+    ok(
+      table.concat(S.check(report, "K11").notes, "\n"):find("_G.__k11dep_state", 1, true) ~= nil,
+      "it is noted"
+    )
+    S.write(
+      leaning .. "/lua/goodp/init.lua",
+      'require("k11dep")\n_G["goodp_" .. "built"] = 1\nreturn {}\n'
+    )
+    report = conformance.run(leaning, k11)
+    expect(report, "K11", "_G.goodp_built", "a name put together at run time")
+    vim.env.K11DEP_NVIM_DIR = dep_env
+
     -- a dependency of .testing.lua that is not found is said, once
     local nodep = S.new_repo()
     report =
