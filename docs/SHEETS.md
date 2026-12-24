@@ -252,6 +252,20 @@ A list that does not read (not a list, no `cases`, an id that is none, no `<id>.
 that is not in the roots ends with exit 2 and the reason before any case starts. `--list` picks the cases itself:
 with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes as for `--all`.
 
+**A case as a spec.** `testing sheets spec <file.case.json> [--out <file>_spec.lua]` prints (or writes) the `call` steps
+of a case as a spec in [dialect `a`](DIALECTS.md): the same calls, the same expectations, `expect` steps as checks
+between them, `save` as a local, modules resolved. It is for a case that has outgrown data; one direction, once: the
+spec does not follow the case, and nothing makes a case of a spec.
+
+* Nothing is left out in silence. What the calls may depend on (any other step, `minit`, `config`, `files`, `fakes`,
+  `requires`, a field this version does not know, another engine) is named and refuses the case: exit 2, nothing
+  written. What they do not depend on (`sizes`, `limits`, `timeout`, `perf`, `task`, `feature`, `judge`, `manual`,
+  `notes`) is named on stderr and in a comment of the spec.
+* A file that exists is never overwritten (exit 2). Exit 3: the file could not be written.
+* The spec runs in the editor of the suite, not in a child of its own with a UI. A failed check does not end it, as it
+  ends a sheet. In a project with a `TESTS/harness.lua` of its own it runs on that one's `H.eq(got, want, msg)` and
+  `H.ok(value, msg)`.
+
 **The canonical form** (`require("testing.case").encode`):
 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.

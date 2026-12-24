@@ -563,6 +563,9 @@ function M.main(argv, sv, deps)
   if argv[1] == "scan" then
     return require("testing.sheet.scan").main(vim.list_slice(argv, 2), sv, deps)
   end
+  if argv[1] == "spec" then
+    return require("testing.sheet.case_to_lua").main(vim.list_slice(argv, 2), sv)
+  end
   if argv[1] == "accept" and vim.tbl_contains(argv, "--cases") then
     local rest = vim.tbl_filter(function(a)
       return a ~= "--cases"
@@ -589,6 +592,8 @@ function M.main(argv, sv, deps)
         .. require("testing.sheet.step").USAGE
         .. "\n"
         .. require("testing.sheet.scan").USAGE
+        .. "\n"
+        .. require("testing.sheet.case_to_lua").USAGE
         .. "\n"
         .. require("testing.sheet.prompt").USAGE
         .. "\n"
