@@ -152,11 +152,9 @@ return function(H)
           pid == tc.pid and "pid" or tostring(pid),
           tostring(sig)
         )
-        if forks then
-          -- the real signal: jobstop here would hang up the fork this case is about, and this editor with it
-          return real_kill(pid, sig)
-        end
-        return real_stop(tc.job)
+        -- the real signal: jobstop here would hang up the fork this case is about, and this editor with it; on
+        -- Windows a program that is still starting does not answer it, and ends only 2 s later
+        return real_kill(pid, sig)
       end
       ---@diagnostic disable-next-line: duplicate-set-field
       vim.fn.jobstop = function(job)
@@ -187,6 +185,18 @@ return function(H)
       { "jobstop" },
       "a program that wrote to the terminal is stopped by jobstop"
     )
+    -- a program that does not answer the hangup is ended by Neovim 2 s later: close waits for that. Windows has the
+    -- case above: the first bytes there are ConPTY's own, and the program is still starting
+    if forks then
+      local deaf = assert(term.open({
+        argv = { "sh", "-c", 'trap "" HUP; echo up; while :; do sleep 1; done' },
+        cols = 40,
+        rows = 8,
+      }))
+      ok(deaf:wait_text("up", 20000), "the program that ignores a hangup runs")
+      deaf:close()
+      ok(deaf.exited ~= nil, "close waits for the end of a program that ignores the hangup")
+    end
     -- the terminal echoes what is sent before the program runs: that byte does not show that the fork has exec'd
     eq(
       closed_by(function(tc)

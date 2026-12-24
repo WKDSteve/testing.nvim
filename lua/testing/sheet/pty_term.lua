@@ -628,6 +628,11 @@ end
 ---Whether `jobstart(pty)` forks this editor (forkpty on Linux and macOS); ConPTY on Windows starts the program itself.
 M.FORKS = not require("testing.platform").is_windows()
 
+---How long `close` waits at most for the end of a program after `jobstop`. A program that does not answer the hangup
+---(it ignores it, or it is still starting: under ConPTY the first bytes are the console's own, before the program
+---runs) is ended by Neovim, with SIGTERM after 2 s and SIGKILL after 2 s more; this has to be longer than both.
+M.STOP_WAIT_MS = 6000
+
 ---End the program and the terminal; a second call does nothing.
 function Term:close()
   if self.closed then
@@ -647,7 +652,7 @@ function Term:close()
   end
   if self.job and not self.exited then
     pcall(vim.fn.jobstop, self.job)
-    vim.wait(2000, function()
+    vim.wait(M.STOP_WAIT_MS, function()
       return self.exited ~= nil
     end, 20)
   end
