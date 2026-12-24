@@ -52,6 +52,7 @@ M.ORDER = {
     "live",
     "perf",
     "limits",
+    "tmux",
     "steps",
     "judge",
     "manual",
@@ -83,8 +84,9 @@ end
 
 -- The fields of each kind whose value is a JSON array (`schemas/testing-case/1`). `vim.json.decode` makes `{}` and
 -- `[]` both an empty table; only `{}` carries the metatable of `vim.empty_dict()`, and an object is no value of these.
+-- `fakes` is none of them: a list of names, or an object of names with what each stand-in answers.
 local LIST_FIELDS = {
-  case = { "sizes", "args", "fakes", "media", "requires", "steps", "judge", "manual" },
+  case = { "sizes", "args", "media", "requires", "steps", "judge", "manual" },
   list = { "cases" },
 }
 

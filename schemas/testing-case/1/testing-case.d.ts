@@ -35,7 +35,8 @@ export interface TestingCase {
   args?: string[];
   prompts?: "cancel" | "real";
   ui?: "after-start" | "before-enter";
-  fakes?: string[];
+  /** Stand-ins for programs (rpc and pty): names, or names with what each prints and ends with. */
+  fakes?: string[] | Record<string, { stdout?: string; stderr?: string; exit_code?: number; sleep_ms?: number }>;
   extension?: string;
   native_host?: Record<string, unknown>;
   media?: ("camera" | "microphone" | "screen")[];
@@ -53,6 +54,8 @@ export interface TestingCase {
   perf?: "cli";
   /** The default limits of the steps in ms (`wait`, `lua`, `settle`, `expect`), as `limits` of a sheet; rpc only. */
   limits?: { wait?: number; lua?: number; settle?: number; expect?: number };
+  /** The terminal UI runs in a tmux of its own, with `allow-passthrough` on or off (default off); pty only. */
+  tmux?: { allow_passthrough?: boolean };
   steps: TestingCaseStep[];
   judge?: string[];
   manual?: string[];

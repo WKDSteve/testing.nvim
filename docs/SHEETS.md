@@ -257,7 +257,7 @@ with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
 - The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
   example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
-  `ui`, `fakes`, `extension`, `native_host`, `media`, `touch`, `pick_dir`, `device`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`, `limits`), `steps`, `judge`, `manual`,
+  `ui`, `fakes`, `extension`, `native_host`, `media`, `touch`, `pick_dir`, `device`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`, `limits`, `tmux`), `steps`, `judge`, `manual`,
   `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
   `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
 - `steps`, `cases` and `targets` have one item per line, indented by four (`[]` or `{}` when empty). Every other value
@@ -269,7 +269,7 @@ with `--sheet`, `--all`, `--engine` or `--task` it is a usage error. Exit codes 
   A string escapes only `"`, `\` and control characters (`\n`, `\t`, `\u0001`); `/` and non-ASCII stay as they are.
 
 A file with a higher schema (`testing-case/2`) is refused with a note to update testing.nvim, never guessed at.
-A field that takes a list (`sizes`, `args`, `fakes`, `media`, `requires`, `steps`, `judge`, `manual`; `cases` of a list)
+A field that takes a list (`sizes`, `args`, `media`, `requires`, `steps`, `judge`, `manual`; `cases` of a list)
 refuses a JSON object, an empty `{}` too (`args must be a list (a JSON array), not an object`); `[]` is an empty list.
 
 ## Feature sheets and the catalog (`feature`, `TESTS/sheets/features.lua`)
@@ -358,8 +358,9 @@ fakes = { "xdg-open", tmux = { stdout = "WezTerm 2024" }, curl = { stderr = "no 
 | `exit_code` | ends with it (0 to 255, default 0) |
 | `sleep_ms` | goes on running that long after it has printed (1 to 60000), so a sheet sees a program at work; it can be killed meanwhile |
 
-A plain name is a stand-in that prints nothing and ends with 0. The answer is the same for every call. In a case file
-(`testing-case/1`) `fakes` is a list of names only.
+A plain name is a stand-in that prints nothing and ends with 0. The answer is the same for every call. JSON has no table
+of both forms: in a case file (`testing-case/1`) `fakes` is a list of names or an object, where a plain name is
+`"xdg-open": {}`.
 
 The child sends every start of a stand-in straight to it (`testing.fake_redirect`, installed before the minimal init):
 by its bare name, as `<name>.exe` (`explorer.exe`, `rundll32.exe`, a WSL call through interop) or by its path in the
