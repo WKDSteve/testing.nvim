@@ -1,6 +1,6 @@
 ![testing-nvim](assets/icons/testing-nvim/png/testing-nvim-128.png)
 
-> **Pre-alpha, milestones M0 to M2 are done, M4 and M5 are being wired in.** A test runner for Neovim
+> **Pre-alpha, milestones M0 to M3 and M5 are done, M4 is in progress.** A test runner for Neovim
 > plugins that runs the spec styles of the author's plugins unchanged, tells the truth about a run, and
 > tests itself with itself. Spec files can run in a child editor of their own, guards name what a spec
 > leaves behind, an opt-in warm pool reuses editors between files, and an opt-in result cache skips spec
@@ -53,7 +53,7 @@ are: [Fleet status](#fleet-status).
 
 ## Status
 
-Pre-alpha, milestone M1 ("a runner that never lies"). What exists and works:
+Pre-alpha: milestones M0 to M3 and M5 are done, M4 (conformance and coverage) is in progress. What exists and works:
 
 - **The runner**: `scripts/testing.lua` discovers specs below `TESTS/` (no depth limit), picks the
   dialect of every file, runs them in one Neovim process and exits with a code that means
