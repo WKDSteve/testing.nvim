@@ -608,6 +608,7 @@ end
 ---@field partial? boolean The suite's own verdict was `green-partial`.
 ---@field unrun? integer Spec files the suite selected and did not run (`--time-budget`, `--maxfail`).
 ---@field incomplete? string[] Spec files the suite did not run to the end (stopped or partial runs only).
+---@field left_out? integer Spec files without a cache key the suite left out on purpose (`--skip-uncacheable`).
 ---@field nothing_affected? boolean The suite step's selection reached no spec file (`skipped`, `M.NOTHING_AFFECTED`).
 ---@field notes? string[] What the step output said about how it ran (`Testing.Ci.Planned.notes`, `testing lint`).
 
@@ -1098,6 +1099,10 @@ local function run_inprocess(planned, root, suite_args, sv, o)
         verdict = type(v) == "table" and v.kind or nil
         local unrun = type(v) == "table" and type(v.files) == "table" and tonumber(v.files.unrun)
         result.unrun = unrun and unrun > 0 and unrun or nil
+        local left = type(v) == "table"
+          and type(v.files) == "table"
+          and tonumber(v.files.deliberate)
+        result.left_out = left and left > 0 and left or nil
       end
     end
     -- a later step of the run (the surface gate) reads it; the run removes it at its end
@@ -1961,6 +1966,7 @@ function M.main(argv, sv)
       reason = r.reason or vim.NIL,
       volatile = r.volatile or nil,
       unrun = r.unrun,
+      left_out = r.left_out,
       incomplete = r.incomplete,
       errors = r.errors,
       output = r.output,
