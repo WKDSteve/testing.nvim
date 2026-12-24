@@ -50,6 +50,9 @@ local DISPATCHED = {
   "verify",
 }
 
+-- the subcommands of `ci` that run nothing heavy, with the reasons in `M.heavy`
+local LIGHT_CI = { "land", "land-branch", "remote", "hook", "release", "trust", "runner-guard" }
+
 ---The command of a command line as `cli.main` sees it: the first word when it names one, `run` otherwise.
 ---@param args string[]
 ---@return string command
@@ -82,7 +85,9 @@ function M.heavy(args)
     -- `ci hook` (install, remove, status) is a few git calls somebody waits on: lowered on a full machine they ran into
     -- their 10 s limit and the checkout was called no git checkout (2026-12-08, mdview.nvim)
     -- `ci land-branch` is a few git calls and a question somebody answers
-    return sub ~= "land" and sub ~= "land-branch" and sub ~= "remote" and sub ~= "hook"
+    -- `ci release`, `ci trust` and `ci runner-guard` read a list and ask git and gh, for a person, a page with a limit
+    -- of 25 s or a runner that waits: lowered on a full machine `ci release --repos` took 50 s instead of 1 s
+    return not vim.tbl_contains(LIGHT_CI, sub)
   end
   if cmd == "sheets" then
     return false

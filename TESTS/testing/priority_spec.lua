@@ -57,6 +57,9 @@ return function(H)
     -- a few git calls somebody waits on: lowered on a full machine they hit their 10 s limit (2026-12-08)
     { "ci", "hook", "status", "--root=." },
     { "ci", "hook", "install" },
+    { "ci", "release", "--repos", "--json" },
+    { "ci", "trust", "--list" },
+    { "ci", "runner-guard", "status" },
   }) do
     eq(priority.heavy(args), false, "light: " .. table.concat(args, " "))
   end
