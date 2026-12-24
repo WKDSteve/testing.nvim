@@ -121,7 +121,9 @@ function M.store_from_args(argv)
   if not dir then
     return nil
   end
-  local path = testing_paths.norm(dir .. "/testing/trust.json")
+  -- typed, so `~` and `$NAME` are resolved as in the state directory of the run itself; taken as written, `~/state`
+  -- would be a folder of the working directory, where a foreign project could bring a store of its own
+  local path = testing_paths.root(dir) .. "/testing/trust.json"
   if save then
     return path
   end

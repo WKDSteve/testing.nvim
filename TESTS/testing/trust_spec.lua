@@ -396,6 +396,17 @@ return function(H)
       "store_from_args: not after --"
     )
     eq(trust.store_from_args({ "run", "." }), nil, "store_from_args: none")
+    -- a typed `~` or `$NAME` is resolved: as written it would name a folder a foreign project can bring along
+    local home = vim.fs.normalize(vim.uv.os_homedir(), { expand_env = false })
+    eq(
+      trust.store_from_args({ "run", ".", "--trust", "--state-dir=~/st" }),
+      home .. "/st/testing/trust.json",
+      "store_from_args: `~` is the home directory"
+    )
+    vim.uv.os_setenv("TESTING_SPEC_STATE", real_state)
+    local from_env = trust.store_from_args({ "run", ".", "--state-dir", "$TESTING_SPEC_STATE" })
+    vim.uv.os_unsetenv("TESTING_SPEC_STATE")
+    eq(from_env, real_state .. "/testing/trust.json", "store_from_args: `$NAME` is resolved")
     child_env.XDG_STATE_HOME = base .. "/test-sh-state"
     local code_untrusted, text_untrusted = run_entry({ "run", ".", "--state-dir", real_state })
     ok(
