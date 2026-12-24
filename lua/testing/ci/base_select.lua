@@ -122,11 +122,13 @@ end
 local function files_named(tree, dir, file)
   local root = vim.fs.normalize(tree)
   local found = {}
-  local name = file:match("[^/]*$")
-  for _, path in ipairs(vim.fn.globpath(root, "**/" .. name, false, true)) do
-    local rel = vim.fs.normalize(path):sub(#root + 2)
-    local named = rel == file or vim.endswith(rel, "/" .. file)
-    if named and not ("/" .. rel):find("/node_modules/", 1, true) then
+  -- listed, not globbed: the names are taken as they are
+  local function enter(sub)
+    local name = vim.fs.basename(sub)
+    return name ~= "node_modules" and name:sub(1, 1) ~= "."
+  end
+  for rel in vim.fs.dir(root, { depth = 100, skip = enter, follow = true }) do
+    if rel == file or vim.endswith(rel, "/" .. file) then
       found[#found + 1] = rel
     end
   end
