@@ -133,7 +133,7 @@ local function hash_of(root, rel)
   if not text then
     return nil
   end
-  return vim.fn.sha256(text)
+  return require("testing.cache.hash").sha256(text) -- a binary file holds NUL bytes
 end
 
 ---Facts about the working tree at the moment of a green run (the IR header carries the commit and the
