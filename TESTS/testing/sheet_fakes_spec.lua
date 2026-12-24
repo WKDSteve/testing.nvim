@@ -177,7 +177,8 @@ return function(H)
           _G.p = vim.system({ 'tfslow' }, { text = true, stdout = function(_, d) _G.out = _G.out .. (d or '') end },
             function(r) _G.ended = r end)]],
       },
-      { wait = "_G.out == 'up\\n'", timeout = 10000, note = "it has printed" },
+      -- a stdout handler gets the text as it came: with CRLF on Windows, `text` or not
+      { wait = "_G.out:gsub('\\r', '') == 'up\\n'", timeout = 10000, note = "it has printed" },
       { expect = "_G.ended == nil and vim.uv.kill(_G.p.pid, 0) == 0", note = "and still runs" },
       {
         wait = "vim.fn.has('win32') == 1 or #vim.api.nvim_get_proc_children(_G.p.pid) > 0",
