@@ -256,6 +256,8 @@ return document.readyState === 'complete' && (window !== window.top || location.
 // of the page that names `navigator` is one of the sheet.)
 const NAVIGATED = /context was destroyed|cannot find context|no such execution context|document unloaded|\bnavigation\b/i;
 
+const killed = new WeakSet(); // the programs `killTree` ended
+
 // The whole tree: tauri-driver starts msedgedriver, which starts the app; killing only the first leaves the others.
 // Resolves once the root has ended and is reaped (its `exit` event, at most `ms`): a kill only asks, and on Linux the
 // root stays a zombie, a process that still answers a signal 0, until node has handled its SIGCHLD. A next try that
@@ -270,6 +272,7 @@ export function killTree(proc, ms = 5000) {
       done();
     });
   });
+  killed.add(proc);
   killPid(proc.pid);
   return ended;
 }
@@ -291,8 +294,10 @@ function killPid(pid) {
 
 // The programs this runner started must not outlive it, also when it cannot end them itself: killed (its editor ran out
 // of patience, or somebody ended the run) or crashed. tauri-driver has a process group of its own and reads nothing from
-// the runner, so it would run on for good. A second node, away from the runner's group, holds the other end of a pipe:
-// however the runner ends, the system closes that pipe, and the guard ends what the runner had not seen end.
+// the runner, so it would run on for good. On Windows it is the app that would: node puts the programs it starts into a
+// job, and the system ends them with the runner, but not what they started. A second node, away from the runner's group
+// and job, holds the other end of a pipe: however the runner ends, the system closes that pipe, and the guard ends what
+// the runner had not ended.
 const GUARD = '--guard';
 function startGuard() {
   const self = fileURLToPath(import.meta.url);
@@ -306,25 +311,67 @@ function startGuard() {
   // without a guard the runner still ends its programs itself, as long as it lives
   guard.on('error', () => {});
   guard.stdin.on('error', () => {});
-  return (proc) => {
+  // `since`: a time before the program was started; `ended()`: did the runner end it (else it ended by itself)?
+  return (proc, since, ended) => {
     if (proc.pid === undefined) return;
-    guard.stdin.write(`+${proc.pid}\n`);
+    guard.stdin.write(`+${proc.pid} ${since}\n`);
     // (the number may belong to another program from then on)
-    proc.once('exit', () => guard.stdin.write(`-${proc.pid}\n`));
+    proc.once('exit', () => guard.stdin.write(`${ended() ? '-' : '='}${proc.pid} ${Date.now()}\n`));
   };
 }
 
+// Windows: the programs of `running` (pid -> { since, until }) and what they started, which names its parent also when
+// that is gone. A pid is given out again after its program ended, so only what began in the time of ours counts.
+// `table`: rows of [pid, parent's pid, start in ms].
+export function leftOver(running, table) {
+  const found = [];
+  for (const [pid, { since, until }] of running) {
+    for (const [own, parent, start] of table) {
+      if ((own === pid || parent === pid) && start >= since && start <= until) found.push(own);
+    }
+  }
+  return found;
+}
+
+// The programs with one of these pids and their children as [pid, parent's pid, start in ms]; undefined when Windows does
+// not say. (On a loaded machine PowerShell alone takes half a minute to start.)
+function processTable(pids) {
+  const root = process.env.SystemRoot ?? 'C:\\Windows';
+  const filter = pids.map((pid) => `ProcessId=${pid} OR ParentProcessId=${pid}`).join(' OR ');
+  const query =
+    `Get-CimInstance Win32_Process -Filter '${filter}' -Property ProcessId,ParentProcessId,CreationDate | Where-Object CreationDate | ` +
+    "ForEach-Object { '{0} {1} {2}' -f $_.ProcessId, $_.ParentProcessId, ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds() }";
+  const said = spawnSync(
+    `${root}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`,
+    ['-NoProfile', '-NonInteractive', '-Command', query],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 120000 },
+  );
+  if (said.status !== 0) return undefined;
+  const rows = said.stdout.split(/\r?\n/).map((line) => line.trim().split(' ').map(Number));
+  return rows.filter((row) => row.length === 3 && row.every(Number.isFinite));
+}
+
 function guard() {
-  const running = new Set();
+  const running = new Map();
   const lines = createInterface({ input: process.stdin });
   lines.on('line', (line) => {
-    const pid = Number(line.slice(1));
+    const [pid, time] = line.slice(1).split(' ').map(Number);
     if (!Number.isInteger(pid) || pid <= 1) return;
-    if (line[0] === '+') running.add(pid);
+    if (line[0] === '+') running.set(pid, { since: time, until: Infinity });
+    // a driver that ended by itself: on Windows its app may run on; elsewhere the number of its group says nothing now
+    else if (line[0] === '=' && process.platform === 'win32' && running.has(pid)) running.get(pid).until = time;
     else running.delete(pid);
   });
   lines.on('close', () => {
-    for (const pid of running) killPid(pid);
+    const now = Date.now();
+    let pids = [...running.keys()];
+    if (process.platform === 'win32' && pids.length > 0) {
+      for (const span of running.values()) span.until = Math.min(span.until, now);
+      const table = processTable(pids);
+      // (without the table: what still has the pid of a program that was not seen to end)
+      pids = table ? leftOver(running, table) : pids.filter((pid) => running.get(pid).until === now);
+    }
+    for (const pid of pids) killPid(pid);
     process.exit(0);
   });
 }
@@ -337,6 +384,7 @@ function driver() {
   let where;
   let watched; // tells the guard about a program; started with the first one
   let stopping = false;
+  const watch = (proc, since) => watched(proc, since, () => stopping || killed.has(proc));
   let loaded = false; // the page was seen loaded since `open`
   const answer = (o) => process.stdout.write(`${JSON.stringify({ schema: DRIVER_SCHEMA, ...o })}\n`);
 
@@ -415,6 +463,7 @@ function driver() {
   // answers there (the port the system had free; WebView2 takes the one it is given).
   const startApp = async (options) => {
     const debugPort = await freePort();
+    const since = Date.now();
     app = spawn(options.application, options.args ?? [], {
       cwd: options.cwd,
       env: { ...process.env, ...(options.env ?? {}), ...attachEnv(options, debugPort) },
@@ -422,7 +471,7 @@ function driver() {
       windowsHide: true,
     });
     let failed;
-    watched(app);
+    watch(app, since);
     app.on('error', (e) => {
       failed = e.message;
     });
@@ -464,6 +513,7 @@ function driver() {
     }
     const attach = DIRECT && Boolean(options.resolver_rules);
     watched = watched ?? startGuard();
+    const since = Date.now();
     tauri = spawn(exe, argv, {
       cwd: options.cwd,
       env: { ...process.env, ...(options.env ?? {}) },
@@ -472,7 +522,7 @@ function driver() {
       windowsHide: true,
     });
     let failed;
-    watched(tauri);
+    watch(tauri, since);
     tauri.on('error', (e) => {
       failed = e.message;
     });

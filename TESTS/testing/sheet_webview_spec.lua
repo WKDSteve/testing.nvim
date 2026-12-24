@@ -139,6 +139,7 @@ return function(H)
   local fake = write(
     "fake_tauri_driver.mjs",
     [[
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 // the page: for how many questions it still loads (a file beside the log), and whether a reload cut a script off
@@ -206,6 +207,13 @@ createServer((req, res) => {
     if (path === '/session') {
       // the session cannot be made (msedgedriver conflict, the app crashed): the process stays up, as tauri-driver does
       if (process.env.FAKE_SESSION_FAIL) return send(500, { error: 'session not created', message: 'conflict' });
+      // the app as the driver's own program: it does not end with the driver (on Windows only a program that node starts
+      // detached is like that, as the one of msedgedriver is; elsewhere it stays in the driver's group)
+      if (process.env.FAKE_CHILD) {
+        const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60000)'],
+          { stdio: 'ignore', detached: process.platform === 'win32', windowsHide: true });
+        log({ child: child.pid });
+      }
       return send(200, { sessionId: 's1', capabilities: {} });
     }
     if (path.endsWith('/element')) {
@@ -740,12 +748,26 @@ if (port) {
     return vim.uv.kill(deaf_tree.pid, 0) ~= 0
   end, 50), "... and its tree is gone")
 
-  -- a runner that is killed (or crashes) cannot end its tree: nothing of it may run on, nor what watches over it
-  do
+  -- a runner that is killed (or crashes) cannot end its tree: nothing of it may run on, nor what watches over it. On
+  -- Windows the system ends the driver with the runner and leaves the app, whose parent is gone by then
+  local here = vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
+  local function runs(pid)
+    return vim.uv.kill(pid, 0) == 0
+  end
+  local function gone(pid)
+    -- (Windows is asked through PowerShell, which takes half a minute to start on a loaded machine)
+    return vim.wait(60000, function()
+      return not runs(pid)
+    end, 50)
+  end
+  ---A runner with an open session.
+  ---@param cwd string
+  ---@param with_app boolean The driver starts an app, which does not end with it.
+  local function open_runner(cwd, with_app)
     vim.fn.delete(log)
-    local here = vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
     local said = {}
     local runner = vim.system({ node, here .. "/../../lua/testing/sheet/webview_runner.mjs" }, {
+      cwd = cwd,
       stdin = true,
       stdout = function(_, data)
         said[#said + 1] = data
@@ -753,40 +775,74 @@ if (port) {
     })
     runner:write(vim.json.encode({
       cmd = "open",
-      sheet = { id = "w.killed", root = root, out_dir = root .. "/out" },
+      sheet = { id = "w.killed", root = cwd, out_dir = cwd .. "/out" },
       size = { cols = 800, rows = 600 },
       options = {
         tauri_driver = { node, fake },
         msedgedriver = WIN and { node, fake } or "m",
-        cwd = root,
+        cwd = cwd,
         application = "app.exe",
-        env = { FAKE_WD_LOG = log },
+        env = { FAKE_WD_LOG = log, FAKE_CHILD = with_app and "1" or nil },
       },
     }) .. "\n")
     vim.wait(30000, function()
       return #said > 0
     end, 20)
     has(table.concat(said), '"ok":true', "a runner with an open session")
-    local tree = starts()[1] or {}
-    ok(tree.pid and vim.uv.kill(tree.pid, 0) == 0, "... whose driver runs")
-    local children = vim.api.nvim_get_proc_children(runner.pid)
-    ok(vim.tbl_contains(children, tree.pid), "... as its child")
-    runner:kill(9)
-    for _, pid in ipairs(children) do
-      local gone = vim.wait(15000, function()
-        return vim.uv.kill(pid, 0) ~= 0
-      end, 50)
-      ok(
-        gone,
-        (
-          pid == tree.pid and "a killed runner leaves its driver behind (pid %d)"
-          or "a killed runner leaves a helper behind (pid %d)"
-        ):format(pid)
-      )
-      if not gone then
-        vim.uv.kill(pid, 9)
+    local app
+    for _, line in ipairs(vim.fn.readfile(log)) do
+      app = vim.json.decode(line).child or app
+    end
+    local driver = (starts()[1] or {}).pid
+    ok(driver and runs(driver), "... whose driver runs")
+    if with_app then
+      ok(app and runs(app), "... and the app of the driver")
+    end
+    local helpers = vim.tbl_filter(function(pid)
+      return pid ~= driver
+    end, vim.api.nvim_get_proc_children(runner.pid))
+    ok(#helpers > 0, "... and a guard")
+    return runner, { driver = driver, app = app, guard = helpers[1], ["other helper"] = helpers[2] }
+  end
+  local function all_gone(tree, what)
+    for _, name in ipairs({ "driver", "app", "guard", "other helper" }) do
+      local pid = tree[name]
+      if pid then
+        local ended = gone(pid)
+        ok(ended, ("%s leaves no %s behind (pid %d)"):format(what, name, pid))
+        if not ended then
+          vim.uv.kill(pid, 9)
+        end
       end
     end
+  end
+  do
+    local runner, tree = open_runner(root, true)
+    runner:kill(9)
+    all_gone(tree, "a killed runner")
+  end
+  if WIN then
+    -- the driver ends first, by itself, and the runner is killed later
+    local runner, tree = open_runner(root, true)
+    vim.uv.kill(tree.driver, 9)
+    ok(gone(tree.driver), "the driver ended before its app")
+    vim.wait(300)
+    ok(runs(tree.app), "... which runs on")
+    runner:kill(9)
+    all_gone(tree, "a runner killed after its driver")
+  end
+  do
+    -- the usual end: the guard goes too, and holds no folder (Windows removes none that is somebody's current one)
+    local project = root .. "/project"
+    vim.fn.mkdir(project, "p")
+    local runner, tree = open_runner(project, false)
+    runner:write(vim.json.encode({ cmd = "close" }) .. "\n")
+    eq(runner:wait(30000).code, 0, "a runner that is told to close ends")
+    ok(gone(tree.guard), "... and its guard with it")
+    ok(not tree["other helper"] or gone(tree["other helper"]), "... and every other helper")
+    ok(gone(tree.driver), "... and its driver")
+    eq(vim.fn.delete(project, "rf"), 0, "... and the project's folder can be removed")
+    eq(vim.fn.isdirectory(project), 0, "... and is gone")
   end
 
   -- testing sheets scan --engine webview: the runner starts the app, opens it, runs SCAN_PAGE in the page ----------
@@ -897,6 +953,31 @@ if (port) {
     okj and doc.ended == true,
     "killTree waits for the end of the root: " .. tostring(killed.stdout) .. tostring(killed.stderr)
   )
+
+  -- which programs the guard ends on Windows: a pid is given out again, and a program of somebody else is never ours
+  local left_probe = write(
+    "left_probe.mjs",
+    table.concat({
+      "import { pathToFileURL } from 'node:url';",
+      "const { leftOver } = await import(pathToFileURL(process.argv[2]).href);",
+      "const running = new Map([[10, { since: 100, until: 200 }]]);",
+      "const table = [[10, 1, 100], [11, 10, 150], [12, 10, 99], [13, 10, 201], [14, 2, 150], [15, 11, 160]];",
+      "process.stdout.write(JSON.stringify({",
+      "  ours: leftOver(running, table),",
+      "  reused: leftOver(running, [[10, 1, 300], [16, 10, 310]]),",
+      "}), () => process.exit(0));",
+    }, "\n")
+  )
+  local left = vim
+    .system(
+      { node, left_probe, spec_dir .. "/../../lua/testing/sheet/webview_runner.mjs" },
+      { text = true }
+    )
+    :wait(30000)
+  local okl, ldoc = pcall(vim.json.decode, vim.trim(left.stdout or ""))
+  ok(okl, "leftOver answers: " .. tostring(left.stdout) .. tostring(left.stderr))
+  eq(okl and ldoc.ours, { 10, 11 }, "the program and what it started in its time")
+  eq(okl and ldoc.reused, {}, "... not a later program with its pid, nor the children of that")
 
   -- a new session refused for a msedgedriver that does not match WebView2 names the way out; other errors stay as they are
   local hint_probe = write(

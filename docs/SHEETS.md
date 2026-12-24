@@ -1399,7 +1399,8 @@ by role or text as in a browser sheet ([Browser sheets](#browser-sheets-engine--
 to `ms:edgeOptions`, and it cannot pass `excludeSwitches`; the runner does that mapping and excludes msedgedriver's
 default switch `--enable-logging`, with which `msedgewebview2.exe` would open a console window of its own and take the
 focus. So tauri-driver is not needed on Windows. Every program the runner starts is hidden (`windowsHide`). A second
-node, the guard, ends those programs when the runner is killed or crashes and cannot do it itself. The app is
+node, the guard, ends those programs when the runner is killed or crashes and cannot do it itself (on Windows it asks
+the system for what they had started, some seconds, so that the app goes too when the driver is already gone). The app is
 named as in a desktop sheet ([Apps](#apps-sheetsapps)): its `build` runs here, its `run` and `env` (with `${temp}`
 filled in) go to the driver, which starts it; `ready` and `window` do not apply. The driver gets 45 s to answer on its
 port (a loaded machine starts node slowly), the whole `open` 60 s; a driver that misses its 45 s is named
