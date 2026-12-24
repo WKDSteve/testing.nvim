@@ -111,8 +111,9 @@ end
 function M.local_verdict(dir, sha, state_dir)
   local folder = require("testing.state").dir(dir, { state_dir = state_dir }) .. "/ci-commit"
   local found
-  for _, path in ipairs(vim.fn.glob(("%s/%s-*.json"):format(folder, sha), false, true)) do
-    local fh = io.open(path, "rb")
+  for name in vim.fs.dir(folder) do
+    local kept = vim.startswith(name, sha .. "-") and vim.endswith(name, ".json")
+    local fh = kept and io.open(folder .. "/" .. name, "rb")
     local text = fh and fh:read("a")
     if fh then
       fh:close()
