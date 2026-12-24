@@ -1215,11 +1215,14 @@ local function superseder_has_verdict(root, prefix, profile, state_dir)
   if not prefix or prefix == "" then
     return false
   end
-  for _, f in
-    ipairs(vim.fn.glob(memory_dir(root, state_dir) .. "/" .. prefix .. "*-*.json", true, true))
-  do
-    local okd, kept =
-      pcall(vim.json.decode, require("lib.nvim.fs.read")(f) or "", { luanil = { object = true } })
+  local dir = memory_dir(root, state_dir)
+  for name in vim.fs.dir(dir) do
+    local text = vim.startswith(name, prefix)
+        and name:find("-", #prefix + 1, true)
+        and vim.endswith(name, ".json")
+        and require("lib.nvim.fs.read")(dir .. "/" .. name)
+      or ""
+    local okd, kept = pcall(vim.json.decode, text, { luanil = { object = true } })
     if
       okd
       and type(kept) == "table"

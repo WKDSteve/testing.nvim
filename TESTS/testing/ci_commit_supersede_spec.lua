@@ -199,7 +199,8 @@ return function(H)
     "json: superseded_verified is false while the later run has no verdict"
   )
 
-  -- the later run left a verdict of its own: the cover is real
+  -- the later run left a verdict of its own: the cover is real, whatever characters the state folder has
+  S.state_dir = S.state_dir .. "/a`b`[c] $d'e"
   local mem = commit.internal.memory_path(
     root,
     c2,
