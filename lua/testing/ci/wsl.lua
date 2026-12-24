@@ -675,7 +675,7 @@ function M.script(o)
   ---@param how? string The shell function for an ordinary checkout (default `head_of`).
   local function mirror(name, path, how)
     local wt = worktrees[name]
-    local fail = ("{ echo 'testing: wsl: cannot mirror %s' >&2; exit 3; }"):format(name)
+    local fail = ("{ echo %s >&2; exit 3; }"):format(q("testing: wsl: cannot mirror " .. name))
     -- `9>&-`: git may leave a background `gc --auto` behind, which must not hold the lock
     if not wt then
       lines[#lines + 1] = ("%s %s %s 9>&- || %s"):format(
@@ -744,7 +744,7 @@ function M.script(o)
     M.PHASE_CHECK,
     #wanted
   )
-  lines[#lines + 1] = ('cd "$W/%s" || exit 3'):format(o.repo)
+  lines[#lines + 1] = ('cd "$W"/%s || exit 3'):format(q(o.repo))
   -- the queue and the metrics are the Windows process's, and so is the export the hubs read: written from in here it
   -- would see only the WSL state (a handful of runs, no cases) and replace the full export of Windows (WSLENV can
   -- hand the variables down); the Windows process exports after the check, from its own state
