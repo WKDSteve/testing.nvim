@@ -22,7 +22,7 @@
 --- spec files at the commit), `regression` 1 (something new is red on every one of those reruns too),
 --- `unclassified` 1 (red, and there is no base,
 --- the base did not run, a step before the red ones did not pass there, a red suite stopped early by `-x` or
---- `--maxfail`, or a suite that left spec files unrun, green or red: `--time-budget`), `docs-only` / `empty` 0 (not run), `nothing-affected` 0 (green, and the suite's selection
+--- `--maxfail`, or a suite that left spec files unrun or out, green or red: `--time-budget`, `--skip-uncacheable`), `docs-only` / `empty` 0 (not run), `nothing-affected` 0 (green, and the suite's selection
 --- reached no spec file: `--quick` on a commit that changes no spec input), `error` 2 (usage, pipeline), `infra` 3 (git, the
 --- snapshot, a tool). A result is kept per commit, profile, base, suite options and runner (the trees of testing.nvim
 --- and lib.nvim) in the project's state directory (`ci-commit/`) and returned again without a run (`reused`) until
@@ -668,8 +668,8 @@ M.MAX_FILE_ARGS = 200
 M.MAX_UNCHECKED_LISTED = 20
 
 ---The suite options of a rerun: without those that leave a named spec file out (`-x` and `--maxfail` stop early,
----`--time-budget` leaves what it has no time for, `--shard` splits the selection). A file that did not run is not
----red, and would read as flaky.
+---`--time-budget` leaves what it has no time for, `--shard` splits the selection, `--skip-uncacheable` drops a file
+---without a cache key). A file that did not run is not red, and would read as flaky.
 ---@param suite_args string[]
 ---@return string[]
 local function every_file(suite_args)
@@ -681,6 +681,7 @@ local function every_file(suite_args)
       value_of_dropped = true
     elseif
       a ~= "-x"
+      and a ~= "--skip-uncacheable"
       and not a:match("^%-%-maxfail=")
       and not a:match("^%-%-shard=")
       and not a:match("^%-%-time%-budget=")
@@ -796,18 +797,19 @@ end
 
 ---How many spec files the suite steps of a `testing-ci/1` document selected and did not run.
 ---@param doc table|nil
+---@param field "unrun"|"left_out" Stopped before them, or left out on purpose.
 ---@return integer
-local function unrun_files(doc)
+local function count_files(doc, field)
   local n = 0
   for _, s in ipairs(doc and doc.steps or {}) do
-    n = n + (tonumber(s.unrun) or 0)
+    n = n + (tonumber(s[field]) or 0)
   end
   return n
 end
 
 ---Take out the new findings the run at the base cannot have said anything about: their spec file did not run to the
----end there (`--time-budget`, `-x`, `--maxfail` hold for the base too). A base that names no such files (an older
----testing.nvim) but left some unrun leaves every finding of that step unchecked.
+---end there (`--time-budget`, `-x`, `--maxfail`, `--skip-uncacheable` hold for the base too). A base that names no
+---such files (an older testing.nvim) but left some unrun or out leaves every finding of that step unchecked.
 ---@param new_items Testing.Ci.Baseline.Item[]
 ---@param base_doc table|nil The `testing-ci/1` document at the base.
 ---@return Testing.Ci.Baseline.Item[] compared
@@ -822,7 +824,8 @@ function M.split_unchecked(new_items, base_doc)
         set[tostring(f):gsub("\\", "/")] = true
       end
     end
-    steps[s.name] = { files = set, unnamed = not set and (tonumber(s.unrun) or 0) > 0 }
+    local missed = (tonumber(s.unrun) or 0) + (tonumber(s.left_out) or 0)
+    steps[s.name] = { files = set, unnamed = not set and missed > 0 }
   end
   local compared, unchecked = {}, {}
   for _, it in ipairs(new_items) do
@@ -1691,20 +1694,32 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       end
     end
   end
-  -- files the run left out (the time budget) were checked nowhere, whatever the others say; a new finding is one all
-  -- the same
-  local unrun = unrun_files(head_doc)
-  if unrun > 0 and r.verdict ~= "regression" and r.verdict ~= "infra" and r.verdict ~= "error" then
+  -- files the run left out (the time budget, --skip-uncacheable) were checked nowhere, whatever the others say; a new
+  -- finding is one all the same
+  local unrun, left_out = count_files(head_doc, "unrun"), count_files(head_doc, "left_out")
+  if
+    unrun + left_out > 0
+    and r.verdict ~= "regression"
+    and r.verdict ~= "infra"
+    and r.verdict ~= "error"
+  then
     r.verdict = "unclassified"
-    r.problems[#r.problems + 1] = ("the suite did not run every spec file (--time-budget, --maxfail): %d not checked"):format(
-      unrun
-    )
+    if unrun > 0 then
+      r.problems[#r.problems + 1] = ("the suite did not run every spec file (--time-budget, --maxfail): %d not checked"):format(
+        unrun
+      )
+    end
+    if left_out > 0 then
+      r.problems[#r.problems + 1] = ("the suite left %d spec file(s) out on purpose (--skip-uncacheable): not checked"):format(
+        left_out
+      )
+    end
   end
   cleanup()
   r.exit = exit_of(r.verdict)
   -- unclassified is kept only for a root commit: a base that did not run is asked again next time. Never when files
-  -- were left out: which ones depends on the clock
-  if KEPT[r.verdict] and not (r.verdict == "unclassified" and (base or unrun > 0)) then
+  -- were left out: which ones depends on the clock or on the cache
+  if KEPT[r.verdict] and not (r.verdict == "unclassified" and (base or unrun + left_out > 0)) then
     local canonical = require("lib.nvim.json.canonical")
     local kept = vim.deepcopy(r)
     kept.snapshots = {}
