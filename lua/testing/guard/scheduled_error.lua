@@ -7,7 +7,8 @@
 ---   1. `vim.schedule` is wrapped while a case is open: the callback runs under `xpcall`, the error
 ---      and its traceback are remembered (and re-raised, so the editor reacts as before);
 ---   2. `:messages` is scanned after the case (`snapshot` remembers where it was): the text of an
----      error in a luv callback / timer (`Error executing luv callback`, `Lua callback:`), of
+---      error in a luv callback / timer (`Error executing luv callback`, `Error executing callback:`,
+---      `Lua callback:`), of
 ---      `vim.schedule` (`Error executing vim.schedule lua callback`, `vim.schedule callback:`) and
 ---      the numbered Lua errors `E5105` / `E5107` / `E5108` that nobody caught;
 ---   3. `vim.notify(msg, vim.log.levels.ERROR)` calls are recorded (severity `notify`, default
@@ -25,6 +26,7 @@ local PATTERNS = {
   { "Error executing vim.schedule lua callback", "scheduled.schedule_callback" },
   { "vim.schedule callback:", "scheduled.schedule_callback" },
   { "Error executing luv callback", "scheduled.luv_callback" },
+  { "Error executing callback:", "scheduled.luv_callback" }, -- Neovim 0.11
   { "Lua callback:", "scheduled.luv_callback" },
   { "E5108:", "scheduled.error_message" },
   { "E5107:", "scheduled.error_message" },
