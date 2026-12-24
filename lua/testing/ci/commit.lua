@@ -566,6 +566,46 @@ local function memory_path(root, sha, args, base)
   return ("%s/%s-%s.json"):format(memory_dir(root, args.state_dir), sha, key:sub(1, 12))
 end
 
+---The document `--json` asks for; one that cannot be written is said, never silent.
+---@param file string
+---@param doc table
+---@param say fun(s: string)
+local function write_json(file, doc, say)
+  local okp, ok, why = pcall(
+    require("lib.nvim.fs.write.atomic"),
+    vim.fn.fnamemodify(file, ":p"),
+    require("lib.nvim.json.canonical").encode(doc) .. "\n",
+    { mkdirp = true }
+  )
+  if not okp or not ok then
+    say(("testing ci commit: cannot write %s: %s"):format(file, tostring(okp and why or ok)))
+  end
+end
+
+---Keep the result of a commit in `path`. A result that cannot be kept (a path of 260 characters where Windows does not
+---allow long ones, a full disk) changes no verdict, but it is said: the next call checks the commit again.
+---@param path string
+---@param r table
+---@param say fun(s: string)
+local function keep_result(path, r, say)
+  local kept = vim.deepcopy(r)
+  kept.snapshots = {}
+  local okp, ok, why = pcall(
+    require("lib.nvim.fs.write.atomic"),
+    path,
+    require("lib.nvim.json.canonical").encode(kept) .. "\n",
+    { mkdirp = true }
+  )
+  if not okp or not ok then
+    say(
+      ("ci commit %s: the result is not kept, the next call checks it again (%s)"):format(
+        tostring(r.sha):sub(1, 7),
+        tostring(okp and why or ok)
+      )
+    )
+  end
+end
+
 ---Verdicts that are kept (an error or an infrastructure failure is asked again next time).
 local KEPT = {
   clean = true,
@@ -1434,14 +1474,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     r.exit = exit_of(r.verdict)
     -- not kept when the base could not be checked: a base that did not run is asked again next time
     if not unchecked then
-      local kept = vim.deepcopy(r)
-      kept.snapshots = {}
-      pcall(
-        require("lib.nvim.fs.write.atomic"),
-        mem,
-        require("lib.nvim.json.canonical").encode(kept) .. "\n",
-        { mkdirp = true }
-      )
+      keep_result(mem, r, say)
     end
     return r
   end
@@ -1725,15 +1758,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
   -- unclassified is kept only for a root commit: a base that did not run is asked again next time. Never when files
   -- were left out: which ones depends on the clock or on the cache
   if KEPT[r.verdict] and not (r.verdict == "unclassified" and (base or unrun + left_out > 0)) then
-    local canonical = require("lib.nvim.json.canonical")
-    local kept = vim.deepcopy(r)
-    kept.snapshots = {}
-    pcall(
-      require("lib.nvim.fs.write.atomic"),
-      mem,
-      canonical.encode(kept) .. "\n",
-      { mkdirp = true }
-    )
+    keep_result(mem, r, say)
   end
   return r
 end
@@ -1813,7 +1838,15 @@ function M.luals_gate(root, sha, base, snap, args, say)
     local tc, tree = land.deps.git(root, { "rev-parse", "--verify", "--quiet", sha .. "^{tree}" })
     tree = vim.trim(tree or "")
     if tc == 0 and tree ~= "" then
-      land.luals_keep(state_dir, tree, base, step, old)
+      local kept, kept_why = land.luals_keep(state_dir, tree, base, step, old)
+      if not kept then
+        say(
+          ("ci commit %s: the LuaLS result is not kept, `ci land` runs LuaLS again (%s)"):format(
+            short,
+            tostring(kept_why)
+          )
+        )
+      end
     end
     say(
       ("ci commit %s: LuaLS: nothing new against %s%s"):format(
@@ -2498,12 +2531,7 @@ function M.main_recall(args, sv)
     out(("ci commit %s none (nothing kept; not checked)"):format(sha:sub(1, 7)))
   end
   if args.json then
-    pcall(
-      require("lib.nvim.fs.write.atomic"),
-      vim.fn.fnamemodify(args.json, ":p"),
-      require("lib.nvim.json.canonical").encode(doc) .. "\n",
-      { mkdirp = true }
-    )
+    write_json(args.json, doc, out)
   end
   return M.EXIT_OK
 end
@@ -2514,8 +2542,9 @@ end
 ---@param state_dir string|nil
 ---@param commits table[]
 ---@return integer kept
+---@return string|nil why Why one could not be written (the last one).
 function M.keep_wsl_results(root, state_dir, commits)
-  local kept = 0
+  local kept, why = 0, nil
   for _, r in ipairs(commits or {}) do
     if type(r) == "table" and type(r.sha) == "string" and KEPT[r.verdict] and not r.reused then
       local copy = vim.deepcopy(r)
@@ -2526,18 +2555,19 @@ function M.keep_wsl_results(root, state_dir, commits)
         r.quick and "quick" or "-",
       }, "\n"))
       local path = ("%s/%s-wsl%s.json"):format(memory_dir(root, state_dir), r.sha, key:sub(1, 11))
-      if
-        require("lib.nvim.fs.write.atomic")(
-          path,
-          require("lib.nvim.json.canonical").encode(copy) .. "\n",
-          { mkdirp = true }
-        )
-      then
+      local ok, werr = require("lib.nvim.fs.write.atomic")(
+        path,
+        require("lib.nvim.json.canonical").encode(copy) .. "\n",
+        { mkdirp = true }
+      )
+      if ok then
         kept = kept + 1
+      else
+        why = tostring(werr)
       end
     end
   end
-  return kept
+  return kept, why
 end
 
 ---Keep the clean, whole runs a check in WSL2 brought back as proofs on this side, marked `from_wsl`: the proof of the
@@ -2925,7 +2955,14 @@ function M.main_wsl(argv, args, sv, machine)
   local wsl_kept, wsl_refused =
     M.keep_wsl_proofs(root, args.state_dir, commits, vim.trim(head_out or ""))
   -- every result, for `--recall` (ai-desktop's review asks it per commit)
-  pcall(M.keep_wsl_results, root, args.state_dir, commits)
+  local okk, kept_or_err, unkept = pcall(M.keep_wsl_results, root, args.state_dir, commits)
+  if not okk or unkept then
+    out(
+      ("ci commit: a result is not kept for --recall (%s)"):format(
+        tostring(okk and unkept or kept_or_err)
+      )
+    )
+  end
   for _, line in ipairs(M.wsl_proof_lines(wsl_kept, wsl_refused, machine and place or nil)) do
     out(line)
   end
@@ -2953,12 +2990,7 @@ function M.main_wsl(argv, args, sv, machine)
     )
   )
   if args.json then
-    pcall(
-      require("lib.nvim.fs.write.atomic"),
-      vim.fn.fnamemodify(args.json, ":p"),
-      require("lib.nvim.json.canonical").encode(doc) .. "\n",
-      { mkdirp = true }
-    )
+    write_json(args.json, doc, out)
   end
   return type(doc.exit) == "number" and doc.exit or M.EXIT_INFRA
 end

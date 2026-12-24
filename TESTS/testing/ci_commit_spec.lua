@@ -481,7 +481,7 @@ return function(H)
 
   -- a base that did not run: unclassified, and not kept (the next call asks again)
   do
-    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-commit-keep"
+    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-keep"
     vim.fn.mkdir(tmp, "p")
     local saved = { create = snapshot.create, remove = snapshot.remove, run_ci = commit.run_ci }
     local saved_parent, saved_changed = snapshot.parent, snapshot.changed_files
@@ -542,7 +542,7 @@ return function(H)
   -- `ci land` does not run LuaLS again; a repository without the luals stage runs as before
   do
     local land = require("testing.ci.land")
-    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-commit-luals"
+    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-luals"
     vim.fn.mkdir(tmp, "p")
     local SHA, BASE, TREE = ("a"):rep(40), ("b"):rep(40), ("e"):rep(40)
     local saved = {
@@ -617,6 +617,22 @@ return function(H)
       end
       ok_run3, r3 = pcall(commit.check, tmp, SHA, args, say)
     end
+    -- a result that cannot be written (here: a file where its folder would be) changes no verdict, and it is said
+    local ok_run4, r4, unkept
+    if ok_run3 then
+      answer = { 0, "" }
+      land.deps.luals_step = function()
+        return "luals"
+      end
+      local blocked = tmp .. "/blocked"
+      vim.fn.writefile({ "x" }, blocked)
+      local before = #said
+      local args4 = vim.tbl_extend("force", args, { state_dir = blocked })
+      ok_run4, r4 = pcall(commit.check, tmp, SHA, args4, say)
+      unkept = table.concat(vim.list_slice(said, before + 1), "\n")
+      runs = runs - 1
+      linted[#linted] = nil
+    end
     snapshot.create, snapshot.remove, commit.run_ci = saved.create, saved.remove, saved.run_ci
     snapshot.parent, snapshot.changed_files = saved.parent, saved.changed
     land.deps.luals_step, land.deps.luals_base, land.deps.git = saved.step, saved.base, saved.git
@@ -661,13 +677,20 @@ return function(H)
       { "clean", 2, 2 },
       "no luals stage: the suite runs, LuaLS does not"
     )
+    assert(ok_run4, r4)
+    eq(r4.verdict, "clean", "not written: the verdict stands")
+    has(unkept, "the LuaLS result is not kept", "not written: the LuaLS result is said")
+    has(unkept, "aaaaaaa: the result is not kept", "not written: the result of the commit is said")
+    local n_kept, why_not =
+      commit.keep_wsl_results(tmp, tmp .. "/blocked", { { sha = SHA, verdict = "clean" } })
+    eq({ n_kept, type(why_not) }, { 0, "string" }, "not written: a result from WSL2 names why")
     vim.fn.delete(tmp, "rf")
   end
 
   -- a new suite finding is run once more at the commit: green again is flaky, red again a regression;
   -- a kept result belongs to one runner
   do
-    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-commit-flaky"
+    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-flaky"
     vim.fn.mkdir(tmp, "p")
     local saved = {
       create = snapshot.create,
@@ -810,7 +833,7 @@ return function(H)
   -- that took more than one rerun to ease), and a spec red on every attempt stays a regression -- never
   -- retried once more than that
   do
-    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-commit-flaky-retries"
+    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-retry"
     vim.fn.mkdir(tmp, "p")
     local saved = {
       create = snapshot.create,
@@ -892,7 +915,7 @@ return function(H)
   -- the third -- and once the first is resolved, every later attempt's `--file` selection drops it, never
   -- rerunning a file whose verdict is already final
   do
-    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-commit-flaky-retries-multi"
+    local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-multi"
     vim.fn.mkdir(tmp, "p")
     local saved = {
       create = snapshot.create,
@@ -974,7 +997,7 @@ return function(H)
 
   -- the base runs only the red spec files of the suite, and the commit and its base share one cache folder
   do
-    local tree = vim.fs.normalize(vim.fn.tempname()) .. "-ci-commit-narrow"
+    local tree = vim.fs.normalize(vim.fn.tempname()) .. "-narrow"
     vim.fn.mkdir(tree .. "/TESTS", "p")
     for _, name in ipairs({ "a_spec.lua", "b_spec.lua" }) do
       vim.fn.writefile({ "return function() end" }, tree .. "/TESTS/" .. name)

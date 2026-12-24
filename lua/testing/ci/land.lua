@@ -860,14 +860,20 @@ end
 ---@param base string
 ---@param step string
 ---@param old integer
+---@return boolean kept
+---@return string|nil why Why it could not be written.
 function M.luals_keep(state_dir, tree, base, step, old)
   local file = M.luals_kept_path(state_dir, tree, base, step)
-  vim.fn.mkdir(vim.fs.dirname(file), "p")
-  pcall(
+  local okp, ok, why = pcall(
     require("lib.nvim.fs.write.atomic"),
     file,
-    vim.json.encode({ tree = tree, base = base, step = step, old = old })
+    vim.json.encode({ tree = tree, base = base, step = step, old = old }),
+    { mkdirp = true }
   )
+  if okp and ok then
+    return true
+  end
+  return false, tostring(okp and why or ok)
 end
 
 ---Did a `ci commit` find nothing new by LuaLS in `tree` against `base`? The number of old findings, or nil.
