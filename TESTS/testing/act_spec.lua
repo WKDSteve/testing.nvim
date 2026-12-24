@@ -319,6 +319,29 @@ return function(H)
   eq(#asked_q, 0, "a duplicate asks nothing")
   eq(#asked, 1, "and writes nothing")
 
+  -- a rule drafted by a model goes to `:Rules agent` with the file as it is named
+  do
+    local real, engines = act.handoff_file, ui.engines
+    local got
+    vim.api.nvim_create_user_command("Rules", function(o)
+      got = o.fargs
+    end, { nargs = "*" })
+    ui.engines = {}
+    for _, name in ipairs({ "plain", "with bl\195\164nk", "a%b#c `d` $e [f]", "two\nlines" }) do
+      if not (name:find("\n") and vim.fn.has("win32") == 1) then
+        local at = base .. "/" .. name
+        act.handoff_file = function()
+          return at
+        end
+        got = nil
+        pcall(ui.perform, fx.beta, other, "rule", "ai-draft")
+        eq(got, { "agent", "--intent=" .. at .. ".rule.json" }, "the hand-over " .. name)
+      end
+    end
+    vim.api.nvim_del_user_command("Rules")
+    act.handoff_file, ui.engines = real, engines
+  end
+
   -- the AI: two steps, a hand-over file, the command in register +
   local ai_file = act.handoff_file(fx.beta, other.fp, fx.state)
   os.remove(ai_file)
