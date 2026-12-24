@@ -104,7 +104,7 @@ end
 ---A private folder short enough for a socket: the temporary folder of a sandbox can be too long.
 ---@return string|nil dir
 ---@return string|nil err
-local function private_dir()
+function M.private_dir()
   local why
   for _, base in ipairs({ vim.uv.os_tmpdir(), "/tmp" }) do
     if base and #base + #"/testing-tmux-XXXXXX/s" <= M.SOCKET_MAX then
@@ -132,7 +132,7 @@ end
 ---@return Testing.Sheet.PtyTmux|nil tmux
 ---@return string|nil err
 function M.open(opts)
-  local dir, derr = private_dir()
+  local dir, derr = M.private_dir()
   if not dir then
     return nil, "no folder for the socket of tmux: " .. tostring(derr)
   end
