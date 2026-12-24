@@ -275,6 +275,10 @@ What this says:
   export of the whole fleet (54 repositories) after **every** command-line run, a `--file` run of one spec included:
   that took 27 - 55 s here, so a one-process incremental run costs ten times its own work. The watcher does not pay it.
   Since 2026-12-13 a selected run (`--file`, `--filter`, ...) writes no export at all; only a whole run does.
+  Since 2026-12-24 a whole run exports only its own repository: 1.1 s instead of 30.6 s (54 repositories, the machine
+  busy with other runs). The export of all of them went from 30.6 s to 11.6 s: 39 % of it was a pattern search per
+  environment variable over every state file (`core.result`, now a plain search first), 28 % were 108 `git reflog`
+  processes (`stats.push_entries`, now the reflog file).
 - The numbers of a quiet machine (1.14 - 1.52 s above) are the ones to compare a change with; measure again with the
   same protocol when the machine is quiet.
 

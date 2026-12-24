@@ -705,7 +705,9 @@ local HOME_PATTERN = "/home/+[^/%s\"']+"
 local function redact_string(s, r, _ci)
   local has_pair = s:find("=", 1, true) ~= nil
   for _, name in ipairs(has_pair and r.env_names or {}) do
-    if #name >= 2 then
+    -- the plain search first: the pattern below can only match where `NAME=` stands, and with it alone a text of
+    -- some MB was scanned by a pattern once per variable of the environment (39 % of an export of the fleet)
+    if #name >= 2 and s:find(name .. "=", 1, true) then
       -- `NAME=value` up to the end of the quoted item or line (values may hold spaces and doubled
       -- backslashes: an inspected environment dump).
       local pat_name = name:gsub("%p", "%%%0")

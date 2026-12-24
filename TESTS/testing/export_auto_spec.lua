@@ -74,7 +74,7 @@ return function(H)
   local result = { code = 0 }
   package.loaded["testing.export.folder"] = {
     main = function(argv, sv)
-      calls[#calls + 1] = { argv = argv, state_dir = sv.state_dir }
+      calls[#calls + 1] = { argv = argv, state_dir = sv.state_dir, only = sv.only }
       if result.raise then
         error("boom")
       end
@@ -102,8 +102,8 @@ return function(H)
   eq(auto.after("commit", { "HEAD", "--base=@{upstream}" }, sv), true, "after: written")
   eq(
     calls[1],
-    { argv = { "--out", "C:/x", "--repos-root=E:/repos" }, state_dir = "S" },
-    "after: testing export --out <dir> --repos-root=<root>, the run's state"
+    { argv = { "--out", "C:/x", "--repos-root=E:/repos" }, state_dir = "S", only = root },
+    "after: testing export --out <dir> --repos-root=<root>, the run's state, only the repository that ran"
   )
   has(
     lines[1],
@@ -151,6 +151,7 @@ return function(H)
     "--repos-root=" .. vim.fs.dirname(root),
     "after: without a root, the folder above the repository"
   )
+  eq(calls[4].only, nil, "after: a land exports every repository")
 
   result.code = 2
   lines = {}
@@ -173,8 +174,8 @@ return function(H)
   eq(auto.after_run(root, nil, sv), true, "after_run: written")
   eq(
     calls[#calls],
-    { argv = { "--out", "C:/x", "--repos-root=E:/repos" }, state_dir = "S" },
-    "after_run: the same export, the run's state"
+    { argv = { "--out", "C:/x", "--repos-root=E:/repos" }, state_dir = "S", only = root },
+    "after_run: the same export, the run's state, only the repository that ran"
   )
   -- a selected run does not write it (`scripts/test.sh --filter` lived 106 s after its verdict, the export of the fleet
   -- and the wait for the folder's lock, 2026-12-13): one line instead

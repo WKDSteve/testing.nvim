@@ -1075,6 +1075,8 @@ return function(H)
       fx8.areas,
       fixture.areas({ ["alpha.nvim"] = "internal", ["beta.nvim"] = "private" })
     )
+    -- (only a file that changed goes through the temporary folder)
+    fixture.write(out8 .. "/fleet.json", "{}\n")
     res = write(fx8, out8)
     folder.deps.write = real_write8
     ok(res, "a write with a second one meanwhile: written")

@@ -657,7 +657,15 @@ function write_unlocked(out, opts)
       return nil
     end,
   })
-  local bundle, berr = export.export(o)
+  local bundle, berr
+  if opts.only then
+    -- one repository: the others are taken from the folder. Read inside the lock, so two runs that end together
+    -- both keep their entry; nil without a message: the folder does not fit, every repository is exported
+    bundle, berr = export.update(o)
+  end
+  if not bundle and not berr then
+    bundle, berr = export.export(o)
+  end
   if not bundle then
     return nil, { code = M.EXIT_INFRA, message = tostring(berr) }
   end
@@ -710,16 +718,21 @@ function write_unlocked(out, opts)
     return nil, { code = M.EXIT_INFRA, message = message }
   end
 
-  -- 1. every file into the temporary folder
+  -- 1. every file that changed into the temporary folder
+  local same = {}
   for _, f in ipairs(files) do
-    local path = tmp .. "/new/" .. f.path
-    local okd, derr = mkdir(vim.fs.dirname(path))
-    local okw, werr = okd, derr
-    if okd then
-      okw, werr = M.deps.write(path, f.text)
-    end
-    if not okw then
-      return fail(("cannot write %s: %s"):format(f.path, tostring(werr)))
+    if read(dir .. "/" .. f.path) == f.text then
+      same[f.path] = true
+    else
+      local path = tmp .. "/new/" .. f.path
+      local okd, derr = mkdir(vim.fs.dirname(path))
+      local okw, werr = okd, derr
+      if okd then
+        okw, werr = M.deps.write(path, f.text)
+      end
+      if not okw then
+        return fail(("cannot write %s: %s"):format(f.path, tostring(werr)))
+      end
     end
   end
 
@@ -791,7 +804,7 @@ function write_unlocked(out, opts)
         placed[#placed + 1] = { path = path, dest = from, backup = backup, stale = true }
       end
     end
-    if read(dest) == f.text then
+    if same[f.path] then
       unchanged = unchanged + 1
     else
       local backup
@@ -839,7 +852,8 @@ function write_unlocked(out, opts)
 
   -- 3. the temporary folder, with the replaced and the stale files in its old/
   active[tmp] = nil
-  if M.deps.delete(tmp) ~= 0 then
+  -- (none when nothing changed: no file went through it)
+  if vim.uv.fs_lstat(tmp) and M.deps.delete(tmp) ~= 0 then
     warnings[#warnings + 1] = ("%s could not be removed (it holds replaced files and those of repositories no longer exported): remove it by hand"):format(
       tmp
     )
@@ -951,7 +965,8 @@ end
 
 ---`testing export ...`.
 ---@param argv string[] The arguments after `export`.
----@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string }
+---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, only?: string } `only`: the repository that
+---ran (`testing.export.auto`): only its entry is made anew.
 ---@return integer exit_code
 function M.main(argv, sv)
   local args, problem = M.parse(argv)
@@ -985,6 +1000,7 @@ function M.main(argv, sv)
     state_dir = args.state_dir and norm(args.state_dir) or sv.state_dir,
     remote = args.remote,
     no_local = workstation,
+    only = sv.only,
     -- a shallow clone (its key differs from a full clone's): on stderr, never in a document
     warn = function(msg)
       sv.err("testing export: warning: " .. msg)

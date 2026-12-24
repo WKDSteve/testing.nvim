@@ -176,12 +176,58 @@ local function run_git(argv, cwd, stdin)
   return res.code or 1, res.stdout or ""
 end
 
+---The pushes in the reflog file of a plain checkout, read without git (an export asks it of every repository, and
+---108 git processes were 28 % of its time). nil: ask git (a linked worktree, reftable, no file that can be read).
+---@param dir string
+---@return { ts: integer, sha?: string }[]|nil
+local function reflog_file(dir)
+  local gitdir = dir .. "/.git"
+  local st = vim.uv.fs_stat(gitdir)
+  if not st or st.type ~= "directory" or vim.uv.fs_stat(gitdir .. "/reftable") then
+    return nil
+  end
+  local path = gitdir .. "/logs/refs/remotes/origin/main"
+  if not vim.uv.fs_stat(path) then
+    return nil
+  end
+  local f = io.open(path, "rb")
+  if not f then
+    return nil
+  end
+  local text = f:read("*a")
+  f:close()
+  if type(text) ~= "string" then
+    return nil
+  end
+  local list = {}
+  for line in text:gmatch("[^\n]+") do
+    -- `<old> <new> <name> <<mail>> <epoch> <zone>\t<subject>`
+    local sha, ts, what = line:match("^%x+ (%x+) .*> (%d+) [%+%-]%d+\t(.-)\r?$")
+    if ts and what == "update by push" then
+      list[#list + 1] = {
+        ts = tonumber(ts) --[[@as integer]],
+        sha = sha,
+      }
+    end
+  end
+  -- the file is written oldest first
+  local newest = {}
+  for i = #list, 1, -1 do
+    newest[#newest + 1] = list[i]
+  end
+  return newest
+end
+
 ---The pushes of a checkout, newest first: when (epoch seconds) and which commit, from the "update by push"
 ---entries in its reflog of `refs/remotes/origin/main` (every `git push` of main writes one, `testing ci land` too).
 ---@param dir string
 ---@param git? fun(argv: string[], dir: string, stdin?: string): integer, string Replaced by a spec.
 ---@return { ts: integer, sha?: string }[]
 function M.push_entries(dir, git)
+  local read = not git and reflog_file(dir) or nil
+  if read then
+    return read
+  end
   git = git or run_git
   local code, out = git({
     "reflog",

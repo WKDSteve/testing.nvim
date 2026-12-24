@@ -9,7 +9,11 @@
 --- (`scripts/testing.lua`) arms this module (`M.from_env`, handed down as `sv.export_after`), and after
 --- `testing ci commit` without `--quick` (the final check before a push) and after `testing ci land` the export of
 --- the fleet below `TESTING_EXPORT_REPOS_ROOT` (else `REPOS_DIR`, else the folder above the repository) is written there:
---- `testing export --out <dir> --repos-root=<root>`, the same code, the same data classes, about 3 s.
+--- `testing export --out <dir> --repos-root=<root>`, the same code and the same data classes.
+---
+--- After `ci commit` and a suite run only the entry of the repository that ran is made anew (`testing.export.update`);
+--- the documents of the others stay as they are in the folder. Every repository is exported by `testing export` and,
+--- without anyone asking, after `ci land`, and whenever the folder does not fit (`testing.export.update` says when).
 ---
 --- Never under a CI service (`CI` set), never for a library call (nothing armed), never for `--quick`, `--help` or
 --- `--repos-root` of `ci commit`. The export never changes the verdict or the exit code of the run: one line says what
@@ -67,8 +71,9 @@ end
 ---@param root string The repository that ran.
 ---@param run_state? string The `--state-dir` of the command line.
 ---@param sv table The services (`out`, `env`, `state_dir`).
+---@param whole? boolean The export of every repository; else only the entry of `root` is made anew.
 ---@return boolean written
-local function write(auto, root, run_state, sv)
+local function write(auto, root, run_state, sv, whole)
   local repos_root = auto.repos_root or vim.fs.dirname(root)
   local said, errs = {}, {}
   local ok, code = pcall(require("testing.export.folder").main, {
@@ -83,6 +88,7 @@ local function write(auto, root, run_state, sv)
       errs[#errs + 1] = line
     end,
     env = sv.env,
+    only = not whole and root or nil,
     -- the state the run was given: `scripts/test.sh` points `stdpath("state")` at a throwaway folder and names the real
     -- one with `--state-dir` on the command line (never in `sv`); read without it, the export holds no runs, no cases
     state_dir = run_state or sv.state_dir,
@@ -118,7 +124,8 @@ function M.after(kind, argv, sv)
   if not root then
     return nil
   end
-  return write(auto, root, run_state, sv)
+  -- a land waited minutes for the hosted CI and is the rarer one: it is where the whole export falls due by itself
+  return write(auto, root, run_state, sv, kind == "land")
 end
 
 ---Write the export after a plain suite run (`scripts/test.sh`, `testing fast`): the run recorded its state, the hubs

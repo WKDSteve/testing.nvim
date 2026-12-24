@@ -191,6 +191,10 @@ end
 ---@field remote fun(repos: { dir: string, from_root: boolean }[], opts: { state_dir: string }): table[], table
 ---@field case_changes fun(dir: string): { file: string, state: string }[]|nil, string|nil
 
+---Why a question to git has no answer: it ran out of time. The next export may get one, so a repository the export
+---folder already holds keeps its entry (`earlier_entry`).
+M.NO_ANSWER = "git did not answer within 10 s (a loaded machine?)"
+
 ---What `prefetch` found per directory (the answers of the five git questions of a repository), or nil: asked one by
 ---one. Set for the duration of one build only.
 ---@type table<string, table<string, { code: integer, stdout: string }>>|nil
@@ -290,14 +294,14 @@ M.deps = {
       return r ~= nil and (r.timed_out == true or r.code == 124)
     end
     if timed_out(res) then
-      return nil, "git did not answer within 10 s (a loaded machine?)"
+      return nil, M.NO_ANSWER
     end
     if not res or res.code ~= 0 or type(res.stdout) ~= "string" then
       -- no commit yet, or no repository: HEAD does not resolve either, and nil is the answer. A HEAD that does
       -- resolve means git failed to list the roots: the identity is unknown, not absent
       local head = git.run({ "rev-parse", "--verify", "--quiet", "HEAD" }, ro)
       if timed_out(head) then
-        return nil, "git did not answer within 10 s (a loaded machine?)"
+        return nil, M.NO_ANSWER
       end
       if head and head.code == 0 then
         return nil, "git could not list the root commits"
@@ -404,7 +408,7 @@ M.deps = {
       return false
     end
     if res and (res.timed_out or res.code == 124) then
-      return true, "git did not answer within 10 s (a loaded machine?)"
+      return true, M.NO_ANSWER
     end
     return true, "git missing, or refusing it: dubious ownership, safe.directory"
   end,
@@ -1376,6 +1380,7 @@ end
 ---@field repos_roots? string[] Every repository below these (the detection of `testing ci overview`).
 ---@field include? string[] Also these names below a repos root (added to the default `lib.nvim`).
 ---@field exclude? string[] Leave these names out.
+---@field clones? boolean Keep every checkout of a repository (no git is asked which one is the newest).
 
 ---The repositories of a selection, sorted by name, and how many were left out (vaults, excludes).
 ---@param sel Testing.Export.Selection
@@ -1394,7 +1399,7 @@ function M.resolve(sel)
     no_remote = false,
     help = false,
   }, cfg)
-  if not dirs or #dirs < 2 then
+  if not dirs or #dirs < 2 or sel.clones then
     return dirs, info
   end
   -- two checkouts of one GitHub repository are one repository (as in `testing ci overview`): the newer one is
@@ -1435,6 +1440,8 @@ end
 ---@field previous? fun(path: string): string|nil `export` only: the text of a file of the export folder as it is now
 ---(nil: none). A document whose digest did not change keeps that file's `generated_at` and `engine`, so an
 ---unchanged state is the same bytes (no git diff in a results repository).
+---@field only? string `testing.export.folder` only: the repository (or a worktree of it) whose entry is made anew; the
+---others stay as the folder holds them (`M.update`).
 ---@field metrics_file? string|false The metrics of the heavy runs (`testing.metrics`) the part `metrics` of each
 ---repository reads; nil: the user's file (`TESTING_METRICS_FILE`, else the data folder; `TESTING_METRICS=off` reads
 ---none), false: none (the part is null). A spec always names its own file or false.
@@ -1473,6 +1480,123 @@ local function warn_shallow(dirs, opts)
   end
 end
 
+---Why the key of a repository cannot be made (`M.deps.unreadable`, `M.deps.identity`), or nil.
+---@param dir string
+---@return string|nil why
+---@return string what
+local function no_key(dir)
+  local okc, bad, why = pcall(M.deps.unreadable, dir)
+  if okc and bad == true then
+    return type(why) == "string" and why or "git missing, not answering, or refusing it",
+      "has a .git that git cannot read"
+  end
+  if vim.uv.fs_stat(dir .. "/.git") then
+    -- git reads it, but its root commit did not come (a timeout under load): the same wrong key
+    local oki, id, problem = pcall(M.deps.identity, dir)
+    if oki and id == nil and type(problem) == "string" then
+      return problem, "git gave no root commit"
+    end
+  end
+  return nil, ""
+end
+
+---@class Testing.Export.Earlier The export folder as it is now, every file checked against the manifest.
+---@field fleet table The decoded `fleet.json`.
+---@field paths string[] The files of the manifest.
+---@field file fun(path: string): Testing.Export.File|nil, table|nil The bytes and the decoded document; nil: not the ones the manifest lists.
+---@field rows table<string, table> The rows of the fleet by repository name.
+
+---The export folder an export replaces, read through `opts.previous`; nil when there is none, when it is of another
+---schema or form, or when two rows have one name (a row could not be told from the other).
+---@param opts Testing.Export.Opts
+---@return Testing.Export.Earlier|nil
+local function earlier(opts)
+  if not opts.previous then
+    return nil
+  end
+  local function text_of(path)
+    local okp, text = pcall(opts.previous, path)
+    return okp and type(text) == "string" and text or nil
+  end
+  local mtext = text_of(M.MANIFEST)
+  local manifest = mtext and M.read(mtext)
+  if not manifest or manifest.schema ~= M.SCHEMA or manifest.kind ~= "manifest" then
+    return nil
+  end
+  local listed, paths = {}, {}
+  for _, f in ipairs(type(manifest.files) == "table" and manifest.files or {}) do
+    if type(f) ~= "table" or type(f.path) ~= "string" then
+      return nil
+    end
+    listed[f.path] = f.sha256
+    paths[#paths + 1] = f.path
+  end
+  local function file(path)
+    local text = listed[path] and text_of(path)
+    local sum = text and vim.fn.sha256(text)
+    if not text or sum ~= listed[path] then
+      return nil
+    end
+    local doc = M.read(text)
+    if
+      not doc
+      or doc.schema ~= M.SCHEMA
+      or doc.form ~= "export"
+      or type(doc.digest) ~= "string"
+    then
+      return nil
+    end
+    return { path = path, text = text, sha256 = sum, bytes = #text }, doc
+  end
+  local _, fleet = file("fleet.json")
+  if not fleet or fleet.kind ~= "fleet" or type(fleet.repos) ~= "table" then
+    return nil
+  end
+  local rows = {}
+  for _, row in ipairs(fleet.repos) do
+    if type(row) ~= "table" or type(row.name) ~= "string" or type(row.key) ~= "string" then
+      return nil
+    end
+    if rows[row.name] then
+      return nil
+    end
+    rows[row.name] = row
+  end
+  return { fleet = fleet, paths = paths, file = file, rows = rows }
+end
+
+---What the export folder holds of a repository: its row and its document.
+---@class Testing.Export.Kept
+---@field row table
+---@field file Testing.Export.File
+---@field doc table
+
+---@param old Testing.Export.Earlier|nil
+---@param dir string
+---@return Testing.Export.Kept|nil
+local function earlier_entry(old, dir)
+  local row = old and old.rows[vim.fs.basename(dir)]
+  if not old or not row then
+    return nil
+  end
+  local file, doc = old.file("repos/" .. row.key .. ".json")
+  if not file or not doc or doc.kind ~= "repo" then
+    return nil
+  end
+  return { row = row, file = file, doc = doc }
+end
+
+---@param opts Testing.Export.Opts
+---@param dir string
+---@param why string
+local function warn_kept(opts, dir, why)
+  if type(opts.warn) == "function" then
+    opts.warn(
+      ("%s: %s: its entry stays as the export before wrote it"):format(vim.fs.basename(dir), why)
+    )
+  end
+end
+
 ---Leave out of an export form the repositories whose `.git` git cannot read (`M.deps.unreadable`) or whose root
 ---commit git did not give (`M.deps.identity` with a problem: a timeout under load): their key would
 ---be made without the root commit and differ from their own, and the export would write a second, orphaned file for
@@ -1481,28 +1605,30 @@ end
 ---is exported: an error.
 ---@param dirs string[]
 ---@param opts Testing.Export.Opts
+---@param old? Testing.Export.Earlier The export folder: a repository git did not answer for in time, and that is in it,
+---keeps its entry instead of being left out.
 ---@return string[] kept
 ---@return string[] left The directories left out.
-local function drop_unreadable(dirs, opts)
-  local kept, left = {}, {}
+---@return table<string, Testing.Export.Kept> as_before By directory (each is in `kept` too).
+local function drop_unreadable(dirs, opts, old)
+  local kept, left, as_before = {}, {}, {}
+  local n_before = 0
   for _, dir in ipairs(dirs) do
-    local okc, bad, why = pcall(M.deps.unreadable, dir)
-    local what = "has a .git that git cannot read"
-    if not (okc and bad == true) and vim.uv.fs_stat(dir .. "/.git") then
-      -- git reads it, but its root commit did not come (a timeout under load): the same wrong key
-      local oki, id, problem = pcall(M.deps.identity, dir)
-      if oki and id == nil and type(problem) == "string" then
-        bad, why, what = true, problem, "git gave no root commit"
-      end
-    end
-    if bad == true then
+    local why, what = no_key(dir)
+    local entry = why == M.NO_ANSWER and earlier_entry(old, dir) or nil
+    if entry then
+      as_before[dir] = entry
+      n_before = n_before + 1
+      kept[#kept + 1] = dir
+      warn_kept(opts, dir, M.NO_ANSWER)
+    elseif why then
       left[#left + 1] = dir
       if type(opts.warn) == "function" then
         opts.warn(
           ("%s %s (%s): left out of the export, its key would not be the repository's own"):format(
             vim.fs.basename(dir),
             what,
-            type(why) == "string" and why or "git missing, not answering, or refusing it"
+            why
           )
         )
       end
@@ -1510,7 +1636,7 @@ local function drop_unreadable(dirs, opts)
       kept[#kept + 1] = dir
     end
   end
-  if #left > 0 and #kept == 0 then
+  if #left > 0 and #kept == n_before then
     error(
       (
         "git cannot read any of the %d repositories (git missing, not answering, or refusing them: dubious"
@@ -1519,7 +1645,7 @@ local function drop_unreadable(dirs, opts)
       0
     )
   end
-  return kept, left
+  return kept, left, as_before
 end
 
 ---`info` of `M.resolve` with the directories `drop_unreadable` left out counted as not selected.
@@ -1593,13 +1719,14 @@ end
 ---Prefetch for the real git seams only (a spec that replaced one of them keeps its own answers); the answers live
 ---until the next build.
 ---@param dirs string[]
-local function prefetch_real(dirs)
+---@param one? boolean Also for a single repository.
+local function prefetch_real(dirs, one)
   prefetched = nil
   if
     M.deps.identity == DEFAULT_DEPS.identity
     and M.deps.shallow == DEFAULT_DEPS.shallow
     and M.deps.head == DEFAULT_DEPS.head
-    and #dirs > 1
+    and #dirs > (one and 0 or 1)
   then
     pcall(prefetch, dirs)
   end
@@ -1693,9 +1820,10 @@ end
 ---@param remote table<string, table>|nil
 ---@param remote_info table
 ---@param classed? Testing.Export.Classed
+---@param as_before? table<string, Testing.Export.Kept> The repositories that keep the entry of the export before.
 ---@return table doc
----@return table<string, { row: table, src: Testing.Export.Sources, dir: string }> by_key
-local function build_fleet(dirs, info, opts, remote, remote_info, classed)
+---@return table<string, { row: table, src: Testing.Export.Sources, dir: string, kept?: Testing.Export.Kept }> by_key
+local function build_fleet(dirs, info, opts, remote, remote_info, classed, as_before)
   local form = opts.form or "export"
   local root
   if form == "local" and #(opts.repos_roots or {}) == 1 and #(opts.roots or {}) == 0 then
@@ -1704,10 +1832,16 @@ local function build_fleet(dirs, info, opts, remote, remote_info, classed)
   local doc = head("fleet", form, root)
   local rows, lines, by_key, kept, n_blocked = {}, {}, {}, {}, 0
   for _, dir in ipairs(dirs) do
-    local row, src = row_of(
-      dir,
-      { form = form, state_dir = opts.state_dir, remote = remote, no_local = opts.no_local }
-    )
+    local before = as_before and as_before[dir]
+    local row, src
+    if before then
+      row, src = before.row, { rev = before.doc.rev }
+    else
+      row, src = row_of(
+        dir,
+        { form = form, state_dir = opts.state_dir, remote = remote, no_local = opts.no_local }
+      )
+    end
     if opts.blocked and opts.blocked[row.key] then
       -- its file in the export folder is someone else's (`testing.export.folder`): left out, as if not selected
       n_blocked = n_blocked + 1
@@ -1726,7 +1860,7 @@ local function build_fleet(dirs, info, opts, remote, remote_info, classed)
       )
     end
     if not (opts.blocked and opts.blocked[row.key]) then
-      by_key[row.key] = { row = row, src = src, dir = dir }
+      by_key[row.key] = { row = row, src = src, dir = dir, kept = before }
       rows[#rows + 1] = row
       lines[#lines + 1] = src.rev
       kept[#kept + 1] = dir
@@ -2112,6 +2246,57 @@ end
 ---@field manifest Testing.Export.File `testing-export.json`, to be written LAST.
 ---@field docs table<string, table> The documents by path (the manifest too).
 
+---The files of an export folder from its documents, the manifest over them.
+---@param docs table<string, table> By path.
+---@param kept table<string, Testing.Export.File> The documents that stay byte for byte as they are.
+---@param o Testing.Export.Opts
+---@return Testing.Export.Bundle|nil bundle
+---@return string|nil err
+local function bundle_of(docs, kept, o)
+  local paths = vim.tbl_keys(docs)
+  table.sort(paths, json.bytes_less)
+  local files, entries, lines, contents = {}, {}, {}, {}
+  for _, path in ipairs(paths) do
+    local file = kept[path]
+    if not file then
+      carry(docs[path], path, o.previous)
+      local text, err = M.encode(docs[path], { indent = 2 })
+      if not text then
+        return nil, ("%s: %s"):format(path, tostring(err))
+      end
+      file = { path = path, text = text, sha256 = vim.fn.sha256(text), bytes = #text }
+    end
+    files[#files + 1] = file
+    entries[#entries + 1] = { path = path, sha256 = file.sha256, bytes = file.bytes }
+    contents[#contents + 1] = { path = path, digest = docs[path].digest }
+    lines[#lines + 1] = path .. "\t" .. docs[path].digest
+  end
+  -- rev and digest of the manifest follow the CONTENT of its files (path and digest of each document), never their
+  -- bytes: the bytes hold generated_at and engine, so an unchanged state keeps its manifest digest at any time
+  local view = head("manifest", "export")
+  view.files = contents
+  seal(view, lines)
+  local manifest = head("manifest", "export")
+  manifest.files = entries
+  manifest.rev, manifest.digest = view.rev, view.digest
+  carry(manifest, M.MANIFEST, o.previous)
+  local mtext, merr = M.encode(manifest, { indent = 2 })
+  if not mtext then
+    return nil, tostring(merr)
+  end
+  docs[M.MANIFEST] = manifest
+  return {
+    files = files,
+    manifest = {
+      path = M.MANIFEST,
+      text = mtext,
+      sha256 = vim.fn.sha256(mtext),
+      bytes = #mtext,
+    },
+    docs = docs,
+  }
+end
+
 ---Everything an export folder holds, in the export form: `fleet.json`, `repos/<key>.json` per repository and the
 ---manifest. Nothing is written; `testing export --out` writes the files and the manifest last. Every document passed
 ---the leak detector.
@@ -2128,64 +2313,171 @@ function M.export(opts)
     ---@cast info { excluded: string[], missing: string[] }
     local released, classed = M.release(dirs, o.classes)
     prefetch_real(released)
-    local left
-    released, left = drop_unreadable(released, o)
+    local left, as_before
+    released, left, as_before = drop_unreadable(released, o, earlier(o))
     info = with_left(info, left)
-    warn_shallow(released, o)
+    warn_shallow(
+      vim.tbl_filter(function(dir)
+        return not as_before[dir]
+      end, released),
+      o
+    )
     local remote, remote_info = ask_remote(released, o)
-    local fleet, by_key = build_fleet(released, info, o, remote, remote_info, classed)
-    local docs = { ["fleet.json"] = fleet }
+    local fleet, by_key = build_fleet(released, info, o, remote, remote_info, classed, as_before)
+    local docs, kept = { ["fleet.json"] = fleet }, {}
     local problem = refuse_leaks(fleet, dirs, o.state_dir)
     if problem then
       return nil, problem
     end
     for key, entry in pairs(by_key) do
-      local doc = build_repo(entry.dir, entry.row, entry.src, o, remote_info)
-      problem = refuse_leaks(doc, { entry.dir }, o.state_dir)
-      if problem then
-        return nil, problem
+      local path = "repos/" .. key .. ".json"
+      if entry.kept then
+        docs[path], kept[path] = entry.kept.doc, entry.kept.file
+      else
+        local doc = build_repo(entry.dir, entry.row, entry.src, o, remote_info)
+        problem = refuse_leaks(doc, { entry.dir }, o.state_dir)
+        if problem then
+          return nil, problem
+        end
+        docs[path] = doc
       end
-      docs["repos/" .. key .. ".json"] = doc
     end
-    local paths = vim.tbl_keys(docs)
-    table.sort(paths, json.bytes_less)
-    local files, entries, lines, contents = {}, {}, {}, {}
-    for _, path in ipairs(paths) do
-      carry(docs[path], path, o.previous)
-      local text, err = M.encode(docs[path], { indent = 2 })
-      if not text then
-        return nil, ("%s: %s"):format(path, tostring(err))
+    return bundle_of(docs, kept, o)
+  end)
+end
+---The export folder after a run of one repository (`opts.only`): its row and its document are made anew, every other
+---document stays byte for byte as the folder (`opts.previous`) holds it, checked against the manifest. The call belongs
+---inside the lock of the folder: read before it, the entry another run wrote meanwhile would be lost.
+---
+---nil without a message when the folder has to be exported as a whole (`M.export`): there is none yet, it is of another
+---schema, a file is not the one its manifest lists, a repository in it is gone or no longer released, the one that ran
+---is new or has another key, or local results are read now and were not before. A repository that is not exported (not
+---released, below no root, an older clone) changes nothing. When git does not answer in time the entry stays as it is.
+---
+---`excluded` and `classes` of the fleet are those of the last whole export, and so are the CI records (`ci_remote`);
+---the `rev` of the fleet follows from the one before and the new sources.
+---@param opts Testing.Export.Opts
+---@return Testing.Export.Bundle|nil bundle
+---@return string|nil err
+function M.update(opts)
+  return protect(function()
+    local o = vim.tbl_extend("force", {}, opts, { form = "export", clones = true })
+    local only, old = o.only, earlier(o)
+    if not only or not old or o.remote or old.fleet.local_read ~= (o.no_local ~= true) then
+      return nil
+    end
+    local dirs = M.resolve(o)
+    if not dirs then
+      return nil
+    end
+    local released, classed = M.release(dirs, o.classes)
+    if classed.problem then
+      return nil
+    end
+    -- fail-closed: a repository in the folder that is gone or not released any more leaves it, with a whole export
+    local n_dirs, by_name = {}, {}
+    for _, dir in ipairs(dirs) do
+      local name = vim.fs.basename(dir)
+      n_dirs[name] = (n_dirs[name] or 0) + 1
+    end
+    for _, dir in ipairs(released) do
+      by_name[vim.fs.basename(dir)] = dir
+    end
+    local fleet_dirs = {}
+    for _, row in ipairs(old.fleet.repos) do
+      if n_dirs[row.name] ~= 1 or not by_name[row.name] then
+        return nil
       end
-      local sum = vim.fn.sha256(text)
-      files[#files + 1] = { path = path, text = text, sha256 = sum, bytes = #text }
-      entries[#entries + 1] = { path = path, sha256 = sum, bytes = #text }
-      contents[#contents + 1] = { path = path, digest = docs[path].digest }
-      lines[#lines + 1] = path .. "\t" .. docs[path].digest
+      fleet_dirs[#fleet_dirs + 1] = by_name[row.name]
     end
-    -- rev and digest of the manifest follow the CONTENT of its files (path and digest of each document), never their
-    -- bytes: the bytes hold generated_at and engine, so an unchanged state keeps its manifest digest at any time
-    local view = head("manifest", "export")
-    view.files = contents
-    seal(view, lines)
-    local manifest = head("manifest", "export")
-    manifest.files = entries
-    manifest.rev, manifest.digest = view.rev, view.digest
-    carry(manifest, M.MANIFEST, o.previous)
-    local mtext, merr = M.encode(manifest, { indent = 2 })
-    if not mtext then
-      return nil, tostring(merr)
+    local docs, kept = {}, {}
+    for _, path in ipairs(old.paths) do
+      local file, doc = old.file(path)
+      if not file then
+        return nil
+      end
+      docs[path], kept[path] = doc, file
     end
-    docs[M.MANIFEST] = manifest
-    return {
-      files = files,
-      manifest = {
-        path = M.MANIFEST,
-        text = mtext,
-        sha256 = vim.fn.sha256(mtext),
-        bytes = #mtext,
-      },
-      docs = docs,
-    }
+    local function as_it_is()
+      return bundle_of(docs, kept, o)
+    end
+
+    -- the repository that ran: a linked worktree counts for its main checkout, as in the metrics
+    local ran = require("testing.git_worktree").main_checkout(only) or only
+    local function same(a, b)
+      a, b = vim.uv.fs_realpath(a) or a, vim.uv.fs_realpath(b) or b
+      a, b = vim.fs.normalize(a), vim.fs.normalize(b)
+      if require("testing.platform").is_windows() then
+        a, b = a:lower(), b:lower()
+      end
+      return a == b
+    end
+    local dir
+    for _, d in ipairs(released) do
+      if same(d, ran) then
+        dir = d
+      end
+    end
+    if not dir then
+      return as_it_is()
+    end
+    local before = earlier_entry(old, dir)
+    if not before then
+      -- new, or an older clone the fleet does not show: the selection of a whole export says which
+      local shown = M.resolve(vim.tbl_extend("force", {}, o, { clones = false }))
+      if vim.tbl_contains(shown or {}, dir) then
+        return nil
+      end
+      return as_it_is()
+    end
+
+    prefetch_real({ dir }, true)
+    local why = no_key(dir)
+    if why == M.NO_ANSWER then
+      warn_kept(o, dir, M.NO_ANSWER)
+      return as_it_is()
+    elseif why then
+      return nil
+    end
+    local row, src =
+      row_of(dir, { form = "export", state_dir = o.state_dir, no_local = o.no_local })
+    if row.key ~= before.row.key then
+      return nil
+    end
+    if row.head == NIL and before.row.head ~= NIL then
+      warn_kept(o, dir, "git gave no commit")
+      return as_it_is()
+    end
+    row.ci_remote = before.row.ci_remote
+    local doc = build_repo(dir, row, src, o, before.doc.remote)
+    local fleet = vim.deepcopy(old.fleet)
+    for i, r in ipairs(fleet.repos) do
+      if r.key == row.key then
+        fleet.repos[i] = row
+      end
+    end
+    local metrics, metrics_line = fleet_metrics_of(fleet_dirs, o)
+    fleet.metrics = metrics
+    -- a new head (who wrote it, when), the content of the one before; its rev stays when nothing in it changed
+    local b = builder()
+    for k, v in pairs(head("fleet", "export")) do
+      fleet[k] = v
+    end
+    fleet.digest = nil
+    b.seal(fleet, old.fleet.rev)
+    if fleet.digest ~= old.fleet.digest then
+      fleet.digest = nil
+      b.seal(fleet, b.rev_of({ old.fleet.rev, src.rev, metrics_line }))
+    end
+    local problem = refuse_leaks(fleet, dirs, o.state_dir)
+      or refuse_leaks(doc, { dir }, o.state_dir)
+    if problem then
+      return nil, problem
+    end
+    for path, d in pairs({ ["fleet.json"] = fleet, [before.file.path] = doc }) do
+      docs[path], kept[path] = d, nil
+    end
+    return as_it_is()
   end)
 end
 
