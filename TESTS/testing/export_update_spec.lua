@@ -183,12 +183,12 @@ return function(H)
     local limits, again = {}, {}
     git.run_async = function(args, gopts, done)
       limits[args[1]] = gopts.timeout_ms or "none"
-      done({ code = 124, stdout = "", timed_out = true })
+      done({ ok = false, code = 124, signal = 0, stdout = "", stderr = "", timed_out = true })
       return { stop = function() end }
     end
     git.run = function(args)
       again[#again + 1] = args[1]
-      return { code = 124, stdout = "", timed_out = true }
+      return { ok = false, code = 124, signal = 0, stdout = "", stderr = "", timed_out = true }
     end
     export.deps.head = real_head -- the prefetch asks for the real seams only
     fixture.write(fx.beta .. "/.git/HEAD", "ref: refs/heads/main\n")
