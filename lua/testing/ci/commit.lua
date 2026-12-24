@@ -663,6 +663,24 @@ M.CONFIRM_ATTEMPTS = 3
 ---many new red files are not the load of the machine).
 M.MAX_FILE_ARGS = 200
 
+---The suite options of a rerun: without those that leave a named spec file out (`-x` and `--maxfail` stop early,
+---`--shard` splits the selection). A file that did not run is not red, and would read as flaky.
+---@param suite_args string[]
+---@return string[]
+local function every_file(suite_args)
+  local out, value_of_dropped = {}, false
+  for _, a in ipairs(suite_args) do
+    if value_of_dropped then
+      value_of_dropped = false
+    elseif a == "--maxfail" or a == "--shard" then
+      value_of_dropped = true
+    elseif a ~= "-x" and not a:match("^%-%-maxfail=") and not a:match("^%-%-shard=") then
+      out[#out + 1] = a
+    end
+  end
+  return out
+end
+
 ---Run the spec files of new findings again at the commit, up to `M.CONFIRM_ATTEMPTS` times: a finding whose
 ---spec file is not red on any of those reruns is flaky (red under load, green once load eases), not a
 ---regression. A file that is red on every rerun keeps all its new findings, and so does a step that is red
@@ -700,7 +718,7 @@ function M.confirm(snap, root, profile, new_items, suite_args)
       if not next(pending) then
         break
       end
-      local sel, seen = vim.deepcopy(suite_args), {}
+      local sel, seen = every_file(suite_args), {}
       for it in pairs(pending) do
         local spec = it.spec or it.file
         if not seen[spec] then
