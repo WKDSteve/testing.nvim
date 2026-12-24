@@ -25,6 +25,7 @@ return {
   perf = "cli",                          -- optional: it measures a headless way, its waiting is meant (docs/PERF.md)
   clipboard = "real",                    -- optional: copy/clipboard steps use this machine's clipboard (below)
   limits = { wait = 15000 },             -- optional (rpc): the default limits of the steps, ms (below)
+  tmux = { allow_passthrough = true },   -- optional (pty): the terminal UI runs in a real tmux (below)
   steps = {
     { lua = 'require("ui").setup({ usrcmds = true })' },
     { keys = ":UI<CR>", note = "open the float" },
@@ -1146,7 +1147,7 @@ Every other step of an rpc sheet (`lua`, `wait`, `expect`, `settle`, `steady`, `
   The same holds when its first byte came after something was sent to it: that may be the terminal's echo.
   A program that writes nothing even after its exec (`cat`) gets SIGKILL too, not SIGHUP; what it started still gets
   the hangup, because the terminal closes when the program ends.
-* **A program the sheet needs** (fzf, lazygit, tmux) is named in `requires`: without it the sheet is a skip with the
+* **A program the sheet needs** (fzf, lazygit; for tmux see below) is named in `requires`: without it the sheet is a skip with the
   reason. Such a sheet has no `feature`: a skip on a machine without the program must not count against the catalog.
 * **A typed command that fails** (`:NoSuchCommand<CR>`) leaves the TUI at a hit-enter prompt, as in a terminal; the
   `keys` step fails with the prompt. An rpc sheet does not see it. Answer it in the next `keys`, or type `:silent! ...`
@@ -1156,6 +1157,39 @@ Every other step of an rpc sheet (`lua`, `wait`, `expect`, `settle`, `steady`, `
   Linux the run directory of a sandbox can be too long for a socket path) starts one by a short relative name in its
   own run directory, and the TUI starts in that directory. The socket stays in the sandbox and goes with it, no
   `--listen`: a pty sheet reaches nothing an rpc sheet does not.
+
+### In a real tmux (`tmux`)
+
+`tmux = { allow_passthrough = true }` runs the terminal UI in a tmux of its own: the terminal of the sheet shows
+`tmux attach`, and tmux runs Neovim. `stream` then reads what **tmux** writes to the terminal, so a sheet sees whether an
+image a plugin wraps for tmux (`\ePtmux;...\e\\`, every escape inside doubled) really comes out:
+
+```lua
+return {
+  id = "images.in-tmux",
+  title = "an image inside tmux",
+  engine = "pty",
+  tmux = { allow_passthrough = true },   -- the option of tmux: true is on, false or left out is off (as tmux has it)
+  steps = {
+    { keys = ":Images show a.png<CR>" },
+    { stream = [[\e_G]], note = "unwrapped: tmux took the envelope off" },
+    { stream = [[\ePtmux;]], absent = true },
+  },
+}
+```
+
+With the option off the same sequence does not come out: `{ stream = [[\e_G]], absent = true }` passes. A sheet for both
+is two sheets.
+
+* **The child is in tmux from its start:** `TMUX`, `TMUX_PANE` and `TERM=tmux-256color` are set before it loads its
+  config, and `tmux show -gv allow-passthrough` in it answers for this tmux.
+* **A tmux of the sheet's own:** a private socket, a configuration of its own (no `~/.tmux.conf`), one per size, ended
+  with it. No status line (the pane has the size of the sheet), no prefix and no binding (`<C-b>` reaches the child).
+* **`row` and `col` of a `stream` step:** tmux passes a sequence on where the terminal's cursor happens to be, not where
+  the pane's is. A cursor move counts only inside the envelope, for a terminal as for the step.
+* **A skip with the reason** (`n/a`), never green: without tmux, with a tmux before 3.3 (it has no `allow-passthrough`),
+  and on Windows (ConPTY drops the DCS sequence of the envelope). A tmux that is there but starts no session fails the
+  sheet.
 
 **What it does not check:** keys that only a keyboard layout makes (a dead key, an IME): the sheet writes bytes, it
 presses no key; what a terminal's protocol sends for a key (CSI u, modifyOtherKeys) it writes with `send`.

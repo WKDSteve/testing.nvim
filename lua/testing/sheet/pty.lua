@@ -37,6 +37,11 @@ M.ATTACHED = "(function() for _, ui in ipairs(vim.api.nvim_list_uis()) do if ui.
 M.READY = "if vim.api.nvim_ui_send == nil then error('testing-pty-no-ui-send', 0) end "
   .. "vim.api.nvim_ui_send('\\27]5379;%s\\27\\\\')"
 
+---As `M.READY`, inside tmux: the title of the pane, which tmux hands to its terminal until the sheet begins
+---(`testing.sheet.pty_tmux`, `Tmux:ready`); any OSC it does not know it drops.
+M.READY_TMUX = "if vim.api.nvim_ui_send == nil then error('testing-pty-no-ui-send', 0) end "
+  .. "vim.api.nvim_ui_send('\\27]2;%s\\27\\\\')"
+
 ---The probe a `send` step writes after its bytes: `<C-S-F12>` as xterm sends it, which the TUI reads as `<F48>`. The
 ---child counts it and drops it (`M.COUNT_KEYS`), so no mapping of the sheet sees it; once it is counted, the TUI has
 ---passed on every byte before it. Without it the step went on when the child had nothing left to read and the terminal
@@ -153,9 +158,13 @@ end
 function M.driver(s, opts, ctx)
   local sheet = require("testing.sheet")
   local pty_term = require("testing.sheet.pty_term")
-  local inner = require("testing.sheet.driver_rpc").new(s, opts, ctx)
+  local pty_tmux = require("testing.sheet.pty_tmux")
+  -- the rpc driver's options are a copy: the child of a sheet in tmux gets the variables of its server (`child_env`)
+  local inner_opts = vim.tbl_extend("force", {}, opts)
+  local inner = require("testing.sheet.driver_rpc").new(s, inner_opts, ctx)
   local D = {}
   local term ---@type Testing.Sheet.PtyTerm|nil
+  local tmux ---@type Testing.Sheet.PtyTmux|nil
   -- where in the terminal's output the last `keys` or `send` step began: a `stream` step searches from there
   local mark = 0
   -- probes of `send` steps written to the current terminal, and whether its child counts them (0.11)
@@ -191,6 +200,10 @@ function M.driver(s, opts, ctx)
       term:close()
       term = nil
     end
+    if tmux then
+      tmux:close()
+      tmux = nil
+    end
   end
 
   ---Close the terminal and the child of this size (a server socket of the child goes with its sandbox).
@@ -209,8 +222,27 @@ function M.driver(s, opts, ctx)
         skip = "the pty engine does not run on the workstation (or NVIM_MACHINE_ROLE is not set right)",
       }
     end
+    if s.tmux then
+      local missing = pty_tmux.missing()
+      if missing then
+        return { skip = missing }
+      end
+      -- before the child: a plugin that looks for tmux while it loads finds this one
+      local tm, terr = pty_tmux.open({
+        cols = size.cols,
+        rows = size.rows,
+        allow_passthrough = s.tmux.allow_passthrough == true,
+        env = M.tui_env(),
+      })
+      if not tm then
+        return { failure = ("%s: %s"):format(tag, tostring(terr)) }
+      end
+      tmux = tm
+      inner_opts.child_env = tm.vars
+    end
     local answer = inner.open_size(size)
     if answer then
+      close_term()
       return answer
     end
     if child_value(M.REMOTE_UI) ~= "true" then
@@ -230,13 +262,24 @@ function M.driver(s, opts, ctx)
         ),
       }
     end
+    local argv = { opts.nvim or vim.v.progpath, "--remote-ui", "--server", addr }
+    local tui_dir = (tui_cwd ~= "" and tui_cwd) or ctx.root
+    if tmux then
+      tmux.cwd = tui_dir
+      local terr = tmux:run(argv)
+      if terr then
+        release()
+        return { failure = ("%s: %s"):format(tag, terr) }
+      end
+      argv = tmux:attach()
+    end
     local t, err = pty_term.open({
-      argv = { opts.nvim or vim.v.progpath, "--remote-ui", "--server", addr },
+      argv = argv,
       cols = size.cols,
       rows = size.rows,
       env = M.tui_env(),
       clear_env = true,
-      cwd = (tui_cwd ~= "" and tui_cwd) or ctx.root,
+      cwd = tui_dir,
     })
     if not t then
       release()
@@ -271,7 +314,7 @@ function M.driver(s, opts, ctx)
     -- the TUI has the child's options before the first key (`M.READY`); a child without nvim_ui_send (0.10) goes on
     -- as before
     local ready = ("testing-pty-ready-%d-%d"):format(vim.fn.getpid(), vim.uv.hrtime() % 1e9)
-    local sent = child_step({ lua = M.READY:format(ready) })
+    local sent = child_step({ lua = (tmux and M.READY_TMUX or M.READY):format(ready) })
     if sent and not sent:find("testing-pty-no-ui-send", 1, true) then
       release()
       return { failure = ("%s: the terminal UI could not be reached: %s"):format(tag, sent) }
@@ -291,6 +334,13 @@ function M.driver(s, opts, ctx)
             M.screen_text(screen)
           ),
         }
+      end
+      if tmux then
+        local terr = tmux:ready()
+        if terr then
+          release()
+          return { failure = ("%s: %s"):format(tag, terr) }
+        end
       end
     end
     term:quiet(5000)

@@ -219,6 +219,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field app? string The name of a program in `sheets.apps` of the project's `.testing.lua` (`testing.sheet.app`).
 ---@field files? table<string, string|string[]|true> rpc: files in a fresh folder of the child before step 1 (`vim.g.testing_files`).
 ---@field setup? { module: string, opts?: table } rpc: `require(module).setup(opts)` in the child before step 1.
+---@field tmux? { allow_passthrough?: boolean } pty: the terminal UI runs in a tmux of its own, whose `allow-passthrough` is on or off (default off, as tmux has it); `stream` reads what tmux writes to the terminal (`testing.sheet.pty_tmux`).
 ---@field path? string Where it was loaded from.
 
 ---@class Testing.Sheet.Target
@@ -362,6 +363,7 @@ local SHEET_KEYS = {
   perf = "string",
   targets = "table",
   limits = "table",
+  tmux = "table",
 }
 
 ---The steps whose default limit a sheet's `limits` sets (rpc): `wait` its timeout, `lua` and `expect` (and `measure`)
@@ -1524,6 +1526,19 @@ function M.validate(s)
     local ferr = M.check_fakes(s.fakes, rpc and "rpc" or s.engine)
     if ferr then
       return nil, ferr
+    end
+  end
+  if s.tmux ~= nil then
+    if s.engine ~= "pty" then
+      return nil, "tmux belongs to a pty sheet"
+    end
+    for k, v in pairs(s.tmux) do
+      if k ~= "allow_passthrough" then
+        return nil, ("tmux: unknown field %s (allow_passthrough)"):format(tostring(k))
+      end
+      if type(v) ~= "boolean" then
+        return nil, "tmux: allow_passthrough must be a boolean"
+      end
     end
   end
   if s.config ~= nil then
