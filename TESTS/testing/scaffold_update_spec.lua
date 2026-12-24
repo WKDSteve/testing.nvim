@@ -643,6 +643,12 @@ return function(H)
   eq(r.code, 1, "with a spec: the missing files are exit 1\n" .. r.out .. r.err)
   has(r.out, "missing", "with a spec: reported as missing")
   vim.fn.delete(native .. "/TESTS", "rf")
+  -- the root is taken as it is named; what lies in a hidden folder is no spec of it
+  local named = base .. "/a`b`[c] $d'e"
+  put(named .. "/TESTS/.old/x_spec.lua", "")
+  has(update.no_lua_setup(named, nil), "no Lua setup", "a spec in a hidden folder does not count")
+  put(named .. "/TESTS/deep/er/x_spec.lua", "")
+  eq(update.no_lua_setup(named, nil), nil, "a root with pattern characters: its spec is found")
   -- a `suite` step in the pipeline: the same
   put(native .. "/.testing.lua", "return { ci = { profiles = { full = { 'fast', 'suite' } } } }\n")
   eq(run({ "init", native, "--update", "--check" }).code, 1, "a suite step: exit 1")
