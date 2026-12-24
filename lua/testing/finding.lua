@@ -287,7 +287,8 @@ function M.from_sheets(entries)
   local out = {}
   for _, e in ipairs(entries) do
     local word = tasks.state_word(e)
-    if word == "red" or word == "stale" then
+    -- a sheet that was skipped here, or whose old result proves nothing, broke nothing: there is nothing to act on
+    if (word == "red" or word == "stale") and not require("testing.sheet.report").not_run(e) then
       local id = e.sheet and e.sheet.id or e.rel
       out[#out + 1] = {
         kind = "sheet",

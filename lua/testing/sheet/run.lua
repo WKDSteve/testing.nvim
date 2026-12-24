@@ -695,6 +695,8 @@ function M.main(argv, sv, deps)
   if kerr then
     sv.err("testing sheets: " .. kerr)
   end
+  -- a sheet skipped now may have run before (a live one with `--live`): the task says so instead of "not run"
+  report.add_proofs(ran, { state_dir = o.state_dir and M.abs(o.state_dir) or deps.state_dir })
   if deps.on_ran then
     deps.on_ran(mine)
   end

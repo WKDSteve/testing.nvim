@@ -704,7 +704,9 @@ or bad usage, 3 the root cannot be analysed.
 `testing sheets report [<root>...] [--from <ir.json>]... [--out <file>]`: the
 checklist of live checks from the test sheets (TESTS/sheets/*.sheet.lua) and
 their last results (the editor's state, or the IR of a run with `--from`); runs
-nothing. `--tasks {vault}` writes the state of each sheet into its task through
+nothing. A sheet that was skipped (`n/a`: a live one without `--live` or its
+key, a `requires` that is not met) is listed as not run, never as green.
+`--tasks {vault}` writes the state of each sheet into its task through
 tasks.nvim (`--dry-run`: only say what would change); a project is named
 there by `sheets.project` of its .testing.lua, else by its folder. With a
 feature catalog (TESTS/sheets/features.lua) it ends with the section

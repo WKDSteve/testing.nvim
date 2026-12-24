@@ -78,6 +78,7 @@ local uv = vim.uv or vim.loop
 ---@field flaky? boolean
 ---@field describe? string[]
 ---@field name? string
+---@field na? string|false  Its `n/a` line: the case (or the rest of it) did not apply here. `false`: a green case that had none; absent on a green one: an entry from before this field, nobody knows.
 ---@field message? string  First failing assertion (or the error, or the skip reason), first line.
 ---@field unstarted? true  A sheet's case: every failure is a child that did not start in time (`testing.sheet.run`).
 ---@field expected? string
@@ -343,6 +344,13 @@ local function validate_case(raw)
       fails_total = ft
     end
   end
+  -- absent stays absent: an entry from before this field does not say whether the case applied here
+  local na
+  if raw.na == false then
+    na = false
+  elseif type(raw.na) == "string" then
+    na = clean(first_line(raw.na), M.MAX_TEXT)
+  end
   return {
     id = raw.id,
     file = norm_file(raw.file),
@@ -352,6 +360,7 @@ local function validate_case(raw)
     flaky = raw.flaky == true or nil,
     describe = describe,
     name = clean(raw.name, 300),
+    na = na,
     message = clean(first_line(raw.message), M.MAX_TEXT),
     expected = clean(raw.expected, M.MAX_TEXT, true),
     actual = clean(raw.actual, M.MAX_TEXT, true),
@@ -763,6 +772,13 @@ local function from_ir(c)
       describe[#describe + 1] = clean(c.describe[i], 300)
     end
   end
+  -- said for every green case, also that it had none: an entry without the field is an old one, not a proven one
+  local na
+  if type(c.na) == "string" then
+    na = clean(first_line(c.na), M.MAX_TEXT)
+  elseif c.status == "pass" then
+    na = false
+  end
   return {
     id = c.id,
     file = norm_file(c.file),
@@ -772,6 +788,7 @@ local function from_ir(c)
     flaky = c.flaky == true or nil,
     describe = describe,
     name = clean(c.name, 300),
+    na = na,
     message = clean(message, M.MAX_TEXT),
     expected = clean(expected, M.MAX_TEXT, true),
     actual = clean(actual, M.MAX_TEXT, true),
@@ -887,6 +904,8 @@ function M.apply_case(st, ev)
       known.message, known.expected, known.actual = nil, nil, nil
       known.fails, known.fails_total = nil, nil
     end
+    -- an event does not say whether the case applied here; the finished run (`apply`) does
+    known.na = nil
     known.duration_ms = case.duration_ms
     case = known
   else
@@ -920,6 +939,7 @@ local function to_json(st)
       flaky = c.flaky,
       describe = c.describe,
       name = c.name,
+      na = c.na,
       message = c.message,
       expected = c.expected,
       actual = c.actual,

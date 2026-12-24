@@ -825,7 +825,13 @@ return function(H)
           root = root3,
           files = { ["TESTS/s_spec.lua"] = rec },
           cases = {
-            { name = "sheet:z", status = "pass", file = "TESTS/s_spec.lua", duration_ms = 1 },
+            {
+              name = "sheet:z",
+              status = "pass",
+              file = "TESTS/s_spec.lua",
+              duration_ms = 1,
+              na = false,
+            },
           },
         }
       end

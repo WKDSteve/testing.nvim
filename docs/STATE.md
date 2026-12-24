@@ -23,7 +23,9 @@ Per case: `id`, `file`, `line`, `status`, `duration_ms`, `flaky`, `describe` (th
 `name`, `fails` (every failing assertion as `{ line, msg }`, at most 20; the hover lists them for a file that is one
 case) with `fails_total` (the count of ALL failing assertions, written only when it is above the 20 kept, read back
 only as a whole number above `#fails` and up to 1,000,000), and for a red or skipped case `message` (first line of the first failing assertion, the error, or
-the skip reason), `expected` and `actual`. Per spec file: `{ mtime_ns, size, run, ts }` from when its result
+the skip reason), `expected` and `actual`. `na` is the `n/a` line of a case that did not apply here (a green one too:
+its other checks held), and `false` for a green case that had none. A green entry **without** `na` was written before
+this field existed: whether it applied is not known, and `testing sheets report` does not take it for green. Per spec file: `{ mtime_ns, size, run, ts }` from when its result
 was recorded. The Result-IR carries `describe` and `name` as additive optional fields of a case
 ([OUTPUT-FORMATS.md](OUTPUT-FORMATS.md)); a reader that does not find them falls back to the id.
 
