@@ -664,6 +664,9 @@ M.CONFIRM_ATTEMPTS = 3
 ---many new red files are not the load of the machine).
 M.MAX_FILE_ARGS = 200
 
+---Most findings the base could not be asked about that a result names one by one.
+M.MAX_UNCHECKED_LISTED = 20
+
 ---The suite options of a rerun: without those that leave a named spec file out (`-x` and `--maxfail` stop early,
 ---`--time-budget` leaves what it has no time for, `--shard` splits the selection). A file that did not run is not
 ---red, and would read as flaky.
@@ -800,6 +803,38 @@ local function unrun_files(doc)
     n = n + (tonumber(s.unrun) or 0)
   end
   return n
+end
+
+---Take out the new findings the run at the base cannot have said anything about: their spec file did not run to the
+---end there (`--time-budget`, `-x`, `--maxfail` hold for the base too). A base that names no such files (an older
+---testing.nvim) but left some unrun leaves every finding of that step unchecked.
+---@param new_items Testing.Ci.Baseline.Item[]
+---@param base_doc table|nil The `testing-ci/1` document at the base.
+---@return Testing.Ci.Baseline.Item[] compared
+---@return Testing.Ci.Baseline.Item[] unchecked
+function M.split_unchecked(new_items, base_doc)
+  local steps = {}
+  for _, s in ipairs(base_doc and base_doc.steps or {}) do
+    local set
+    if type(s.incomplete) == "table" then
+      set = {}
+      for _, f in ipairs(s.incomplete) do
+        set[tostring(f):gsub("\\", "/")] = true
+      end
+    end
+    steps[s.name] = { files = set, unnamed = not set and (tonumber(s.unrun) or 0) > 0 }
+  end
+  local compared, unchecked = {}, {}
+  for _, it in ipairs(new_items) do
+    local s = steps[it.step]
+    local file = not it.whole and (it.spec or it.file)
+    if s and file and (s.unnamed or (s.files and s.files[(file:gsub("\\", "/"))])) then
+      unchecked[#unchecked + 1] = it
+    else
+      compared[#compared + 1] = it
+    end
+  end
+  return compared, unchecked
 end
 
 ---Do the suite options select spec files already (`--affected`, `--changed`, `--since`, `--file`, `--only`)?
@@ -1611,10 +1646,11 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     r.base_run = base_doc or vim.NIL
     r.steps_base = step_states(base_doc)
     local cls = baseline.classify(head_doc, base_doc)
-    local still, flaky = cls.new, {}
-    if base_doc and #cls.new > 0 then
+    local compared, unverified = M.split_unchecked(cls.new, base_doc)
+    local still, flaky = compared, {}
+    if base_doc and #compared > 0 then
       say(("ci commit %s: the new findings once more at the commit"):format(sha:sub(1, 7)))
-      still, flaky = M.confirm(head_snap, root, r.profile, cls.new, suite_args)
+      still, flaky = M.confirm(head_snap, root, r.profile, compared, suite_args)
     end
     r.new, r.known, r.fixed, r.flaky, r.exact =
       items_doc(still), items_doc(cls.known), items_doc(cls.fixed), items_doc(flaky), cls.exact
@@ -1629,6 +1665,19 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
         r.verdict = "unclassified"
         r.problems[#r.problems + 1] =
           "the suite stopped early (-x, --maxfail): the spec files it did not reach were not checked"
+      end
+      if #unverified > 0 then
+        -- neither new nor known: the base never ran their spec files
+        if r.verdict ~= "regression" then
+          r.verdict = "unclassified"
+        end
+        r.problems[#r.problems + 1] = ("%d finding(s) not compared: the base did not run their spec file to the end"):format(
+          #unverified
+        )
+        for i = 1, math.min(#unverified, M.MAX_UNCHECKED_LISTED) do
+          local it = unverified[i]
+          r.problems[#r.problems + 1] = ("not compared: %s %s"):format(it.spec or it.file, it.text)
+        end
       end
       if r.verdict ~= "regression" and #cls.cut > 0 then
         -- nothing new among the findings that were kept says nothing about the ones that were not

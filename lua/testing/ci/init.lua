@@ -607,6 +607,7 @@ end
 ---dropped.
 ---@field partial? boolean The suite's own verdict was `green-partial`.
 ---@field unrun? integer Spec files the suite selected and did not run (`--time-budget`, `--maxfail`).
+---@field incomplete? string[] Spec files the suite did not run to the end (stopped or partial runs only).
 ---@field nothing_affected? boolean The suite step's selection reached no spec file (`skipped`, `M.NOTHING_AFFECTED`).
 ---@field notes? string[] What the step output said about how it ran (`Testing.Ci.Planned.notes`, `testing lint`).
 
@@ -1035,6 +1036,7 @@ local function run_inprocess(planned, root, suite_args, sv, o)
   for k, v in pairs(env) do
     vim.uv.os_setenv(k, v)
   end
+  local incomplete ---@type string[]|nil
   -- every service of the outer run (state and cache directory, colour, the specs' fakes), only the sinks are ours
   local ok, code = pcall(
     require("testing.cli").main,
@@ -1047,6 +1049,9 @@ local function run_inprocess(planned, root, suite_args, sv, o)
       trust = trust_ctx,
       metrics = false,
       export_after = false,
+      on_incomplete = function(files)
+        incomplete = files
+      end,
     })
   )
   if scratch then
@@ -1074,6 +1079,9 @@ local function run_inprocess(planned, root, suite_args, sv, o)
   end
   ---@type Testing.Ci.StepResult
   local result = { name = step.name, state = "red", ms = 0, errors = errors }
+  if incomplete and #incomplete > 0 then
+    result.incomplete = incomplete
+  end
   local verdict
   local fresh_ir ---@type string|nil
   if ir_path then
@@ -1953,6 +1961,7 @@ function M.main(argv, sv)
       reason = r.reason or vim.NIL,
       volatile = r.volatile or nil,
       unrun = r.unrun,
+      incomplete = r.incomplete,
       errors = r.errors,
       output = r.output,
       findings = findings,
