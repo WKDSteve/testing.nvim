@@ -416,7 +416,7 @@ M.STEPS = {
   },
   {
     action = "control",
-    engines = { "webview", "desktop" },
+    engines = { "browser", "webview", "desktop" },
     summary = "a number the app says through its control interface (sheets.apps control), checked",
     fields = {
       {

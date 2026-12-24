@@ -264,6 +264,18 @@ function M.judge(step, v)
   return nil
 end
 
+---Whether a sheet has a `control` step.
+---@param s Testing.Sheet
+---@return boolean
+function M.uses(s)
+  for _, step in ipairs(s.steps or {}) do
+    if type(step) == "table" and step.control ~= nil then
+      return true
+    end
+  end
+  return false
+end
+
 ---Run a `control` step: read the route until the number at `at` holds, or the step's `timeout` is over.
 ---@param step Testing.Sheet.Step
 ---@param app Testing.Sheet.App|nil

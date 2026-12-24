@@ -1029,7 +1029,7 @@ return {
   that gave up); `ended_early` see [Desktop sheets](#desktop-sheets-enginedesktop).
 * `control` is the folder where the app's hub writes `hub.json` and `control.secret` (the control interface of the
   appkit family), usually `"${temp}"` with the app's `<APP>_CONFIG_DIR = "${temp}"` in `env`: the `control` steps of a
-  desktop or webview sheet read it ([The control interface](#the-control-interface-of-an-app-control)).
+  desktop, webview or browser sheet read it ([The control interface](#the-control-interface-of-an-app-control)).
 
 A repository without a Lua spec needs no suite for its sheets:
 
@@ -1356,8 +1356,9 @@ local program pairs with the secret. A `control` step reads a route there and ch
   is no number, the place is not there or null (pult says the level of silence as null), the route gives another status than 200, or the hub never wrote its files.
 * A reported skip: the sheet names no app, or the app's entry has no `control` (pult's demo window has no control
   interface). The other steps still run; the sheet is a skip, as a `requires` one.
-* The step runs in testing.nvim, not in the driver, and only against 127.0.0.1. A browser sheet has no `control` step
-  yet: its plan runs in the browser runner in one go.
+* The step runs in testing.nvim, not in the driver, and only against 127.0.0.1. A browser sheet with
+  such a step runs step by step through the driver, not as one plan: after a click on the page it checks what the app
+  itself holds.
 
 ## Webview sheets (`engine = "webview"`)
 
@@ -1658,6 +1659,7 @@ data like the others, but they are a different set; `wait` and `expect` are Java
 | `frame = selector` or `false` | the steps after it (`click`, `hover`, `drag`, `focus`, `blur`, `wait`, `expect`, `shot` of an `element`) act in the iframe the selector names, also one of another origin; a frame inside it is a second `frame` step; `false` goes back to the window. `press` and a whole `shot` stay with the page, an `open` starts in the window again | none matches in 5 s, or it is no iframe |
 | `scheme = "light"\|"dark"` | the page's `prefers-color-scheme` from now on, without a reload | never |
 | `wait = js` or `target` (`timeout` ms, default 2000) | waits until the expression is truthy, or until the target is there and visible | it is not truthy (not there) in time |
+| `control = "/route"`, `at = "a.1.b"`, `min`, `max` (`timeout` ms, default 2000) | reads a number through the control interface of the sheet's `app` until it holds ([above](#the-control-interface-of-an-app-control)) | it does not hold in time |
 | `expect = js` | evaluates the expression now | it is not truthy |
 | `measure = js` (`name`, `min`, `max`, `unit`, `runs`, `timeout` ms per reading, default 2000) | reads a number in the page, `runs` times, and takes the median, as in an rpc sheet; an expression that gives a promise is awaited, so it can time an action in the page itself: `(async () => { const t = performance.now(); document.querySelector('#save').click(); while (!saved()) await new Promise((r) => setTimeout(r, 5)); return performance.now() - t })()` | the median is above `max` or below `min` (the value is kept), the expression gives no finite number, or a reading takes longer than `timeout` (`<name>: no reading within <ms>ms`) |
 | `shot = name` | a screenshot `TESTS/sheets/out/<id>.<name>.<w>x<h>.png` (the input of the AI judge) | never |

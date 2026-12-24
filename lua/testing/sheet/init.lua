@@ -132,7 +132,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field exit? integer The app has ended by itself with this exit code (desktop), within `timeout` (default 5000).
 ---@field procs? "clean" No shell and no console window of the app up to this step, by app-proc-watch (desktop; webview: of the driver process, which starts tauri-driver and the app).
 ---@field control? string A route of the app's control interface (`/api/pult/state`) whose answer holds a number
----(`testing.sheet.control`; desktop, webview).
+---(`testing.sheet.control`; desktop, webview, browser).
 ---@field at? string Where the number of a `control` step is in the answer: keys and list positions (from 1) joined by
 ---`.` (`inputs.1.peak_db`).
 ---@field value? number|string What a `set` step sets.
@@ -2003,11 +2003,14 @@ function M.run(s, opts)
   -- a browser sheet with the real clipboard goes step by step: the clipboard is read and set in this process; a live
   -- one too: its gate, its masks and its hosts are the driver's (`testing.sheet.driver_proc`)
   -- a sheet on a phone (`device`) too: its run ends with the connection, not with a browser of its own
+  -- one with a `control` step too: the number and the secret of the app are read in this process, between two steps of
+  -- the page
   if
     s.engine == "browser"
     and not s.live
     and not s.device
     and not require("testing.sheet.clipboard").uses(s)
+    and not require("testing.sheet.control").uses(s)
   then
     return require("testing.sheet.browser").run(s, opts)
   end

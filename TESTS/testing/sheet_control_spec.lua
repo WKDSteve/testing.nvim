@@ -208,12 +208,13 @@ end
       { control = "/api/x/state", at = "inputs.1.peak_db", min = -60, max = 0, timeout = 2000 }
     ok(load("desktop", good) ~= nil, "a control step in a desktop sheet")
     ok(load("webview", good) ~= nil, "... and in a webview sheet")
+    ok(load("browser", good) ~= nil, "... and in a browser sheet")
     ok(
       load("desktop", { control = "/api/x/state", at = "glitches" }) ~= nil,
       "min and max may be left out"
     )
     for _, c in ipairs({
-      { "browser", good, "control is not a step of a browser sheet" },
+      { "rpc", good, "control is not a step of" },
       { "desktop", { control = "/api/x/state" }, "a control step takes at" },
       { "desktop", { wait = "x", at = "y" }, "a control step takes at" },
       { "desktop", { control = "api/x", at = "y" }, ".control: a route of the app from /" },
@@ -374,6 +375,50 @@ end
     ok(not text:find('"control"', 1, true), "the driver was given no control step")
     ok(not text:find(SECRET, 1, true), "nor the secret")
     has(text, '"click":"Start"', "the window steps went to the driver")
+
+    -- a browser sheet: step by step through the driver, not as one plan of the runner
+    vim.fn.delete(log)
+    local function page(steps)
+      return assert(sheet.validate({
+        id = "c.page",
+        title = "T",
+        engine = "browser",
+        app = "hub",
+        steps = steps,
+      }))
+    end
+    local planned = 0
+    local page_opts = vim.tbl_extend("force", opts(), {
+      run = function()
+        planned = planned + 1
+        return { code = 0, stdout = '{"failures":[],"shots":[],"steps":[]}', stderr = "" }
+      end,
+    })
+    local browsed = sheet.run(
+      page({
+        { click = "#mute" },
+        { control = "/api/x/state", at = "dropouts_per_hour", max = 0, timeout = 5000 },
+        { click = "#after" },
+      }),
+      page_opts
+    )
+    eq({ browsed.status, browsed.failures }, { "pass", {} }, "a browser sheet with a control step")
+    eq(planned, 0, "... is no plan of the runner")
+    text = table.concat(vim.fn.readfile(log), "\n")
+    ok(not text:find('"control"', 1, true), "the browser driver was given no control step")
+    ok(not text:find(SECRET, 1, true), "nor the secret")
+    local mute, after = text:find("#mute", 1, true), text:find("#after", 1, true)
+    ok(mute and after and mute < after, "the page went on after the control step")
+    browsed = sheet.run(
+      page({ { control = "/api/x/state", at = "glitches", max = 0, timeout = 200 } }),
+      page_opts
+    )
+    has(
+      browsed.failures[1],
+      "step 1, control /api/x/state: glitches is 2, above 0 (in 200 ms)",
+      "a number out of its bounds is red in a browser sheet too"
+    )
+    ok(not vim.inspect(browsed):find(SECRET, 1, true), "no secret in the result")
 
     local plain = assert(sheet.validate({
       id = "c.plain",
