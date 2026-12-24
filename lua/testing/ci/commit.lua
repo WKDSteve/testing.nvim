@@ -808,7 +808,8 @@ local function count_files(doc, field)
 end
 
 ---Take out the new findings the run at the base cannot have said anything about: their spec file did not run to the
----end there (`--time-budget`, `-x`, `--maxfail`, `--skip-uncacheable` hold for the base too). A base that names no
+---end there (`--time-budget`, `-x`, `--maxfail`, `--skip-uncacheable`, `--shard` hold for the base too, and the base splits its
+---own files into shards: a file may sit in another one there). A base that names no
 ---such files (an older testing.nvim) but left some unrun or out leaves every finding of that step unchecked.
 ---@param new_items Testing.Ci.Baseline.Item[]
 ---@param base_doc table|nil The `testing-ci/1` document at the base.
