@@ -313,6 +313,7 @@ require("lazy").setup({
     -- as testing.child gives them to a spec's editor; under their own names a spec never has them
     local outer = {
       TESTING_OUTER_NVIM_MACHINE_ROLE = "workstation",
+      TESTING_OUTER_TESTING_ALLOW_WORKSTATION = "1",
       TESTING_OUTER_REPOS_DIR = "/the/repos",
     }
     local had = {}
@@ -320,6 +321,14 @@ require("lazy").setup({
       had[name], vim.env[name] = vim.env[name], value
     end
     ok(vim.env.NVIM_MACHINE_ROLE == nil, "this spec does not see the role itself")
+    vim.env.TESTING_OUTER_TESTING_ALLOW_WORKSTATION = nil
+    local function real(name)
+      return getenv(name) or vim.env[name]
+    end
+    local kept_away = sheet.run(s, { root = root, getenv = real, ci = false })
+    eq(kept_away.status, "skip", "on the workstation no sheet on the user's config starts")
+    has(tostring(kept_away.skipped), "TESTING_ALLOW_WORKSTATION=1", "... and says what lets it")
+    vim.env.TESTING_OUTER_TESTING_ALLOW_WORKSTATION = "1"
     vim.env.NVIM_LISTEN_ADDRESS = "\\\\.\\pipe\\the-caller"
     local res = sheet.run(s, { root = root, getenv = getenv, ci = false })
     vim.env.TESTING_UC_PROBE, vim.env.NVIM_UC_PROBE, vim.env.NVIM_LISTEN_ADDRESS = nil, nil, nil

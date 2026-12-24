@@ -565,6 +565,10 @@ function M.new(s, opts, ctx)
       -- the user's installed config, read only; where there is none (CI) the sheet is a skip, never green
       local uc = require("testing.child.user_config")
       local getenv = opts.getenv or os.getenv
+      local refused = require("testing.machine").user_config_refusal(opts.getenv)
+      if refused then
+        return { skip = refused }
+      end
       -- the project IS a Neovim config (`sheets.user_config = "root"` in its .testing.lua): the root of the run is the
       -- config, a worktree or the commit `ci commit` checks, not the installed one in %LOCALAPPDATA%\nvim
       local mode = not loaded.error

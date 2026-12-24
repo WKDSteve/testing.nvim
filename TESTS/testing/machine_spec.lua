@@ -28,6 +28,36 @@ return function(H)
   eq(role, nil, "a typo is no role")
   has(problem, "neither workstation nor default", "the typo is named")
 
+  -- ── in a spec's child: the user's role under the name the child carries ──
+  local CARRIED = { TESTING_OUTER_NVIM_MACHINE_ROLE = "workstation" }
+  eq(machine.is_workstation(env_of(CARRIED)), true, "a spec's child knows the workstation")
+  eq(machine.narrow(env_of(CARRIED)), true, "... and that only narrow runs go on there")
+  eq(
+    machine.is_workstation(env_of(vim.tbl_extend("force", CARRIED, { NVIM_MACHINE_ROLE = "" }))),
+    false,
+    "a role the spec sets itself wins, an empty one too"
+  )
+  has(machine.run_refusal("run", env_of(CARRIED)), "refused", "a run from the editor is refused")
+  eq(machine.refusal({ "ci" }, env_of(CARRIED)), nil, "a command line on a fixture is not")
+  has(machine.user_config_refusal(env_of(CARRIED)), "workstation", "no sheet on the user's config")
+  has(
+    machine.user_config_refusal(env_of({ NVIM_MACHINE_ROLE = "wrkstn" })),
+    "typo",
+    "nor with a typo in the role"
+  )
+  eq(machine.user_config_refusal(env_of({})), nil, "on the private machine it runs")
+  CARRIED.TESTING_OUTER_TESTING_ALLOW_WORKSTATION = "1"
+  eq(machine.narrow(env_of(CARRIED)), false, "the permission comes along")
+  eq(machine.user_config_refusal(env_of(CARRIED)), nil, "... for the sheets")
+  eq(machine.run_refusal("run", env_of(CARRIED)), nil, "... and for the editor's run")
+  do
+    -- the engine that must not start there asks without a `getenv`
+    local kept = vim.env.TESTING_OUTER_NVIM_MACHINE_ROLE
+    vim.env.TESTING_OUTER_NVIM_MACHINE_ROLE = "workstation"
+    eq(machine.is_workstation(), true, "read from this process as well")
+    vim.env.TESTING_OUTER_NVIM_MACHINE_ROLE = kept
+  end
+
   -- ── what is allowed there ──
   local allowed = {
     { "export", "--out", "x" },

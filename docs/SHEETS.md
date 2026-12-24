@@ -454,6 +454,8 @@ return {
   plugin, or its folder, has the project's name: `sheets.project`, else the repository's), it is loaded from the root of
   the run, a worktree or the commit `ci commit` checks, not from the installed checkout. With another plugin manager the
   sheet checks what is installed.
+* **On the workstation** (`NVIM_MACHINE_ROLE=workstation`) the sheet is a skip, also from a spec: the config starts what
+  its plugins like. `TESTING_ALLOW_WORKSTATION=1` lets it run.
 * **A plugin of the config is not there**: a skip that names the plugins. A snapshot on another drive, WSL2 and a worker
   have the config but not always its checkouts, and a config without them proves nothing. `--strict` counts this skip.
 * **A project that is a Neovim config** (the nvim config itself) sets `sheets = { user_config = "root" }` in its

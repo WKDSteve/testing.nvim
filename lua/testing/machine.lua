@@ -9,6 +9,11 @@
 --- refuses it. `TESTING_ALLOW_WORKSTATION=1` lifts the refusal where it is allowed on purpose (the same switch as
 --- `testing sheets run`).
 ---
+--- In a spec's child editor the role and that switch are not there under their own names; the child carries them as
+--- `TESTING_OUTER_<NAME>` (`testing.child.env`). They are read there too, or the engines and sheets that stay away from
+--- the workstation would start from a spec. The command line is judged by its own environment only (`M.refusal`): the
+--- specs of the runner start it on small fixture projects.
+---
 --- The allowed commands (`docs/CLI.md`, section Workstation): `export`, `call`, `stats`, `callers`, `ci remote`, `ci overview`, `ci tag-check`,
 --- `ci verify --json`, `lint` without `--fix`, and the help. `sheets run` and `sheets step` pass here and refuse
 --- themselves unless every sheet of the run is a manual one (`testing.sheet.run.refused`).
@@ -28,13 +33,23 @@ M.getenv = function(name)
   return vim.uv.os_getenv(name)
 end
 
+---A variable of this machine: its own value (an empty one counts, a spec sets it so), else what the child of a spec
+---carries of the user's.
+---@param name string
+---@param getenv? fun(name: string): string|nil
+---@return string|nil
+local function outer(name, getenv)
+  getenv = getenv or M.getenv
+  return getenv(name) or getenv("TESTING_OUTER_" .. name)
+end
+
 ---The role of this machine.
 ---@param getenv? fun(name: string): string|nil
 ---@return "workstation"|"default"|nil role nil: a value that is neither (a typo)
 ---@return string|nil problem
 function M.role(getenv)
   -- trimmed: `set NVIM_MACHINE_ROLE=workstation ` in cmd keeps the blank (the nvim config's machine.lua trims too)
-  local role = vim.trim((getenv or M.getenv)("NVIM_MACHINE_ROLE") or ""):lower()
+  local role = vim.trim(outer("NVIM_MACHINE_ROLE", getenv) or ""):lower()
   if role == "" or role == "default" then
     return "default"
   end
@@ -63,7 +78,22 @@ end
 ---@param getenv? fun(name: string): string|nil
 ---@return boolean
 function M.narrow(getenv)
-  return M.is_workstation(getenv) == true and (getenv or M.getenv)(M.ALLOW_ENV) ~= "1"
+  return M.is_workstation(getenv) == true and outer(M.ALLOW_ENV, getenv) ~= "1"
+end
+
+---Why a sheet on the user's config (`config = "user"`) does not start here, or nil. It loads every plugin of the
+---config, and those start what they like: on the workstation it is a skip, also from a spec.
+---@param getenv? fun(name: string): string|nil
+---@return string|nil why
+function M.user_config_refusal(getenv)
+  local workstation, problem = M.is_workstation(getenv)
+  if workstation == false or outer(M.ALLOW_ENV, getenv) == "1" then
+    return nil
+  end
+  return problem
+    or ("a sheet on the user's config does not run on the workstation (NVIM_MACHINE_ROLE=workstation; set %s=1 where it may)"):format(
+      M.ALLOW_ENV
+    )
 end
 
 ---Up to this many spec files are a narrow run, whatever the size of the project.
@@ -199,14 +229,21 @@ end
 ---The refusal for a command line on this machine, or nil when it may go on.
 ---@param argv string[] The arguments after `testing`.
 ---@param getenv? fun(name: string): string|nil
+---@param carried? boolean Count the role a spec's child carries of the user's too (a run from the editor; not a command line).
 ---@return string|nil refusal
-function M.refusal(argv, getenv)
+function M.refusal(argv, getenv, carried)
   getenv = getenv or M.getenv
+  if not carried then
+    local own = getenv
+    getenv = function(name)
+      return not vim.startswith(name, "TESTING_OUTER_") and own(name) or nil
+    end
+  end
   local workstation, problem = M.is_workstation(getenv)
   if workstation == nil then
     return "testing: " .. tostring(problem)
   end
-  if not workstation or getenv(M.ALLOW_ENV) == "1" then
+  if not workstation or outer(M.ALLOW_ENV, getenv) == "1" then
     return nil
   end
   local allowed, what = M.allowed(argv, getenv)
@@ -226,7 +263,7 @@ end
 ---@param getenv? fun(name: string): string|nil
 ---@return string|nil refusal
 function M.run_refusal(what, getenv)
-  return M.refusal({ "ci", what or "run" }, getenv)
+  return M.refusal({ "ci", what or "run" }, getenv, true)
 end
 
 return M

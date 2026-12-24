@@ -1,6 +1,6 @@
 ---@module 'testing.child.user_config'
 -- @cache-env CI TESTING_USER_CONFIG TESTING_USER_DATA NVIM_APPNAME HOME USERPROFILE LOCALAPPDATA XDG_CONFIG_HOME XDG_DATA_HOME
--- @cache-env NVIM_MACHINE_ROLE CLAUDECODE NVIM_PROFILE NVIM_KEYMAP_TAP REPOS_DIR NVIM_CONFIG_DIR REPO_BACKUP_DIR RULES_VAULT TASKS_VAULT TESTING_NVIM_DIR MSYS2_ROOT
+-- @cache-env NVIM_MACHINE_ROLE TESTING_ALLOW_WORKSTATION CLAUDECODE NVIM_PROFILE NVIM_KEYMAP_TAP REPOS_DIR NVIM_CONFIG_DIR REPO_BACKUP_DIR RULES_VAULT TASKS_VAULT TESTING_NVIM_DIR MSYS2_ROOT
 ---@brief A child editor on the user's installed config, read only (`config = "user"` of a test sheet).
 ---@description
 --- The child keeps its sandbox (state, cache, the rest of data and config, temp) and gets the real config on top:
