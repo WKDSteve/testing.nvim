@@ -1700,10 +1700,11 @@ function M.execute_run(plan, sv, run_opts, err, ev)
   local code = report.exit_code
   -- who compares two runs (`testing ci commit`) has to know which files this one says nothing about
   local stopped_short = (report.files_unrun or 0) > 0 or report.stopped or deliberate > 0
-  if sv.on_incomplete and stopped_short then
+  if sv.on_incomplete and (stopped_short or plan.sharded_out) then
     local complete, hits = report.files_complete or {}, prep.hits or {}
-    local incomplete = {}
-    for _, f in ipairs(files) do
+    -- the files of the other shards (`--shard`), then the selected ones a stop or a left-out case cut short
+    local incomplete = vim.list_extend({}, plan.sharded_out or {})
+    for _, f in ipairs(stopped_short and files or {}) do
       if not complete[f.rel] and not hits[f.rel] then
         incomplete[#incomplete + 1] = f.rel
       end
