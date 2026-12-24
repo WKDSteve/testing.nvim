@@ -213,7 +213,7 @@ function M.image_of(target, root, pipeline, copts, opts)
   -- needs a changed Dockerfile or build section to be seen, docs/CI.md)
   local tag = ("localhost/testing-devcontainer-%s:%s"):format(
     vim.fs.basename(root):lower():gsub("[^%w%-]", "-"),
-    vim.fn.sha256(content .. "\0" .. require("lib.nvim.json.canonical").encode(build)):sub(1, 12)
+    require("testing.cache.hash").sha256(content .. "\0" .. require("lib.nvim.json.canonical").encode(build)):sub(1, 12)
   )
   local container = require("testing.container")
   if container.available(vim.tbl_extend("force", copts, { image = tag })) then

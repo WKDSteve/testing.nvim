@@ -130,6 +130,20 @@ return function(H)
     { "lua/dirty.lua", "lua/other.lua" },
     "a file that was dirty at the green run and is not listed now with another content is a change since"
   )
+  -- a binary file holds NUL bytes, which `vim.fn.sha256` of Neovim 0.11 refuses (E976)
+  put("lua/dirty.bin", "\0one")
+  green.record(root, run_ir({ sha = "3f2a1b9", dirty = true }), {
+    state_dir = state,
+    time = 3000,
+    run = fake_git({ "lua/dirty.bin" }, {}),
+  })
+  local bin = green.load(root, { state_dir = state })
+  local plain_ok, plain = pcall(vim.fn.sha256, "\0one")
+  eq(#(bin.dirty["lua/dirty.bin"] or ""), 64, "a binary file is remembered by content too")
+  if plain_ok then
+    eq(bin.dirty["lua/dirty.bin"], plain, "by its plain sha256, as in the records so far")
+  end
+
   local same = { v = 1, ts = 1, run = "r", sha = "abc1234", dirty = {} }
   same.dirty["lua/dirty.lua"] =
     vim.fn.sha256((require("lib.nvim.fs.read")(root .. "/lua/dirty.lua")))
