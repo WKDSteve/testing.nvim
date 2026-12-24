@@ -15,7 +15,8 @@ return function(H)
   local commit = require("testing.ci.commit")
   local snapshot = require("testing.ci.snapshot")
 
-  local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-ci-commit-false-green"
+  -- (short: the kept results lie below it, and Windows ends a path at 260 characters)
+  local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-fg"
   vim.fn.mkdir(tmp, "p")
   local saved = {
     create = snapshot.create,
@@ -60,6 +61,41 @@ return function(H)
   )
   r = commit.check(tmp, sha, parse(), function() end)
   eq(r.reused, false, "... and nothing was kept: it is asked again")
+
+  -- LuaLS could not check the base: every finding counts, but the base is asked again next time
+  local land = require("testing.ci.land")
+  local saved_land = {
+    step = land.deps.luals_step,
+    base = land.deps.luals_base,
+    conditions = land.luals_conditions,
+    lint = land.luals_lint,
+    findings = land.luals_findings,
+  }
+  land.deps.luals_step = function()
+    return "luals"
+  end
+  land.luals_conditions = function()
+    return nil
+  end
+  land.luals_lint = function()
+    return 1, "out"
+  end
+  land.luals_findings = function()
+    return { { line = "lua/x.lua:1:1: an old warning" } }
+  end
+  local asked = 0
+  land.deps.luals_base = function()
+    asked = asked + 1
+    return 3, "no verdict"
+  end
+  local args = parse()
+  r = commit.check(tmp, ("c"):rep(40), args, function() end)
+  eq(r.verdict, "regression", "base not checked: every finding counts")
+  r = commit.check(tmp, ("c"):rep(40), args, function() end)
+  eq({ r.reused, asked }, { false, 2 }, "... and nothing was kept: the base is asked again")
+  land.deps.luals_step, land.deps.luals_base = saved_land.step, saved_land.base
+  land.luals_conditions, land.luals_lint = saved_land.conditions, saved_land.lint
+  land.luals_findings = saved_land.findings
 
   snapshot.create, snapshot.remove = saved.create, saved.remove
   snapshot.parent, snapshot.changed_files = saved.parent, saved.changed

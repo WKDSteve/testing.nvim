@@ -1310,21 +1310,24 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
   snaps[#snaps + 1] = head_snap
   -- LuaLS first (fail fast): a new finding against the base ends the check before the suite, the same rule and the same
   -- kept check of the base as `ci land`; a full run that waited an hour in the queue is not wasted on it any more
-  local held = M.luals_gate(root, sha, base, head_snap, args, say)
+  local held, unchecked = M.luals_gate(root, sha, base, head_snap, args, say)
   if held then
     r.verdict = "regression"
     r.new = held
     r.luals = true
     cleanup()
     r.exit = exit_of(r.verdict)
-    local kept = vim.deepcopy(r)
-    kept.snapshots = {}
-    pcall(
-      require("lib.nvim.fs.write.atomic"),
-      mem,
-      require("lib.nvim.json.canonical").encode(kept) .. "\n",
-      { mkdirp = true }
-    )
+    -- not kept when the base could not be checked: a base that did not run is asked again next time
+    if not unchecked then
+      local kept = vim.deepcopy(r)
+      kept.snapshots = {}
+      pcall(
+        require("lib.nvim.fs.write.atomic"),
+        mem,
+        require("lib.nvim.json.canonical").encode(kept) .. "\n",
+        { mkdirp = true }
+      )
+    end
     return r
   end
   local extra = args.profile and { "--profile=" .. args.profile } or {}
@@ -1588,6 +1591,7 @@ end
 ---@param args Testing.Ci.Commit.Args
 ---@param say fun(s: string)
 ---@return table[]|nil held The new findings as items (step, file, line, col, text), nil when nothing holds.
+---@return boolean|nil unchecked The base could not be checked: every finding counts, but that is not to be kept.
 function M.luals_gate(root, sha, base, snap, args, say)
   local land = require("testing.ci.land")
   local short = sha:sub(1, 7)
@@ -1620,7 +1624,7 @@ function M.luals_gate(root, sha, base, snap, args, say)
     )
     return nil
   end
-  local new, old = {}, 0
+  local new, old, unchecked = {}, 0, false
   if code == 1 then
     local mine = land.luals_findings(out)
     if #mine == 0 then
@@ -1637,6 +1641,7 @@ function M.luals_gate(root, sha, base, snap, args, say)
             tostring(bc)
           )
         )
+        unchecked = true
         for _, f in ipairs(mine) do
           new[#new + 1] = f.line
         end
@@ -1679,7 +1684,7 @@ function M.luals_gate(root, sha, base, snap, args, say)
       whole = false,
     }
   end
-  return items
+  return items, unchecked
 end
 
 ---Check one commit.
