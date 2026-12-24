@@ -1,6 +1,7 @@
 -- TESTS/testing/export_update_spec.lua -- the export after a run of one repository (testing.export.update): only its
 -- entry is made anew, the documents of the others stay byte for byte, the result is what a whole export says; two runs
--- keep both entries; a repository git does not answer for keeps its entry; a folder that does not fit is exported whole.
+-- keep both entries; a repository git does not answer for keeps its entry and is asked once; a folder that does not fit
+-- stays as it is and the reason is said: a run never exports the whole fleet; the limits of git.
 
 ---@diagnostic disable: duplicate-set-field, need-check-nil, param-type-mismatch
 
@@ -15,6 +16,7 @@ return function(H)
   local base = fixture.base("update")
   local fx = fixture.build(base)
   local out = base .. "/export-update"
+  local real_head, real_pushes = export.deps.head, export.deps.pushes
   local restore = fixture.install()
 
   local warned, whole = {}, 0
@@ -33,6 +35,14 @@ return function(H)
     local res, err = folder.write((extra or {}).out or out, o)
     ok(res ~= nil, "written: " .. vim.inspect(err))
     return res
+  end
+  -- the export after a run of `dir` that does not fit: nothing is written, the reason and the command are said
+  local function refused(dir, why, what)
+    warned, whole = {}, 0
+    local res, err = folder.write(out, fixture.opts(fx, { remote = false, only = dir }))
+    eq({ res, whole }, { nil, 0 }, what .. ": nothing is written, no whole export")
+    has(err.message, why, what .. ": the reason")
+    has(err.message, "testing export --out " .. out, what .. ": and the command")
   end
   local function doc(path, dir)
     return export.read(fixture.read((dir or out) .. "/" .. path) or "")
@@ -67,9 +77,10 @@ return function(H)
     return "no row"
   end
 
-  -- no folder yet: a run of one repository writes them all
-  write({ only = fx.alpha })
-  eq(whole, 1, "first: a whole export")
+  -- no folder yet: a run of one repository does not make one
+  refused(fx.alpha, "no export yet", "first")
+  eq(vim.uv.fs_stat(out), nil, "first: no folder")
+  write()
   local first = files()
   eq(vim.tbl_count(first), 4, "first: the fleet and three repositories")
 
@@ -160,20 +171,102 @@ return function(H)
   export.deps.unreadable, export.deps.identity = unreadable, identity
   vim.fn.delete(fx.beta .. "/.git", "rf")
 
-  -- beta is not in the folder now: its next run exports the whole
-  write({ only = fx.beta })
-  eq(whole, 1, "a repository the folder does not hold: a whole export")
-  eq(#doc("fleet.json").repos, 3, "... and it is back")
+  -- beta is not in the folder now
+  refused(fx.beta, "beta.nvim is not in it", "a repository the folder does not hold")
+  write()
+  eq(#doc("fleet.json").repos, 3, "... a whole export puts it back")
+
+  -- git runs out of time in the questions asked together: no repository of the folder is asked again on its own
+  do
+    local git = require("lib.nvim.git")
+    local run, run_async, head_before = git.run, git.run_async, export.deps.head
+    local limits, again = {}, {}
+    git.run_async = function(args, gopts, done)
+      limits[args[1]] = gopts.timeout_ms or "none"
+      done({ code = 124, stdout = "", timed_out = true })
+      return { stop = function() end }
+    end
+    git.run = function(args)
+      again[#again + 1] = args[1]
+      return { code = 124, stdout = "", timed_out = true }
+    end
+    export.deps.head = real_head -- the prefetch asks for the real seams only
+    fixture.write(fx.beta .. "/.git/HEAD", "ref: refs/heads/main\n")
+    local was = files()
+    write({ only = fx.beta })
+    eq({ whole, again }, { 0, {} }, "out of time: asked once")
+    eq(files(), was, "out of time: the folder is as it was")
+    has(table.concat(warned, "\n"), "its entry stays", "out of time: and it is said")
+    write()
+    eq(again, {}, "out of time, whole export: asked once too")
+    eq(#doc("fleet.json").repos, 3, "out of time, whole export: no repository is missing")
+    eq(
+      limits,
+      { status = export.STATUS_TIMEOUT_MS, ["rev-list"] = 10000, ["rev-parse"] = 10000 },
+      "every question has a limit"
+    )
+    git.run, git.run_async, export.deps.head = run, run_async, head_before
+    vim.fn.delete(fx.beta .. "/.git", "rf")
+  end
+
+  -- the pushes of the fleet have one limit together: those not read by then are unknown, and git is not asked for more
+  do
+    local system, asked = vim.system, 0
+    vim.system = function(argv, ...)
+      if vim.tbl_contains(argv, "reflog") then
+        asked = asked + 1
+      end
+      return system(argv, ...)
+    end
+    local pushes, budget = export.deps.pushes, export.PUSHES_BUDGET_MS
+    export.deps.pushes, export.PUSHES_BUDGET_MS = real_pushes, -1
+    local metrics_file = base .. "/metrics.jsonl"
+    fixture.write(
+      metrics_file,
+      '{"v":1,"kind":"suite","repo":"alpha.nvim","ts":"2026-10-31T10:00:00Z","duration_ms":1000,"verdict":"green"}\n'
+    )
+    write({ only = fx.alpha, metrics_file = metrics_file })
+    vim.system, export.deps.pushes, export.PUSHES_BUDGET_MS = system, pushes, budget
+    eq(asked, 0, "pushes: git is not asked once the time is over")
+    eq(doc("fleet.json").metrics.pushes, vim.NIL, "pushes: unknown, not zero")
+    eq(select(1, export.validate(doc("fleet.json"))), true, "pushes: the fleet fits the schema")
+    write()
+  end
+
+  -- the command behind it does not compare the clones of the fleet either (git without a limit)
+  do
+    local remote = require("testing.ci.remote")
+    local dedupe, compared = remote.dedupe_clones, 0
+    remote.dedupe_clones = function(list)
+      compared = compared + 1
+      return dedupe(list)
+    end
+    local role = folder.workstation
+    folder.workstation = function()
+      return false
+    end
+    local said = {}
+    local sv = { state_dir = fx.state, only = fx.alpha }
+    sv.out = function(l)
+      said[#said + 1] = l
+    end
+    sv.err = sv.out
+    local fresh = base .. "/export-main"
+    local code = folder.main({ "--out", fresh, "--repos-root=" .. vim.fs.dirname(fx.alpha) }, sv)
+    remote.dedupe_clones, folder.workstation = dedupe, role
+    eq({ code, compared }, { folder.EXIT_INFRA, 0 }, "main: no clones compared")
+    has(table.concat(said, "\n"), "--repos-root=", "main: the command names the root")
+  end
 
   -- a run of a repository that is not exported changes nothing
   res = write({ only = fx.vault })
   eq({ whole, res.written }, { 0, 0 }, "a vault's run: nothing changes")
 
-  -- a document that is not the one the manifest lists: a whole export puts it right
+  -- a document that is not the one the manifest lists
   local tampered = out .. "/" .. entry(fx.beta)
   fixture.write(tampered, fixture.read(tampered) .. "\n") -- still a document that reads
-  write({ only = fx.alpha })
-  eq(whole, 1, "a changed file: a whole export")
+  refused(fx.alpha, entry(fx.beta) .. " is not the file its manifest lists", "a changed file")
+  write()
   files()
 
   -- fail-closed: a repository that is no longer released leaves the folder with the next run of any other
@@ -185,9 +278,35 @@ return function(H)
       ["gamma.nvim"] = "internal",
     })
   )
-  res = write({ only = fx.alpha })
-  eq({ whole, res.removed }, { 1, 1 }, "private now: a whole export removes it")
+  local was = doc("fleet.json")
+  res = write({ only = fx.vault }) -- also by a run that changes nothing else
+  eq({ whole, res.removed }, { 0, 1 }, "private now: removed, without a whole export")
   eq(vim.uv.fs_stat(out .. "/" .. entry(fx.beta)), nil, "private now: its document is gone")
+  local now = doc("fleet.json")
+  eq({ #now.repos, time_of(fx.beta) }, { 2, "no row" }, "private now: and its row")
+  eq(now.excluded, was.excluded + 1, "private now: counted")
+  eq(now.excluded_by.private, was.excluded_by.private + 1, "private now: under its reason")
+  ok(now.rev ~= was.rev, "private now: another rev")
+  eq(select(1, export.validate(now)), true, "private now: the fleet fits the schema")
+  files()
+  write({ only = fx.alpha })
+  eq(#doc("fleet.json").repos, 2, "private now: the next run finds a folder that fits")
+
+  -- ... and it leaves with the run of a repository the folder does not hold, too
+  local function classes(alpha, beta)
+    fixture.write(
+      fx.areas,
+      fixture.areas({ ["alpha.nvim"] = alpha, ["beta.nvim"] = beta, ["gamma.nvim"] = "internal" })
+    )
+  end
+  classes("private", "public")
+  res = write({ only = fx.beta })
+  eq({ whole, res.removed, #doc("fleet.json").repos }, { 0, 1, 1 }, "a new one's run: alpha leaves")
+  has(table.concat(warned, "\n"), "beta.nvim is not in it", "a new one's run: and it is said")
+
+  -- the data classes cannot be read: the folder stays, nothing is guessed
+  fixture.write(fx.areas, "{")
+  refused(fx.gamma, "areas.json", "no data classes")
 
   export.export = real_export
   restore()
@@ -208,5 +327,23 @@ return function(H)
     "reflog: the pushes, newest first"
   )
   eq(stats.pushes(repo), { 1700000100, 1700000000 }, "reflog: their times")
+
+  -- a checkout without that file is asked of git, within the time given
+  local none = base .. "/no-reflog"
+  vim.fn.mkdir(none, "p")
+  local given
+  local function slow(_, _, _, ms)
+    given = ms
+    return 124, ""
+  end
+  eq({ stats.pushes(none, slow, 700), given }, { nil, 700 }, "reflog: out of time is unknown")
+  eq(stats.pushes(none, nil, 0), nil, "reflog: no time left, git is not asked")
+  eq(
+    stats.pushes(none, function()
+      return 128, ""
+    end),
+    {},
+    "reflog: a refused question is no push"
+  )
   vim.fn.delete(base, "rf")
 end

@@ -13,7 +13,8 @@
 ---
 --- After `ci commit` and a suite run only the entry of the repository that ran is made anew (`testing.export.update`);
 --- the documents of the others stay as they are in the folder. Every repository is exported by `testing export` and,
---- without anyone asking, after `ci land`, and whenever the folder does not fit (`testing.export.update` says when).
+--- without anyone asking, after `ci land`. A folder that does not fit (`testing.export.update` says when) stays as it is
+--- after `ci commit` and a suite run: the line names the reason and the command that puts it right.
 ---
 --- Never under a CI service (`CI` set), never for a library call (nothing armed), never for `--quick`, `--help` or
 --- `--repos-root` of `ci commit`. The export never changes the verdict or the exit code of the run: one line says what

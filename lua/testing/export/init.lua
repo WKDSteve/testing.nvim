@@ -187,17 +187,27 @@ end
 ---@field shallow fun(dir: string): boolean
 ---@field unreadable fun(dir: string): boolean, string|nil
 ---@field head fun(dir: string): Testing.Export.Head|nil
----@field pushes fun(dir: string): integer[]
+---@field pushes fun(dir: string): integer[]|nil
 ---@field remote fun(repos: { dir: string, from_root: boolean }[], opts: { state_dir: string }): table[], table
 ---@field case_changes fun(dir: string): { file: string, state: string }[]|nil, string|nil
 
 ---Why a question to git has no answer: it ran out of time. The next export may get one, so a repository the export
 ---folder already holds keeps its entry (`earlier_entry`).
-M.NO_ANSWER = "git did not answer within 10 s (a loaded machine?)"
+M.NO_ANSWER = "git did not answer within its limit (a loaded machine?)"
+---The kind of the reason `M.update` gives when the folder has to be exported as a whole.
+M.WHOLE = "whole"
+---How long `git status` of a repository may take in `prefetch` (it reads the whole tree; the other questions: 10 s).
+M.STATUS_TIMEOUT_MS = 20000
+---How long the export after a run of one repository (`M.update`) asks git for the pushes of the fleet, all of them
+---together; those not read by then make the sum unknown.
+M.PUSHES_BUDGET_MS = 10000
+---When `M.update` stops asking for pushes (milliseconds of `vim.uv.hrtime`); nil: no limit but that of each question.
+---@type integer|nil
+local push_deadline
 
 ---What `prefetch` found per directory (the answers of the five git questions of a repository), or nil: asked one by
 ---one. Set for the duration of one build only.
----@type table<string, table<string, { code: integer, stdout: string }>>|nil
+---@type table<string, table<string, { code: integer, stdout: string, timed_out?: boolean }>>|nil
 local prefetched
 
 ---The answer of a prefetched git question as `lib.nvim.git` gives it (trimmed output, nil when it failed or is empty).
@@ -208,7 +218,7 @@ local prefetched
 local function fetched(dir, field)
   local c = prefetched and prefetched[dir]
   local res = c and c[field]
-  if not res then
+  if not res or res.timed_out then
     return nil, false
   end
   if res.code ~= 0 or type(res.stdout) ~= "string" then
@@ -216,6 +226,21 @@ local function fetched(dir, field)
   end
   local text = vim.trim(res.stdout)
   return text ~= "" and text or nil, true
+end
+
+---Whether git ran out of time in the prefetch for a question the entry of a repository needs. Where the export folder
+---holds an entry of it, that one stays; asked again one after another, a fleet whose git did not answer took 10 s and
+---more per repository (over 13 minutes after a verdict, 2026-12-24).
+---@param dir string
+---@return boolean
+local function unanswered(dir)
+  local c = prefetched and prefetched[dir] or {}
+  for _, field in ipairs({ "roots", "status" }) do
+    if c[field] and c[field].timed_out then
+      return true
+    end
+  end
+  return false
 end
 
 ---Ask the git questions of every repository together instead of one after another: a fleet of 65 repositories
@@ -229,10 +254,10 @@ local function prefetch(dirs)
   local cache = {}
   local queue = {}
   local ro = { timeout_ms = 10000, read_only = true, no_lazy_fetch = true }
+  local st = { timeout_ms = M.STATUS_TIMEOUT_MS, read_only = true }
   for _, dir in ipairs(dirs) do
     cache[dir] = {}
-    queue[#queue + 1] =
-      { dir, "status", { "status", "--porcelain=v2", "--branch" }, { read_only = true } }
+    queue[#queue + 1] = { dir, "status", { "status", "--porcelain=v2", "--branch" }, st }
     queue[#queue + 1] = { dir, "roots", { "rev-list", "--max-parents=0", "HEAD" }, ro }
     queue[#queue + 1] = { dir, "shallow", { "rev-parse", "--is-shallow-repository" }, ro }
   end
@@ -245,10 +270,13 @@ local function prefetch(dirs)
       local ropts = vim.deepcopy(job[4])
       ropts.dir = job[1]
       local okr = pcall(git.run_async, job[3], ropts, function(res)
-        -- a question that failed or ran out of time (a loaded machine) is not an answer: it is asked again on its
-        -- own. Taken as "no root commit", it gave the repository another key and its file another name.
+        -- a question that failed or ran out of time (a loaded machine) is not an answer. Taken as "no root commit",
+        -- it gave the repository another key and its file another name. It is asked again on its own; one that ran
+        -- out of time only for a repository the export folder does not hold (`unanswered`)
         if res.code == 0 then
           cache[job[1]][job[2]] = res
+        elseif res.timed_out or res.code == 124 then
+          cache[job[1]][job[2]] = { code = 124, stdout = "", timed_out = true }
         end
         running = running - 1
         pump()
@@ -318,10 +346,12 @@ M.deps = {
     return roots[1]
   end,
   ---The pushes of a checkout (`testing.stats.pushes`: its reflog of origin/main), for the part `metrics`.
+  ---nil: git ran out of time (within `push_deadline`, when one is set), they are unknown.
   ---@param dir string
-  ---@return integer[]
+  ---@return integer[]|nil
   pushes = function(dir)
-    return require("testing.stats").pushes(dir)
+    local left = push_deadline and math.floor(push_deadline - vim.uv.hrtime() / 1e6) or nil
+    return require("testing.stats").pushes(dir, nil, left and math.max(left, 0) or nil)
   end,
   ---The files below `TESTS/cases` of a checkout that differ from its last commit (`git status`, read-only, with a
   ---time limit; `M.case_changes` reads it), as `{ file = <path below TESTS/cases>, state = "modified"|"new"|"deleted" }`
@@ -1614,8 +1644,12 @@ local function drop_unreadable(dirs, opts, old)
   local kept, left, as_before = {}, {}, {}
   local n_before = 0
   for _, dir in ipairs(dirs) do
-    local why, what = no_key(dir)
-    local entry = why == M.NO_ANSWER and earlier_entry(old, dir) or nil
+    local entry = unanswered(dir) and earlier_entry(old, dir) or nil
+    local why, what
+    if not entry then
+      why, what = no_key(dir)
+      entry = why == M.NO_ANSWER and earlier_entry(old, dir) or nil
+    end
     if entry then
       as_before[dir] = entry
       n_before = n_before + 1
@@ -2057,7 +2091,7 @@ local function protect(fn)
   secrets_cache, tokens_cache = outer, outer_tokens
   metrics_cache = outer_metrics
   -- the git answers of a prefetch are the state of this build only
-  prefetched = nil
+  prefetched, push_deadline = nil, nil
   if not ok then
     return nil, tostring(res)
   end
@@ -2366,57 +2400,129 @@ end
 ---document stays byte for byte as the folder (`opts.previous`) holds it, checked against the manifest. The call belongs
 ---inside the lock of the folder: read before it, the entry another run wrote meanwhile would be lost.
 ---
----nil without a message when the folder has to be exported as a whole (`M.export`): there is none yet, it is of another
----schema, a file is not the one its manifest lists, a repository in it is gone or no longer released, the one that ran
----is new or has another key, or local results are read now and were not before. A repository that is not exported (not
----released, below no root, an older clone) changes nothing. When git does not answer in time the entry stays as it is.
+---nil, the reason and `M.WHOLE` when the folder has to be exported as a whole (`M.export`): there is none yet, it is of
+---another schema, a file is not the one its manifest lists, a repository in it is gone, the one that ran is new or has
+---another key, or local results are read now and were not before. That is never done here: after a verdict it took over
+---13 minutes on a full machine (2026-12-24). A repository that is not exported (not released, below no root) changes
+---nothing. When git does not answer in time the entry stays as it is.
 ---
----`excluded` and `classes` of the fleet are those of the last whole export, and so are the CI records (`ci_remote`);
----the `rev` of the fleet follows from the one before and the new sources.
+---Fail-closed: a repository in the folder that is no longer released leaves it at once, its row and its document.
+---
+---`classes` of the fleet are those of the last whole export, and so are `excluded` (but for the repositories that leave
+---here) and the CI records (`ci_remote`); the `rev` of the fleet follows from the one before and the new sources.
 ---@param opts Testing.Export.Opts
 ---@return Testing.Export.Bundle|nil bundle
 ---@return string|nil err
+---@return string|nil kind `M.WHOLE`: `err` is why the folder has to be exported as a whole.
 function M.update(opts)
   return protect(function()
     local o = vim.tbl_extend("force", {}, opts, { form = "export", clones = true })
-    local only, old = o.only, earlier(o)
-    if not only or not old or o.remote or old.fleet.local_read ~= (o.no_local ~= true) then
-      return nil
+    ---@param why string
+    local function whole(why)
+      return nil, why, M.WHOLE
     end
-    local dirs = M.resolve(o)
+    local only, old = o.only, earlier(o)
+    if not only or o.remote then
+      return whole("the export of one repository without the CI records only")
+    elseif not old then
+      return whole("there is no export yet that this version reads")
+    elseif old.fleet.local_read ~= (o.no_local ~= true) then
+      return whole("local results are read now and were not before, or the other way round")
+    end
+    local dirs, info = M.resolve(o)
     if not dirs then
-      return nil
+      return whole(tostring(info))
     end
     local released, classed = M.release(dirs, o.classes)
     if classed.problem then
-      return nil
+      return whole(classed.problem)
     end
-    -- fail-closed: a repository in the folder that is gone or not released any more leaves it, with a whole export
-    local n_dirs, by_name = {}, {}
+    local n_dirs, dir_named, by_name = {}, {}, {}
     for _, dir in ipairs(dirs) do
       local name = vim.fs.basename(dir)
       n_dirs[name] = (n_dirs[name] or 0) + 1
+      dir_named[name] = dir
     end
     for _, dir in ipairs(released) do
       by_name[vim.fs.basename(dir)] = dir
     end
-    local fleet_dirs = {}
-    for _, row in ipairs(old.fleet.repos) do
-      if n_dirs[row.name] ~= 1 or not by_name[row.name] then
-        return nil
+    local fleet = vim.deepcopy(old.fleet)
+    local fleet_dirs, rows, gone, out_paths = {}, {}, {}, {}
+    for _, row in ipairs(fleet.repos) do
+      if n_dirs[row.name] ~= 1 then
+        return whole(
+          ("%s: %s below the roots"):format(
+            row.name,
+            n_dirs[row.name] and "two folders of that name" or "not found"
+          )
+        )
       end
-      fleet_dirs[#fleet_dirs + 1] = by_name[row.name]
+      if by_name[row.name] then
+        rows[#rows + 1] = row
+        fleet_dirs[#fleet_dirs + 1] = by_name[row.name]
+      else
+        -- not released any more: counted under its reason, as a whole export does
+        local _, one = M.release({ dir_named[row.name] }, o.classes)
+        local by = type(fleet.excluded_by) == "table" and fleet.excluded_by or {}
+        local reason = one.n_private > 0 and "private" or "unclassified"
+        by[reason] = (type(by[reason]) == "number" and by[reason] or 0) + 1
+        fleet.excluded = (type(fleet.excluded) == "number" and fleet.excluded or 0) + 1
+        gone[#gone + 1] = row.key
+        out_paths["repos/" .. row.key .. ".json"] = true
+      end
     end
+    fleet.repos = rows
     local docs, kept = {}, {}
     for _, path in ipairs(old.paths) do
-      local file, doc = old.file(path)
-      if not file then
-        return nil
+      if not out_paths[path] then
+        local file, doc = old.file(path)
+        if not file then
+          return whole(path .. " is not the file its manifest lists")
+        end
+        docs[path], kept[path] = doc, file
       end
-      docs[path], kept[path] = doc, file
+    end
+    ---The fleet as it is now, sealed: a new head (who wrote it, when), the content of the one before. Its `rev` stays
+    ---when nothing in it changed.
+    ---@param lines string[] What the `rev` follows besides the one before.
+    ---@return string|nil problem
+    local function put_fleet(lines)
+      push_deadline = push_deadline or vim.uv.hrtime() / 1e6 + M.PUSHES_BUDGET_MS
+      local metrics, metrics_line = fleet_metrics_of(fleet_dirs, o)
+      fleet.metrics = metrics
+      local b = builder()
+      for k, v in pairs(head("fleet", "export")) do
+        fleet[k] = v
+      end
+      fleet.digest = nil
+      b.seal(fleet, old.fleet.rev)
+      if fleet.digest ~= old.fleet.digest then
+        fleet.digest = nil
+        local from = vim.list_extend({ old.fleet.rev }, lines)
+        b.seal(fleet, b.rev_of(vim.list_extend(from, { metrics_line })))
+      end
+      docs["fleet.json"], kept["fleet.json"] = fleet, nil
+      return refuse_leaks(fleet, dirs, o.state_dir)
     end
     local function as_it_is()
+      if #gone > 0 then
+        local problem = put_fleet(gone)
+        if problem then
+          return nil, problem
+        end
+      end
       return bundle_of(docs, kept, o)
+    end
+    ---The repository that ran does not fit: a repository that is no longer released still leaves.
+    ---@param why string
+    local function unfit(why)
+      if #gone == 0 then
+        return whole(why)
+      end
+      if type(o.warn) == "function" then
+        o.warn(why .. ": its entry is not made anew")
+      end
+      return as_it_is()
     end
 
     -- the repository that ran: a linked worktree counts for its main checkout, as in the metrics
@@ -2440,26 +2546,31 @@ function M.update(opts)
     end
     local before = earlier_entry(old, dir)
     if not before then
-      -- new, or an older clone the fleet does not show: the selection of a whole export says which
-      local shown = M.resolve(vim.tbl_extend("force", {}, o, { clones = false }))
-      if vim.tbl_contains(shown or {}, dir) then
-        return nil
-      end
-      return as_it_is()
+      -- which of the two it is only a comparison of all clones tells (git, over the whole fleet)
+      return unfit(
+        ("%s is not in it: a new repository, or an older clone the fleet does not show"):format(
+          vim.fs.basename(dir)
+        )
+      )
     end
 
     prefetch_real({ dir }, true)
-    local why = no_key(dir)
+    -- from here on, not before: a slow `git status` does not use it up
+    push_deadline = vim.uv.hrtime() / 1e6 + M.PUSHES_BUDGET_MS
+    local why, what = M.NO_ANSWER, ""
+    if not unanswered(dir) then
+      why, what = no_key(dir)
+    end
     if why == M.NO_ANSWER then
       warn_kept(o, dir, M.NO_ANSWER)
       return as_it_is()
     elseif why then
-      return nil
+      return unfit(("%s: %s (%s)"):format(vim.fs.basename(dir), what, why))
     end
     local row, src =
       row_of(dir, { form = "export", state_dir = o.state_dir, no_local = o.no_local })
     if row.key ~= before.row.key then
-      return nil
+      return unfit(vim.fs.basename(dir) .. " has another key now")
     end
     if row.head == NIL and before.row.head ~= NIL then
       warn_kept(o, dir, "git gave no commit")
@@ -2467,34 +2578,18 @@ function M.update(opts)
     end
     row.ci_remote = before.row.ci_remote
     local doc = build_repo(dir, row, src, o, before.doc.remote)
-    local fleet = vim.deepcopy(old.fleet)
     for i, r in ipairs(fleet.repos) do
       if r.key == row.key then
         fleet.repos[i] = row
       end
     end
-    local metrics, metrics_line = fleet_metrics_of(fleet_dirs, o)
-    fleet.metrics = metrics
-    -- a new head (who wrote it, when), the content of the one before; its rev stays when nothing in it changed
-    local b = builder()
-    for k, v in pairs(head("fleet", "export")) do
-      fleet[k] = v
-    end
-    fleet.digest = nil
-    b.seal(fleet, old.fleet.rev)
-    if fleet.digest ~= old.fleet.digest then
-      fleet.digest = nil
-      b.seal(fleet, b.rev_of({ old.fleet.rev, src.rev, metrics_line }))
-    end
-    local problem = refuse_leaks(fleet, dirs, o.state_dir)
-      or refuse_leaks(doc, { dir }, o.state_dir)
+    docs[before.file.path], kept[before.file.path] = doc, nil
+    local lines = vim.list_extend({ src.rev }, gone)
+    local problem = put_fleet(lines) or refuse_leaks(doc, { dir }, o.state_dir)
     if problem then
       return nil, problem
     end
-    for path, d in pairs({ ["fleet.json"] = fleet, [before.file.path] = doc }) do
-      docs[path], kept[path] = d, nil
-    end
-    return as_it_is()
+    return bundle_of(docs, kept, o)
   end)
 end
 
