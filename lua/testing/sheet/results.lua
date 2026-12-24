@@ -7,7 +7,8 @@
 --- `TESTS/sheets/x.sheet.lua`), to its last result: `id` (the sheet's id), `status` (`pass`, `fail`, `skip`), `ts` (UTC,
 --- when the run of it ended), `message` (the first failure line, or why it was skipped) and `duration_ms`. A later run
 --- replaces the results of what it ran and keeps the others. Two runs at once take turns (`lib.nvim.fs.with_lock`). A
---- file that does not read is a store without results; the next run writes it anew.
+--- file that does not read is a store without results; the next run writes it anew. A skip proves nothing, so it does
+--- not take the last result that did with it: `proven` keeps that one (`status`, `ts`, `message`) beside the skip.
 
 local M = {}
 
@@ -23,12 +24,45 @@ M.MAX = 5000
 ---@field ts string When the run of it ended, `YYYY-MM-DDTHH:MM:SSZ`.
 ---@field message? string The first failure line, or why it was skipped.
 ---@field duration_ms integer
+---@field proven? Testing.SheetResults.Proof Of a skip: the last result before it that was none.
+
+---@class Testing.SheetResults.Proof
+---@field status "pass"|"fail"
+---@field ts string
+---@field message? string
 
 ---@param root string
 ---@param opts? Testing.State.Opts
 ---@return string
 function M.path(root, opts)
   return require("testing.state").dir(root, opts) .. "/sheet-results.json"
+end
+
+---@param raw any
+---@return Testing.SheetResults.Proof|nil
+local function read_proof(raw)
+  if
+    type(raw) ~= "table"
+    or not (raw.status == "pass" or raw.status == "fail")
+    or type(raw.ts) ~= "string"
+  then
+    return nil
+  end
+  return {
+    status = raw.status,
+    ts = raw.ts,
+    message = type(raw.message) == "string" and raw.message or nil,
+  }
+end
+
+---The last run of a sheet that did more than skip it.
+---@param r? Testing.SheetResults.Result
+---@return Testing.SheetResults.Proof|nil
+function M.proof(r)
+  if not r then
+    return nil
+  end
+  return r.status == "skip" and r.proven or read_proof(r)
 end
 
 ---The results kept for the project, by file relative to the root.
@@ -59,6 +93,7 @@ function M.read(root, opts)
         ts = r.ts,
         message = type(r.message) == "string" and r.message or nil,
         duration_ms = math.max(0, math.floor(tonumber(r.duration_ms) or 0)),
+        proven = r.status == "skip" and read_proof(r.proven) or nil,
       }
     end
   end
@@ -104,7 +139,12 @@ end
 local function store(root, list, now, sopts)
   local results = M.read(root, sopts)
   for _, e in ipairs(list) do
-    results[M.key(root, e.rel)] = result_of(e, now)
+    local key = M.key(root, e.rel)
+    local new, old = result_of(e, now), results[key]
+    if new.status == "skip" and old and old.id == new.id then
+      new.proven = M.proof(old)
+    end
+    results[key] = new
   end
   local files = vim.tbl_keys(results)
   if #files > M.MAX then

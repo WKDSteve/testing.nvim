@@ -5,7 +5,9 @@
 --- (`TESTS/sheets/*.sheet.lua`) and the last result of their spec cases (`testing.state`, the case
 --- named `sheet:<id>`) and writes one Markdown list:
 ---
----   * Red, stale or not run: the sheet's case failed, its spec file changed since, or it never ran;
+---   * Red, stale or not run: the sheet's case failed, its spec file changed since, it never ran, or its case ended
+---     with `n/a` (a live sheet without `--live` or its key, a `requires` that is not met): such a case is `pass` or
+---     `skip` in the result, but it proves nothing about the sheet;
 ---   * Review inbox: the automated part is green and the sheet has `judge` criteria; the snapshot files
 ---     to look at are listed;
 ---   * Manual: the steps only a person can do (`manual`, or a `manual` sheet);
@@ -24,6 +26,8 @@ local sheet_mod = require("testing.sheet")
 ---@field error? string Why the sheet did not load.
 ---@field case? Testing.State.Case The last result of its spec case.
 ---@field stale? string Why that result is not current (the spec file changed, gone, ...).
+---@field unproven? true The result is a green one from before the state kept `n/a`: it may have been a skip.
+---@field proof? Testing.SheetResults.Proof Of a sheet that was skipped (or is `unproven`): its last run by `testing sheets run` that was no skip.
 ---@field snapshots string[] Snapshot files of the sheet, relative to the root.
 ---@field last_notes? Testing.SheetStep.NotesDoc The notes of its last stepped run (`testing sheets step`).
 ---@field result? Testing.Sheet.Result What the last run of the sheet answered (`testing sheets run`).
@@ -106,6 +110,7 @@ function M.cases_from_ir(path)
         name = c.name,
         status = c.status,
         duration_ms = type(c.duration_ms) == "number" and c.duration_ms or 0,
+        na = type(c.na) == "string" and (c.na:match("^[^\n]*")) or false,
         message = msg and (msg:match("^[^\n]*")) or nil,
       }
     end
@@ -113,28 +118,114 @@ function M.cases_from_ir(path)
   return out, nil
 end
 
----Was the sheet or one of its snapshots written after the spec file's result was recorded? The state
----only watches the spec file (`TESTS/sheets_spec.lua`), a sheet is data that file reads.
+---When the last result of a spec file was recorded (Unix time), nil when unknown.
+---@param st Testing.State
+---@param spec_file string
+---@return integer|nil
+local function recorded_at(st, spec_file)
+  local rec = st.files and st.files[(spec_file:gsub("\\", "/"))]
+  if not rec or type(rec.ts) ~= "number" or rec.ts <= 0 then
+    return nil
+  end
+  return rec.ts
+end
+
+---A Unix time as the stores of the sheets write it; two of them compare as text.
+---@param ts integer
+---@return string
+local function utc(ts)
+  return os.date("!%Y-%m-%dT%H:%M:%SZ", ts) --[[@as string]]
+end
+
+---Was the sheet or one of its snapshots written after a result (`since`, UTC)? The state only watches the spec
+---file (`TESTS/sheets_spec.lua`), a sheet is data that file reads.
 ---@param root string
 ---@param rel string
 ---@param snapshots string[]
----@param st Testing.State
----@param spec_file string
+---@param since string|nil
 ---@return string|nil reason
-local function changed_since(root, rel, snapshots, st, spec_file)
-  local rec = st.files and st.files[(spec_file:gsub("\\", "/"))]
-  if not rec or type(rec.ts) ~= "number" or rec.ts <= 0 then
+local function changed_since(root, rel, snapshots, since)
+  if not since then
     return nil
   end
   local files = { rel }
   vim.list_extend(files, snapshots)
   for _, f in ipairs(files) do
     local stat = vim.uv.fs_stat(root .. "/" .. f)
-    if stat and stat.mtime.sec > rec.ts then
+    if stat and utc(stat.mtime.sec) > since then
       return ("%s changed since the run"):format(f)
     end
   end
   return nil
+end
+
+---Why a sheet has no result of its own: its case ended with `n/a` or a skip, or it is an old green entry that does
+---not say (`unproven`). Nil for a sheet that ran, never had a case, does not load or is done by hand.
+---@param e Testing.SheetReport.Entry
+---@return string|nil reason
+function M.not_run(e)
+  local c = e.case
+  if not e.sheet or e.sheet.engine == "manual" or not c then
+    return nil
+  end
+  if c.status == "skip" or (c.status == "pass" and type(c.na) == "string") then
+    local why = (type(c.na) == "string" and c.na or tostring(c.message or "")):gsub(
+      "^%s*%[?[nN]/[aA]%]?:?%s*",
+      ""
+    )
+    return why ~= "" and why or "skipped"
+  end
+  if e.unproven then
+    return "it was kept before the state could tell a skipped sheet from a green one; run the suite again"
+  end
+  return nil
+end
+
+---What stands in front of an open point of a sheet: a box, or a plain bullet when nothing ran that a person could
+---judge and tick off.
+---@param e Testing.SheetReport.Entry
+---@return string
+function M.open_box(e)
+  return not e.proof and M.not_run(e) and "- " or "- [ ] "
+end
+
+---Add to each entry that did not run its last run by `testing sheets run` that was no skip (a live sheet with
+---`--live`), so that a later skip neither hides it nor makes it a fresh green.
+---@param entries Testing.SheetReport.Entry[]
+---@param opts? { state_dir?: string }
+function M.add_proofs(entries, opts)
+  local results = require("testing.sheet.results")
+  local stores = {}
+  for _, e in ipairs(entries) do
+    if M.not_run(e) then
+      stores[e.root] = stores[e.root]
+        or results.read(e.root, { state_dir = opts and opts.state_dir })
+      local r = stores[e.root][results.key(e.root, e.rel)]
+      e.proof = r and r.id == e.sheet.id and results.proof(r) or nil
+    end
+  end
+end
+
+---A run by `testing sheets run` that is newer than the suite's skip is the last result of the sheet, unless the
+---sheet changed since. A partial run of the suite may have been the one that skipped it: then its time counts.
+---@param e Testing.SheetReport.Entry
+---@param st Testing.State
+local function take_newer_proof(e, st)
+  local at = e.proof and recorded_at(st, e.case.file)
+  if not at then
+    return
+  end
+  if st.partial and type(st.ts) == "number" then
+    at = math.max(at, st.ts)
+  end
+  local proof = e.proof --[[@as Testing.SheetResults.Proof]]
+  if proof.ts > utc(at) and not changed_since(e.root, e.rel, e.snapshots, proof.ts) then
+    -- no `duration_ms`: the proof does not keep it, and the list then names none
+    local case = { id = e.case.id, file = e.case.file, name = e.case.name, na = false }
+    case.status, case.message = proof.status, proof.message
+    e.case = case --[[@as Testing.State.Case]]
+    e.stale, e.unproven, e.proof = nil, nil, nil
+  end
 end
 
 ---Read the sheets and last results of the projects. `opts.cases` (from `cases_from_ir`) replaces the
@@ -170,9 +261,15 @@ function M.collect(roots, opts)
         e.last_notes = (opts.notes_of or require("testing.sheet.step").last_notes)(root, s.id)
         e.case = (by_name or {})[sheet_mod.spec_name(s)]
         if e.case and st then
+          e.unproven = e.case.status == "pass" and e.case.na == nil or nil
           local stale, why = state.is_stale(st, e.case.file)
+          local at = recorded_at(st, e.case.file)
           e.stale = stale and (why or "stale")
-            or changed_since(root, rel, e.snapshots, st, e.case.file)
+            or changed_since(root, rel, e.snapshots, at and utc(at))
+        end
+        M.add_proofs({ e }, opts)
+        if e.proof and st then
+          take_newer_proof(e, st)
         end
       end
       out[#out + 1] = e
@@ -192,7 +289,7 @@ function M.bucket(e)
   if s.engine == "manual" then
     return "manual"
   end
-  if not e.case or e.case.status ~= "pass" or e.stale then
+  if not e.case or e.case.status ~= "pass" or e.stale or M.not_run(e) then
     return "red"
   end
   if #s.judge > 0 then
@@ -230,7 +327,36 @@ local function head(e, multi)
     return ("- [ ] **%s**: does not load: %s"):format(one_line(where), one_line(e.error or "?"))
   end
   local task = s.task and (", task " .. code(s.task)) or ""
-  return ("- [ ] **%s** (%s%s) — %s"):format(one_line(s.title), code(s.id), task, code(where))
+  return ("%s**%s** (%s%s) — %s"):format(
+    M.open_box(e),
+    one_line(s.title),
+    code(s.id),
+    task,
+    code(where)
+  )
+end
+
+---What a sheet that did not run says about itself, for the list and the block of a task.
+---@param e Testing.SheetReport.Entry
+---@return string|nil text Nil when it ran (`M.not_run`).
+function M.not_run_text(e)
+  local why = M.not_run(e)
+  if not why then
+    return nil
+  end
+  if e.proof then
+    local failed = e.proof.message and (" (" .. one_line(e.proof.message) .. ")") or ""
+    return ("last result %s of %s%s is not current, the last run did not repeat it: %s"):format(
+      code(e.proof.status),
+      one_line(e.proof.ts),
+      failed,
+      one_line(why)
+    )
+  end
+  if e.unproven then
+    return ("last result %s is not proven: %s"):format(code(e.case.status), one_line(why))
+  end
+  return "not run: " .. one_line(why)
 end
 
 ---Checkbox items below an entry (`depth` 1) or below one of its lines (`depth` 2).
@@ -267,11 +393,11 @@ function M.feature_state(e)
   if not e.case then
     return "never"
   end
+  if M.not_run(e) then
+    return (e.proof or e.unproven) and "stale" or "skipped"
+  end
   if e.stale then
     return "stale"
-  end
-  if e.case.status == "skip" then
-    return "skipped"
   end
   if e.case.status ~= "pass" then
     return "red"
@@ -480,6 +606,8 @@ function M.render(entries, opts)
       out[#out + 1] = "  - never ran (spec case `"
         .. sheet_mod.spec_name(e.sheet)
         .. "` has no result)"
+    elseif M.not_run(e) then
+      out[#out + 1] = "  - " .. M.not_run_text(e)
     elseif e.stale then
       out[#out + 1] = ("  - last result %s is not current: %s"):format(
         code(e.case.status),
