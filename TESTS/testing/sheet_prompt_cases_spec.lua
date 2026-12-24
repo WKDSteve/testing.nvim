@@ -22,7 +22,8 @@ return function(H)
   local case = require("testing.case")
   local cli = require("testing.cli")
 
-  local base = vim.fs.normalize(vim.fn.tempname()) .. "-prompt-cases"
+  -- the root is taken as it is named, whatever characters it has
+  local base = vim.fs.normalize(vim.fn.tempname()) .. "-prompt-cases a`b`[c] $d'e"
   local root = base .. "/demo"
   local function write(path, text)
     vim.fn.mkdir(vim.fs.dirname(path), "p")

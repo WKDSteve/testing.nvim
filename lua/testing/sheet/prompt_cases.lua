@@ -167,7 +167,12 @@ end
 local function cases_of(root, module, fn)
   local case = require("testing.case")
   local dir = root .. "/" .. M.CASES_DIR
-  local paths = vim.fn.globpath(dir, "*" .. case.SUFFIX.case, false, true)
+  local paths = {}
+  for name in vim.fs.dir(dir) do
+    if name:sub(1, 1) ~= "." and vim.endswith(name, case.SUFFIX.case) then
+      paths[#paths + 1] = dir .. "/" .. name
+    end
+  end
   table.sort(paths)
   local out = {}
   for _, path in ipairs(paths) do
