@@ -83,6 +83,10 @@ local metrics = require("testing.metrics").from_env(os.getenv)
 pcall(function()
   require("testing.priority").apply(arg or {}, os.getenv)
 end)
+-- `gh` answers in seconds on a full Windows machine, not in half a minute (testing.go_start); armed here only
+pcall(function()
+  require("testing.go_start").apply(arg or {}, os.getenv)
+end)
 -- the export folder the hubs read, after `ci commit` (no --quick) and `ci land` (testing.export.auto: only with
 -- TESTING_EXPORT_DIR, never under CI); armed here only
 local export_after = require("testing.export.auto").from_env(os.getenv)

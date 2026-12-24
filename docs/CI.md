@@ -1036,7 +1036,10 @@ lower (`Idle`, a higher nice) is never raised. Like the queue, only the command-
 call of `cli.main`.
 
 The commands of `ci` that run nothing heavy keep it too: `land`, `land-branch`, `remote`, `hook`, `release`, `trust` and
-`runner-guard` ask git and GitHub while somebody waits.
+`runner-guard` ask git and GitHub while somebody waits. On Windows they also start their children with
+`GODEBUG=asyncpreemptoff=1` (`testing.go_start`): with every core busy, `gh`, a Go program, took 10 to 37 s for
+`gh --version` and 1 to 7 s with it, while git answered in 0.2 s. A `GODEBUG` of your own is kept, and one that names
+`asyncpreemptoff` decides; a suite never gets it.
 
 A run of chosen files (`--file`) keeps its priority: it is the small run somebody waits for, and under Windows a
 `BelowNormal` process gets no CPU at all while processes of normal priority fill every core (24 busy editors on 12
