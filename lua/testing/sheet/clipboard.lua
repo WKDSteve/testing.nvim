@@ -11,8 +11,10 @@
 --- the first size the session saves what the clipboard holds, and `close` puts it back, after an abort too (a killed
 --- harness cannot).
 ---
---- Windows only so far: one `powershell.exe` per operation, with the constant text of `clipboard.ps1` as its command
---- (`testing.sheet.powershell`). What varies goes through the environment and through files in a folder of the run. On Linux and macOS the step is a reported skip.
+--- Windows: one `powershell.exe` per operation, with the constant text of `clipboard.ps1` as its command
+--- (`testing.sheet.powershell`). What varies goes through the environment and through files in a folder of the run.
+--- Linux: `wl-copy`/`wl-paste` or `xclip`, one format at a time (`testing.sheet.clipboard_linux`). On macOS the step is a
+--- reported skip.
 
 local M = {}
 
@@ -43,7 +45,7 @@ end
 ---Why the clipboard steps of a sheet do not run here; nil when they do. The second value is `"ci"` when the reason
 ---is CI itself (a gate the sheet means to be closed there, `testing sheets run --strict` does not count it).
 ---@param s Testing.Sheet
----@param opts? { getenv?: (fun(name: string): string|nil), windows?: boolean, backend?: table }
+---@param opts? { getenv?: (fun(name: string): string|nil), windows?: boolean, linux?: boolean, executable?: (fun(name: string): boolean), backend?: table } `windows` and `linux` stand in for the system (specs).
 ---@return string|nil why, "ci"|nil kind
 function M.gate(s, opts)
   opts = opts or {}
@@ -56,8 +58,26 @@ function M.gate(s, opts)
   if opts.backend then
     return nil
   end
-  local missing = require("testing.sheet.powershell").missing(opts.windows)
+  local windows = opts.windows
+  if windows == nil then
+    windows = require("testing.platform").is_windows()
+  end
+  local missing
+  if windows then
+    missing = require("testing.sheet.powershell").missing(true)
+  elseif opts.linux or (opts.linux == nil and M.is_linux()) then
+    local linux = require("testing.sheet.clipboard_linux")
+    local _, why = linux.way(opts)
+    missing = why or linux.too_many(s)
+  else
+    missing = "it is built for Windows and Linux only so far"
+  end
   return missing and ("the real clipboard: " .. missing) or nil
+end
+
+---@return boolean
+function M.is_linux()
+  return vim.uv.os_uname().sysname == "Linux"
 end
 
 ---The whole CF_HTML of a fragment: the header counts bytes of the UTF-8 text (the format of Windows, also what
@@ -169,6 +189,15 @@ function M.windows_backend()
   return B
 end
 
+---The backend of this system.
+---@return Testing.Sheet.ClipboardBackend
+function M.backend()
+  if M.is_linux() then
+    return require("testing.sheet.clipboard_linux").backend()
+  end
+  return M.windows_backend()
+end
+
 ---@class Testing.Sheet.Clipboard
 ---@field backend Testing.Sheet.ClipboardBackend
 ---@field dir string|nil Where the saved clipboard lies until `restore`.
@@ -179,7 +208,7 @@ Clip.__index = Clip
 ---@return Testing.Sheet.Clipboard
 function M.new(opts)
   opts = opts or {}
-  return setmetatable({ backend = opts.backend or M.windows_backend() }, Clip)
+  return setmetatable({ backend = opts.backend or M.backend() }, Clip)
 end
 
 ---Keep what the clipboard holds now.

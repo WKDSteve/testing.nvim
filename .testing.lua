@@ -90,6 +90,11 @@ return {
         "tfanswer",
         -- sheet_app_spec: a batch file of its own on the PATH, to see that a bare name finds it (Windows)
         "shim-tool",
+        -- sheet_clipboard_linux_spec: stand-ins for the clipboard tools, and the real xclip on an Xvfb of its own
+        "xclip",
+        "wl-copy",
+        "wl-paste",
+        "Xvfb",
         -- sheet_native_host_spec: the real run registers its fixture host under HKCU\Software\Chromium and the
         -- check afterwards asks whether its key is gone (Windows)
         "reg",
@@ -198,6 +203,10 @@ return {
       "wsl",
       "tmux",
       "podman",
+      "xclip",
+      "wl-copy",
+      "wl-paste",
+      "Xvfb",
       "node",
       "git",
       "taskkill",
