@@ -472,6 +472,7 @@ Every key and its type: [docs/CONFIG.md](docs/CONFIG.md).
 - [docs/OUTPUT-FORMATS.md](docs/OUTPUT-FORMATS.md): reporters and the Result-IR.
 - [docs/MIGRATING.md](docs/MIGRATING.md): for plugin authors coming from busted or plenary.
 - [docs/BINDINGS.md](docs/BINDINGS.md): every keymap, user command and autocommand.
+- [docs/GLOSSARY.md](docs/GLOSSARY.md): what the terms of this repository mean.
 - `:help testing`: the reference inside the editor.
 
 ## Development
