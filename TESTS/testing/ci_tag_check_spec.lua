@@ -71,6 +71,11 @@ return function(H)
     { state = "green", verdict = "clean" },
     "a full clean run"
   )
+  -- the state folder is taken as it is named, whatever characters it has
+  state = root .. "/a`b`[c] $d'e"
+  keep(first, { verdict = "clean" }, "full")
+  eq(tag_check.local_verdict(repo, first, state).state, "green", "a folder with pattern characters")
+  state = root .. "/state"
 
   -- ------------------------------------------------------------------ main
   local real_collect = remote.collect
