@@ -2,7 +2,7 @@
 -- failures, so a red run says nothing about the files behind the stop and is neither `known-red` nor `flaky`. The
 -- pipeline and the snapshots are stand-ins: no process starts.
 
----@diagnostic disable: need-check-nil, missing-fields, duplicate-set-field
+---@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields, duplicate-set-field
 
 return function(H)
   local ok = H.ok
