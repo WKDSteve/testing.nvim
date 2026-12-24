@@ -434,7 +434,7 @@ return function(H)
   has(r.out, "::error", "--reporter github")
 
   -- =====================================================================
-  -- the project's own runner: order and sentinel; the sentinel rules
+  -- the project's own runner: order; the sentinel rules
   local qroot = new_root()
   write(
     qroot .. "/TESTS/run.lua",
@@ -448,12 +448,13 @@ return function(H)
     "the runner's order is kept" .. both(r)
   )
   r = go({ qroot })
-  ok(r.out:find("Q_OK%s*$") ~= nil, "the runner's sentinel is the last line" .. both(r))
+  ok(r.out:find("TESTING_OK%s*$") ~= nil, "the sentinel is TESTING_OK" .. both(r))
+  lacks(r.out, "Q_OK", "the line of the old runner is not taken over")
   r = go({ qroot, "--sentinel", "MINE_OK" })
   ok(r.out:find("MINE_OK%s*$") ~= nil, "--sentinel overrides it")
   write(qroot .. "/TESTS/c_spec.lua", "local x = 1\nreturn x\n")
   r = go({ qroot })
-  lacks(r.out, "Q_OK", "an unclassified file: no sentinel")
+  lacks(r.out, "TESTING_OK", "an unclassified file: no sentinel")
   eq(r.code, 1, "and red: a file that did not run is never green")
   vim.fn.delete(qroot .. "/TESTS/c_spec.lua")
   write(
@@ -462,7 +463,7 @@ return function(H)
   )
   r = go({ qroot })
   eq(r.code, 1, "a listed spec that is gone is red" .. both(r))
-  lacks(r.out, "Q_OK", "no sentinel")
+  lacks(r.out, "TESTING_OK", "no sentinel")
 
   -- =====================================================================
   -- minit: executed, and a raise in it is exit 3

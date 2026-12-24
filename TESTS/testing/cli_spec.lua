@@ -274,8 +274,8 @@ return function(H)
   eq(code, 0, "green project: exit 0\n" .. out .. errout)
   has(errout, "cwd is", "a cwd that is not the root is noted on stderr")
   has(out, "ok    TESTS/a_spec.lua", "the file line")
-  has(out, "\nPROJ_TESTS_OK", "the transitional sentinel of the project's runner")
-  ok(out:find("PROJ_TESTS_OK%s*$") ~= nil, "the sentinel is the last line")
+  ok(out:find("TESTING_OK%s*$") ~= nil, "TESTING_OK is the last line")
+  ok(not out:find("PROJ_TESTS_OK", 1, true), "the line of the old runner is not taken over")
 
   code = run({ "run", root })
   eq(code, 0, "the explicit run subcommand: exit 0")
@@ -284,7 +284,7 @@ return function(H)
 
   code, out = run({ root, "--sentinel", "CUSTOM_OK" })
   eq(code, 0, "--sentinel: exit 0")
-  has(out, "CUSTOM_OK", "--sentinel overrides the hint")
+  has(out, "CUSTOM_OK", "--sentinel replaces TESTING_OK")
 
   -- `migrate` is a subcommand with its own arguments and exit codes (testing.migrate.main)
   local mig = vim.fs.normalize(vim.fn.tempname()) .. "-mig"
@@ -458,7 +458,7 @@ return function(H)
   code, out, errout = run({ r2 })
   eq(code, 1, "a listed spec that is missing: exit 1\n" .. out .. errout)
   has(out, "FAIL  TESTS/gone_spec.lua", "the missing spec is a failing case")
-  ok(not out:find("P2_OK", 1, true), "no sentinel when a listed spec is missing")
+  ok(not out:find("TESTING_OK", 1, true), "no sentinel when a listed spec is missing")
 
   -- F2: a spec that calls os.exit cannot end the run; the file is an error, the later files run
   write(
@@ -473,24 +473,24 @@ return function(H)
   has(out, "FAIL  TESTS/b_spec.lua", "the exiting spec is a failure")
   has(out, "os.exit(0)", "says why (the reporter truncates the line)")
   has(out, "ok    TESTS/c_spec.lua", "the later file still ran")
-  ok(not out:find("P2_OK", 1, true), "no sentinel")
+  ok(not out:find("TESTING_OK", 1, true), "no sentinel")
 
   -- F2b: quitting the editor from a spec is 'run did not complete': exit 3, no sentinel
   write(r2 .. "/TESTS/b_spec.lua", 'return function(H)\n  H.eq(1, 1, "b")\n  vim.cmd("qa!")\nend\n')
   code, out, errout = run({ r2 })
   eq(code, 3, "qa! in a spec: exit 3\n" .. out .. errout)
   has(errout, "run did not complete", "says so on stderr")
-  ok(not out:find("P2_OK", 1, true), "no sentinel")
+  ok(not out:find("TESTING_OK", 1, true), "no sentinel")
 
   -- F3: a filtered run is not the project's verdict: no sentinel, a distinct last line
   write(r2 .. "/TESTS/b_spec.lua", 'return function(H)\n  H.eq(1, 1, "b")\nend\n')
   code, out = run({ r2, "--only", "a_spec" })
   eq(code, 0, "--only, green: exit 0")
-  ok(not out:find("P2_OK", 1, true), "--only never prints the project sentinel")
+  ok(not out:find("TESTING_OK", 1, true), "--only never prints the sentinel")
   has(out, "partial run: 1 of 3 spec files", "the partial run says so")
   code, out = run({ r2 })
   eq(code, 0, "unfiltered, green: exit 0")
-  ok(out:find("P2_OK%s*$") ~= nil, "unfiltered run prints the sentinel last")
+  ok(out:find("TESTING_OK%s*$") ~= nil, "unfiltered run prints the sentinel last")
 
   vim.fn.delete(r2, "rf")
 end

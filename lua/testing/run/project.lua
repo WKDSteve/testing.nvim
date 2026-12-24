@@ -7,7 +7,7 @@
 ---   1. the project's `minit` (when the file exists) runs in this editor, the way the old runners
 ---      `dofile`d their `minimal_init.lua`; a raise is exit code 3;
 ---   2. discovery (`testing.discover`): spec files, dialect per file, findings (NEW-48 legacy
----      places, symlinks, unknown dialects), the project's own `TESTS/run.lua` order and sentinel;
+---      places, symlinks, unknown dialects), the project's own `TESTS/run.lua` order;
 ---   3. selection and order (`testing.run.select`): `--file`, paths, `--lf`/`--ff` (history),
 ---      `--shuffle`/`--seed`; `--filter`/`--tags`/`--exclude-tags` are applied per case by the driver;
 ---   4. `--list`: print what would run, exit 0 (exit 2 when nothing is selected);
@@ -19,16 +19,13 @@
 ---   6. reporters (`testing.report`): the terminal gets the real IR (clickable paths), files and CI
 ---      output get the sanitized IR (placeholders, redaction, validated); a reporter that fails is
 ---      exit code 3;
----   7. history (`testing.history`) and the transitional sentinel.
+---   7. history (`testing.history`) and the sentinel.
 ---
 --- Exit codes: 0 green, 1 red (a failed/errored/timed-out case; under `--strict` also a skip or a
 --- finding), 2 nothing to run / nothing selected, 3 infrastructure (minit, IR, reporter, driver).
 ---
---- Sentinel (`LIB_TESTS_OK` style, printed last): only on exit 0 of a COMPLETE run with no skipped
---- case. A filtered, partial or skip-containing run prints a distinct last line instead.
---- The project's own sentinel is transitional: it ends on 2026-11-22 (decision of 2026-10-29, one
---- month after the plenary removal); after that only `TESTING_OK` is printed
---- (task `testing.nvim/legacy-sentinel-nach-2026-11-22-entfernen`).
+--- Sentinel (`TESTING_OK`, or the name of `--sentinel`, printed last): only on exit 0 of a COMPLETE run
+--- with no skipped case. A filtered, partial or skip-containing run prints a distinct last line instead.
 
 local util = require("testing.report.util")
 
@@ -898,16 +895,16 @@ end
 ---flaky). Any other run says in one line why it is not one; the text of a partial run comes from the verdict itself
 ---(`verdict.reasons`). The agent reporter says the same in its first line (`GREEN` only where this prints the
 ---sentinel) and prints neither.
----@param ctx { args: table, disc: table, report: table, verdict: Testing.Verdict, selector: table, lf: table|nil, files: table[], total: integer, selection_label: string|nil, out: fun(s: string) }
+---@param ctx { args: table, report: table, verdict: Testing.Verdict, selector: table, lf: table|nil, files: table[], total: integer, selection_label: string|nil, out: fun(s: string) }
 local function print_sentinel(ctx)
-  local args, disc, report, verdict, out = ctx.args, ctx.disc, ctx.report, ctx.verdict, ctx.out
+  local args, report, verdict, out = ctx.args, ctx.report, ctx.verdict, ctx.out
   local selector, files, total, selection_label =
     ctx.selector, ctx.files, ctx.total, ctx.selection_label
   local lf_by_file = ctx.lf
   local partial_files = #files < total
   local no_case_filter = not selector.active and lf_by_file == nil
   if verdict.kind == "green" then
-    out("\n" .. (args.sentinel or disc.runner.sentinel or "TESTING_OK"))
+    out("\n" .. (args.sentinel or "TESTING_OK"))
   elseif selection_label and no_case_filter and partial_files then
     out(
       ("\npartial run: %d of %d spec files (%s; no sentinel)"):format(
@@ -1809,7 +1806,6 @@ function M.execute_run(plan, sv, run_opts, err, ev)
   if code == M.EXIT_OK and not quiet then
     print_sentinel({
       args = args,
-      disc = disc,
       report = report,
       verdict = verdict,
       selector = selector,

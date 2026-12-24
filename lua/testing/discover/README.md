@@ -3,7 +3,7 @@
 `discover(root, opts)` finds the specs of a project and reports what is wrong with where they live. It never raises
 on what it finds; problems are `findings` (data).
 
-* `init.lua`: `discover`, `runner_hints` (spec list and sentinel of the project's own `TESTS/run.lua`), `find_sentinel`,
+* `init.lua`: `discover`, `runner_hints` (spec list of the project's own `TESTS/run.lua`),
   `glob_match` (a non-backtracking glob matcher for dialect overrides), `order` (apply that list; listed-but-missing specs stay as `missing` placeholders).
 * `sniff.lua`: dialect by signature sniffing (`a`, `b`, `c`, `d`, `busted`, `script`, else `unknown` with a reason);
   overrides win.
@@ -55,8 +55,4 @@ pattern. The legacy places and the `lua/` scan keep the `_spec.lua` suffix.
 
 ## The project's runner (`TESTS/run.lua`)
 
-`runner_hints` reads the spec list (both spellings: `"name_spec.lua"` and `"name_spec"`) and the sentinel the project's
-own runner prints on success. The sentinel is an upper-case word ending in `_OK` inside a string literal of any quoting
-form (`print("\nLIB_TESTS_OK")`, `print('\nCOLOR_MY_ASCII_TESTS_OK')`, `print("EMOJIS_TESTS_OK")` without a newline,
-`say(("\nTASKS_TESTS_OK (%d spec(s))"):format(n))`, `io.stdout:write(...)`); a token on a printing line wins over
-other tokens, comments are ignored.
+`runner_hints` reads the spec list (both spellings: `"name_spec.lua"` and `"name_spec"`); comments are ignored.

@@ -25,8 +25,8 @@ IR; nothing here prints test results itself.
    exists, as the old runners `dofile`d their `minimal_init.lua`. A raise is exit code 3.
    (`setup` is reserved for the conformance suite and is not called.)
 2. Discovery (`testing.discover`): spec files below `roots`, dialect per file (sniffed, or the
-   `dialect` override), findings (legacy places NEW-48, symlinks, unknown dialects), the order and
-   sentinel of the project's own `TESTS/run.lua`.
+   `dialect` override), findings (legacy places NEW-48, symlinks, unknown dialects) and the order of the
+   project's own `TESTS/run.lua`.
 3. Selection and order: `--file`, paths, `--lf` / `--ff`, `--shuffle [--seed N]`; `--filter`,
    `--tags`, `--exclude-tags` per case.
 4. `--list` / `--dry-run` prints the planned cases and stops (exit 0, or 2 when nothing is selected).
@@ -50,7 +50,7 @@ IR; nothing here prints test results itself.
   infrastructure (dependency, minit, IR, reporter, driver).
 * **A skip is never green.** Without `--strict` it does not fail the run, but the run prints no
   sentinel; with `--strict` it is exit 1.
-* **Sentinel** (the `LIB_TESTS_OK` style of the project's `TESTS/run.lua`, else `TESTING_OK`): last
+* **Sentinel** (`TESTING_OK`, or the name given with `--sentinel`): last
   line, only on exit 0 of a complete run (no `--file`/path/`--filter`/`--tags`/`--lf`, no `-x` stop)
   with no skipped case and after every requested file was written. Otherwise a distinct last line
   (`partial run: ...`, `N case(s) skipped: ...`) takes its place.

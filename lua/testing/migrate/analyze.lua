@@ -773,7 +773,7 @@ function M.analyze(root, opts)
     path = own_harness,
     run_lua = run_text ~= nil,
     listed = disc.runner.listed or {},
-    sentinel = run_text and M.find_sentinel(run_text) or disc.runner.sentinel,
+    sentinel = run_text and M.find_sentinel(run_text) or nil,
     collects_failures = harness_text ~= nil
       and (
         harness_text:find("failures", 1, true) ~= nil

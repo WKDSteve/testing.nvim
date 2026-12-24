@@ -396,7 +396,7 @@ function M.check(plan, sv, own)
       )
     )
   end
-  res.sentinel = plan.args.sentinel or (disc.runner and disc.runner.sentinel) or "TESTING_OK"
+  res.sentinel = plan.args.sentinel or "TESTING_OK"
 
   -- what differs in the world around the keys: named as a cause
   local causes = {}
