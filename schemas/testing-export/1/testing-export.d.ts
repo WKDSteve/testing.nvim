@@ -386,6 +386,20 @@ export interface HistoryRun {
    * Red cases not named.
    */
   red_more: number;
+  /**
+   * The slowest cases that ran, at most 5, slowest first (a case from the cache did not run). Absent: not known.
+   */
+  slowest?: HistorySlow[];
+  /**
+   * Reason -> number of cases skipped or not applicable there: the 10 most frequent reasons, the rest as other. Absent: none, or not known.
+   */
+  skips?: {
+    [k: string]: number;
+  };
+}
+export interface HistorySlow {
+  id: string;
+  ms: number;
 }
 /**
  * The whole runs of the suite (scope full, kind run) of the period that ends at the last run, against the period before it. flaky: red in one whole run of a commit and not in another of the same commit.

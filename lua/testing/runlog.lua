@@ -27,6 +27,11 @@ M.MAX_BYTES = 4 * 1024 * 1024
 ---Red cases named per run; the rest are counted.
 M.MAX_RED = 20
 M.MAX_ID_BYTES = 300
+---The slowest cases named per run.
+M.MAX_SLOWEST = 5
+---Reasons of skipped cases named per run; the cases of the others are counted as `other`.
+M.MAX_SKIPS = 10
+M.MAX_REASON_BYTES = 200
 ---What `stats` looks at, and the period before it that it is compared with.
 M.PERIOD_DAYS = 30
 
@@ -46,6 +51,8 @@ local DAY = 86400
 ---@field summary? table<string, integer>
 ---@field red string[] The ids of the red cases, at most `MAX_RED`.
 ---@field red_more? integer The red cases not named.
+---@field slowest? { id: string, ms: number }[] The slowest cases that ran, at most `MAX_SLOWEST`, slowest first.
+---@field skips? table<string, integer> Reason -> cases skipped or not applicable here, at most `MAX_SKIPS` and `other`.
 
 ---@class Testing.Runlog.Day
 ---@field n integer
@@ -77,6 +84,57 @@ local function tone(verdict)
   return "other"
 end
 M.tone = tone
+
+---`slowest` of a decoded line, nil when it is not what it should be.
+---@param raw any
+---@return { id: string, ms: number }[]|nil
+local function valid_slowest(raw)
+  if type(raw) ~= "table" or #raw == 0 or #raw > M.MAX_SLOWEST then
+    return nil
+  end
+  local out = {}
+  for i = 1, #raw do
+    local c = raw[i]
+    if
+      type(c) ~= "table"
+      or type(c.id) ~= "string"
+      or c.id == ""
+      or #c.id > M.MAX_ID_BYTES
+      or type(c.ms) ~= "number"
+      or not (c.ms >= 0 and c.ms < math.huge)
+    then
+      return nil
+    end
+    out[i] = { id = c.id, ms = c.ms }
+  end
+  return out
+end
+
+---`skips` of a decoded line, nil when it is not what it should be.
+---@param raw any
+---@return table<string, integer>|nil
+local function valid_skips(raw)
+  if type(raw) ~= "table" or next(raw) == nil then
+    return nil
+  end
+  local out, n = {}, 0
+  for reason, cases in pairs(raw) do
+    n = n + 1
+    if
+      n > M.MAX_SKIPS + 1
+      or type(reason) ~= "string"
+      or reason == ""
+      or #reason > M.MAX_REASON_BYTES
+      or type(cases) ~= "number"
+      or not (cases >= 1 and cases < 2 ^ 53)
+      or cases ~= math.floor(cases)
+    then
+      return nil
+    end
+    out[reason] = cases
+  end
+  return out
+end
 
 ---A line as it was decoded: the fields that are what they should be, or nil.
 ---@param raw any
@@ -149,6 +207,8 @@ function M.validate(raw)
     end
     out.summary = summary
   end
+  out.slowest = valid_slowest(raw.slowest)
+  out.skips = valid_skips(raw.skips)
   return out
 end
 
@@ -362,6 +422,90 @@ local function red_of(cases)
   return red, more > 0 and more or nil
 end
 
+---The slowest cases of a result that ran now, slowest first; nil when none did.
+---@param cases table[]
+---@return { id: string, ms: number }[]|nil
+local function slowest_of(cases)
+  local ran = {}
+  for _, c in ipairs(cases or {}) do
+    -- a case from the cache has the duration of an earlier run
+    if
+      c.status ~= "skip"
+      and not c.cached
+      and type(c.id) == "string"
+      and c.id ~= ""
+      and #c.id <= M.MAX_ID_BYTES
+      and type(c.duration_ms) == "number"
+      and c.duration_ms > 0
+      and c.duration_ms < math.huge
+    then
+      ran[#ran + 1] = { id = c.id, ms = math.floor(c.duration_ms + 0.5) }
+    end
+  end
+  table.sort(ran, function(a, b)
+    if a.ms ~= b.ms then
+      return a.ms > b.ms
+    end
+    return a.id < b.id
+  end)
+  return #ran > 0 and vim.list_slice(ran, 1, M.MAX_SLOWEST) or nil
+end
+
+---A reason on one line, cut to `MAX_REASON_BYTES` without cutting a character.
+---@param reason any
+---@return string
+local function reason_text(reason)
+  local s = type(reason) == "string" and vim.trim((reason:gsub("[%s%c]+", " "))) or ""
+  if s == "" then
+    return "no reason given"
+  end
+  if #s > M.MAX_REASON_BYTES then
+    local cut = M.MAX_REASON_BYTES - 3
+    s = s:sub(1, cut + vim.str_utf_start(s, cut + 1)) .. "..."
+    s = #s > M.MAX_REASON_BYTES and s:sub(1, M.MAX_REASON_BYTES) or s
+  end
+  return s
+end
+
+---Reason -> count, the most frequent first by count, then by text.
+---@param skips table<string, integer>
+---@return { reason: string, n: integer }[]
+local function by_count(skips)
+  local list = {}
+  for reason, n in pairs(skips) do
+    list[#list + 1] = { reason = reason, n = n }
+  end
+  table.sort(list, function(a, b)
+    if a.n ~= b.n then
+      return a.n > b.n
+    end
+    return a.reason < b.reason
+  end)
+  return list
+end
+
+---Why cases of a result were skipped or did not apply here: the `MAX_SKIPS` most frequent reasons, the rest as `other`.
+---@param cases table[]
+---@return table<string, integer>|nil
+local function skips_of(cases)
+  local seen = {}
+  for _, c in ipairs(cases or {}) do
+    if c.status == "skip" or (c.status == "pass" and type(c.na) == "string") then
+      local reason = reason_text(type(c.na) == "string" and c.na or c.reason)
+      seen[reason] = (seen[reason] or 0) + 1
+    end
+  end
+  if next(seen) == nil then
+    return nil
+  end
+  local out = {}
+  for i, r in ipairs(by_count(seen)) do
+    local key = i <= M.MAX_SKIPS and r.reason or "other"
+    out[key] = (out[key] or 0) + r.n
+  end
+  return out
+end
+
 ---The line of one `testing run`.
 ---@param res table The Result-IR.
 ---@param o { verdict: string, full: boolean, now?: number }
@@ -387,6 +531,8 @@ function M.entry_of_run(res, o)
     summary = summary,
     red = red,
     red_more = more,
+    slowest = slowest_of(res.cases),
+    skips = skips_of(res.cases),
   }
 end
 
@@ -492,6 +638,15 @@ function M.stats(entries, days, now)
   end
   local median, p90 = spread(ms)
   local cur = tally(current)
+  -- what the newest whole run says about its cases
+  local last
+  for i = #entries, 1, -1 do
+    local e = entries[i]
+    if e.kind == "run" and e.scope == "full" then
+      last = (e.slowest or e.skips) and { ts = e.ts, slowest = e.slowest, skips = e.skips } or nil
+      break
+    end
+  end
   -- how long it has been red: the newest whole runs that are red in a row
   local red_since
   for i = #entries, 1, -1 do
@@ -515,6 +670,7 @@ function M.stats(entries, days, now)
     flaky = vim.list_slice(flaky, 1, 20),
     red_top = red_top,
     red_since = red_since,
+    last = last,
   }
 end
 
@@ -527,7 +683,8 @@ M.USAGE = table.concat({
   "  --verdict=<v>     green or red",
   "  --limit=<n>       at most this many (default 50; text only: json and csv list all that match)",
   "  --format=<f>      text (default), json, csv",
-  "  --stats           the rates, durations, flaky and most often red cases instead of the list",
+  "  --stats           the rates, durations, flaky and most often red cases instead of the list, and of the last whole",
+  "                    run the slowest cases and why cases were skipped",
 }, "\n")
 
 ---@param argv string[]
@@ -685,6 +842,15 @@ function M.main(argv, sv)
     for _, r in ipairs(s.red_top) do
       sv.out(("red %d x: %s"):format(r.n, r.id))
     end
+    if s.last then
+      sv.out("the last whole run, " .. os.date("!%Y-%m-%d %H:%M", s.last.ts) .. " UTC:")
+      for _, c in ipairs(s.last.slowest or {}) do
+        sv.out(("slow %.1f s: %s"):format(c.ms / 1000, c.id))
+      end
+      for _, r in ipairs(by_count(s.last.skips or {})) do
+        sv.out(("skipped %d x: %s"):format(r.n, r.reason))
+      end
+    end
     return 0
   end
   local list = selected(entries, args)
@@ -720,15 +886,22 @@ function M.main(argv, sv)
   end
   for i = 1, math.min(#list, args.limit) do
     local e = list[i]
+    local skipped = 0
+    for _, n in pairs(e.skips or {}) do
+      skipped = skipped + n
+    end
+    local slow = e.slowest and e.slowest[1]
     sv.out(
-      ("%s  %-3s %-7s %-13s %8s  %s%s"):format(
+      ("%s  %-3s %-7s %-13s %8s  %s%s%s%s"):format(
         os.date("!%Y-%m-%d %H:%M", e.ts),
         e.kind,
         e.scope,
         e.verdict,
         e.ms and ("%.1fs"):format(e.ms / 1000) or "-",
         e.sha and e.sha:sub(1, 7) or "-",
-        (#e.red + (e.red_more or 0)) > 0 and ("  %d red"):format(#e.red + (e.red_more or 0)) or ""
+        (#e.red + (e.red_more or 0)) > 0 and ("  %d red"):format(#e.red + (e.red_more or 0)) or "",
+        skipped > 0 and ("  %d skipped"):format(skipped) or "",
+        slow and ("  slowest %.1fs %s"):format(slow.ms / 1000, slow.id) or ""
       )
     )
   end

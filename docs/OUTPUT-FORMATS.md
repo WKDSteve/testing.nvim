@@ -441,7 +441,9 @@ The row of one repository as `repo`, and its red cases (`fail`, `error`, `timeou
 as `cases[]`: `id`, `file`, `line`, `status`, `name`, `describe`, `duration_ms`, `flaky`, `message`, `expected`,
 `actual` (line breaks kept), `fails[{ line, msg }]`, `fails_total`. At most 500 cases; `cases_red` counts all,
 `cases_omitted` those left out (both `0` when `local_read` is false: required integers of version 1, read as unknown). `notes` says why a source of the state could
-not be used. `history` is the log of its runs (`testing history`).
+not be used. `history` is the log of its runs (`testing history`). A run in it may carry `slowest[{ id, ms }]` (the at most
+5 slowest cases that ran) and `skips` (reason -> number of cases skipped or not applicable, the 10 most frequent reasons,
+the rest as `other`); both are optional, a run logged before 2026-12-24 has neither.
 
 `metrics` (capability `metrics`) is what the heavy runs of this repository cost on this machine (docs/CI.md,
 "Metrics"): the lines of `metrics.jsonl` whose `repo` is the directory name, summed up like `testing stats` does.

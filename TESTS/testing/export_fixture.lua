@@ -156,6 +156,11 @@ function M.build(base)
       sha = string.rep("2", 40),
       dirty = false,
       red = { "TESTS/x_spec.lua::x::reads a file" },
+      slowest = {
+        { id = "TESTS/x_spec.lua::x::reads a file", ms = 1200 },
+        { id = "TESTS/x_spec.lua::x::writes a file", ms = 300 },
+      },
+      skips = { ["no tmux here"] = 2, other = 1 },
     }),
     json.encode({
       v = 1,

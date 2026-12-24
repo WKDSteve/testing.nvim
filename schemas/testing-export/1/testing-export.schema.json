@@ -461,7 +461,26 @@
         "dirty": { "oneOf": [{ "type": "null" }, { "type": "boolean" }] },
         "profile": { "$ref": "#/$defs/text_or_null" },
         "red": { "description": "Ids of the red cases, at most 20.", "type": "array", "items": { "type": "string" } },
-        "red_more": { "description": "Red cases not named.", "$ref": "#/$defs/count" }
+        "red_more": { "description": "Red cases not named.", "$ref": "#/$defs/count" },
+        "slowest": {
+          "description": "The slowest cases that ran, at most 5, slowest first (a case from the cache did not run). Absent: not known.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/history_slow" }
+        },
+        "skips": {
+          "description": "Reason -> number of cases skipped or not applicable there: the 10 most frequent reasons, the rest as other. Absent: none, or not known.",
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "additionalProperties": false
+    },
+    "history_slow": {
+      "type": "object",
+      "required": ["id", "ms"],
+      "properties": {
+        "id": { "type": "string" },
+        "ms": { "type": "number", "minimum": 0 }
       },
       "additionalProperties": false
     },

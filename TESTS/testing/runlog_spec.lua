@@ -73,6 +73,148 @@ return function(H)
     )
   end
 
+  -- ── the slowest cases and why cases were skipped ──
+  do
+    local cases = {
+      { id = "fast", status = "pass", duration_ms = 1.4 },
+      { id = "b", status = "fail", duration_ms = 90.6 },
+      { id = "a", status = "pass", duration_ms = 91 },
+      { id = "cached", status = "pass", duration_ms = 9000, cached = true },
+      { id = "skipped", status = "skip", duration_ms = 8000, reason = "  no\n tmux " },
+      { id = "na", status = "skip", na = "no tmux" },
+      { id = "part", status = "pass", duration_ms = 50, na = "Windows only" },
+      { id = "mute", status = "skip" },
+      { id = string.rep("x", runlog.MAX_ID_BYTES + 1), status = "pass", duration_ms = 7000 },
+      { id = "c", status = "timeout", duration_ms = 500 },
+      { id = "d", status = "pass", duration_ms = 60 },
+    }
+    local function of(list)
+      return runlog.entry_of_run(
+        { run = { id = "s" }, cases = list },
+        { verdict = "green", full = true, now = NOW }
+      )
+    end
+    local e = of(cases)
+    eq(e.slowest, {
+      { id = "c", ms = 500 },
+      { id = "a", ms = 91 },
+      { id = "b", ms = 91 },
+      { id = "d", ms = 60 },
+      { id = "part", ms = 50 },
+    }, "the five slowest that ran, equal ones by id: no skip, none from the cache")
+    eq(
+      e.skips,
+      { ["no tmux"] = 2, ["Windows only"] = 1, ["no reason given"] = 1 },
+      "a reason on one line, with its number"
+    )
+    local none = of({ { id = "x", status = "pass", cached = true, duration_ms = 5 } })
+    eq({ none.slowest, none.skips }, {}, "nothing ran, nothing skipped: no field")
+
+    -- more reasons than a line holds: the most frequent stay, the others are added up
+    local many = {}
+    for i = 1, 14 do
+      for _ = 1, i do
+        many[#many + 1] = { id = "m", status = "skip", reason = ("r%02d"):format(i) }
+      end
+    end
+    many[#many + 1] = { id = "m", status = "skip", reason = string.rep("ü", 150) }
+    local s = of(many).skips
+    eq(vim.tbl_count(s), runlog.MAX_SKIPS + 1, "ten reasons and the rest")
+    eq({ s.r14, s.r05, s.r04 }, { 14, 5 }, "the most frequent by name")
+    eq(s.other, 4 + 3 + 2 + 1 + 1, "the rest counted")
+    -- a reason that is called other is not lost in the rest
+    for _ = 1, 20 do
+      many[#many + 1] = { id = "m", status = "skip", reason = "other" }
+    end
+    eq(of(many).skips.other, 20 + 5 + 4 + 3 + 2 + 1 + 1, "a reason named other counts there too")
+    local long = of({ { id = "l", status = "skip", reason = "a" .. string.rep("ü", 150) } })
+    local text = next(long.skips)
+    ok(#text <= runlog.MAX_REASON_BYTES and text:sub(-3) == "...", "a long reason is cut: " .. text)
+    eq(vim.fn.strtrans(text), text, "and not inside a character")
+
+    -- written and read back; what is no such field is left out, the line stays
+    local o = fresh("detail")
+    ok(runlog.append(root, e, o))
+    local back = runlog.read(runlog.path(root, o))[1]
+    eq({ back.slowest, back.skips }, { e.slowest, e.skips }, "read back as written")
+    local function kept(field, value)
+      local entry_ = runlog.validate(vim.tbl_extend("force", { v = 1 }, entry({ [field] = value })))
+      ok(entry_ ~= nil, field .. ": the line stays")
+      return entry_ and entry_[field]
+    end
+    for _, bad in ipairs({
+      "x",
+      {},
+      { "a" },
+      { { id = "a" } },
+      { { id = "a", ms = -1 } },
+      { { id = "a", ms = math.huge } },
+      { { id = "", ms = 1 } },
+      { { id = string.rep("x", 301), ms = 1 } },
+      vim.fn["repeat"]({ { id = "a", ms = 1 } }, 6),
+    }) do
+      eq(kept("slowest", bad), nil, "no list of slow cases: " .. vim.inspect(bad):sub(1, 60))
+    end
+    local crowd = {}
+    for i = 1, 12 do
+      crowd["r" .. i] = 1
+    end
+    for _, bad in ipairs({
+      "x",
+      {},
+      { 1 },
+      { a = "1" },
+      { a = 0 },
+      { a = 1.5 },
+      { [string.rep("x", 201)] = 1 },
+      crowd,
+    }) do
+      eq(kept("skips", bad), nil, "no counted reasons: " .. vim.inspect(bad):sub(1, 60))
+    end
+    eq(runlog.validate(vim.tbl_extend("force", { v = 1 }, entry())).slowest, nil, "an old line")
+
+    -- `testing history`: the list names the slowest, --stats has both of the last whole run
+    ok(runlog.append(root, entry({ ts = NOW + 1, run = "sel", scope = "partial" }), o))
+    local function history(...)
+      local out = {}
+      local code = cli.main(vim.list_extend({ "history", root }, { ... }), {
+        out = function(l)
+          out[#out + 1] = l
+        end,
+        err = function() end,
+        state_dir = o.state_dir,
+        now = NOW + 2,
+      })
+      return code, table.concat(out, "\n")
+    end
+    local code, out = history()
+    eq(code, 0, "listed")
+    has(out, "4 skipped  slowest 0.5s c", "the list")
+    code, out = history("--stats")
+    eq(code, 0, "stats")
+    has(
+      out,
+      "the last whole run, 2026-10-31 12:00 UTC:",
+      "which run, the selection after it is none"
+    )
+    has(out, "slow 0.5 s: c\nslow 0.1 s: a", "slowest first")
+    has(out, "skipped 2 x: no tmux\nskipped 1 x: Windows only", "the most frequent first")
+    code, out = history("--format=json")
+    eq(code, 0, "json")
+    eq(vim.json.decode(out)[2].skips, e.skips, "json has them whole")
+    -- counts per day stay counts
+    ok(runlog.append(root, entry({ ts = NOW + 200 * DAY, run = "late" }), {
+      state_dir = o.state_dir,
+      now = NOW + 200 * DAY,
+    }))
+    local _, days = runlog.read(runlog.path(root, o))
+    eq(
+      days[os.date("!%Y-%m-%d", NOW)],
+      { n = 2, green = 2, red = 0 },
+      "an old day holds counts only"
+    )
+  end
+
   -- ── the file is untrusted ──
   do
     local o = fresh("hostile")

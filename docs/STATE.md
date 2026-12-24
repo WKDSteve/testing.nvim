@@ -238,10 +238,11 @@ window. Nothing from the file is used as a path. It is written atomically under 
 ## The log of the runs
 
 `runlog.jsonl` next to `last.json` has one line per run: time, `kind` (`run`, `ci`), `scope` (`full`, or `partial` for a
-selection), `verdict`, duration, commit, whether the tree was dirty, the counters and up to 20 ids of red cases. `testing
-history` reads it, and the export puts the newest 100 runs and the statistics into each `repos/<key>.json` (`history`).
+selection), `verdict`, duration, commit, whether the tree was dirty, the counters and up to 20 ids of red cases, the 5
+slowest cases that ran (`slowest`: id and ms) and why cases were skipped or did not apply (`skips`: reason -> count, the
+10 most frequent, the rest as `other`). `testing history` reads it, and the export puts the newest 100 runs and the statistics into each `repos/<key>.json` (`history`).
 
 It is appended under a lock, so a run does not get slower as the log grows. A line older than 90 days moves into
-`runlog-days.json`, as counts of its day, and so does the oldest part of a file past 4 MiB. Like the other stores it is
+`runlog-days.json`, as counts of its day (runs, green, red; nothing about cases), and so does the oldest part of a file past 4 MiB. Like the other stores it is
 a convenience, never part of a verdict, and it is untrusted when read back: a size cap, every line checked, a line that
 fails is dropped and counted in a note.
