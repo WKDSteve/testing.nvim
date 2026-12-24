@@ -63,6 +63,7 @@ M.OWN_ARGS = { migrate = true, conformance = true, surface = true }
 ---@field env? table<string, string|nil> Environment that chooses the reporter (`TESTING_REPORTER`, `TESTING_AGENT`, `AI_AGENT`, `CLAUDECODE`), the cache home and the repositories root of `testing call` (`TESTING_REPOS_ROOT`); only `scripts/testing.lua` sets it.
 ---@field trust? Testing.Trust.Ctx Arms the workspace trust gate for this call (`testing.trust`); only `scripts/testing.lua` sets it, so a Lua caller of `main` is not gated. `--trust` in the arguments sets its `save`.
 ---@field getenv? fun(name: string): string|nil Replaces the environment read of the machine role (`testing.machine`; specs).
+---@field on_incomplete? fun(files: string[]) Told which selected spec files a stopped or partial run did not run to the end (`testing.ci`).
 ---@field script? string Path of the entry script (the `rerun:` line of the agent reporter).
 ---@field budget? table Replaces single seams of `testing budget` (`testing.budget.main`): `run`, `machine`.
 ---@field cache_dir? string Replaces `stdpath('cache')` for the result cache (specs).

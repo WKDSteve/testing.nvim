@@ -1695,6 +1695,18 @@ function M.execute_run(plan, sv, run_opts, err, ev)
   local primary, sanitized_specs = reporter_plan(args, reporter_name, sv.env)
   local reports = require("testing.report")
   local code = report.exit_code
+  -- who compares two runs (`testing ci commit`) has to know which files this one says nothing about
+  local stopped_short = (report.files_unrun or 0) > 0 or report.stopped or deliberate > 0
+  if sv.on_incomplete and stopped_short then
+    local complete, hits = report.files_complete or {}, prep.hits or {}
+    local incomplete = {}
+    for _, f in ipairs(files) do
+      if not complete[f.rel] and not hits[f.rel] then
+        incomplete[#incomplete + 1] = f.rel
+      end
+    end
+    sv.on_incomplete(incomplete)
+  end
   -- the verdict is part of the IR (`run.verdict`): every reporter and the `--json` file say the same thing
   local verdict = run_verdict({
     plan = plan,
