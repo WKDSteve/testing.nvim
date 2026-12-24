@@ -20,7 +20,7 @@
 ```
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Neovim](https://img.shields.io/badge/Neovim-0.10%2B-57A143?logo=neovim&logoColor=white)](https://neovim.io)
+[![Neovim](https://img.shields.io/badge/Neovim-0.11%2B-57A143?logo=neovim&logoColor=white)](https://neovim.io)
 [![Lua](https://img.shields.io/badge/Lua-5.1%2FLuaJIT-2C2D72?logo=lua&logoColor=white)](https://www.lua.org)
 ![Status](https://img.shields.io/badge/status-pre--alpha-red)
 ![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)
@@ -291,7 +291,7 @@ runs); `assertions = "warn"` keeps their verdict and the terminal lists them.
 
 ## Requirements
 
-- Neovim 0.10 or newer.
+- Neovim 0.11 or newer.
 - [lib.nvim](https://github.com/WKDSteve/lib.nvim), a hard dependency, and new enough to contain
   `lib.nvim.fs.write.atomic` (commit `6304829`) and the `lib.lua.error.safe_call` that keeps
   non-string errors (commit `89cb912`), and `lib.lua.time.presets.since_utc` for `testing stats --since`
