@@ -414,16 +414,33 @@ local function keep_blocks(before, after, prefix)
     where[l] = k
   end
   local placements, kept, risks = {}, {}, {}
+  local function begins(l)
+    local t = vim.trim(l)
+    return t == begin_tag or t:sub(1, #begin_tag + 1) == begin_tag .. " "
+  end
+  local function end_of(from)
+    for j = from + 1, #old do
+      if vim.trim(old[j]) == end_tag then
+        return j
+      end
+    end
+  end
   local i = 1
   while i <= #old do
-    local line = vim.trim(old[i])
-    if line == begin_tag or line:sub(1, #begin_tag + 1) == begin_tag .. " " then
-      local last
-      for j = i + 1, #old do
-        if vim.trim(old[j]) == end_tag then
-          last = j
+    if begins(old[i]) then
+      local last = end_of(i)
+      -- blocks with nothing but blank lines between them are placed as one: the second has no line of the template
+      -- above it to hang on
+      while last do
+        local j = last + 1
+        while old[j] and vim.trim(old[j]) == "" do
+          j = j + 1
+        end
+        local more = old[j] and begins(old[j]) and end_of(j)
+        if not more then
           break
         end
+        last = more
       end
       if not last then
         risks[#risks + 1] = ("a '%s' block has no '%s' line: it is not kept, copy it by hand"):format(
