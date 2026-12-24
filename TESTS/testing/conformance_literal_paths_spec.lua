@@ -151,13 +151,15 @@ return function(H)
 
   -- ── the rule ───────────────────────────────────────────────────────────────────────────────────────
   local function run(files)
-    return rule.rules[1].run({
+    ---@type any (the part of the context that the rule reads)
+    local ctx = {
       sources = function(dir)
         return vim.tbl_map(function(f)
           return { rel = f[1], text = f[2], lines = vim.split(f[2], "\n", { plain = true }) }
         end, files[dir] or {})
       end,
-    })
+    }
+    return assert(rule.rules[1].run(ctx))
   end
   local items = run({
     lua = { { "lua/a.lua", "local a\nvim.fs.dir(b)" } },

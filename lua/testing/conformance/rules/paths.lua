@@ -140,7 +140,7 @@ local function references(code)
           or code:find("%f[%w_]local%s+function%s+" .. name .. "%f[^%w_]", from)
           or #code + 1
         local use = "()%f[%w_]" .. name .. (fn and "%f[^%w_]()" or "%s*%.%s*([%a_][%w_]*)()")
-        for s, x, y in code:sub(1, stop - 1):gmatch(use, at) do
+        for s, x, y in code:sub(1, stop - 1):gmatch(use) do
           if s >= from and not fn then
             add(s, y - 1, x)
           elseif s >= from and not code:match("^%s*=[^=]", x) then

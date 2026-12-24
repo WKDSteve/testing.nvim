@@ -10,11 +10,11 @@ return function(H)
 
   local VAR, VAL = "TLIT_REPO", "tlit_val"
   local NAME = "$" .. VAR
-  local base = paths.norm(uv.fs_realpath(vim.fs.dirname(vim.fn.tempname())))
+  local base = paths.norm(assert(uv.fs_realpath(vim.fs.dirname(vim.fn.tempname()))))
     .. "/tlit-"
     .. uv.hrtime()
   local mine, other = base .. "/" .. NAME, base .. "/" .. VAL
-  local here = paths.norm(uv.cwd())
+  local here = paths.norm(assert(uv.cwd()))
   local nvim = vim.v.progpath
 
   local function put(path, text)

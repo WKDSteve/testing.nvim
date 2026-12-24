@@ -114,7 +114,12 @@ return function(H)
     uv.os_setenv("TPATHS_TWICE", "wrong")
     eq(paths.root(NAME), base .. "/$TPATHS_TWICE", "root: a value is not resolved again")
     eq(
-      paths.root("~/x", { home = base .. "/" .. NAME, exists = function() end }),
+      paths.root("~/x", {
+        home = base .. "/" .. NAME,
+        exists = function()
+          return false
+        end,
+      }),
       base .. "/" .. NAME .. "/x",
       "root: the home directory is a real name"
     )

@@ -18,9 +18,10 @@
 --- Anything else is a MISS (with a reason), never a partial hit. Writes are atomic
 --- (`lib.nvim.fs.write.atomic`); the store is bounded by bytes, entries and age (`prune`).
 
+local testing_paths = require("testing.paths")
+
 ---@class Testing.Cache.Store
 ---@field project_key? string  See `M.project_key` below.
-local testing_paths = require("testing.paths")
 local M = {}
 
 ---@type integer

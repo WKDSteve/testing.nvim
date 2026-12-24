@@ -401,7 +401,7 @@ return function(H)
     )
     eq(trust.store_from_args({ "run", "." }), nil, "store_from_args: none")
     -- a typed `~` or `$NAME` is resolved: as written it would name a folder a foreign project can bring along
-    local home = vim.fs.normalize(vim.uv.os_homedir(), { expand_env = false })
+    local home = vim.fs.normalize(assert(vim.uv.os_homedir()), { expand_env = false })
     eq(
       trust.store_from_args({ "run", ".", "--trust", "--state-dir=~/st" }),
       home .. "/st/testing/trust.json",
