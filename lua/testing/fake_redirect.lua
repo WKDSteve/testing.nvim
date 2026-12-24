@@ -15,6 +15,10 @@
 ---   given and the recorder (`scripts/fake_record.lua`) writes them to the log one by one.
 --- * elsewhere: to the stand-in's absolute path (WSL calls Windows programs as `explorer.exe`).
 ---
+--- With `guard = true` (every sheet with `fakes`) a start of an opener of the system that is no stand-in is prevented:
+--- `explorer`, `rundll32`, `xdg-open`, `open`, `wslview`, `cmd /c start` and PowerShell with `Start-Process`. The start fails, and the program is noted in the folder
+--- (`M.prevented`), which makes the sheet red whatever the plugin does with the error.
+---
 --- Covered: `vim.system`, `vim.uv.spawn`, `vim.fn.system`/`systemlist`/`jobstart`/`termopen` called from Lua, and
 --- the first word of a command string (`io.popen`, `os.execute`, a string to `vim.fn.system`). Not covered: a start
 --- from Vimscript (`system()`, `:!`), and one a program makes itself; those still find the `.cmd` on the `PATH`.
@@ -33,7 +37,7 @@ local WINDOWS = require("testing.platform").is_windows()
 
 ---@type table?
 local O = nil
----@type { dir: string, names: table<string, string>, recorder: string, nvim: string }?
+---@type { dir: string, names: table<string, string>, recorder: string, nvim: string, guard: boolean }?
 local state = nil
 
 ---@param s string
@@ -213,14 +217,184 @@ function M.line(cmd, shell)
   return line
 end
 
+---The openers of macOS and Linux, and the one of wslu under WSL.
+local OPENERS = { open = true, ["xdg-open"] = true, wslview = true }
+
+---The folders whose `OPENERS` are the ones of the system; in any other folder it is some other program.
+local SYSTEM_FOLDERS = {
+  ["/bin"] = true,
+  ["/usr/bin"] = true,
+  ["/usr/local/bin"] = true,
+  ["/opt/homebrew/bin"] = true,
+}
+
+---Whether a command line for cmd.exe has `start` as a command: the first word, or the first behind `&`, `|` or `(`.
+---@param line string
+---@return boolean
+function M.starts(line)
+  -- `cmd /c "start x"`: the quotes around the whole line are cmd's, any other quoted text is an argument
+  for _, text in ipairs({ line, (line:gsub('^%s*"', "")) }) do
+    text = text:gsub('"[^"]*"', '""')
+    for part in text:gmatch("[^&|(\n]+") do
+      if (part:match('^[%s@]*([^%s"/<>)]+)') or ""):lower() == "start" then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+---Whether a command line for PowerShell starts a program through `Start-Process`.
+---@param line string
+---@return boolean
+function M.starts_process(line)
+  return line:lower():find("%f[%w]start%-process%f[^%w%-]") ~= nil
+end
+
+---The line that `cmd` runs for its arguments (`/d /s /c <line>`), nil when it runs none.
+---@param args string
+---@return string?
+local function cmd_line(args)
+  local rest = args
+  while true do
+    local flag, tail = rest:match("^%s*//?(%a)(.*)$")
+    if not flag then
+      return nil
+    end
+    if flag:lower() == "c" or flag:lower() == "k" then
+      return tail
+    end
+    rest = tail:gsub("^[^%s/]*", "")
+  end
+end
+
+---The opener of the system that a program is, nil when it is none. Asked for a program that is no stand-in.
+---@param prog any
+---@param args string its arguments as one line (only `cmd` and PowerShell are asked for them)
+---@return string? name as it belongs into `fakes`
+---@return string? shown what was started, when that says more than the name
+function M.opener(prog, args)
+  if type(prog) ~= "string" then
+    return nil
+  end
+  local p = prog:gsub("\\", "/")
+  local base = p:match("([^/]*)$")
+  local bare = base == p
+  if bare or below_windows(p) then
+    local name = base:lower():gsub("%.exe$", "")
+    if name == "explorer" or name == "rundll32" then
+      return name
+    elseif name == "cmd" then
+      local line = cmd_line(args)
+      if line and M.starts(line) then
+        return name, "cmd /c start"
+      end
+      return nil
+    end
+  end
+  local shell = base:lower():gsub("%.exe$", "")
+  if (shell == "powershell" or shell == "pwsh") and M.starts_process(args) then
+    -- in any folder: `C:/Program Files/PowerShell/7/pwsh.exe`
+    return shell, shell .. " with Start-Process"
+  end
+  if OPENERS[base] and (bare or SYSTEM_FOLDERS[p:sub(1, -#base - 2)]) then
+    return base
+  end
+  return nil
+end
+
+---@param name string
+---@param shown? string
+---@return string
+local function message(name, shown)
+  return ("the start of %s was prevented, an opener of the system that is not in the sheet's fakes: add %q to fakes"):format(
+    shown or name,
+    name
+  )
+end
+
+---Note a prevented start in the folder of the stand-ins and return the message for it.
+---@param name string
+---@param shown? string
+---@return string
+local function prevent(name, shown)
+  assert(state)
+  local why = message(name, shown)
+  local fd = io.open(state.dir .. "/prevented.log", "ab")
+  if fd then
+    fd:write(why, "\n")
+    fd:close()
+  end
+  return why
+end
+
+---The starts that were prevented in a folder of stand-ins, as messages.
+---@param dir string
+---@return string[]
+function M.prevented(dir)
+  local fd = io.open(dir .. "/prevented.log", "rb")
+  if not fd then
+    return {}
+  end
+  local text = fd:read("*a")
+  fd:close()
+  return vim.split(text, "\n", { plain = true, trimempty = true })
+end
+
+---Raise when a command would start an opener that is no stand-in.
+---@param cmd any
+---@param shell? string as for `M.line`
+local function check(cmd, shell)
+  if not (state and state.guard) then
+    return
+  end
+  local name, shown
+  if type(cmd) == "table" then
+    if M.match(cmd[1]) then
+      return
+    end
+    local args = {}
+    for i = 2, #cmd do
+      args[#args + 1] = tostring(cmd[i])
+    end
+    name, shown = M.opener(cmd[1], table.concat(args, " "))
+  elseif type(cmd) == "string" then
+    local word, rest = cmd:match('^%s*"([^"]+)"(.*)$')
+    if not word then
+      word, rest = cmd:match("^%s*([^%s]+)(.*)$")
+    end
+    if not word or M.match(word) then
+      return
+    end
+    name, shown = M.opener(word, rest)
+    -- the shell the string goes to: `start x` for cmd.exe, `Start-Process x` for PowerShell
+    local kind = M.shell_kind(shell)
+    if name then
+      kind = "sh"
+    end
+    if kind == "cmd" and not M.match("cmd") and M.starts(cmd) then
+      name, shown = "cmd", "cmd /c start"
+    elseif kind == "pwsh" and M.starts_process(cmd) then
+      local pwsh = shell and shell:lower():find("pwsh", 1, true) and "pwsh" or "powershell"
+      if not M.match(pwsh) then
+        name, shown = pwsh, pwsh .. " with Start-Process"
+      end
+    end
+  end
+  if name then
+    error(prevent(name, shown), 0)
+  end
+end
+
 ---@param cmd any
 ---@return any
 local function either(cmd)
+  check(cmd, vim.o.shell)
   return type(cmd) == "table" and M.argv(cmd) or M.line(cmd, vim.o.shell)
 end
 
 ---Install the rewrite for the stand-ins in `opts.dir` (a folder from `testing.fake_programs.new`).
----@param opts { dir: string }
+---@param opts { dir: string, guard?: boolean } `guard`: prevent the start of an opener that is no stand-in
 ---@return boolean ok
 ---@return string? why
 function M.install(opts)
@@ -250,6 +424,7 @@ function M.install(opts)
     names = names,
     recorder = repo .. "/scripts/fake_record.lua",
     nvim = vim.v.progpath,
+    guard = opts.guard == true,
   }
   O = {
     system = vim.system,
@@ -263,6 +438,7 @@ function M.install(opts)
   }
   local o = O
   vim.system = function(cmd, ...)
+    check(cmd)
     return o.system(M.argv(cmd), ...)
   end
   uv.spawn = function(path, sopts, ...)
@@ -272,6 +448,13 @@ function M.install(opts)
       local args = vim.list_extend(vim.deepcopy(prefix), sopts.args or {})
       sopts = vim.tbl_extend("force", sopts, { args = args })
       path = prog
+    elseif not name and state and state.guard then
+      local args = type(sopts) == "table" and sopts.args or {}
+      local opener, shown = M.opener(path, table.concat(args, " "))
+      if opener then
+        -- as uv.spawn says it: no handle and the reason
+        return nil, prevent(opener, shown), "EPERM"
+      end
     end
     return o.spawn(path, sopts, ...)
   end
@@ -288,9 +471,11 @@ function M.install(opts)
     return o.termopen(either(cmd), ...)
   end)
   set(io, "popen", function(cmd, ...)
+    check(cmd)
     return o.popen(M.line(cmd), ...)
   end)
   set(os, "execute", function(cmd)
+    check(cmd)
     return o.execute(M.line(cmd))
   end)
   return true

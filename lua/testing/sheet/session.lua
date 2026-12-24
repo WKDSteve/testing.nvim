@@ -213,6 +213,12 @@ function Session:peek()
       end
       self.driver.close_size()
       self.size_open = false
+      -- one that came after the last step (a timer, a quit)
+      local late = self.driver.prevented and self.driver.prevented()
+      if late then
+        self.failures[#self.failures + 1] = self.tag .. ": " .. late
+        self:_notify(self.tag, "failed", late)
+      end
     end
     if self.skipped or self.size_i >= #s.sizes then
       return nil
@@ -222,6 +228,15 @@ function Session:peek()
     self.tag = ("%dx%d"):format(size.cols, size.rows)
     local answer = self.driver.open_size(size)
     self.browser = answer and answer.browser or self.browser
+    local early = self.driver.prevented and self.driver.prevented()
+    if early then
+      -- the minimal init, `requires` or `setup` wanted to start an opener: no skip and no pass
+      if not answer then
+        self.driver.close_size()
+      end
+      local why = answer and answer.failure
+      answer = { failure = self.tag .. ": " .. early .. (why and "; " .. why or "") }
+    end
     if answer and answer.skip then
       self.skipped, self.skip_ci = answer.skip, answer.skip_ci
       self:_notify(self.tag, "skip", answer.skip)
@@ -265,6 +280,12 @@ function Session:step(answer)
     out = self.clipboard:run(step, self.root)
   else
     out = self.driver.run(step, next_step.n)
+  end
+  local prevented = self.driver.prevented and self.driver.prevented()
+  if prevented then
+    -- first in the line: what else went wrong follows from it
+    local why = out.raised or out.reason
+    out.raised, out.reason = nil, prevented .. (why and "; " .. why or "")
   end
   -- a driver that times the step next to its target (the browser runner) is believed over the clock here, which also
   -- counts the way to the driver and back

@@ -670,6 +670,10 @@ function M.driver(s, opts, ctx)
     return inner.blocked and inner.blocked() or nil
   end
 
+  function D.prevented()
+    return inner.prevented()
+  end
+
   function D.close_size()
     release()
   end

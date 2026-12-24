@@ -200,6 +200,87 @@ return function(H)
   local ranswers = sheet.run(answers, { root = root, ci = true })
   eq({ ranswers.status, ranswers.failures }, { "pass", {} }, "the answers of the stand-ins")
 
+  -- an opener of the system that is not in the list: the start is prevented and the sheet is red, whatever the plugin
+  -- does with the error. The `xdg-open` and `open` behind the stand-ins are markers, so nothing opens without the guard
+  local bin = root .. "/bin"
+  local marker = root .. "/started"
+  vim.fn.mkdir(bin, "p")
+  for _, name in ipairs({ "xdg-open", "open" }) do
+    if vim.fn.has("win32") == 1 then
+      vim.fn.writefile(
+        { "@echo off", ('>>"%s" echo x'):format(marker:gsub("/", "\\")) },
+        bin .. "/" .. name .. ".cmd"
+      )
+    else
+      vim.fn.writefile({ "#!/bin/sh", ("echo x >> '%s'"):format(marker) }, bin .. "/" .. name)
+      assert(vim.uv.fs_chmod(bin .. "/" .. name, 493))
+    end
+  end
+  local saved_path = vim.env.PATH
+  vim.env.PATH = bin .. (vim.fn.has("win32") == 1 and ";" or ":") .. saved_path
+  local START =
+    "pcall(function() vim.system({ 'xdg-open', 'https://example.test/' }):wait(10000) end)"
+  local function guarded(fields)
+    vim.fn.delete(marker)
+    local r = sheet.run(assert(sheet.validate(sheet_of(fields))), { root = root, ci = true })
+    return r, table.concat(r.failures or {}, "\n"), vim.uv.fs_stat(marker) ~= nil
+  end
+  local MESSAGE = "the start of xdg-open was prevented, an opener of the system that is not in the sheet's fakes: "
+    .. 'add "xdg-open" to fakes'
+  local r1, text1, ran1 =
+    guarded({ fakes = { "tfopen" }, steps = { { lua = START }, { expect = "true" } } })
+  eq({ r1.status, ran1 }, { "fail", false }, "an opener beside the list: red and not started")
+  has(text1, "step 1, ", "the step that started it")
+  has(text1, MESSAGE, "the program and what to do")
+  -- in an editor that was started again, and in a step that fails for another reason too
+  local r2, text2, ran2 = guarded({
+    fakes = { "tfopen" },
+    steps = { { restart = true }, { lua = START .. " error('no window', 0)" } },
+  })
+  eq({ r2.status, ran2 }, { "fail", false }, "after a restart")
+  has(text2, MESSAGE, "after a restart: the program")
+  has(text2, "no window", "what else went wrong stays in the line")
+  -- outside a step's own call
+  local r3, text3, ran3 = guarded({
+    fakes = { "tfopen" },
+    steps = {
+      { lua = "vim.defer_fn(function() " .. START .. " end, 0)" },
+      { lua = "vim.wait(50)" },
+    },
+  })
+  eq({ r3.status, ran3 }, { "fail", false }, "from a timer")
+  has(text3, MESSAGE, "from a timer: the program")
+  local r4, text4, ran4 =
+    guarded({ fakes = { "tfopen" }, requires = { { lua = START .. " and false", reason = "x" } } })
+  eq({ r4.status, ran4 }, { "fail", false }, "in `requires`: red, no skip")
+  has(text4, MESSAGE, "in `requires`: the program")
+  -- without `fakes` the sheet is as before: the program starts (the marker)
+  local r5, _, ran5 = guarded({ steps = { { lua = START } } })
+  eq({ r5.status, ran5 }, { "pass", true }, "without fakes nothing is prevented")
+  vim.env.PATH = saved_path
+  -- one that comes after the last step is asked for when the size is closed (a driver made up here: no race)
+  local rpc = require("testing.sheet.driver_rpc")
+  local real_new, closed = rpc.new, false
+  rpc.new = function()
+    return {
+      open_size = function() end,
+      run = function()
+        return {}
+      end,
+      prevented = function()
+        return closed and MESSAGE or nil
+      end,
+      close_size = function()
+        closed = true
+      end,
+      close = function() end,
+    }
+  end
+  local went, r6 = pcall(guarded, { fakes = { "tfopen" } })
+  rpc.new = real_new
+  ok(went, "a late start: the sheet ran (" .. tostring(r6) .. ")")
+  eq({ r6.status, r6.failures }, { "fail", { "40x10: " .. MESSAGE } }, "a late start: red")
+
   -- a sheet without the field finds no stand-in folder
   local plain =
     assert(sheet.validate(sheet_of({ steps = { { expect = "vim.env.TESTING_FAKES == nil" } } })))

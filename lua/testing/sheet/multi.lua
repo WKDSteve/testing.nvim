@@ -260,6 +260,16 @@ function M.driver(s, opts, ctx)
     return nil
   end
 
+  function D.prevented()
+    local all = {}
+    -- every driver, not only the open ones: asked after `close_size` too
+    for _, name in ipairs(names) do
+      local d = drivers[name]
+      all[#all + 1] = d and d.prevented and d.prevented() or nil
+    end
+    return #all > 0 and table.concat(all, "; ") or nil
+  end
+
   function D.close_size()
     for i = #opened, 1, -1 do
       pcall(drivers[opened[i]].close_size)
