@@ -1212,12 +1212,17 @@ return function(H)
       "config: the defaults list nothing"
     )
 
+    -- (Windows: a path without a drive is one of the current drive)
+    local function abs(path)
+      local drive = assert(vim.uv.cwd()):match("^%a:")
+      return drive and drive:upper() .. path or path
+    end
     local cfg = { repos = { roots = { "/r1", "/r2" }, include = { "a", "b" }, exclude = { "c" } } }
     eq(
       editor.repos_args(cfg, { force = true, jobs = "2", profile = "fast", ["keep-going"] = true }),
       {
-        "--repos-root=/r1",
-        "--repos-root=/r2",
+        "--repos-root=" .. abs("/r1"),
+        "--repos-root=" .. abs("/r2"),
         "--repos-include=a,b",
         "--repos-exclude=c",
         "--force",
@@ -1232,7 +1237,7 @@ return function(H)
         { repos = { roots = { "/r1" }, include = {}, exclude = {} } },
         { ["repos-root"] = "/other" }
       ),
-      { "--repos-root=/other" },
+      { "--repos-root=" .. abs("/other") },
       "repos_args: --repos-root replaces the settings"
     )
 
@@ -1254,15 +1259,19 @@ return function(H)
       { repos = { roots = { "/r1" }, include = {}, exclude = {} }, export_remote = "never" }
     eq(
       editor.repos_args(ecfg, { export = "/out" }),
-      { "--repos-root=/r1", "--export=/out", "--export-remote=never" },
+      { "--repos-root=" .. abs("/r1"), "--export=" .. abs("/out"), "--export-remote=never" },
       "repos_args: --export carries the setting"
     )
     eq(
       editor.repos_args(ecfg, { export = "/out", ["export-remote"] = "always" }),
-      { "--repos-root=/r1", "--export=/out", "--export-remote=always" },
+      { "--repos-root=" .. abs("/r1"), "--export=" .. abs("/out"), "--export-remote=always" },
       "repos_args: the flag wins over the setting"
     )
-    eq(editor.repos_args(ecfg, {}), { "--repos-root=/r1" }, "repos_args: no --export, no flag")
+    eq(
+      editor.repos_args(ecfg, {}),
+      { "--repos-root=" .. abs("/r1") },
+      "repos_args: no --export, no flag"
+    )
 
     -- `:Testing ci repos --export` with ask: the question in the editor, the child gets the answer
     local usrcmds = require("testing.bindings.usrcmds")
@@ -1292,7 +1301,7 @@ return function(H)
     eq(questions, 2, "ci_repos ask: asked only with --export and without a flag")
     eq(started_args[1][#started_args[1]], "--export-remote=always", "ci_repos ask: yes is always")
     eq(started_args[2][#started_args[2]], "--export-remote=never", "ci_repos ask: no is never")
-    eq(started_args[3], { "--repos-root=/r1" }, "ci_repos ask: no --export, no question")
+    eq(started_args[3], { "--repos-root=" .. abs("/r1") }, "ci_repos ask: no --export, no question")
     eq(started_args[4][#started_args[4]], "--export-remote=never", "ci_repos ask: the flag wins")
 
     -- a wrong ci.export_remote costs only that key: the repositories stay, the warning names the key and the values
