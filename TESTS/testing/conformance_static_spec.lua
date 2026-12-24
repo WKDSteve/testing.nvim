@@ -551,6 +551,30 @@ return function(H)
       'vim.health.ok("goodp is loaded (undeclared-dep)")'
     )
     ok(S.check(run(k7, { "K7" }), "K7").status == "pass", "a mention in health.lua is a check")
+    -- a comment is no check: the name in it, and a require in it that would bring another module in
+    local k7e = S.new_repo()
+    S.write(k7e .. "/lua/goodp/soft.lua", 'local ok = pcall(require, "other-dep")\nreturn ok\n')
+    S.write(k7e .. "/lua/goodp/deps.lua", 'return { "other-dep" }\n')
+    S.patch(
+      k7e,
+      "lua/goodp/health.lua",
+      "local M = {}",
+      '-- other-dep is optional\nlocal M = {} -- other-dep\n--[[ other-dep\nrequire("goodp.deps") other-dep ]]'
+    )
+    rep = run(k7e, { "K7" })
+    expect(rep, "K7", "REL-17", '"other-dep"', "a name only in comments")
+    ok(S.check(rep, "K7").status == "warn", "K7: ... is a warning, no failure")
+    -- the other way round: comment markers inside a string hide nothing
+    S.patch(
+      k7e,
+      "lua/goodp/health.lua",
+      "local M = {} -- other-dep",
+      'local M = { "-- other-dep" }'
+    )
+    ok(
+      S.check(run(k7e, { "K7" }), "K7").status == "pass",
+      "a name in a string behind `--` is a check"
+    )
     -- a mention in a module health.lua requires counts
     local k7b = S.new_repo()
     S.write(k7b .. "/lua/goodp/soft.lua", 'local ok = pcall(require, "other-dep")\nreturn ok\n')
