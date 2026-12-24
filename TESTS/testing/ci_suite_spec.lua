@@ -412,7 +412,7 @@ return function(H)
       -- no state directory handed in (no --state-dir, none in the services): the default is stdpath("state") of THIS
       -- editor, which the suite step points at its scratch directory while it runs; the stamp must not go there
       local saved_state = vim.uv.os_getenv("XDG_STATE_HOME")
-      vim.uv.os_setenv("XDG_STATE_HOME", tmp .. "/outer-state")
+      vim.env.XDG_STATE_HOME = tmp .. "/outer-state"
       -- a run folder of that name is already there: the move cannot rename, it copies into it
       local outer_traces = require("testing.run.isolated").trace_base() .. "/fake-run"
       vim.fn.mkdir(outer_traces, "p")
@@ -434,9 +434,9 @@ return function(H)
       local trace_kept = vim.uv.fs_stat(trace_path) ~= nil
       local old_kept = vim.uv.fs_stat(outer_traces .. "/old.trace.json") ~= nil
       if saved_state then
-        vim.uv.os_setenv("XDG_STATE_HOME", saved_state)
+        vim.env.XDG_STATE_HOME = saved_state
       else
-        vim.uv.os_unsetenv("XDG_STATE_HOME")
+        vim.env.XDG_STATE_HOME = nil
       end
       eq(code, 0, "suite isolation: a stamping run is green (" .. table.concat(errs, " | ") .. ")")
       ok(
@@ -462,19 +462,19 @@ return function(H)
           { ["TESTS/a_spec.lua"] = PASS, ["TESTS/b_trace_spec.lua"] = TRACE }
         )
         local function trace_in(state_home)
-          vim.uv.os_setenv("XDG_STATE_HOME", state_home)
+          vim.env.XDG_STATE_HOME = state_home
           local path = require("testing.run.isolated").trace_base() .. "/fake-run/x.trace.json"
-          vim.uv.os_setenv("XDG_STATE_HOME", tmp .. "/outer-state-own")
+          vim.env.XDG_STATE_HOME = tmp .. "/outer-state-own"
           return path
         end
-        vim.uv.os_setenv("XDG_STATE_HOME", tmp .. "/outer-state-own")
+        vim.env.XDG_STATE_HOME = tmp .. "/outer-state-own"
         local own_res = run(own)
         local in_own = vim.uv.fs_stat(trace_in(own_state)) ~= nil
         local in_outer = vim.uv.fs_stat(trace_in(tmp .. "/outer-state-own")) ~= nil
         if saved_state then
-          vim.uv.os_setenv("XDG_STATE_HOME", saved_state)
+          vim.env.XDG_STATE_HOME = saved_state
         else
-          vim.uv.os_unsetenv("XDG_STATE_HOME")
+          vim.env.XDG_STATE_HOME = nil
         end
         eq(own_res.code, 0, "suite own state: green (" .. own_res.err .. ")")
         ok(in_own, "suite own state: the trace stays in the step's own state directory")
@@ -492,12 +492,12 @@ return function(H)
           { ["TESTS/a_spec.lua"] = PASS, ["TESTS/b_trace_spec.lua"] = TRACE }
         )
         local outer_state_before = vim.uv.os_getenv("XDG_STATE_HOME")
-        vim.uv.os_setenv("XDG_STATE_HOME", blocker)
+        vim.env.XDG_STATE_HOME = blocker
         local blocked_res = run(blocked)
         if outer_state_before then
-          vim.uv.os_setenv("XDG_STATE_HOME", outer_state_before)
+          vim.env.XDG_STATE_HOME = outer_state_before
         else
-          vim.uv.os_unsetenv("XDG_STATE_HOME")
+          vim.env.XDG_STATE_HOME = nil
         end
         eq(blocked_res.code, 0, "unkept traces: the run stays green (" .. blocked_res.err .. ")")
         local step_errors = doc_of(blocked).steps[1].errors
