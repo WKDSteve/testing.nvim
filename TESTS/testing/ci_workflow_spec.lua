@@ -1202,6 +1202,9 @@ return function(H)
       ["a generated workflow"] = workflow.render(root),
       ["ci.yml"] = read(workflows .. "/ci.yml"),
       ["lib-suite.yml"] = read(workflows .. "/lib-suite.yml"),
+      -- no Windows leg, but one pin for the whole repository
+      ["bench.yml"] = read(workflows .. "/bench.yml"),
+      ["nightly.yml"] = read(workflows .. "/nightly.yml"),
     }) do
       has(
         text,
