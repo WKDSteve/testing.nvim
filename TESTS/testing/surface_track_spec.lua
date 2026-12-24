@@ -331,8 +331,8 @@ return function(H)
     eq(
       c.lua([==[
         return {
-          arg = vim.api.nvim_get_commands({}).ArgCmd.callback == ARG,
-          buf = vim.api.nvim_buf_get_commands(0, {}).BufCmd.callback == BUFF,
+          arg = require("testing.surface.commands").get().ArgCmd.callback == ARG,
+          buf = require("testing.surface.commands").get(0).BufCmd.callback == BUFF,
         }
       ]==]),
       { arg = true, buf = true },
@@ -348,13 +348,13 @@ return function(H)
       vim.api.nvim_create_user_command("PlainCmd", PLAIN, {})
     ]==])
     eq(
-      c.lua("return vim.api.nvim_get_commands({}).PlainCmd.callback ~= PLAIN"),
+      c.lua("return require('testing.surface.commands').get().PlainCmd.callback ~= PLAIN"),
       true,
       "wrapped while installed"
     )
     c.lua("T:uninstall()")
     eq(
-      c.lua("return vim.api.nvim_get_commands({}).PlainCmd.callback == PLAIN"),
+      c.lua("return require('testing.surface.commands').get().PlainCmd.callback == PLAIN"),
       true,
       "the original function is back"
     )

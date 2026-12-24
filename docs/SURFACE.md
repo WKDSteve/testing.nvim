@@ -338,6 +338,7 @@ Pilot: fileops.nvim (`surface.baseline.json`, the "Surface baseline gate" step o
 | `testing.surface.read` | the registries -> entries, in this editor |
 | `testing.surface.collect` | the same in a child editor |
 | `testing.surface.track` | the tracking layer: `install`, `hook_runner`, `unwrap` |
+| `testing.surface.commands` | the user commands with their Lua handlers, also where `nvim_get_commands()` does not name them (Neovim 0.11) |
 | `testing.surface.coverage` | pure: `compute`, `by_file`, `thresholds`, `check`, `baseline`, `diff`, `matrix`, `from_ir`, `from_sink`, `annotate_ir` |
 | `testing.surface.tags` | `is_id`, `ids_of_tags`, `parse_covers`, `file_covers`, `apply`: the claims of passing cases (tags, `-- @covers`) |
 | `testing.surface.features` | `index`, `gap_text`, `with_sheet`, `load`, `baseline_statuses`, `unmeasured`: the feature catalog against the surface (the functionality of a not covered entry, an entry the catalog names wrongly, the entries the baseline has as not exercised) |

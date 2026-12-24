@@ -17,6 +17,7 @@
 ---
 --- Modules: `ids` (stable `kind:name` ids), `read` (the registries -> entries, in-process), `collect`
 --- (the same in a child editor), `track` (the installable layer that counts executions),
+--- `commands` (the user commands with their Lua handlers, also in Neovim 0.11),
 --- `coverage` (pure: ratio, thresholds, baseline, IR), `tags` (the claims of passing cases: tags,
 --- `-- @covers`), `features` (the feature catalog against the entries), `render` (text / markdown / JSON / tab
 --- separated), `view` (the matrix view of

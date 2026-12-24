@@ -29,6 +29,7 @@
 --- on first use) exist only once something triggered them; a handler that is a wrapper function from
 --- another module is attributed to that module, not to the plugin.
 
+local commands = require("testing.surface.commands")
 local ids = require("testing.surface.ids")
 
 local M = {}
@@ -383,7 +384,7 @@ local function read_commands(ctx)
   table.sort(plain)
   for _, name in ipairs(plain) do
     local r = names[name]
-    local live_ok, live = pcall(vim.api.nvim_get_commands, {})
+    local live_ok, live = pcall(commands.get)
     local live_cmd = live_ok and live[name] or nil
     add(ctx.entries, ctx.index, {
       id = ids.command(name),
@@ -402,7 +403,7 @@ local function read_commands(ctx)
   end
 
   -- native scan: global Lua commands defined in the plugin that lib.nvim never recorded
-  local ok_n, live = pcall(vim.api.nvim_get_commands, {})
+  local ok_n, live = pcall(commands.get)
   if ok_n then
     local live_names = vim.tbl_keys(live)
     table.sort(live_names)
