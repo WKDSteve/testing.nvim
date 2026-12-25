@@ -1,6 +1,7 @@
 -- TESTS/testing/pool_run_endless_spec.lua -- a file that leaves a callback which schedules itself again for ever, with real
 -- editors: the file keeps its own result (the hard limit used to end it, a minute later and without its failure), a
--- warm-pool member is thrown away and the finding names the file and the place that scheduled the callback.
+-- warm-pool member is thrown away and the finding names the file and the place that scheduled the callback. A long chain
+-- that does end is over before the next case, and an endless one does not cost every case of the file the full wait.
 
 -- @cache-env LC_ALL NVIM TZ
 -- (the variables the child environment of the pool run is built from: their values join the key)
@@ -44,4 +45,61 @@ end]==],
       has(message, "a_spec.lua:3", "and the place that scheduled the callback")
     end
   end
+
+  -- work in slices: 50 callbacks of 10 ms, each schedules the next; the case after it finds the work done
+  local chain = {
+    ["TESTS/chain_spec.lua"] = [==[describe("chain", function()
+  local left = 50
+  local function slice()
+    vim.uv.sleep(10)
+    left = left - 1
+    if left > 0 then
+      vim.schedule(slice)
+    end
+  end
+  it("starts", function()
+    vim.schedule(slice)
+    assert.are.equal(50, left)
+  end)
+  it("is over", function() assert.are.equal(0, left) end)
+end)]==],
+  }
+  -- an endless callback and many cases: the first pays the long wait, the others the short one
+  local many = {
+    ["TESTS/many_spec.lua"] = [==[describe("many", function()
+  local function again() vim.schedule(again) end
+  it("case 0", function()
+    again()
+    assert.are.equal(1, 1)
+  end)
+  for i = 1, 10 do
+    it("case " .. i, function() assert.are.equal(1, 1) end)
+  end
+end)]==],
+  }
+  for _, reuse in ipairs({ true, false }) do
+    local how = reuse and "pool" or "child per file"
+    local rep = run(
+      chain,
+      { "TESTS/chain_spec.lua" },
+      { size = 1, reuse = reuse, dialect = "busted" }
+    )
+    eq(
+      statuses(rep),
+      { "TESTS/chain_spec.lua:pass", "TESTS/chain_spec.lua:pass" },
+      how .. ": a chain of 500 ms is over before the next case"
+    )
+  end
+  -- (eleven long waits would take 22 s)
+  local rep = run(many, { "TESTS/many_spec.lua" }, {
+    size = 1,
+    reuse = false,
+    dialect = "busted",
+    extra = { timeouts = { file_ms = 10000 }, grace_ms = 2000 },
+  })
+  local want = {}
+  for i = 1, 11 do
+    want[i] = "TESTS/many_spec.lua:pass"
+  end
+  eq(statuses(rep), want, "many cases with an endless callback stay below the limit of the file")
 end

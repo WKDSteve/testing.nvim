@@ -67,7 +67,7 @@ A section is a table or a bare mode string (`fs = "off"`, `prompt = false`).
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `strict` | `false` | Promotes every `warn` to `error` (the later `--strict`). |
-| `settle_ms` | `0` | The main loop runs this long before the checks so pending `vim.schedule` callbacks ran (a callback that schedules itself again and again gets 100 ms at most). |
+| `settle_ms` | `0` | The main loop runs this long before the checks so pending `vim.schedule` callbacks ran. Callbacks that schedule the next one get up to 2 s to come to an end; after a chain that did not, 100 ms per case until one ends quietly. |
 | `max_findings` | `500` | Bound of the findings kept per run (SEC-32); the rest is counted in `notes`. |
 | `restore` | `false` | Soft isolation after each case: `true` (default set) or a list of state categories. |
 | `ledger` | `{ max_entries = 200, max_text = 300 }` | Bounds of the ledger. |
