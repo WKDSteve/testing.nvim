@@ -79,7 +79,8 @@ argument is the project root; a directory that is itself called `list` is spelle
 diff; `--write` writes the files that changed, `--check` only reports (exit `1` when the CODE of one is out of date,
 for a CI step: a comment of the repository's own is no drift). `--write` holds a file back, with its diff, when its
 plan has a risk (a block that could not be carried over, a dependency it cannot read) or when it has uncommitted
-changes (they would be gone for good); `--force` writes it anyway. `.testing.lua`, the CI job and the lint
+changes (they would be gone for good); `--force` writes it anyway. Filters of the repository are not run for this check
+(nobody was asked to trust it), so a file with one can be held back although nothing changed: the line says so. `.testing.lua`, the CI job and the lint
 configuration are never touched.
 
 **A repository without a Lua setup needs neither file.** When both files are absent and the repository has no `lua/`,
