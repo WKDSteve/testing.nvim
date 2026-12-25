@@ -38,7 +38,7 @@ local uv = vim.uv or vim.loop
 ---@field jobs integer Baseline of running jobs (`jobstart`, `termopen`: libuv hides these from `uv.walk`).
 ---@field pending integer Scheduled callbacks that have not run yet.
 ---@field schedule? fun(fn: fun()) The `vim.schedule` of the editor.
----@field held? fun()[] Callbacks kept back for the next round of `drain`.
+---@field held? fun()[] Callbacks kept back while a `round` is on.
 ---@field cwd? string
 ---@field snap? table Baseline of autocmds, keymaps and globals.
 ---@field guard "absent"|"installed"
@@ -121,11 +121,21 @@ local function short_where(info)
   return ("%s:%s"):format(src:sub(-80), tostring(info.currentline or "?"))
 end
 
+---Queue `run`, or keep it back while a `round` is on.
+---@param run fun()
+local function queue(run)
+  if state.held then
+    state.held[#state.held + 1] = run
+    return
+  end
+  return state.schedule(run)
+end
+
 ---Count the scheduled callbacks that have not run yet, and where each was scheduled (`settle` names it). Callbacks
 ---scheduled through a reference to `vim.schedule` taken before `install` are not counted (documented limit of
 ---`settle`).
 local function track_schedule()
-  local orig = vim.schedule
+  state.schedule = vim.schedule
   local seq = 0
   ---@diagnostic disable-next-line: duplicate-set-field
   vim.schedule = function(fn)
@@ -138,33 +148,49 @@ local function track_schedule()
       state.from[id] = nil
       return fn()
     end
-    if state.held then
-      state.held[#state.held + 1] = run
-      return
-    end
-    return orig(run)
+    return queue(run)
   end
-  state.schedule = orig
 end
 
----Let the scheduled callbacks run, and those they schedule, for at most `ms`. `vim.wait` alone has no such end: it
----empties the queue before it looks at the clock, so a callback that schedules itself again would hold it for ever.
----What is scheduled meanwhile is therefore kept back and queued for the next round.
+---One round of the main loop: what is queued runs, what is scheduled meanwhile is kept back and queued afterwards.
+---`vim.wait` alone has no end here: it empties the queue before it looks at the clock, so a callback that schedules itself
+---again holds it for ever. Works in an editor without `install` as well (the runner's child per file); there a
+---callback that goes through a reference to `vim.schedule` taken earlier is not kept back.
+---@param ms integer How long to wait for `done` or for a callback to be kept back.
+---@param done? fun(): boolean
+---@return integer kept
+function M.round(ms, done)
+  local outer, held = state.held, {}
+  local plain = not state.schedule and vim.schedule or nil
+  local function keep(fn)
+    held[#held + 1] = fn
+  end
+  if plain then
+    vim.schedule = keep
+  end
+  state.held = held
+  pcall(vim.wait, ms, function()
+    return #held > 0 or (done ~= nil and done())
+  end, 1)
+  state.held = outer
+  if plain and vim.schedule == keep then
+    vim.schedule = plain
+  end
+  for _, run in ipairs(held) do
+    (plain or queue)(run)
+  end
+  return #held
+end
+
+---Rounds until `done`, for at most `ms`.
 ---@param ms integer
-local function drain(ms)
-  local deadline = vim.uv.hrtime() + ms * 1e6
+---@param done fun(): boolean
+function M.drain(ms, done)
+  local deadline = uv.hrtime() + ms * 1e6
   local left = ms
-  while state.pending > 0 and left > 0 do
-    local held = {}
-    state.held = held
-    pcall(vim.wait, left, function()
-      return state.pending <= #held
-    end, 1)
-    state.held = nil
-    for _, run in ipairs(held) do
-      state.schedule(run)
-    end
-    left = math.ceil((deadline - vim.uv.hrtime()) / 1e6)
+  while left > 0 and not done() do
+    M.round(left, done)
+    left = math.ceil((deadline - uv.hrtime()) / 1e6)
   end
 end
 
@@ -487,7 +513,9 @@ function M.reset()
   if state.pending <= 0 then
     return M.leaks()
   end
-  drain(M.DRAIN_MS)
+  M.drain(M.DRAIN_MS, function()
+    return state.pending <= 0
+  end)
   local out = M.leaks()
   for id in pairs(early) do
     if state.from[id] then

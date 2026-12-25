@@ -22,7 +22,7 @@ M.MODES = { off = true, warn = true, error = true }
 ---@type table
 M.DEFAULTS = {
   strict = false,
-  -- `vim.wait(settle_ms)` before the checks, so pending `vim.schedule` callbacks have run.
+  -- The main loop runs this long before the checks, so pending `vim.schedule` callbacks have run.
   settle_ms = 0,
   max_findings = 500,
   -- Soft isolation (state guard): `false`, `true` (all restorable categories) or a list of them.

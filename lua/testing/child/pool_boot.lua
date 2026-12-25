@@ -702,10 +702,11 @@ function M.finish()
   local frame, rel = pending and pending.frame, pending and pending.rel
   pending = nil
   -- the editor is idle again (the request ended): what the file scheduled had its chance to run
-  pcall(vim.wait, M.SETTLE_MS, function()
+  -- (in rounds: a callback that schedules itself for ever must not hold the member, `reset` names it)
+  rb.drain(M.SETTLE_MS, function()
     local ok, busy = pcall(rb.settle_state)
     return ok and next(busy) == nil
-  end, 5)
+  end)
   lap("settle")
   if state.session and frame then
     local lok, lerr = pcall(function()

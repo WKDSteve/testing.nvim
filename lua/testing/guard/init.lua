@@ -30,6 +30,7 @@
 
 local config = require("testing.guard.config")
 local ledger = require("testing.core.ledger")
+local boot = require("testing.child.rpc_boot")
 local patch = require("testing.guard.patch")
 
 local M = {}
@@ -443,8 +444,15 @@ function Handle:check(ctx)
   end
   ctx = self.ctx
   self.busy = self.busy + 1
+  -- in rounds: `vim.wait` never comes back from a callback that schedules itself for ever, and the file would lose its
+  -- result to the hard limit
   local settle = ctx.settle_ms or self.cfg.settle_ms
-  pcall(vim.wait, settle)
+  local started = vim.uv.hrtime()
+  local spent = 0
+  repeat
+    local kept = boot.round(math.max(0, math.ceil(settle - spent)))
+    spent = (vim.uv.hrtime() - started) / 1e6
+  until spent >= settle and (kept == 0 or spent >= boot.DRAIN_MS)
   for _, name in ipairs(config.ORDER) do
     local g = self.guards[name]
     if g and g.check then

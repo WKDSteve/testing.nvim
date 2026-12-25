@@ -1275,7 +1275,6 @@ local function get_pool(ctx)
       disable_first_run = o.disable_first_run,
       -- the guard layer is installed per file by `testing.child.runner`, not once by the member boot
       guard = false,
-      track_schedule = false,
       defer_plugins = true,
       trace_dir = M.trace_dir(opts.trace_dir),
       trace_name = "pool",
