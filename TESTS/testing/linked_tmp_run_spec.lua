@@ -70,10 +70,16 @@ return function(H)
     local res = vim.system(argv(root, ...), { cwd = root, text = true, env = ENV }):wait(120000)
     return res.code, (res.stdout or "") .. (res.stderr or ""), res.stdout or ""
   end
-  ---The pairs that are still there: below the outermost sandbox (this spec runs in one) or in /tmp.
+  ---The pairs that are still there: a run makes its pair directly below the outermost sandbox (this spec runs in one),
+  ---on Windows in its temp folder, which is the one of this spec.
   local outer = top:match("^(.-/testing%-child%-[^/]+)/")
   local function pairs_left()
-    return outer and vim.fn.glob(outer .. "/tl-*", false, true) or {}
+    local found = {}
+    local tmp = vim.uv.fs_realpath(vim.uv.os_tmpdir() or "")
+    for _, dir in ipairs(outer and { outer, tmp } or {}) do
+      vim.list_extend(found, vim.fn.glob(vim.fs.normalize(dir) .. "/tl-*", false, true))
+    end
+    return found
   end
 
   -- a temp folder is behind a link when its real name is another one below `/r/`
