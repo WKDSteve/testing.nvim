@@ -672,10 +672,11 @@ function M.render(entries, opts)
 end
 
 M.USAGE =
-  "usage: testing sheets report [<root>...] [--from <ir.json>]... [--out <file>] [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run]]"
+  "usage: testing sheets report [<root>...] [--from <ir.json>]... [--out <file>] [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run] [--live-checks]]"
 
 ---`testing sheets report`: exit 0 written or printed, 1 a task could not be written (conflict, refused), 2 bad
----usage, 3 the file could not be written or the engine of tasks.nvim not reached.
+---usage, 3 the file could not be written or the engine of tasks.nvim not reached. `--live-checks` also names the
+---live-check tasks of the vault without a sheet and without a reason (`testing.sheet.live_checks`); that changes no code.
 ---@param argv string[] The arguments after `sheets`.
 ---@param sv { out: fun(s: string), err: fun(s: string) }
 ---@param deps? { call?: Testing.SheetTasks.Call } A stand-in for the engine (specs).
@@ -732,12 +733,14 @@ function M.main(argv, sv, deps)
     return 2
   end
   local roots, out_file, cases = {}, nil, nil
-  local vault, tasks_cli, dry_run = nil, nil, false
+  local vault, tasks_cli, dry_run, live_checks = nil, nil, false, false
   local i = 2
   while i <= #argv do
     local a = argv[i]
     if a == "--dry-run" then
       dry_run = true
+    elseif a == "--live-checks" then
+      live_checks = true
     elseif a == "--out" or a == "--from" or a == "--tasks" or a == "--tasks-cli" then
       local v = argv[i + 1]
       if not v then
@@ -773,8 +776,11 @@ function M.main(argv, sv, deps)
   if #roots == 0 then
     roots = { vim.fn.getcwd() }
   end
-  if (tasks_cli or dry_run) and not vault then
-    sv.err("testing sheets: --tasks-cli and --dry-run belong to --tasks <vault>\n" .. M.USAGE)
+  if (tasks_cli or dry_run or live_checks) and not vault then
+    sv.err(
+      "testing sheets: --tasks-cli, --dry-run and --live-checks belong to --tasks <vault>\n"
+        .. M.USAGE
+    )
     return 2
   end
   local entries = M.collect(roots, { cases = cases })
@@ -805,6 +811,18 @@ function M.main(argv, sv, deps)
       )
       if r.outcome == "failed" or r.outcome == "truncated" then
         code_out = 1
+      end
+    end
+    if live_checks then
+      local live = require("testing.sheet.live_checks")
+      local found, lerr = live.check(entries, call)
+      if found then
+        for _, line in ipairs(live.lines(found)) do
+          sv.out("testing sheets: " .. line)
+        end
+      else
+        -- a report beside the work: that it could not be made fails nothing
+        sv.err("testing sheets: live checks not checked: " .. tostring(lerr))
       end
     end
   end

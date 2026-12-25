@@ -194,6 +194,7 @@ local function lines_of(body)
   end
   return lines, fenced
 end
+M.lines_of = lines_of -- `testing.sheet.live_checks` reads a text by the same rule
 
 ---The generated block of a body. Only a marker on a line of its own and outside a fenced code block
 ---counts (a marker quoted in prose or in code is text); one begin and one end after it is a block.
@@ -523,6 +524,7 @@ local function read_bodies(call, ids)
   end
   return items, true
 end
+M.read_bodies = read_bodies
 
 ---The task a sheet names that does not load (a syntax error, a wrong field): read from its text, so that the task
 ---shows it `red` instead of dropping it from the block (and showing the rest green). Only a `task = "<area/slug>"`
@@ -545,6 +547,16 @@ function M.task_of_unloadable(e)
   return nil
 end
 
+---The task a sheet of a report names, also one that does not load.
+---@param e Testing.SheetReport.Entry
+---@return string|nil
+function M.task_of(e)
+  if e.sheet then
+    return e.sheet.task
+  end
+  return M.task_of_unloadable(e)
+end
+
 ---Write the state of the sheets into their tasks.
 ---@param entries Testing.SheetReport.Entry[]
 ---@param opts { call: Testing.SheetTasks.Call, dry_run?: boolean }
@@ -552,7 +564,7 @@ end
 function M.sync(entries, opts)
   local by_task, ids = {}, {}
   for _, e in ipairs(entries) do
-    local id = e.sheet and e.sheet.task or (not e.sheet and M.task_of_unloadable(e))
+    local id = M.task_of(e)
     if id then
       if not by_task[id] then
         by_task[id] = {}
