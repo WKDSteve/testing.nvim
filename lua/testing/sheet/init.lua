@@ -130,6 +130,13 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field toggle? string
 ---@field set? string
 ---@field close? string A part of the title of the one window of another program to close (desktop).
+---@field tray? string A part of the tooltip of the app's icon in the notification area (desktop); with one of the next three.
+---@field count? integer How many such icons there must be (default 1; 0: none).
+---@field activate? true What a click on the icon does.
+---@field item? string The entry of the icon's menu to choose.
+---@field notice? string The sender of a notification that comes on the screen (desktop), with parts of its `title` and `text`.
+---@field title? string
+---@field text? string
 ---@field exit? integer The app has ended by itself with this exit code (desktop), within `timeout` (default 5000).
 ---@field procs? "clean" No shell and no console window of the app up to this step, by app-proc-watch (desktop; webview: of the driver process, which starts tauri-driver and the app).
 ---@field control? string A route of the app's control interface (`/api/pult/state`) whose answer holds a number
@@ -290,6 +297,13 @@ local STEP_KEYS = {
   toggle = "string",
   set = "string",
   close = "string",
+  tray = "string",
+  count = "number",
+  activate = "boolean",
+  item = "string",
+  notice = "string",
+  title = "string",
+  text = "string",
   exit = "number",
   procs = "string",
   control = "string",
@@ -796,6 +810,8 @@ local function check_step(step, i, engine)
     and action ~= "wait"
     and action ~= "prompt"
     and action ~= "close"
+    and action ~= "tray"
+    and action ~= "notice"
     and action ~= "exit"
     and action ~= "lua"
     and action ~= "keys"
@@ -812,7 +828,7 @@ local function check_step(step, i, engine)
     and action ~= "call"
   then
     return at
-      .. ": timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard or window step"
+      .. ": timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard, window, tray or notice step"
       .. " (in a pty sheet also see, cell, send or stream)"
   end
   if (step.row ~= nil or step.col ~= nil) and action ~= "cell" and action ~= "stream" then
@@ -876,6 +892,8 @@ local function check_step(step, i, engine)
       or action == "toggle"
       or action == "set"
       or action == "close"
+      or action == "tray"
+      or action == "notice"
       or action == "ask"
       or action == "see"
       or action == "cell"
@@ -935,6 +953,10 @@ local function check_step(step, i, engine)
       return at .. '.state: "visible", "front" or "minimized"'
     end
   end
+  local serr = M.check_shell_step(step, action, at)
+  if serr then
+    return serr
+  end
   if
     action == "exit"
     and (step.exit < 0 or step.exit > catalog.MAX_EXIT or step.exit ~= math.floor(step.exit))
@@ -983,6 +1005,42 @@ local function check_step(step, i, engine)
     local aerr = M.check_args(step.args, at .. ".args")
     if aerr then
       return aerr
+    end
+  end
+  return nil
+end
+
+---What is wrong with the fields of a `tray` or `notice` step, or that another step has one of them.
+---@param step Testing.Sheet.Step
+---@param action string
+---@param at string
+---@return string|nil err
+function M.check_shell_step(step, action, at)
+  local tray = (step.count ~= nil and 1 or 0)
+    + (step.activate ~= nil and 1 or 0)
+    + (step.item ~= nil and 1 or 0)
+  if action ~= "tray" and tray > 0 then
+    return at .. ": count, activate and item belong to a tray step"
+  end
+  if action ~= "notice" and (step.title ~= nil or step.text ~= nil) then
+    return at .. ": title and text belong to a notice step"
+  end
+  if tray > 1 then
+    return at .. ": a tray step has one of count, activate and item"
+  end
+  if step.activate == false then
+    return at .. ".activate must be true"
+  end
+  local max = catalog.MAX_ICONS
+  if
+    step.count ~= nil
+    and (step.count < 0 or step.count > max or step.count ~= math.floor(step.count))
+  then
+    return ("%s.count: a whole number from 0 to %d"):format(at, max)
+  end
+  for _, k in ipairs({ "item", "title", "text" }) do
+    if step[k] == "" then
+      return ("%s.%s must not be empty"):format(at, k)
     end
   end
   return nil

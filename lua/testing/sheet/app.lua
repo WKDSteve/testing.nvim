@@ -192,8 +192,12 @@ function M.check(spec)
       end
     end
   end
-  if spec.window ~= nil and (type(spec.window) ~= "string" or spec.window == "") then
-    return "window must be a part of the title"
+  if
+    spec.window ~= nil
+    and spec.window ~= false
+    and (type(spec.window) ~= "string" or spec.window == "")
+  then
+    return "window must be a part of the title, or false (an app with an icon in the tray only)"
   end
   if
     spec.window_ms ~= nil
@@ -473,7 +477,7 @@ end
 ---@class Testing.Sheet.App
 ---@field vars table<string, string> What a sheet may fill in: `temp`, and the name of `ready.as`.
 ---@field pid? integer Not with `prepare_only`.
----@field window? string A part of the title of its window.
+---@field window? string|false A part of the title of its window; false: it shows none (an icon in the tray only).
 ---@field window_ms? integer How long the desktop engine waits for that window (its driver's default: 30 s).
 ---@field stop fun() The whole process tree and the folder go away. Safe to call twice.
 ---@field ended? fun(): boolean Has the app's process ended (its exit seen)? Not with `prepare_only`.
@@ -819,7 +823,7 @@ function M.start(name, root, opts)
     return nil
   end
 
-  if spec.window and not spec.ready then
+  if spec.window ~= nil and not spec.ready then
     vim.wait(M.early_window_ms(starter_ms), function()
       return exit_code ~= nil
     end, 20)
@@ -827,8 +831,9 @@ function M.start(name, root, opts)
       local skip = ended_early()
       stop()
       return nil,
-        ("it ended (exit %d) before its window: %s"):format(
+        ("it ended (exit %d) %s: %s"):format(
           exit_code,
+          spec.window and "before its window" or "at once",
           vim.trim(table.concat(stderr)):sub(1, 300)
         ),
         skip

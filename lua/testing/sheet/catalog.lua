@@ -23,6 +23,8 @@ M.MAX_MS = 10 * 60 * 1000
 M.MAX_RUNS = 20
 ---The highest exit code of an `exit` step (Windows: 32 bits, `0xC0000005` is an access violation).
 M.MAX_EXIT = 4294967295
+---The most icons a `tray` step counts.
+M.MAX_ICONS = 20
 
 M.ENGINES = { "rpc", "pty", "browser", "webview", "desktop" }
 
@@ -389,6 +391,40 @@ M.STEPS = {
     fields = {
       { name = "close", type = "string", required = true, summary = "a part of its title" },
       ms("timeout", "how long to wait for the window"),
+    },
+  },
+  {
+    action = "tray",
+    engines = { "desktop" },
+    summary = "the icon of the app in the notification area: how many there are, a click on it, or an entry of its menu",
+    fields = {
+      { name = "tray", type = "string", required = true, summary = "a part of its tooltip" },
+      {
+        name = "count",
+        type = "integer",
+        min = 0,
+        max = M.MAX_ICONS,
+        summary = "how many such icons there must be (default 1; 0: none)",
+      },
+      { name = "activate", type = "true", summary = "true: what a click on the icon does" },
+      { name = "item", type = "string", summary = "the entry of the icon's menu to choose" },
+      ms("timeout", "how long the icons may take to be there (default 2000)"),
+    },
+  },
+  {
+    action = "notice",
+    engines = { "desktop" },
+    summary = "wait until a notification of the app is on the screen",
+    fields = {
+      {
+        name = "notice",
+        type = "string",
+        required = true,
+        summary = "the sender as the notification names it",
+      },
+      { name = "title", type = "string", summary = "a part of its title" },
+      { name = "text", type = "string", summary = "a part of its text" },
+      ms("timeout", "how long to wait (default 5000)"),
     },
   },
   {

@@ -1065,7 +1065,8 @@ return {
   targets of `testing sheets scan` (whose document names it in `locale`) are the ones a run of the same repository finds,
   on a German machine and in an English CI alike. A page that takes its language from a setting of its app is not
   affected.
-* `window` is a part of the title of the app's window, for a desktop sheet, and `window_ms` how long the sheet waits for
+* `window` is a part of the title of the app's window, for a desktop sheet (`false`: the app shows no window, only an
+  icon in the notification area, for the steps `tray` and `notice`), and `window_ms` how long the sheet waits for
   that window to appear (default 30 s; a program that shows its first window late, such as a message box after a start
   that gave up); `ended_early` see [Desktop sheets](#desktop-sheets-enginedesktop).
 * `control` is the folder where the app's hub writes `hub.json` and `control.secret` (the control interface of the
@@ -1314,6 +1315,8 @@ return {
 | `set = name`, `value = n` | sets a slider | it has no settable range |
 | `fill = name`, `value = "text"` | puts the whole text into a field (UI Automation `ValuePattern.SetValue`, as a screen reader's edit does: no keys, no focus) | no element of that name takes text, or two do, or it is read only |
 | `press = key` | presses a key in the app's window, which needs no focus for it: `Space`, `Enter`, `Escape`, `Tab`, `Backspace`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `ArrowLeft` (`Right`, `Up`, `Down`), `F1` to `F12`, or one character (`j`, `#`, `?`); before it `Shift+`, `Control+`, `Alt+` | the driver does not know the key, or the keyboard layout of the window has no key for the character |
+| `tray = part of the tooltip` (`timeout` ms, default 2000) | waits until exactly one icon of the notification area has that part in its tooltip, those behind the arrow counted too; `count = n` for another number (`0`: none). With `activate = true` it then does what a click on the icon does, with `item = "Quit"` it opens the icon's menu and chooses that entry | there are more or fewer icons in time; the app shows no menu, or the menu has no such entry, two of them or a greyed out one |
+| `notice = sender` (`title`, `text`, `timeout` ms, default 5000) | waits until a notification of that sender is on the screen whose title and text hold the parts named | none came in time: the line says what the sender's last one said |
 | `exit = code` (`timeout` ms, default 5000) | waits until the app has ended by itself with this exit code (`press = "Escape"`, then `exit = 0`) | it still runs, or it ended with another code: the line names the code and the end of what the app wrote on stderr |
 | `shot = name` | a picture of the window, `TESTS/sheets/out/<id>.<name>.<w>x<h>.png` | never |
 | `control = "/route"`, `at = "a.1.b"`, `min`, `max` (`timeout` ms, default 2000) | reads a number through the app's control interface until it holds ([below](#the-control-interface-of-an-app-control)) | it does not hold in time; a skip without an interface |
@@ -1358,6 +1361,18 @@ return {
   step is red.
 * `press` is green when the key went to the window, whatever the app makes of it: check the effect with a step after it
   (`wait`, `expect`, `control`, `exit`). A key that ends the app is pressed all the same.
+* `tray` and `notice` need a driver of level 4 and the taskbar of Windows 11 (22H2 on); with an older driver the sheet
+  is a reported skip. An app that shows no window has `window = false` in its entry
+  ([Apps](#apps-sheetsapps)): the driver then takes the process as it is, and a step on its window fails.
+* `tray` names a part of the tooltip, since the shell does not say which program an icon belongs to: take a part no
+  other program has. The menu has to be the app's own process's and one of the system (`TrackPopupMenu`, which Tauri's
+  tray uses too); a menu the app draws itself is not seen, an entry of a submenu is not reached. To look behind the
+  arrow the driver opens that flyout and closes it after the step, so such a sheet is seen on the screen and does not
+  run beside a person at the machine. An icon whose program was killed stays until the pointer moves over it: `count = 0`
+  is red then, as the person would see it.
+* `notice` reads only notifications of the sender named; those of other programs reach no report. The sender is the name
+  the notification shows, which can differ from the title of the window. Do not disturb holds notifications back: the
+  step is red then and says so.
 * `exit` is not the driver's: testing.nvim started the app and sees it end. It does not ask the app to end, a step before
   it does. After it only what is not in the app's window can be checked (`close`, a `wait` with `window`); with several
   `sizes` the next size starts the app anew. An app that a signal ended (Linux, macOS) has the code 128 and the signal.
@@ -1377,7 +1392,7 @@ return {
   its items `Abend` and `Laut` come into the tree as buttons and `click = "Abend"` closes it again; `set` on a fader
   holds (`expect` reads -12).
 * The window does not need the focus and may be covered, but starting the program takes the focus. A minimized window or
-  one in the tray does not answer: such a step belongs on the app's control interface or to a person. An action goes around
+  one in the tray does not answer: its icon and menu are `tray`, the rest belongs on the app's control interface or to a person. An action goes around
   the hit test of the mouse, so a covered button "works": whether it looks right is `shot` and `judge`.
 * A window on the runner is a question of its own: `testing sheets run --all --engine browser` leaves desktop sheets out of a
   CI job (a sheet that does not load stays in, it is red in every job).

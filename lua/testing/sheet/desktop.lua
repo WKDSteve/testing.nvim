@@ -19,9 +19,9 @@ M.LEVEL = 1
 
 ---The steps that need a newer driver than `M.LEVEL`, with the level that knows them: a sheet with such a step is a
 ---reported skip on an older driver. Not a reason to raise `M.LEVEL`, which would warn about every other sheet too. 2:
----`press` (appkit@5c6a2ff).
+---`press` (appkit@5c6a2ff). 4: `tray`, `notice`, and an app without a window (`window = false` in its entry).
 ---@type table<string, integer>
-M.STEP_LEVELS = { press = 2 }
+M.STEP_LEVELS = { press = 2, tray = 4, notice = 4 }
 
 ---The same for what a `wait` or `expect` asks: a field of it, or `field=value` for one value. 3: `focus` and the states
 ---of what folds. An older driver answers `state = "expanded"` with a red step and passes over `focus` in silence, which
