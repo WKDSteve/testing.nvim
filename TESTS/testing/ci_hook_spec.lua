@@ -261,7 +261,8 @@ return function(H)
   -- what the run prints reaches the error stream of the push: a caller that shows only stderr (`tasks push`) lost the
   -- failing step, and the hook said "above" over nothing
   if bash_here then
-    local stub = "print('== gate: STEP-RED-REASON')\nos.exit(1)\n"
+    -- on stdout: `print` goes to stderr under `nvim -l`, and the check below would hold for any hook
+    local stub = "io.stdout:write('== gate: STEP-RED-REASON\\n')\nio.stdout:flush()\nos.exit(1)\n"
     local r =
       project("stderr-driver", CFG, { ["scripts/testing.lua"] = stub, ["lua/testing/x.lua"] = "" })
     write(
