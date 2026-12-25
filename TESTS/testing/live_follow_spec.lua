@@ -213,6 +213,7 @@ return function(H)
     vim.wait(2000, function()
       return verdicts == 2
     end, 5)
+    eq(verdicts, 2, "the verdict of the run with the caller's file is reported")
 
     unlisten()
     eq(follow.wanted(), false, "the listener is gone")
@@ -225,6 +226,7 @@ return function(H)
     vim.wait(2000, function()
       return verdicts == 3
     end, 5)
+    eq(verdicts, 3, "the verdict of the run nobody follows is reported")
     eq(timers(), timers_before, "no timer is left")
   end)
   unlisten()
