@@ -327,7 +327,16 @@ function M.build(root, o)
   local resolve = o.resolve or deps.resolve
   local self_dir = o.self_dir or deps.self_dir()
   local names = { "lib.nvim" }
-  for _, name in ipairs(o.deps or {}) do
+  local wanted = o.deps
+  if wanted == nil then
+    local loaded = require("testing.config.project").load(root)
+    if loaded.error then
+      -- an unusable configuration names no dependencies: the library would be a smaller one
+      return nil, { loaded.error }, false
+    end
+    wanted = loaded.config.deps
+  end
+  for _, name in ipairs(wanted or {}) do
     if not vim.tbl_contains(names, name) then
       names[#names + 1] = name
     end

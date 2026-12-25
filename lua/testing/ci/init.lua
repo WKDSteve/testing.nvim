@@ -370,13 +370,9 @@ local function luals_config(p, pipeline, root, state_dir)
       return {}, false
     end
   end
-  local deps = pipeline.deps
-  if deps == nil then
-    -- a check of `testing lint` in a project without a pipeline: the dependencies of its configuration
-    deps = require("testing.config.project").load(root).config.deps or {}
-  end
   local luarc = require("testing.ci.luarc")
-  local built, why, infra = luarc.build(root, { deps = deps })
+  -- no `deps` (`testing lint` in a project without a pipeline): `build` reads the project's configuration
+  local built, why, infra = luarc.build(root, { deps = pipeline.deps })
   if not built then
     local problems = {}
     for _, w in ipairs(why) do
