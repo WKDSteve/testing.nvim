@@ -505,8 +505,14 @@ links there are. `answer` says what became of the question at the last whole exp
 (there was no whole export with a finding yet), `nothing` (no finding), `no_vault`, `timeout`, `failed`. A vault that
 does not answer changes nothing else: the export is written and the links of the export before stay.
 
-An engine before this capability refuses such a folder (exit `2`, "names a file this command never writes"): a checkout
-that writes the same folder has to be updated.
+A checkout of testing.nvim from before this capability refuses such a folder and leaves it as it is: `testing export`
+ends with exit `2`, and after `ci commit`, `ci land` or a suite run the line is
+
+```
+export (TESTING_EXPORT_DIR): not written (testing export: <dir>/testing-export.json names a file this command never writes (findings/<fp>.json): refused); the verdict above stands
+```
+
+Its verdicts are not touched, but the folder no longer follows its runs: update that checkout (`git pull`).
 
 ### `hello` and the request on stdin (a hub)
 
