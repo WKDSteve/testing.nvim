@@ -110,16 +110,17 @@ answer = found and mod.args("read", { "status" }) or { "none" }]]
     end
 
     -- compiled modules: `./?.so`, and `./lib.so` for everything below `lib`. A file that is none makes require raise,
-    -- which shows that it was opened
+    -- which shows that it was opened. Below `lua/` Neovim takes the ending of the system, on Windows only `.dll`.
+    local ending = package.config:sub(1, 1) == "\\" and ".dll" or ".so"
     for _, name in ipairs({ "lib/nvim/git/safe", "lib", "lua/lib/nvim/git/safe" }) do
       local root = base .. "/repo-" .. name:gsub("/", "-")
-      put(root .. "/" .. name .. ".so", "not a library")
-      local place = { name .. ".so", rtp = name:find("^lua/") ~= nil }
-      local cpath = 'package.cpath = "./?.so;" .. package.cpath\n'
+      put(root .. "/" .. name .. ending, "not a library")
+      local place = { name .. ending, rtp = name:find("^lua/") ~= nil }
+      local cpath = ('package.cpath = "./?%s;" .. package.cpath\n'):format(ending)
       local answer = child(old, root, place, cpath .. [[
 local _, why = pcall(require, "lib.nvim.git.safe")
 answer = { tostring(why) }]])
-      ok(not answer[1]:find("not found", 1, true), name .. ".so: a plain require opens it")
+      ok(not answer[1]:find("not found", 1, true), name .. ending .. ": a plain require opens it")
       answer = child(old, root, place, cpath .. [[
 local opened = {}
 local real = package.loadlib
@@ -136,7 +137,7 @@ require = function(asked)
 end
 local args = require("testing.git_safe").args({ "status" })
 answer = { #opened, vim.tbl_contains(args, "core.fsmonitor=false") }]])
-      eq(answer, { 0, true }, name .. ".so: not searched, the fixed switches")
+      eq(answer, { 0, true }, name .. ending .. ": not searched, the fixed switches")
     end
 
     -- no lib.nvim at all: nothing is searched for either
