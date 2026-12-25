@@ -309,6 +309,60 @@ return function(H)
   far = machine(call(m2, { "--json", "--history=7", "--refresh" }).doc, "box1")
   eq(far.history.sources[2].state, "failed", "half an answer is none")
   eq(far.history.totals.runs, 3, "... and what was kept stays")
+  reply = { code = 0, stdout = "Welcome!\r\n\n" .. answer .. "bye\n" }
+  far = machine(call(m2, { "--json", "--history=7", "--refresh" }).doc, "box1")
+  eq(
+    { far.history.sources[2].state, far.history.totals.runs },
+    { "read", 3 },
+    "a login shell that greets and says goodbye"
+  )
+
+  -- a kept file with broken values: what cannot be used is left out, the rest counts
+  do
+    local kept_at = history.kept_path(m2.path, "box1")
+    local h = assert(io.open(kept_at, "rb"))
+    local whole = h:read("*a")
+    h:close()
+    local function kept_as(change)
+      local doc = vim.json.decode(whole)
+      change(doc)
+      local w = assert(io.open(kept_at, "wb"))
+      w:write(vim.json.encode(doc))
+      w:close()
+      local got = call(m2, { "--json", "--history=7", "--no-probe" })
+      return machine(got.doc, "box1").history
+    end
+    local total = #vim.json.decode(whole).items
+    for field, value in pairs({
+      n = "x",
+      t = 1e30,
+      ms = -1,
+      kind = 1,
+      sha = {},
+      profile = 7,
+      os = false,
+      machine = 1,
+      stranger = "x",
+    }) do
+      kept_as(function(doc)
+        doc.items[1][field] = value
+      end)
+      eq(#history.load_kept(m2.path, "box1").items, total - 1, "a run with a broken " .. field)
+    end
+    for _, at in ipairs({ "x", 1e30, -5 }) do
+      eq(
+        kept_as(function(doc)
+          doc.at = at
+        end).sources[2].state,
+        "never",
+        "without a time it is no answer: " .. tostring(at)
+      )
+    end
+    local w = assert(io.open(kept_at, "wb"))
+    w:write(whole)
+    w:close()
+  end
+
   reply = { code = 124, stdout = answer }
   far = machine(call(m2, { "--json", "--history=7", "--refresh" }).doc, "box1")
   eq(far.history.sources[2].state, "kept", "no answer in time")
@@ -368,7 +422,8 @@ return function(H)
     local res = vim
       .system({ "sh", "-s" }, {
         text = true,
-        stdin = history.FETCH_SCRIPT,
+        -- a greeting without a line end before it
+        stdin = "printf Welcome\n" .. history.FETCH_SCRIPT,
         env = { TESTING_METRICS_FILE = own.path },
       })
       :wait(20000)

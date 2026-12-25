@@ -236,6 +236,7 @@ end
 M.FETCH_SCRIPT = table.concat({
   'f="${TESTING_METRICS_FILE:-${XDG_DATA_HOME:-$HOME/.local/share}/testing/metrics.jsonl}"',
   'b="${f%.jsonl}"',
+  "echo",
   'echo "testing-history begin $(uname -n)"',
   'cat "$b.days.jsonl" 2>/dev/null',
   "echo",
@@ -251,10 +252,13 @@ M.FETCH_SCRIPT = table.concat({
 ---@param stdout string
 ---@return { items: Testing.Machines.Item[], cut: boolean }|nil
 function M.parse_fetched(stdout)
-  local host = stdout:match("^testing%-history begin ([^\r\n]*)\r?\n")
-  if not host or not stdout:match("\ntesting%-history end\r?\n?$") then
+  -- the login shell of the machine may greet before the script and say goodbye after it
+  local host, rest = ("\n" .. stdout):match("\ntesting%-history begin ([^\r\n]*)\r?\n(.*)$")
+  local stop = rest and ("\n" .. rest .. "\n"):find("\ntesting%-history end\r?\n")
+  if not host or not stop then
     return nil
   end
+  stdout = rest:sub(1, stop - 1)
   local is_day = require("testing.metrics_days").is_day
   local entries, days, cut = {}, {}, false
   for line in stdout:gmatch("[^\r\n]+") do
@@ -284,6 +288,37 @@ function M.kept_path(metrics_path, id)
   return ("%s/machines/%s.json"):format(vim.fs.dirname(metrics_path), id)
 end
 
+---@param v any
+---@param max integer
+---@return boolean
+local function is_count(v, max)
+  return type(v) == "number" and v >= 0 and v <= max and v == math.floor(v)
+end
+
+---The latest point in time that is taken: every `os.date` knows it.
+local MAX_T = 32503680000
+
+---Is it a run as `refresh` keeps it? A file changed by hand must not end the command.
+---@param i any
+---@return boolean
+local function is_item(i)
+  if type(i) ~= "table" or not is_count(i.t, MAX_T) or not is_count(i.ms, 2 ^ 53) then
+    return false
+  end
+  for _, field in ipairs({ "kind", "repo", "verdict" }) do
+    if type(i[field]) ~= "string" then
+      return false
+    end
+  end
+  for _, field in ipairs({ "sha", "profile", "os", "machine" }) do
+    if i[field] ~= nil and type(i[field]) ~= "string" then
+      return false
+    end
+  end
+  return (i.n == nil or is_count(i.n, 2 ^ 53))
+    and (i.stranger == nil or type(i.stranger) == "boolean")
+end
+
 ---What was kept of a machine.
 ---@param metrics_path string
 ---@param id string
@@ -295,19 +330,12 @@ function M.load_kept(metrics_path, id)
   end
   local ok, doc = pcall(vim.json.decode, f:read("*a") or "")
   f:close()
-  if not ok or type(doc) ~= "table" or doc.v ~= M.KEPT_V or type(doc.at) ~= "number" then
+  if not ok or type(doc) ~= "table" or doc.v ~= M.KEPT_V or not is_count(doc.at, MAX_T) then
     return nil
   end
   local items = {}
   for _, i in ipairs(type(doc.items) == "table" and doc.items or {}) do
-    if
-      type(i) == "table"
-      and type(i.t) == "number"
-      and type(i.ms) == "number"
-      and type(i.kind) == "string"
-      and type(i.repo) == "string"
-      and type(i.verdict) == "string"
-    then
+    if is_item(i) then
       items[#items + 1] = i
     end
   end
