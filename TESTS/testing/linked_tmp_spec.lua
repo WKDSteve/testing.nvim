@@ -58,12 +58,13 @@ return function(H)
   local outside = base .. "/outside"
   vim.fn.mkdir(outside, "p")
   write(outside .. "/keep.txt", "keep")
-  local pair, why = linked.start({ places = { base } })
-  if not pair and windows then
+  local made, why = linked.start({ places = { base } })
+  if not made and windows then
     print("n/a  no junction on this machine: " .. tostring(why))
     return
   end
-  ok(pair, "the pair is made: " .. tostring(why))
+  ok(made, "the pair is made: " .. tostring(why))
+  local pair = made --[[@as Testing.LinkedTmp.Pair]]
   local passed, err = pcall(function()
     eq(uv.fs_lstat(pair.link).type, "link", "one side is a link")
     eq(uv.fs_realpath(pair.link), uv.fs_realpath(pair.real), "that leads to the other")

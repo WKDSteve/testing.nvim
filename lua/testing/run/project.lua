@@ -1761,6 +1761,8 @@ function M.execute_run(plan, sv, run_opts, err, ev)
         sv = sv,
         root = root,
         res = report.result,
+        -- `flush` with a reason prints that reason alone and reads no verdict
+        ---@diagnostic disable-next-line: missing-fields
         verdict = {},
         primary = (reporter_plan(args, reporter_name, sv.env)),
         reports = require("testing.report"),

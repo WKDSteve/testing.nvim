@@ -501,7 +501,7 @@ end
 
 ---`testing ci --repos ...`.
 ---@param argv string[]
----@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string }
+---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, export_vault?: string }
 ---@return integer exit_code
 function M.main(argv, sv)
   local args, problem = M.parse(argv)

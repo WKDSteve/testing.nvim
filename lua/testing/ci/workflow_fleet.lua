@@ -125,7 +125,7 @@ function M.inspect(dir)
   end
   local second =
     { dir = dir, name = row.name, path = workflow.LINKED_PATH, state = state, want = linked }
-  if state == "drift" then
+  if state == "drift" and have_linked and linked then
     second.diff = workflow.diff(have_linked, linked)
     -- the path goes in: a new action SHA changes the same lines of both files, and the two files of one repository
     -- must not count as two repositories

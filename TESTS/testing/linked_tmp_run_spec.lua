@@ -125,7 +125,7 @@ return function(H)
     ["b_spec.lua"] = ([[
       local c = require("testing.rpc").spawn({ root = vim.fn.getcwd(), base = %q })
       H.eq(c.lua("return 1"), 1, "the editor works")
-      c.kill()]]):format(vim.fs.normalize(vim.uv.fs_realpath(elsewhere))),
+      c.kill()]]):format(vim.fs.normalize(assert(vim.uv.fs_realpath(elsewhere)))),
   })
   local json = top .. "/bad.json"
   local stdout

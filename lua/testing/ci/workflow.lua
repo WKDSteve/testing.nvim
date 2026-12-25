@@ -1780,7 +1780,7 @@ function M.linked_state(root, want)
   local path = root .. "/" .. M.LINKED_PATH
   local have = require("lib.nvim.fs.read")(path)
   local head = have and have:sub(1, #M.LINKED_MARK) == M.LINKED_MARK
-  local ours = head and have:find(M.LINKED_BY, 1, true) ~= nil
+  local ours = have and head and have:find(M.LINKED_BY, 1, true) ~= nil
   if not want then
     return ours and "left-over" or nil, have
   end
