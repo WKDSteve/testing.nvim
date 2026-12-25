@@ -1068,7 +1068,8 @@ workstation in the home network, a laptop; they are workers, nobody works on the
 `testing-machines/1` ([schema](../schemas/testing-machines/1/testing-machines.schema.json)): per machine `id`, `label`,
 `kind` (`local`, `wsl`, `ssh`), `state` (`online`, `asleep`, `offline`, `unknown`), `capabilities`, `slots`, `wake`, and
 where known `busy`, `free` and `waiting`, `load`, `current`, `last` and `stats` (seven days). Never an address, an account
-or a MAC address.
+or a MAC address. When entries of the list could not be read, the document also has `unread`: `list` (true: the list as a
+whole) and `entries` (how many were skipped); an empty `machines` with it does not mean that none is set up.
 
 `busy` and `free` are the taken and the free places of `slots`. On an SSH machine the locks of the places say it (it needs
 `flock` there). On this machine it is the queue of heavy runs, the same as `testing queue`, with the
@@ -1092,7 +1093,9 @@ return {
 `host`, `user`, `port` and `repos` go into the argument list of `ssh` only, after a check that rules out anything an
 option could be made of (`-oProxyCommand=...` as a host is refused); a bad entry is skipped and named on stderr. The
 names of the `--on` targets (`host`, `linux`, `pool`, `auto`, ...) and `this`, `this-wsl`, `unknown` cannot be used as ids. The machines are asked side by
-side (3 s to connect, 8 s in all), so a slow one does not hold up the others. A machine that does not answer is `asleep`
+side (3 s to connect, 8 s in all, `--timeout`), so a slow one does not hold up the others. The `wsl.exe` calls for WSL2 have
+2 s together on top of that: when WSL hangs, its places are missing and the command still ends within `--timeout` plus 2 s
+(`--history --refresh` asks more and takes longer). A machine that does not answer is `asleep`
 when it has `wake` and `offline` otherwise; reading never wakes one. A machine that answers but does not let the PC in
 (`Permission denied`, a changed host key, a Tailscale check that is due) is `unknown`, with the reason on stderr: waking it
 would not help. The lock of the machine is asked too, read-only: a run of someone else holds it, and `current.what` says
