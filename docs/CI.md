@@ -472,7 +472,9 @@ with a line that names it (`ci commit --quick: WSL2 lacks cargo, cmake (what the
 Windows; ...`, `ci commit --quick: WSL2 does not start (exit ...: <its message>), ...`) instead of ending INFRA in
 there without a verdict. `--wsl` as given asks the same question and never moves to Windows by itself: a missing tool ends it
 at once with exit 3 and its name (`ci commit INFRA --wsl: WSL2 lacks cargo (what the steps start), nothing ran; ...`), before a
-mirror is touched; a WSL2 that does not answer in time goes on, the run itself says what is wrong. Measured 2026-11-12 to 11-20 before this: 725 quick checks on Windows (median 170 s) against
+mirror is touched; a WSL2 that does not answer in time goes on, the run itself says what is wrong. The pipelines of the checked
+commits are asked, not that of the checkout, and only for commits that start something there: documentation only, an empty
+commit or a kept verdict needs no tool. Measured 2026-11-12 to 11-20 before this: 725 quick checks on Windows (median 170 s) against
 one in WSL2. A full check goes to WSL2 only with `--wsl`, as before. Linux and macOS are not touched.
 WSL needs `nvim`, `git` and the tools of the pipeline (`stylua`, `luacheck`, at the versions of
 `testing.ci.workflow.TOOLS`) on its PATH; `~/.local/bin` is added (a shell started by `wsl.exe` reads no profile), so
@@ -1210,7 +1212,10 @@ a run in the period: it is the one that skipped it.
   never cut: one line per day (UTC), machine (where it was started, and where it ran), repository and kind with the
   number of runs, their time and their verdicts. Whole suites, pipelines, checked commits and landings are also kept one
   by one (time, duration, verdict, sha, profile), selections (`suite-partial`) only as sums per hour.
-  `testing stats` does not read it.
+  `testing stats` does not read it. Lines a later version wrote go along as they are. A broken line of
+  `metrics.days.jsonl` stops nothing: it stays, does not count, is named once on stderr, and the file as it was is kept
+  as `metrics.days.broken-<id>.jsonl`. A checkout of testing.nvim from before this file existed still drops the old part
+  without folding it: keep those that write to the same metrics file up to date.
 - Which repository: the directory name of the checkout; a run in a linked worktree (`git worktree add ../repo-topic`)
   counts for its main checkout (`metrics.repo_name` reads the worktree's `.git` file), not under the folder's name.
   Lines written before 2026-11-11 carry the worktree's folder name.

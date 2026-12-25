@@ -42,6 +42,7 @@ M.CUT_STALE_MS = 120000
 ---@class Testing.Metrics
 ---@field path string
 ---@field host string
+---@field say? fun(s: string) Where a finding about the files goes.
 
 ---@param getenv fun(name: string): string|nil
 ---@return string|nil
@@ -167,7 +168,8 @@ end
 ---moved, and the file grows until it works. One run at a time: two that both saw a full file would replace the part the
 ---first one had just moved.
 ---@param path string
-local function cut(path)
+---@param say? fun(s: string)
+local function cut(path, say)
   local function full()
     local st = vim.uv.fs_stat(path)
     return st ~= nil and st.size > M.MAX_BYTES
@@ -177,9 +179,16 @@ local function cut(path)
   end
   local older = (path:gsub("%.jsonl$", "")) .. ".1.jsonl"
   require("testing.statelock").with(path, function()
-    if full() and require("testing.metrics_days").fold(path, older) then
+    if not full() then
+      return
+    end
+    local folded, _, note = require("testing.metrics_days").fold(path, older)
+    if folded then
       os.remove(older)
       os.rename(path, older)
+    end
+    if note and say then
+      say(note)
     end
   end, { stale_ms = M.CUT_STALE_MS })
 end
@@ -212,7 +221,7 @@ function M.record(m, entry)
       line.steps = steps
     end
     -- a cut that fails costs no line
-    pcall(cut, m.path)
+    pcall(cut, m.path, m.say)
     local wrote, err = require("lib.nvim.fs.write.append")(m.path, vim.json.encode(line) .. "\n")
     if not wrote then
       error(err)

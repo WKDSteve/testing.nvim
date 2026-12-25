@@ -66,7 +66,26 @@ local function text_of(v, default)
   return type(v) == "string" and v or default
 end
 
----Is it a line of the days, of this version and with the fields a reader needs?
+---@param v any
+---@param kinds string[]
+---@return boolean
+local function is_tuple(v, kinds)
+  if type(v) ~= "table" then
+    return false
+  end
+  for i, kind in ipairs(kinds) do
+    if type(v[i]) ~= kind then
+      return false
+    end
+  end
+  return true
+end
+
+local RUN = { "string", "number", "string", "string", "string" }
+local HOUR = { "number", "number" }
+
+---Is it a line of the days, of this version and with the fields a reader needs, down to each run and each sum? What
+---passes can be added to (`M.add`): one broken value would stop every later cut.
 ---@param doc any
 ---@return boolean
 function M.is_day(doc)
@@ -78,12 +97,39 @@ function M.is_day(doc)
       return false
     end
   end
-  return (doc.machine == nil or type(doc.machine) == "string")
-    and type(doc.runs) == "number"
-    and type(doc.duration_ms) == "number"
-    and type(doc.verdicts) == "table"
-    and (doc.list == nil or type(doc.list) == "table")
-    and (doc.hours == nil or type(doc.hours) == "table")
+  if
+    not (doc.machine == nil or type(doc.machine) == "string")
+    or type(doc.runs) ~= "number"
+    or type(doc.duration_ms) ~= "number"
+    or type(doc.verdicts) ~= "table"
+    or not (doc.list == nil or type(doc.list) == "table" and vim.islist(doc.list))
+    or not (doc.hours == nil or type(doc.hours) == "table")
+  then
+    return false
+  end
+  for verdict, n in pairs(doc.verdicts) do
+    if type(verdict) ~= "string" or type(n) ~= "number" then
+      return false
+    end
+  end
+  for _, run in ipairs(doc.list or {}) do
+    if not is_tuple(run, RUN) then
+      return false
+    end
+  end
+  for hour, sum in pairs(doc.hours or {}) do
+    if type(hour) ~= "string" or not is_tuple(sum, HOUR) then
+      return false
+    end
+  end
+  return true
+end
+
+---Is it a line of another version of this file or of the metrics? This version cannot read it and keeps it as it is.
+---@param doc any
+---@return boolean
+local function is_other_version(doc)
+  return type(doc) == "table" and type(doc.v) == "number" and doc.v ~= M.SCHEMA_V
 end
 
 ---@param path string
@@ -91,11 +137,12 @@ end
 ---@return string[] folds
 ---@return string[] unknown Lines of another version, or broken ones.
 ---@return string|nil err The file is there and could not be read.
+---@return string[] broken The broken ones of them.
 local function load(path)
-  local days, folds, unknown = {}, {}, {}
+  local days, folds, unknown, broken = {}, {}, {}, {}
   local f, err = io.open(path, "rb")
   if not f then
-    return days, folds, unknown, vim.uv.fs_stat(path) and tostring(err) or nil
+    return days, folds, unknown, vim.uv.fs_stat(path) and tostring(err) or nil, broken
   end
   for line in f:lines() do
     line = line:gsub("\r$", "")
@@ -114,10 +161,31 @@ local function load(path)
       end, doc.folds)
     elseif line ~= "" then
       unknown[#unknown + 1] = line
+      if not (ok and is_other_version(doc)) then
+        broken[#broken + 1] = line
+      end
     end
   end
   f:close()
-  return days, folds, unknown
+  return days, folds, unknown, nil, broken
+end
+
+---Put a copy of a file with broken lines next to it, once for the same lines.
+---@param path string The file of the days.
+---@param broken string[]
+---@return string|nil note What to tell; nil when these lines were told before.
+local function set_aside(path, broken)
+  local id = vim.fn.sha256(table.concat(broken, "\n")):sub(1, 8)
+  local copy = ("%s.broken-%s.jsonl"):format((path:gsub("%.jsonl$", "")), id)
+  if vim.uv.fs_stat(copy) then
+    return nil
+  end
+  local ok, err = vim.uv.fs_copyfile(path, copy)
+  return ("metrics: %d line(s) of %s cannot be read, they do not count and stay as they are (%s)"):format(
+    #broken,
+    path,
+    ok and "a copy of the file: " .. copy or "no copy: " .. tostring(err)
+  )
 end
 
 ---The kept days, as they are in the file: by day, then machine, repository and kind.
@@ -194,6 +262,7 @@ end
 ---@param old string The file to fold (`metrics.1.jsonl`).
 ---@return boolean ok true also when it was folded before, or is not there.
 ---@return string|nil err
+---@return string|nil note Broken lines of the days, to be told.
 function M.fold(path, old)
   local f, oerr = io.open(old, "rb")
   if not f then
@@ -203,7 +272,7 @@ function M.fold(path, old)
   f:close()
   local id = vim.fn.sha256(text):sub(1, 16)
   local target = M.path_of(path)
-  local days, folds, unknown, err = load(target)
+  local days, folds, unknown, err, broken = load(target)
   if err then
     return false, err
   end
@@ -211,6 +280,14 @@ function M.fold(path, old)
     return true
   end
   M.add(days, (require("testing.metrics").parse(text)))
+  -- a run that a later version wrote goes along as it is; only what is no line at all is lost
+  for line in text:gmatch("[^\r\n]+") do
+    local ok, doc = pcall(vim.json.decode, line)
+    if ok and is_other_version(doc) then
+      unknown[#unknown + 1] = line
+    end
+  end
+  local note = #broken > 0 and set_aside(target, broken) or nil
   folds[#folds + 1] = id
   while #folds > M.MAX_FOLDS do
     table.remove(folds, 1)
@@ -225,7 +302,7 @@ function M.fold(path, old)
     table.concat(lines, "\n") .. "\n",
     { mkdirp = true }
   )
-  return wrote and true or false, werr
+  return wrote and true or false, werr, note
 end
 
 return M
