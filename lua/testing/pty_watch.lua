@@ -61,11 +61,48 @@ exec 3<&0
 local Watch = {}
 Watch.__index = Watch
 
+---May the script have this folder? It removes it with `rm -rf`, so only what `pty_tmux.private_dir` makes will do: an
+---absolute path with nothing to resolve in it, a last part `testing-tmux-<random>`, a real folder (no link) that is
+---still empty, and the socket directly in it. Anything else is refused.
+---@param socket any
+---@param dir any
+---@return boolean
+function M.is_private(socket, dir)
+  if type(socket) ~= "string" or type(dir) ~= "string" then
+    return false
+  end
+  if dir:sub(1, 1) ~= "/" or dir:find("%c") or socket:find("%c") then
+    return false
+  end
+  -- `//`, a slash at the end, `.` and `..`
+  for part in (dir:sub(2) .. "/"):gmatch("([^/]*)/") do
+    if part == "" or part == "." or part == ".." then
+      return false
+    end
+  end
+  if not dir:match("/testing%-tmux%-%w+$") then
+    return false
+  end
+  local name = socket:sub(1, #dir + 1) == dir .. "/" and socket:sub(#dir + 2) or ""
+  if name == "" or name == "." or name == ".." or name:find("/", 1, true) then
+    return false
+  end
+  local stat = vim.uv.fs_lstat(dir)
+  if not stat or stat.type ~= "directory" then
+    return false
+  end
+  local scan = vim.uv.fs_scandir(dir)
+  return scan ~= nil and vim.uv.fs_scandir_next(scan) == nil
+end
+
 ---Watch over the server on `socket`. Start it before the server.
 ---@param socket string
 ---@param dir string The private folder of the socket: removed at the end.
----@return Testing.PtyWatch|nil watch nil where the script cannot start (no `sh`)
+---@return Testing.PtyWatch|nil watch nil where the script cannot start (no `sh`) or may not (`is_private`)
 function M.start(socket, dir)
+  if not M.is_private(socket, dir) then
+    return nil
+  end
   local uv = vim.uv
   local pipe, out = uv.new_pipe(false), uv.new_pipe(false)
   if not pipe or not out then
