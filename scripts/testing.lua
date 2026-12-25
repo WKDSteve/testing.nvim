@@ -10,6 +10,38 @@
 -- stdpath('data')/lazy/lib.nvim) and hands over to `testing.cli`. Without lib.nvim nothing can
 -- run: the message names all four places and the exit code is 3.
 
+-- The working directory can be a repository nobody trusts, so no module comes from there: the relative entries leave
+-- the search paths before the first `require` (testing.module_path; the same lines in every script).
+local search = { path = package.path, cpath = package.cpath }
+do
+  local windows = package.config:sub(1, 1) == "\\"
+  local function absolute(entry)
+    if windows then
+      return entry:find("^%a:[/\\]") ~= nil or entry:find("^[/\\][/\\][^/\\]") ~= nil
+    end
+    return entry:sub(1, 1) == "/"
+  end
+  local function filter(text, separator)
+    local kept, all = {}, true
+    for entry in text:gmatch("[^" .. separator .. "]+") do
+      if absolute(entry) then
+        kept[#kept + 1] = entry
+      else
+        all = false
+      end
+    end
+    return table.concat(kept, separator), all
+  end
+  package.path, package.cpath = filter(search.path, ";"), filter(search.cpath, ";")
+  for _, option in ipairs({ "runtimepath", "packpath" }) do
+    -- a comma in a directory name is written `\,`
+    local text, all = filter(vim.o[option]:gsub("\\,", "\1"), ",")
+    if not all then
+      vim.o[option] = text:gsub("\1", "\\,")
+    end
+  end
+end
+
 local this = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
 local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this, { expand_env = false })))
 
@@ -93,7 +125,11 @@ local export_after = require("testing.export.auto").from_env(os.getenv)
 local ok_run, code = pcall(cli.main, arg or {}, {
   env = env,
   script = this,
-  trust = { env = trust_env, store = trust_store },
+  trust = {
+    env = trust_env,
+    store = trust_store,
+    released = require("testing.module_path").releaser(search),
+  },
   queue = queue,
   metrics = metrics,
   export_after = export_after,
