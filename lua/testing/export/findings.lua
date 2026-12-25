@@ -1,4 +1,7 @@
 ---@module 'testing.export.findings'
+-- @cache-allow env
+-- (the vault an export asks is read through a function the caller hands in: only the command-line entry gives it
+-- `os.getenv`, for the export after a run, so a spec never sees it)
 ---@brief The findings of an export folder (`findings/<fp>.json`) and the way back to their tasks (`links.json`).
 ---@description
 --- `testing.export` builds the documents of a repository; this module says which findings (`testing-finding/1`) of it go
