@@ -50,6 +50,9 @@ return function(H)
     return tmp
   end
 
+  ---The line of the report about a cache folder the project names itself.
+  local OWN_FOLDER = "names a cache folder itself (cache.project_key)"
+
   ---@param body string|nil Content of `.testing.lua` in the fixture directory (nil: no file).
   local function with_config(body)
     local path = tmp .. "/.testing.lua"
@@ -74,6 +77,9 @@ return function(H)
     has(text, "safe_call keeps non-string errors", "the report probes safe_call")
     has(text, "no .testing.lua in", "no .testing.lua is an info, not a problem")
     lacks(text, "ERROR", "a healthy setup holds no error:\n" .. text)
+    lacks(text, OWN_FOLDER, "no .testing.lua: nothing names another cache folder")
+    with_config('return { cache = { project_key = "demo" } }\n')
+    has(report(), OWN_FOLDER, "a cache folder the project names itself is mentioned")
     -- the tools of the lint checks: every lint preset, found or not
     has(text, "lint tools", "the report has the lint tools section")
     has(text, "tier 2.5/3 tools", "the report has the tier 2.5/3 tools section")

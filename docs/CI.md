@@ -75,7 +75,7 @@ found like `deps` of `.testing.lua`: `$<NAME>_DIR`, `.deps/<name>`, a sibling ch
 **Every problem in the section is an error** (exit `2`): an unknown key, a typo in a step, an unknown preset, a
 profile cycle, a name that is neither a profile, a step nor a preset, `env` names that differ only in case (one
 variable on Windows), a `timeout` on an in-process preset, an option in a suite step's `args` that runs no suite
-(`--help`, `--cache-clear`, `--list`, `--dry-run`, `--watch`; for `sheets`, `--list <file>` is a run). Elsewhere in `.testing.lua` a bad key is a warning and
+(`--help`, `--cache-clear`, `--cache-stats`, `--list`, `--dry-run`, `--watch`; for `sheets`, `--list <file>` is a run). Elsewhere in `.testing.lua` a bad key is a warning and
 the default stays; a pipeline with a typo must not run green.
 
 Also refused before anything runs (exit `2`): a relative `run` path that leaves the root (`../x.sh`; use an absolute
@@ -212,7 +212,7 @@ stamp), so `testing ci --step=suite -- --file TESTS/x_spec.lua` checks one file.
 
 A green suite whose own verdict is `green-partial` (a skipped case, an accepted flaky case, a stop) also makes the
 run partial (`partial_why = "suite green-partial"`); a stamping step then writes no stamp and says so ("no stamp:
-the suite is green-partial"), it is not red. Options after `--` that run no suite (`--cache-clear`, `--help`,
+the suite is green-partial"), it is not red. Options after `--` that run no suite (`--cache-clear`, `--cache-stats`, `--help`,
 `--list`, ...) are refused with exit `2`.
 
 **The suite never touches your real state.** Whoever starts `testing ci` (a terminal, the hook, the editor, a

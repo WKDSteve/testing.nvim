@@ -68,7 +68,12 @@ return {
     { lua = [[_G.mark(); vim.cmd("Testing config")]], note = ":Testing config" },
     { expect = [[_G.said("notify_prefix")]], note = "the effective configuration is shown" },
     { lua = [[_G.mark(); vim.cmd("Testing cache stats")]], note = ":Testing cache stats" },
-    { expect = [[_G.said("result cache of ")]], note = "size and age of the cache" },
+    {
+      -- a child gives the numbers (it knows the folder the runs use)
+      wait = [[_G.said("result cache of ")]],
+      timeout = 30000,
+      note = "size and age of the cache",
+    },
     { lua = [[_G.mark(); vim.cmd("Testing list")]], note = ":Testing list" },
     {
       wait = [[_G.said("testing list done") and _G.shown("demo_spec.lua")]],

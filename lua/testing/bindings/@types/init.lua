@@ -44,6 +44,7 @@
 ---@field files? string[] Absolute files the cases of a `run` named (green or red): their diagnostics are set anew.
 ---@field lines? string[] Output to show in a viewer (`list`, `doctor`).
 ---@field cache_dir? string The folder `cache-clear` emptied.
+---@field refused? boolean `cache-stats`: the trust gate refused the repository.
 
 ---@class Testing.Usrcmds.MigrateCtx
 ---@field args { mode?: string, root?: string } `mode` is `dry-run` or `apply`; any other first word is the root.

@@ -159,6 +159,8 @@ return function(H)
   eq(a.cache_refresh, true, "--cache-refresh")
   a = assert(parse({ "root", "--cache-clear" }))
   eq(a.cache_clear, true, "--cache-clear")
+  a = assert(parse({ "root", "--cache-stats" }))
+  eq({ a.cache_stats, a.cache_clear }, { true, false }, "--cache-stats")
   a = assert(parse({ "root", "--affected" }))
   eq(a.affected, true, "--affected alone")
   a = assert(parse({ "root", "--affected=origin/main" }))
@@ -202,6 +204,7 @@ return function(H)
     "--since",
     "--changed",
     "--cache-clear",
+    "--cache-stats",
     "--no-cache",
     "auto",
   }) do

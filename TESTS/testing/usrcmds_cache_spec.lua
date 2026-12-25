@@ -2,7 +2,8 @@
 -- `cache.project_key` of its `.testing.lua` names it, `TESTING_CACHE_HOME` moves it. The editor looked in the folder of
 -- the checkout path below `stdpath('cache')`, said "0 entries removed" and left every entry where it was. The clear runs
 -- in a child like a run: the editor does not wait, and a repository that is not trusted is not executed.
--- `:Testing cache stats` and the health check count below `TESTING_CACHE_HOME` and say when the project names its folder.
+-- `:Testing cache stats` asks a child the same way; for a repository that is not trusted the editor counts, without a
+-- question, and says when the project names its folder itself.
 -- @cache off
 
 ---@diagnostic disable: duplicate-set-field
@@ -32,8 +33,13 @@ describe("the result cache from the editor", function()
   before_each(function()
     base = vim.fs.normalize(vim.fn.tempname()) .. "-cache-cmd"
     root = base .. "/proj"
-    saved =
-      { env = {}, notify = vim.notify, interactive = prompt.interactive, key = store.project_key }
+    saved = {
+      env = {},
+      notify = vim.notify,
+      interactive = prompt.interactive,
+      key = store.project_key,
+      select = vim.ui.select,
+    }
     for _, name in ipairs(ENV) do
       saved.env[name] = vim.uv.os_getenv(name)
       vim.env[name] = nil
@@ -52,6 +58,7 @@ describe("the result cache from the editor", function()
   end)
 
   after_each(function()
+    vim.ui.select = saved.select
     for _, name in ipairs(ENV) do
       vim.env[name] = saved.env[name]
     end
@@ -163,7 +170,17 @@ describe("the result cache from the editor", function()
     assert.is_true(ok, tostring(err))
   end)
 
-  it("stats counts below TESTING_CACHE_HOME", function()
+  it("stats counts the folder cache.project_key names @spawn", function()
+    vim.env.TESTING_TRUST = "1"
+    project("{ project_key = 'demo-key' }")
+    local dir = fill(nil, "demo-key")
+    local msg, level = command("stats")
+    has(msg, ("result cache of %s: 2 entries, 0.0 KB (%s)"):format(root, dir))
+    assert.are.equal(vim.log.levels.INFO, level)
+    assert.are.equal(2, left(dir))
+  end)
+
+  it("stats counts below TESTING_CACHE_HOME @spawn", function()
     vim.env.TESTING_CACHE_HOME = base .. "/elsewhere"
     project("{}")
     local dir = fill(base .. "/elsewhere")
@@ -172,13 +189,24 @@ describe("the result cache from the editor", function()
     has(msg, "(" .. dir .. ")")
   end)
 
-  it("stats says when the project names its folder itself, and executes nothing", function()
-    project("{ project_key = 'demo-key' }")
-    local msg = command("stats")
-    has(msg, "0 entries")
-    has(msg, "cache.project_key")
-    assert.is_false(executed(), "its .testing.lua was executed")
-    write(root .. "/.testing.lua", "return {} -- no project_key here\n")
-    assert.is_nil(command("stats"):find("project_key", 1, true))
-  end)
+  it(
+    "stats of a repository that is not trusted asks nothing and executes nothing @spawn",
+    function()
+      local asked = 0
+      prompt.interactive = function()
+        return true
+      end
+      vim.ui.select = function()
+        asked = asked + 1
+      end
+      project("{ project_key = 'demo-key' }")
+      local msg = command("stats")
+      has(msg, "0 entries")
+      has(msg, "cache.project_key")
+      assert.is_false(executed(), "its .testing.lua was executed")
+      write(root .. "/.testing.lua", "return {} -- no project_key here\n")
+      assert.is_nil(command("stats"):find("project_key", 1, true))
+      assert.are.equal(0, asked)
+    end
+  )
 end)

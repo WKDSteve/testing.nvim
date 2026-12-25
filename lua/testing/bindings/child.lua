@@ -26,11 +26,12 @@ M.TIMEOUT_MS = 900000
 
 ---Subcommands of the driver that this module starts.
 ---@type string[]
-M.SUBCOMMANDS = { "run", "list", "doctor", "conformance", "surface", "budget", "cache-clear" }
+M.SUBCOMMANDS =
+  { "run", "list", "doctor", "conformance", "surface", "budget", "cache-clear", "cache-stats" }
 
 ---Subcommands that are an option of `run` for the driver.
 ---@type table<string, string>
-local RUN_OPTION = { ["cache-clear"] = "--cache-clear" }
+local RUN_OPTION = { ["cache-clear"] = "--cache-clear", ["cache-stats"] = "--cache-stats" }
 
 ---Subcommands whose exit code 1 is a finding of the report (a gate or a threshold that was not met), not a
 ---failure to run: the report is shown and the level is a warning.
@@ -64,7 +65,7 @@ local function add_flag(argv, name, values)
 end
 
 ---The argument list of the child process (nothing is started).
----@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"
+---@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"|"cache-stats"
 ---@param opts Testing.Child.Opts
 ---@return string[] argv
 ---@return string|nil err
@@ -89,8 +90,9 @@ function M.build_argv(sub, opts)
     opts.root,
     RUN_OPTION[sub],
   }
-  -- "only this time" (testing.bindings.trust_prompt): this run is trusted, nothing is stored
-  if require("testing.bindings.trust_prompt").take_once(opts.root) then
+  -- "only this time" (testing.bindings.trust_prompt): this run is trusted, nothing is stored. The answer was given for
+  -- a run: looking at the cache does not spend it
+  if sub ~= "cache-stats" and require("testing.bindings.trust_prompt").take_once(opts.root) then
     argv[#argv + 1] = "--trust-once"
   end
   local flags = opts.flags or {}
@@ -236,7 +238,7 @@ local function head(text, n)
 end
 
 ---Turn the finished child into what the user is shown. Pure apart from reading the IR file.
----@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"
+---@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"|"cache-stats"
 ---@param res { code: integer, signal?: integer, stdout?: string, stderr?: string }
 ---@param opts Testing.Child.Opts
 ---@return Testing.Child.Verdict
@@ -251,6 +253,23 @@ function M.interpret(sub, res, opts)
         math.floor(M.TIMEOUT_MS / 1000)
       ),
       items = {},
+    }
+  end
+
+  if sub == "cache-stats" then
+    local line = (res.stdout or ""):match("cache: (%d+ entr[^\r\n]*%))")
+    if code == 0 and line then
+      return {
+        level = "info",
+        message = ("result cache of %s: %s"):format(opts.root, line),
+        items = {},
+      }
+    end
+    return {
+      level = "error",
+      message = ("testing cache-stats failed (exit %d)\n%s"):format(code, stderr),
+      items = {},
+      refused = require("testing.bindings.trust_prompt").refused(code, res.stderr),
     }
   end
 
@@ -397,7 +416,7 @@ end
 ---Start the child. The callback runs on the main loop with the verdict, exactly once, when the
 ---process has ended. When the process cannot be started, nothing is called back: the function
 ---returns `false` and the reason instead.
----@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"
+---@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"|"cache-stats"
 ---@param opts Testing.Child.Opts
 ---@param on_done? fun(verdict: Testing.Child.Verdict)
 ---@return boolean started

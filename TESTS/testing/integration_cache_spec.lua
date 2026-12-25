@@ -383,6 +383,11 @@ return function(H)
   local bad = run(root, { "--cache-clear", "--cached" })
   eq(bad.code, 2, "--cache-clear --cached is a usage error")
   has(bad.err, "--cache-clear", "and names the option")
+  for _, other in ipairs({ "--cached", "--changed", "--cache-clear" }) do
+    local both = run(root, { "--cache-stats", other })
+    eq(both.code, 2, "--cache-stats " .. other .. " is a usage error")
+    has(both.err, "--cache-stats", "and names the option")
+  end
   local bad2 = run(root, { "--watch", "--cached" })
   eq(bad2.code, 2, "--watch --cached is a usage error")
 

@@ -974,6 +974,18 @@ local function execute(argv, sv)
     out(("cache cleared: %d entr%s removed (%s)"):format(n, n == 1 and "y" or "ies", dir))
     return M.EXIT_OK
   end
+  if args.cache_stats then
+    local s = require("testing.cache").stats({ root = root, cache_dir = sv.cache_dir })
+    out(
+      ("cache: %d entr%s, %.1f KB (%s)"):format(
+        s.entries,
+        s.entries == 1 and "y" or "ies",
+        s.bytes / 1024,
+        s.dir
+      )
+    )
+    return M.EXIT_OK
+  end
   if args.command == "doctor" then
     return doctor(plan, loaded, out)
   end

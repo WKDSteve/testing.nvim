@@ -215,7 +215,7 @@ An option that is accepted by the parser but not implemented is **refused** with
 | `--shard <i>/<n>` | Run only shard `i` (1-based) of `n`: a deterministic partition of the spec files for CI matrices, see [Sharding](#sharding). Works with `--list`. |
 | `--state-dir <dir>` | The state directory of the run history, the timings and the key-flip memory (default `stdpath("state")`). `scripts/test.sh` asks the editor for the real one before it throws the state away for the specs, and hands it down here (an argument, never the environment: the specs must not inherit it), so a run through the script shows up in the editor's test explorer; an `--state-dir` you pass wins. [STATE.md](STATE.md) |
 | `--cache-dir <dir>` | Base directory of the result cache (default `stdpath("cache")`; the environment variable `TESTING_CACHE_HOME` does the same, the flag wins). The project folder is below it; `cache = { project_key = ... }` in `.testing.lua` names that folder after a key instead of the checkout path. For a cache that travels between CI runners: [CI-CACHE.md](CI-CACHE.md). |
-| `--cached`, `--no-cache`, `--cache-refresh`, `--cache-clear` | The result cache: a spec file whose inputs are byte-identical to an earlier green run does not run, and its cases are reported as cached. Off unless asked for; `--no-cache` always wins. See [Result cache](#result-cache). |
+| `--cached`, `--no-cache`, `--cache-refresh`, `--cache-clear`, `--cache-stats` | The result cache: a spec file whose inputs are byte-identical to an earlier green run does not run, and its cases are reported as cached. Off unless asked for; `--no-cache` always wins. See [Result cache](#result-cache). |
 | `--cache-audit <0..1\|all>` | Run that share of the cache hits anyway and compare with the stored result: a difference is the finding `cache.stale_pass` and exit `1`; the measured stale-pass rate is on the cache line and in `run.cache` of the IR. Implies `--cached`; excludes `--cache-refresh`. See [Explain and audit](#explain-and-audit). |
 | `--changed`, `--since <rev>`, `--affected[=<rev>]` | Only the specs the changes can reach (working tree against `HEAD`, against `<rev>`, or the last commit). A partial run: never a sentinel. See [Affected selection](#affected-selection). `--affected` takes its revision only as `--affected=<rev>`: a bare `--affected` never swallows the next argument. |
 | `--consumers <dir>` | With one of the three above: also name the specs of the checkouts below `<dir>` (the projects that use this one) that the change reaches, as asked of docmap.nvim. A hint about other repositories, printed, never part of what runs here. Also `affected = { consumers = "<dir>" }` in `.testing.lua`. See [Consumers](#affected-selection). |
@@ -343,6 +343,7 @@ testing . --cached          # reuse what is unchanged, store what ran green
 testing . --no-cache        # never read or write the cache (wins over everything else)
 testing . --cache-refresh   # run everything and store the green results, never read
 testing . --cache-clear     # delete the cache of this project and exit
+testing . --cache-stats     # print its entries, size and folder and exit
 ```
 
 A spec file runs only when something it depends on changed: its own content, the files it `require`s
