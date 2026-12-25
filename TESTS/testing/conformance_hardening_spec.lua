@@ -291,14 +291,54 @@ return function(H)
       "a table of keys documents them (also <Bslash>): " .. S.messages(r14, "K14")
     )
 
-    -- a registered command without a `*:Name*` tag in doc/*.txt is a warning; with the tag it passes (FALLEN-04);
+    -- a registered command without a `*:Name*` tag in doc/*.txt is an error; with the tag it passes (FALLEN-04);
     -- `:Foo-sub` documents the sub-verb only, not `:Foo`
     r14 = k14_run(good14, "*goodp.txt*  x\n\n*:Foo-sub*  a verb\n")
     ok(
       S.messages(r14, "K14"):find(":Foo is registered but has no *:Foo* tag", 1, true) ~= nil,
       "a command without a help tag is reported: " .. S.messages(r14, "K14")
     )
-    ok(S.check(r14, "K14").status ~= "fail", "a missing help tag is a warning, not an error")
+    ok(S.check(r14, "K14").status == "fail", "a missing help tag is an error")
+    local tag_levels = {}
+    for _, f in ipairs(S.check(r14, "K14").findings) do
+      tag_levels[#tag_levels + 1] = f.level
+    end
+    ok(vim.deep_equal(tag_levels, { "error" }), "the only finding is the tag, as an error")
+
+    -- the line that sums up the rest of many missing tags is an error too, and a waiver still applies
+    local many = { "-- Foo01 .. Foo17" }
+    local cmds = {}
+    for i = 1, 17 do
+      cmds[i] = { name = ("Bar%02d"):format(i) }
+      many[#many + 1] = ("local c%d = %q"):format(i, cmds[i].name)
+    end
+    S.write(docs_repo .. "/lua/goodp/bar_cmd.lua", table.concat(many, "\n") .. "\n")
+    local function k14_many(settings)
+      local listed = {}
+      for _, c in ipairs(cmds) do
+        listed[#listed + 1] = "`:" .. c.name .. "`"
+      end
+      S.write(docs_repo .. "/docs/BINDINGS.md", table.concat(listed, " ") .. "\n")
+      local probe_many = function(name)
+        if name == "main" then
+          local facts = { leader = " ", commands = cmds, keymaps = {}, autocmds = {} }
+          return { load = { ok = true }, facts1 = facts, guard = { effects = {}, findings = {} } }
+        end
+        return { results = {} }
+      end
+      local run =
+        conformance.run(docs_repo, { only = { "K14" }, settings = settings, probe = probe_many })
+      return S.check(run, "K14")
+    end
+    local summed = k14_many({})
+    ok(#summed.findings == 16, "15 tags and the summary line, got " .. #summed.findings)
+    for _, f in ipairs(summed.findings) do
+      ok(f.level == "error", "every missing tag line is an error: " .. f.message)
+    end
+    local waived = k14_many({
+      waivers = { { check = "K14", text = "tag", reason = "the help file is written later" } },
+    })
+    ok(waived.status ~= "fail", "a waiver on the help tags still holds: " .. waived.status)
 
     -- ===================================================================
     -- 2d. the Markdown report is a document that GitHub renders: text of the repository is data in it

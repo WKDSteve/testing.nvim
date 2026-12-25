@@ -18,7 +18,7 @@
 --- Without `docs/BINDINGS.md` the completeness half does not apply (the missing file is K15's, NEW-15).
 ---
 ---   help tags        every user command the plugin registers needs a `*:Name*` tag in `doc/*.txt` (wkd reads its
----                    core line and its `:help` links from those tags only). A missing tag is a warning; a plugin
+---                    core line and its `:help` links from those tags only). A missing tag is an error; a plugin
 ---                    without a `doc/` directory is exempt. Independent of `docs/BINDINGS.md`.
 
 local util = require("testing.conformance.util")
@@ -227,7 +227,7 @@ local function tag_findings(ctx, facts, own)
       findings[#findings + 1] = util.finding(
         "K14",
         "NEW-35",
-        "warn",
+        "error",
         ("... and %d more user command(s) without a *:Name* help tag"):format(
           #missing - MAX_PER_KIND
         )
@@ -237,7 +237,7 @@ local function tag_findings(ctx, facts, own)
     findings[#findings + 1] = util.finding(
       "K14",
       "NEW-35",
-      "warn",
+      "error",
       ("%s is registered but has no *%s* tag in doc/*.txt"):format(text, text)
     )
   end
