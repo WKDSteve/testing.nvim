@@ -24,8 +24,8 @@
 ---     but which has a module-level `collect()` works as well.
 ---   * `settle` state: a baseline of the active libuv handles by type plus a counter of scheduled
 ---     callbacks that have not run (`vim.schedule` is wrapped to count). See `settle_state`.
----   * `reset`: wipes buffers, windows, tabs, the command line and the cwd, then names what the
----     baseline says is still different.
+---   * `reset`: wipes buffers, windows, tabs, the command line and the cwd, lets the callbacks this scheduled run (at
+---     most `DRAIN_MS`), then names what the baseline says is still different.
 ---   * `screen`: a text grid of the screen.
 
 local M = {}
@@ -37,6 +37,8 @@ local uv = vim.uv or vim.loop
 ---@field handles table<string, integer> Baseline of active handles by type.
 ---@field jobs integer Baseline of running jobs (`jobstart`, `termopen`: libuv hides these from `uv.walk`).
 ---@field pending integer Scheduled callbacks that have not run yet.
+---@field schedule? fun(fn: fun()) The `vim.schedule` of the editor.
+---@field held? fun()[] Callbacks kept back for the next round of `drain`.
 ---@field cwd? string
 ---@field snap? table Baseline of autocmds, keymaps and globals.
 ---@field guard "absent"|"installed"
@@ -131,11 +133,38 @@ local function track_schedule()
     seq = seq + 1
     local id = seq
     state.from[id] = short_where(debug.getinfo(2, "Sl"))
-    return orig(function()
+    local function run()
       state.pending = state.pending - 1
       state.from[id] = nil
       return fn()
-    end)
+    end
+    if state.held then
+      state.held[#state.held + 1] = run
+      return
+    end
+    return orig(run)
+  end
+  state.schedule = orig
+end
+
+---Let the scheduled callbacks run, and those they schedule, for at most `ms`. `vim.wait` alone has no such end: it
+---empties the queue before it looks at the clock, so a callback that schedules itself again would hold it for ever.
+---What is scheduled meanwhile is therefore kept back and queued for the next round.
+---@param ms integer
+local function drain(ms)
+  local deadline = vim.uv.hrtime() + ms * 1e6
+  local left = ms
+  while state.pending > 0 and left > 0 do
+    local held = {}
+    state.held = held
+    pcall(vim.wait, left, function()
+      return state.pending <= #held
+    end, 1)
+    state.held = nil
+    for _, run in ipairs(held) do
+      state.schedule(run)
+    end
+    left = math.ceil((deadline - vim.uv.hrtime()) / 1e6)
   end
 end
 
@@ -317,6 +346,27 @@ function M.settle_state()
   return busy
 end
 
+---Where callbacks were scheduled, for a message: ` (a.lua:3, b.lua:7 x2)`, at most five places; `""` for none.
+---@param from table<integer, string>
+---@return string
+local function places(from)
+  local by, names = {}, {}
+  for _, where in pairs(from) do
+    if not by[where] then
+      names[#names + 1] = where
+    end
+    by[where] = (by[where] or 0) + 1
+  end
+  table.sort(names)
+  for i, where in ipairs(names) do
+    names[i] = by[where] > 1 and ("%s x%d"):format(where, by[where]) or where
+  end
+  if #names > 5 then
+    names = vim.list_extend(vim.list_slice(names, 1, 5), { "..." })
+  end
+  return #names > 0 and (" (%s)"):format(table.concat(names, ", ")) or ""
+end
+
 M.internal = {
   ---The autocmds a snapshot holds, as `leaks` names them (specs).
   ---@return string[]
@@ -371,7 +421,10 @@ function M.leaks()
     out[#out + 1] = ("%d running job(s)"):format(busy.jobs)
   end
   if busy.scheduled then
-    out[#out + 1] = ("%d scheduled callback(s) that have not run"):format(busy.scheduled)
+    out[#out + 1] = ("%d scheduled callback(s) that have not run%s"):format(
+      busy.scheduled,
+      places(state.from)
+    )
   end
   return out
 end
@@ -400,12 +453,21 @@ local function clear_scoped_state()
   end
 end
 
+---How long `reset` lets scheduled callbacks run before it judges (ms). What is queued runs in the first round, however
+---busy the machine is; only a callback that schedules itself again and again uses the time up.
+M.DRAIN_MS = 100
+
 ---Bring the editor back to a plain state: no buffers, one window, one tab, normal mode, empty
 ---command line, the working directory of the baseline. Then name what is still different.
 ---Autocmds, mappings, globals and `package.loaded` are NOT undone (a reset cannot); they are
 ---reported, and the caller restarts the child when the list is not empty.
+---
+---The wiping itself may schedule callbacks: Neovim 0.13 does (`nvim/autoread.lua`: one per `BufUnload` and `BufWipeout`).
+---They get to run first, in this request: the main loop has no turn before the answer. Still named are a callback that
+---does not come to an end, one that was already waiting when the reset began, and what a callback left open.
 ---@return string[] leaks
 function M.reset()
+  local early = vim.deepcopy(state.from)
   for _, ex in ipairs({
     "stopinsert",
     "silent! tabonly!",
@@ -422,7 +484,23 @@ function M.reset()
   if state.cwd then
     pcall(vim.api.nvim_set_current_dir, state.cwd)
   end
-  return M.leaks()
+  if state.pending <= 0 then
+    return M.leaks()
+  end
+  drain(M.DRAIN_MS)
+  local out = M.leaks()
+  for id in pairs(early) do
+    if state.from[id] then
+      early[id] = nil -- named by `leaks`
+    end
+  end
+  if next(early) then
+    out[#out + 1] = ("%d scheduled callback(s) from before the reset%s"):format(
+      vim.tbl_count(early),
+      places(early)
+    )
+  end
+  return vim.list_extend(out, require("testing.child.pool_boot").structure())
 end
 
 ---A copy of `v` that can travel over msgpack: functions, userdata and threads are dropped, cycles
