@@ -121,6 +121,105 @@ return function(H)
     eq(fp.split_cmdline(case[1]), case[2], "split_cmdline: " .. case[1])
   end
 
+  -- what cmd.exe makes of the line before a `.cmd` stand-in runs, checked at the text of that line on every system
+  for _, case in ipairs({
+    { { "-s", "u?p=1&h=2" }, "-s u?p=1&h=2" },
+    { { "two words", "", 'q"uote' }, [["two words" "" "q\"uote"]] },
+    { { "C:\\dir\\", "C:\\a b\\" }, [[C:\dir\ "C:\a b\\"]] },
+    { { [[a\"b]] }, [["a\\\"b"]] },
+  }) do
+    eq(fp.cmd_line(case[1]), case[2], "cmd_line: " .. case[2])
+    eq(fp.split_cmdline(case[2]), case[1], "cmd_line: read back: " .. case[2])
+  end
+  local saved_name = vim.env.TF_SET
+  vim.env.TF_SET = "x"
+  for _, case in ipairs({
+    { "u?p=1&h=2", "`&`" },
+    { "a|b", "`|`" },
+    { "a<b", "`<`" },
+    { "a>b", "`>`" },
+    { "HEAD^", "`^`" },
+    { 'say "a & b"', "`&`" }, -- the quote inside the argument ends the quotes for cmd
+    { "%TF_SET%", "%TF_SET%" },
+    { "in quotes %TF_SET%", "%TF_SET%" },
+    { "100% %TF_SET%", "%TF_SET%" },
+    { "%TF_SET:x=y%", "%TF_SET%" },
+    { "line\nbreak", "line break" },
+  }) do
+    local why = fp.cmd_problem({ "first", case[1] })
+    ok(why ~= nil and why:find(case[2], 1, true) ~= nil, "cmd_problem: " .. vim.inspect(case[1]))
+  end
+  for _, arg in ipairs({
+    "u?p=1",
+    "a & b",
+    "a | <b> ^",
+    "100%",
+    "a%20b%20c",
+    "%TF_NOT_SET%",
+    "wow!",
+    'q"uote',
+    "",
+  }) do
+    eq(fp.cmd_problem({ arg }), nil, "cmd_problem: fine as it is: " .. vim.inspect(arg))
+  end
+  vim.env.TF_SET = saved_name
+
+  -- `with_path` refuses such a start where the stand-ins are `.cmd` files (`true`: here too), whoever starts it
+  fake:reset()
+  local starts = {
+    system = function(exe, a)
+      vim.system({ exe, a }):wait(10000)
+    end,
+    spawn_swallowed = function(exe, a)
+      pcall(vim.system, { exe, a })
+    end,
+    fn_system = function(exe, a)
+      vim.fn.system({ exe, a })
+    end,
+    jobstart = function(exe, a)
+      vim.fn.jobwait({ vim.fn.jobstart({ exe, a }) }, 10000)
+    end,
+  }
+  local before_spawn, before_fn = vim.uv.spawn, vim.fn.system
+  for how, start in pairs(starts) do
+    for _, bare_name in ipairs({ true, false }) do
+      local done, err = pcall(fake.with_path, fake, function()
+        start(bare_name and "open" or vim.fn.exepath("open"), "u?p=1&h=2")
+      end, true)
+      ok(
+        not done and tostring(err):find("stand-in for `open`", 1, true) ~= nil,
+        ("with_path: %s (%s) with a `&` is refused: %s"):format(
+          how,
+          bare_name and "name" or "path",
+          tostring(err)
+        )
+      )
+    end
+  end
+  eq(#fake:calls(), 0, "with_path: ... and does not run")
+  eq(vim.env.PATH, before, "with_path: the PATH is back after a refusal")
+  ok(
+    vim.uv.spawn == before_spawn and vim.fn.system == before_fn,
+    "with_path: the starts are the editor's own again"
+  )
+  fake:with_path(function()
+    starts.system("open", "u?p=1")
+    starts.fn_system("open", "a & b")
+    starts.system(vim.v.progpath, "--version&")
+  end, true)
+  eq(#fake:calls("open"), 2, "with_path: a safe call runs, another program is not looked at")
+
+  -- what a `.cmd` prints: the quotes escaped too (a `^` between two quotes was printed), a `%` doubled
+  local script = fp._cmd_script("x", { stdout = 'say "a&b" 50% of 100%' })
+  ok(
+    script:find('echo say ^"a^&b^" 50%% of 100%%\r\n', 1, true) ~= nil,
+    "cmd script: the answer is escaped for echo: " .. script
+  )
+  local loud = fp.new({ osascript = { stdout = 'say "a&b" 50% of 100% <x> | ^' } })
+  local said = run(loud, "osascript", {}).stdout or ""
+  eq(vim.trim(said), 'say "a&b" 50% of 100% <x> | ^', "stdout: printed as given")
+  loud:close()
+
   fake:reset()
   eq(#fake:calls(), 0, "reset: forgotten")
 

@@ -1,4 +1,6 @@
 ---@module 'testing.fake_programs'
+-- @cache-allow env
+-- (`cmd_problem` asks whether the `%NAME%` in an argument is set: it decides a refusal on Windows, never an answer)
 ---@brief Stand-ins for platform programs (`open`, `osascript`, `trash`, `xdg-open`) that record how they were called.
 ---
 --- A spec that wants to know WHICH command a feature would run on macOS or Linux (`open -R <file>`, `trash <paths>`)
@@ -18,6 +20,7 @@
 --- Windows and `sh` scripts elsewhere. Known limits on Windows: cmd itself parses the command line before a `.cmd`
 --- stand-in runs, so an argument without blanks that holds `&`, `|`, `<`, `>` or `^` does not arrive as given (and the
 --- part after `&` runs as a command), and a call of `<name>.exe` or a bare `uv.spawn` does not find a `.cmd` at all.
+--- `fake:with_path()` refuses such a start there with an error (`M.cmd_problem`); a start by another process is not seen.
 --- A sheet's child is past both: `testing.fake_redirect` sends its starts to a recorder that is a real program.
 
 local testing_paths = require("testing.paths")
@@ -146,11 +149,10 @@ local function cmd_script(name, spec, log)
   local function echo_lines(text, to_err)
     local out = {}
     for line in (text or ""):gmatch("[^\r\n]+") do
-      -- `^` escapes the characters cmd treats as operators
-      out[#out + 1] = ("echo %s%s"):format(
-        line:gsub("([&|<>^%%])", "^%1"),
-        to_err and " 1>&2" or ""
-      )
+      -- `^` escapes the characters cmd treats as operators, and the quote: between two quotes a `^` is text and was
+      -- printed. A `%` is doubled: `^` does not escape it, and `50% of 100%` lost what stood between the two.
+      local text_line = line:gsub('[&|<>^"]', "^%0"):gsub("%%", "%%%%")
+      out[#out + 1] = ("echo %s%s"):format(text_line, to_err and " 1>&2" or "")
     end
     return out
   end
@@ -236,15 +238,123 @@ function Fake:path(base)
   return dir .. sep() .. base
 end
 
----Run `fn` with the stand-ins first on this process's `PATH`; the old `PATH` comes back afterwards.
+---The arguments as the one command line Windows starts a program with, quoted as libuv does it: an argument gets
+---quotes only when it is empty or holds a blank, a tab or a quote, so `a&b` stands there bare.
+---@param args string[]
+---@return string
+function M.cmd_line(args)
+  local out = {}
+  for i, a in ipairs(args) do
+    if a == "" or a:find('[ \t"]') then
+      a = a:gsub('(\\*)"', '%1%1\\"'):gsub("(\\+)$", "%1%1")
+      a = '"' .. a .. '"'
+    end
+    out[i] = a
+  end
+  return table.concat(out, " ")
+end
+
+---Why a `.cmd` would not get these arguments as given, nil when it would. cmd.exe parses the line before the first
+---line of the `.cmd` runs, so the stand-in itself cannot tell: `&`, `|`, `<`, `>` and `^` outside quotes (a `"` inside
+---an argument ends them for cmd), `%NAME%` of a variable that is set, quotes or not, and a line break. A `!` is safe:
+---the stand-ins read their arguments with delayed expansion off.
+---@param args string[] The arguments, without the program.
+---@return string?
+function M.cmd_problem(args)
+  local line = M.cmd_line(args)
+  local quoted = false
+  for c in line:gmatch(".") do
+    if c == '"' then
+      quoted = not quoted
+    elseif c == "\n" or c == "\r" then
+      return "a line break ends the command line: " .. vim.inspect(line)
+    elseif not quoted and c:find("[&|<>^]") then
+      return ("cmd.exe reads `%s` as an operator in: %s"):format(c, line)
+    end
+  end
+  local from = 1
+  while true do
+    local s, e, name = line:find("%%([^%%:]+)[^%%]*%%", from)
+    if not s then
+      return nil
+    end
+    if vim.env[name] ~= nil then
+      return ("cmd.exe puts the value of %%%s%% into: %s"):format(name, line)
+    end
+    from = e -- the closing `%` may open the next name
+  end
+end
+
+---Refuse, until the returned function is called, every start from this process that hands a stand-in arguments
+---a `.cmd` does not get as given. A start `testing.fake_redirect` sends past cmd.exe is left alone.
+---@param fake Testing.FakePrograms
+---@return fun(): string? undo Gives the first refusal, for a caller whose code under test swallowed the error.
+local function guard(fake)
+  local redirect = require("testing.fake_redirect")
+  local refused
+  local function check(prog, args)
+    if type(prog) ~= "string" or redirect.match(prog) then
+      return
+    end
+    local path = testing_paths.norm(prog)
+    local base = path:match("([^/]+)$") or path
+    if base ~= path and vim.fs.dirname(path):lower() ~= fake.dir:lower() then
+      return
+    end
+    local name = base:gsub("%.[Cc][Mm][Dd]$", "")
+    local why = vim.tbl_contains(fake.names, name) and M.cmd_problem(args)
+    if why then
+      why = ("fake_programs: the stand-in for `%s` would not get this call as given: %s"):format(
+        name,
+        why
+      )
+      refused = refused or why
+      error(why, 0)
+    end
+  end
+  local spawn, fns = uv.spawn, {}
+  uv.spawn = function(prog, opts, ...)
+    check(prog, type(opts) == "table" and opts.args or {})
+    return spawn(prog, opts, ...)
+  end
+  for _, name in ipairs({ "system", "systemlist", "jobstart", "termopen" }) do
+    local orig = vim.fn[name]
+    fns[name] = orig
+    vim.fn[name] = function(cmd, ...)
+      if type(cmd) == "table" then
+        check(cmd[1], vim.list_slice(cmd, 2))
+      end
+      return orig(cmd, ...)
+    end
+  end
+  return function()
+    uv.spawn = spawn
+    for name, orig in pairs(fns) do
+      vim.fn[name] = orig
+    end
+    return refused
+  end
+end
+
+---Run `fn` with the stand-ins first on this process's `PATH`; the old `PATH` comes back afterwards. Where the stand-ins
+---are `.cmd` files, a start whose arguments cmd.exe would change is an error, also when `fn` swallowed it.
 ---@generic T
 ---@param fn fun(): T?
+---@param cmd? boolean Check the starts as for a `.cmd` (default: on Windows).
 ---@return T
-function Fake:with_path(fn)
+function Fake:with_path(fn, cmd)
+  if cmd == nil then
+    cmd = windows()
+  end
   local saved = vim.env.PATH
   vim.env.PATH = self:path(saved)
+  local undo = cmd and guard(self)
   local ok, res = pcall(fn)
+  local refused = undo and undo()
   vim.env.PATH = saved
+  if refused then
+    error(refused, 0)
+  end
   if not ok then
     error(res, 0)
   end
@@ -333,6 +443,14 @@ function M.split_cmdline(s)
     args[#args + 1] = table.concat(cur)
   end
   return args
+end
+
+---The text of a `.cmd` stand-in, for a spec on a system without cmd.exe.
+---@param name string
+---@param spec Testing.FakeProgram
+---@return string
+function M._cmd_script(name, spec)
+  return cmd_script(name, spec, "calls.log")
 end
 
 ---The recorded calls, oldest first.
