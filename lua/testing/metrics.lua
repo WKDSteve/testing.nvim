@@ -184,7 +184,7 @@ local function cut(path, say)
     end
     local ran, folded, err, note = pcall(require("testing.metrics_days").fold, path, older)
     if not ran then
-      folded, err = false, folded
+      folded, err = false, tostring(folded)
     end
     if not folded then
       note = ("metrics: %s is full and was not cut: %s"):format(path, tostring(err))
