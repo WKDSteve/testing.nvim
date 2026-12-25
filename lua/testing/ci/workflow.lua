@@ -23,6 +23,7 @@
 ---       setup = { { run = { "bash", "scripts/ci-setup.sh" }, why = "builds the grammars" } },  -- optional: an argv
 ---       publish = true,                             -- optional: the job that moves `ci-verified` (or { why = "..." })
 ---       timeout = 30,                               -- optional: minutes of a leg
+---       linked_tmp = true,                          -- optional: a nightly workflow of its own (`M.LINKED_PATH`)
 ---     },
 ---   }
 ---
@@ -47,6 +48,14 @@ local M = {}
 
 ---Where the workflow lives.
 M.PATH = ".github/workflows/ci.yml"
+
+---The nightly run of the suite with `--linked-tmp` (`ci.workflow.linked_tmp = true`, off by default). A file and a
+---workflow of its own: `ci.yml` is the same byte for byte with and without it, and what reads the verdict of the
+---pipeline (`testing ci remote`, `ci-verified`) never sees it.
+M.LINKED_PATH = ".github/workflows/linked-tmp.yml"
+
+---The first words of that file: only a file that starts so is one this generator wrote.
+M.LINKED_MARK = "# Nightly run of "
 
 ---`land.mac_wait` without a value: minutes a macOS job may wait for a runner before `testing ci land` goes on without it.
 M.MAC_WAIT_MIN = 30
@@ -203,6 +212,7 @@ local KEYS = {
   publish = true,
   timeout = true,
   land = true,
+  linked_tmp = true,
 }
 
 ---@class Testing.Ci.Workflow.Checkout
@@ -228,6 +238,7 @@ local KEYS = {
 ---@field land_mac_wait integer Minutes the macOS job may wait for a runner then (`land = { mac_later = true, mac_wait = 30 }`).
 ---@field land_mac_later boolean `land = { mac_later = true }`: `testing ci land` lands when only the macOS job never got a runner (twice); the generated file is the same.
 ---@field timeout integer
+---@field linked_tmp boolean The nightly workflow with `--linked-tmp` (`M.LINKED_PATH`).
 ---@field min_nvim? { version: string, why: string } An extra hosted ubuntu leg on that Neovim release (layout hosted).
 ---@field extra_nvim? { version: string, why: string }[] More hosted ubuntu legs, each on `stable` or a release (layout hosted).
 ---@field layout "public"|"private"|"hosted"
@@ -813,6 +824,14 @@ function M.validate(raw)
       end
     end
   end
+  cfg.linked_tmp = false
+  if raw.linked_tmp ~= nil then
+    if type(raw.linked_tmp) ~= "boolean" then
+      bad(".linked_tmp: true or false")
+    else
+      cfg.linked_tmp = raw.linked_tmp
+    end
+  end
   if raw.timeout ~= nil then
     local t = raw.timeout
     if type(t) ~= "number" or t ~= math.floor(t) or t < 1 or t > 360 then
@@ -1021,6 +1040,7 @@ end
 ---@param root string
 ---@return string|nil text
 ---@return string[] problems
+---@return string|nil linked The text of `M.LINKED_PATH`, when the repository switched it on.
 function M.render(root)
   local loaded = require("testing.config.project").load(root)
   if loaded.error then
@@ -1067,7 +1087,16 @@ function M.render(root)
   if #problems > 0 then
     return nil, problems
   end
-  return M.render_cfg(cfg, deps, { script = M.script_of(root) })
+  local script = M.script_of(root)
+  local text, linked
+  text, problems = M.render_cfg(cfg, deps, { script = script })
+  if text and cfg.linked_tmp then
+    linked, problems = M.render_cfg(cfg, deps, { script = script, linked_tmp = true })
+    if not linked then
+      return nil, problems
+    end
+  end
+  return text, problems, linked
 end
 
 ---What every leg runs: `scripts/ci.sh` where the repository has that wrapper, else `scripts/test.sh ci`.
@@ -1243,7 +1272,7 @@ end
 ---The text of a workflow from a checked `ci.workflow` (`M.validate`) and the dependencies (testing.nvim is added).
 ---@param cfg Testing.Ci.Workflow.Config
 ---@param deps string[] Dependency names, checked by the caller (`testing.deps.is_valid_name`), without testing.nvim.
----@param opts? { script?: string, owner?: string } `script`: what every leg runs (default `scripts/test.sh ci`); `owner`: of the
+---@param opts? { script?: string, owner?: string, linked_tmp?: boolean } `linked_tmp`: the text of `M.LINKED_PATH` instead; `script`: what every leg runs (default `scripts/test.sh ci`); `owner`: of the
 ---dependency repositories (default `testing.scaffold.DEFAULT_OWNER`, checked by the caller).
 ---@return string|nil text
 ---@return string[] problems
@@ -1374,7 +1403,7 @@ function M.render_cfg(cfg, deps, opts)
       .. "(needs.pipeline.result == 'skipped' && needs.already-verified.outputs.verified == 'true')) }}"
   end
   -- the cache transport and `--cached` belong to the hosted layout only (its legs start empty every time)
-  local cache = cfg.layout == "hosted"
+  local cache = cfg.layout == "hosted" and not opts.linked_tmp
   local key = ("testing-${{ runner.os }}-nvim%s-"):format(M.TOOLS.nvim)
   if cache then
     table.insert(env, 1, "          TESTING_CACHE_HOME: ${{ runner.temp }}/testing-cache\n")
@@ -1537,6 +1566,16 @@ function M.render_cfg(cfg, deps, opts)
     VERIFIED_JOB = verified_job,
     PIPELINE_GATE = pipeline_gate,
   }
+  if opts.linked_tmp then
+    -- one hosted ubuntu leg with the same checkouts, packages and setup steps as the pipeline's
+    vars.MATRIX = ("${{ fromJSON('[%s]') }}"):format(LEG.ubuntu)
+    vars.TOOLS_TEXT = "Neovim at the version of the table in testing.nvim (testing.ci.workflow)."
+    local nightly, nerr = scaffold.render_template("ci_linked_tmp.yml.tpl", vars)
+    if not nightly then
+      return nil, { tostring(nerr) }
+    end
+    return nightly, {}
+  end
   local text, err = scaffold.render_template("ci_generated.yml.tpl", vars)
   if not text then
     return nil, { tostring(err) }
@@ -1675,51 +1714,41 @@ function M.stale_note(root, system)
   )
 end
 
----`testing init --workflow=public [--force | --check]`: 0 written, kept or in sync; 1 `--check` found a difference (or no
----file); 2 a problem of `ci.workflow`; 3 the file could not be written. `create` writes a missing file and keeps an
----existing one (as every `testing init`), `force` replaces it, `check` compares byte for byte and prints a diff.
----@param root string Absolute, no trailing slash.
+---One generated file: written, kept or compared (see `M.run`).
+---@param root string
+---@param rel string
+---@param want string
 ---@param mode "create"|"force"|"check"
 ---@param sv { out: fun(s: string), err: fun(s: string) }
----@param opts? { plugin_root?: string, system?: fun(cmd: string[], opts: table): table } for the specs
 ---@return integer
-function M.run(root, mode, sv, opts)
-  local want, problems = M.render(root)
-  if not want then
-    sv.err("testing: init --workflow=public: " .. table.concat(problems, "\n  "))
-    return 2
-  end
-  local stale = M.stale_note(opts and opts.plugin_root, opts and opts.system)
-  if stale then
-    sv.err(stale)
-  end
-  local path = root .. "/" .. M.PATH
+local function sync(root, rel, want, mode, sv)
+  local path = root .. "/" .. rel
   local have = require("lib.nvim.fs.read")(path)
   if mode == "check" then
     if have == want then
-      sv.out(("workflow in sync: %s"):format(M.PATH))
+      sv.out(("workflow in sync: %s"):format(rel))
       return 0
     end
     if not have then
-      sv.out(("workflow missing: %s (testing init --workflow=public)"):format(M.PATH))
+      sv.out(("workflow missing: %s (testing init --workflow=public)"):format(rel))
       return 1
     end
     sv.out(
       ("workflow out of sync: %s (testing init --workflow=public --force)\n%s"):format(
-        M.PATH,
+        rel,
         M.diff(have, want)
       )
     )
     return 1
   end
   if have == want then
-    sv.out(("workflow unchanged: %s"):format(M.PATH))
+    sv.out(("workflow unchanged: %s"):format(rel))
     return 0
   end
   if have and mode ~= "force" then
     sv.out(
       ("kept: %s differs from the generated one; --force replaces it, --check shows the difference"):format(
-        M.PATH
+        rel
       )
     )
     return 0
@@ -1732,8 +1761,44 @@ function M.run(root, mode, sv, opts)
     sv.err(("testing: init --workflow=public: cannot write %s: %s"):format(path, tostring(err)))
     return 3
   end
-  sv.out(("%s: %s"):format(have and "replaced" or "created", M.PATH))
+  sv.out(("%s: %s"):format(have and "replaced" or "created", rel))
   return 0
+end
+
+---`testing init --workflow=public [--force | --check]`: 0 written, kept or in sync; 1 `--check` found a difference (or no
+---file); 2 a problem of `ci.workflow`; 3 the file could not be written. `create` writes a missing file and keeps an
+---existing one (as every `testing init`), `force` replaces it, `check` compares byte for byte and prints a diff.
+---With `ci.workflow.linked_tmp` the nightly file goes the same way; one that is still there after the switch was taken
+---back is a difference for `check` (it would go on running every night) and is named by the other modes, never deleted.
+---@param root string Absolute, no trailing slash.
+---@param mode "create"|"force"|"check"
+---@param sv { out: fun(s: string), err: fun(s: string) }
+---@param opts? { plugin_root?: string, system?: fun(cmd: string[], opts: table): table } for the specs
+---@return integer
+function M.run(root, mode, sv, opts)
+  local want, problems, linked = M.render(root)
+  if not want then
+    sv.err("testing: init --workflow=public: " .. table.concat(problems, "\n  "))
+    return 2
+  end
+  local stale = M.stale_note(opts and opts.plugin_root, opts and opts.system)
+  if stale then
+    sv.err(stale)
+  end
+  local code = sync(root, M.PATH, want, mode, sv)
+  if linked then
+    return math.max(code, sync(root, M.LINKED_PATH, linked, mode, sv))
+  end
+  local left = require("lib.nvim.fs.read")(root .. "/" .. M.LINKED_PATH)
+  if left and left:sub(1, #M.LINKED_MARK) == M.LINKED_MARK then
+    sv.out(
+      ("workflow left over: %s (ci.workflow.linked_tmp is off; delete the file)"):format(
+        M.LINKED_PATH
+      )
+    )
+    return mode == "check" and math.max(code, 1) or code
+  end
+  return code
 end
 
 return M

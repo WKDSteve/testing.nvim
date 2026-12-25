@@ -165,6 +165,7 @@ ci = {
     min_nvim = { version = "0.11.4", why = "<what promises it>" },   -- optional (hosted): a leg on the minimum
     extra_nvim = { { version = "stable", why = "<what it checks>" } },  -- optional (hosted): more legs
     timeout = 30,                                  -- optional: minutes of a leg
+    linked_tmp = true,                             -- optional: a nightly workflow of its own (off by default)
   },
 }
 ```
@@ -267,6 +268,13 @@ testing init --workflow=public --check    # compare byte for byte, print a diff,
   setup step reads `stable` as it is and writes a "v" only before a release. The pipeline is green only when every leg
   is, so `ci-verified` and `testing ci land` also wait for these legs: add one only to a repository whose suite is
   green on that release. A version that already runs (the pin, `min_nvim`) is refused.
+- **`linked_tmp`** (default `false`): `testing init --workflow=public` also writes `.github/workflows/linked-tmp.yml`, a
+  nightly run (and `workflow_dispatch`) of the suite with `--linked-tmp` on one hosted ubuntu leg, with the checkouts,
+  packages, setup steps and `env` of the pipeline and without the cache
+  ([ISOLATION.md](ISOLATION.md#a-temp-folder-behind-a-link---linked-tmp)). `ci.yml` is byte for byte the same with and
+  without it; no push waits for that run, and `ci-verified` and `testing ci remote` do not ask it. Switch it on when
+  `scripts/test.sh --linked-tmp` is green; in a private repository its hosted minutes are paid. `--check` compares the
+  second file too, and is red for one that is still there after the switch was taken back.
 - **Kept in sync.** The preset step `workflow-in-sync` runs the `--check`: a repository that names it in a profile is red
   as soon as the file and `.testing.lua` disagree. It is opt-in: a repository without `ci.workflow` is not generated and
   not checked.
