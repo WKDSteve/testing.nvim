@@ -248,12 +248,13 @@ return function(H)
   -- child processes
   local entry = repo .. "/scripts/testing.lua"
   -- TESTING_TRUST: the temp projects are this spec's own, trusted explicitly (not through scripts/test.sh)
-  local function run(argv, env)
+  local function run(argv, env, cwd)
     local cmd = { vim.v.progpath, "-n", "-i", "NONE", "--headless", "-u", "NONE", "-l", entry }
     vim.list_extend(cmd, argv)
     local res = vim
       .system(cmd, {
         text = true,
+        cwd = cwd,
         env = vim.tbl_extend("keep", env or {}, { TESTING_AGENT = "0", TESTING_TRUST = "1" }),
       })
       :wait(60000)
@@ -273,6 +274,18 @@ return function(H)
   local code, out, errout = run({ root })
   eq(code, 0, "green project: exit 0\n" .. out .. errout)
   has(errout, "cwd is", "a cwd that is not the root is noted on stderr")
+  do
+    -- started in the root, which is typed through a link: the working directory is reported resolved
+    local link = root .. "-link"
+    if vim.uv.fs_symlink(root, link, { dir = true, junction = true }) then
+      code, out, errout = run({ link }, nil, vim.uv.fs_realpath(root))
+      eq(code, 0, "a root typed through a link: exit 0\n" .. errout)
+      ok(not errout:find("cwd is", 1, true), "... and no note, it is the cwd: " .. errout)
+      vim.uv.fs_unlink(link)
+    else
+      print("n/a  a root typed through a link: this system lets this user make none")
+    end
+  end
   has(out, "ok    TESTS/a_spec.lua", "the file line")
   ok(out:find("TESTING_OK%s*$") ~= nil, "TESTING_OK is the last line")
   ok(not out:find("PROJ_TESTS_OK", 1, true), "the line of the old runner is not taken over")

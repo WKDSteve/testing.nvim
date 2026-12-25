@@ -422,6 +422,19 @@ local function run_init(rest, sv)
   return #result.errors > 0 and 3 or 0
 end
 
+---Whether two spellings name one directory: the working directory is reported with its links resolved, a typed root is
+---not. A share is not looked at.
+---@param a string
+---@param b string
+---@return boolean
+local function same_place(a, b)
+  if a:sub(1, 2) == "//" or b:sub(1, 2) == "//" then
+    return false
+  end
+  local real = vim.uv.fs_realpath(a)
+  return real ~= nil and real == vim.uv.fs_realpath(b)
+end
+
 ---@param rel string
 ---@param p string A path the user typed (relative to the root, or absolute inside it).
 ---@param root string
@@ -1030,7 +1043,7 @@ local function execute(argv, sv)
   -- libuv's chdir exports the `=E:` per-drive variable into the environment, which a spec that
   -- audits the environment (spawn_env_spec) then fails on. Say so instead of changing the verdict.
   local here = testing_paths.norm(vim.fn.getcwd()):gsub("/+$", "")
-  if here:lower() ~= root:lower() then
+  if here:lower() ~= root:lower() and not same_place(here, root) then
     err(
       ("testing: note: cwd is %s, not the root; specs that look at the repo expect cwd = root"):format(
         here
