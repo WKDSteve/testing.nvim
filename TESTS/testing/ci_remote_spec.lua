@@ -1761,6 +1761,196 @@ return function(H)
     end
     eq(job_asks, 1, "guard: ... once")
 
+    -- ---- why it was refused: the one word of the hook's line in the job's log, nothing else of it
+    local guard_mod = require("testing.ci.runner_guard")
+    local stamp = "2026-11-22T15:13:28.4376774Z "
+    local function log_of(...)
+      local lines = {
+        stamp .. "A job started hook has been configured by the self-hosted runner administrator",
+        stamp .. "runner-guard: JOB REFUSED: commit 666666666666 of WKDSteve/guard is not reviewed",
+      }
+      for _, word in ipairs({ ... }) do
+        lines[#lines + 1] = stamp .. guard_mod.WHY_MARK .. word
+      end
+      lines[#lines + 1] = stamp .. "runner-guard: switch off: testing ci runner-guard remove"
+      return table.concat(lines, "\r\n") .. "\r\n"
+    end
+    for word in pairs(guard_mod.WHY) do
+      eq(remote.refusal_why(log_of(word)), word, "refusal_why: reads " .. word)
+      eq(guard_mod.why_line(word), guard_mod.WHY_MARK .. word, "why_line: writes " .. word)
+    end
+    eq(guard_mod.why_line(nil), guard_mod.WHY_MARK .. "other", "why_line: no word is `other`")
+    eq(guard_mod.why_line("rm -rf"), guard_mod.WHY_MARK .. "other", "why_line: only its own words")
+    eq(remote.refusal_why(log_of("other")), "other", "refusal_why: reads other")
+    eq(
+      remote.refusal_why(guard_mod.WHY_MARK .. "actor"),
+      "actor",
+      "refusal_why: a line without a time"
+    )
+    eq(remote.refusal_why(log_of()), nil, "refusal_why: a log of an older hook names no word")
+    eq(
+      remote.refusal_why(log_of("unreviewed", "unreviewed")),
+      "unreviewed",
+      "refusal_why: twice the same"
+    )
+    eq(
+      remote.refusal_why(log_of("unreviewed", "actor")),
+      nil,
+      "refusal_why: two words that differ are none"
+    )
+    eq(remote.refusal_why(log_of("unknown")), nil, "refusal_why: `unknown` is no word of the hook")
+    eq(remote.refusal_why(log_of("unreviewed; rm")), nil, "refusal_why: a word with a tail is none")
+    eq(remote.refusal_why(log_of("Unreviewed")), nil, "refusal_why: no other spelling")
+    eq(
+      remote.refusal_why(stamp .. "echo " .. guard_mod.WHY_MARK .. "actor"),
+      nil,
+      "refusal_why: the mark inside another line does not count"
+    )
+    eq(remote.refusal_why(nil), nil, "refusal_why: no log")
+    eq(remote.refusal_why(""), nil, "refusal_why: an empty log")
+    eq(
+      remote.refusal_why((" "):rep(remote.LOG_MAX_BYTES) .. "\n" .. guard_mod.WHY_MARK .. "actor"),
+      nil,
+      "refusal_why: nothing past the limit is read"
+    )
+
+    -- the fake GitHub for the log: the API answers with a redirect to a signed address, which holds the text
+    local LOG_API = "https://api.github.com" .. R .. "guard/actions/jobs/1201/logs"
+    local LOG_AT = "https://results.example.invalid/logs/job-1201?sig=SECRETSIG"
+    local log_seen
+    ---@param answer { redirect?: string|false, status?: integer, body?: string }
+    local function with_log(answer)
+      log_seen = {}
+      return function(url, copts, done)
+        if url == LOG_API then
+          log_seen[#log_seen + 1] =
+            { at = "api", token = copts.bearer_token, limit = copts.max_bytes }
+          if answer.redirect == false then
+            return done(
+              true,
+              { status = 404, status_text = "Not Found", headers = {}, body = "{}" }
+            )
+          end
+          return done(true, {
+            status = 302,
+            status_text = "Found",
+            headers = { location = answer.redirect or LOG_AT },
+            body = "",
+          })
+        elseif url == LOG_AT then
+          log_seen[#log_seen + 1] = {
+            at = "log",
+            token = copts.bearer_token,
+            headers = copts.headers,
+            limit = copts.max_bytes,
+          }
+          return done(true, {
+            status = answer.status or 200,
+            status_text = "",
+            headers = {},
+            body = answer.body or "",
+          })
+        elseif not url:find("^https://api%.github%.com/") then
+          log_seen[#log_seen + 1] = { at = "elsewhere" }
+          return done(false, "not asked for")
+        end
+        return transport(url, copts, done)
+      end
+    end
+    local function why_of(answer, args)
+      local got = run(args or { "--json", dirs.guard }, { transport = with_log(answer) })
+      return vim.json.decode(got.out).repos[1], got
+    end
+    -- no log yet (the runs above got a 404 for it): unknown, and not stored as an answer
+    local gw, gres = why_of({ body = log_of("unreviewed") })
+    eq(gw.guard_why, "unreviewed", "guard_why: the word of the log")
+    eq(#log_seen, 2, "guard_why: two requests, the API and the log")
+    eq(log_seen[1].token, TOKEN, "guard_why: the API gets the token")
+    eq(log_seen[2].token, nil, "guard_why: the address of the log never gets the token")
+    eq(log_seen[2].headers, nil, "guard_why: ... and no header of the API")
+    eq(log_seen[1].limit, remote.LOG_MAX_BYTES, "guard_why: the API answer is bounded")
+    eq(log_seen[2].limit, remote.LOG_MAX_BYTES, "guard_why: the log is bounded")
+    ok(
+      not gres.out:find("SECRETSIG", 1, true),
+      "guard_why: the signed address is not in the output"
+    )
+    ok(
+      not gw.note:find("re-run alone", 1, true),
+      "guard_why: an unreviewed commit keeps the note of a release"
+    )
+    for _, cf in ipairs(vim.fn.glob(state .. "/testing/ci-remote/*.json", true, true)) do
+      local fh = assert(io.open(cf, "rb"))
+      ok(
+        not fh:read("*a"):find("SECRETSIG", 1, true),
+        "guard_why: ... and not in the stored answers"
+      )
+      fh:close()
+    end
+    -- stored with the jobs of the run: the next asking makes no request for the log
+    gw = why_of({ body = log_of("actor") })
+    eq(gw.guard_why, "unreviewed", "guard_why: from the stored answer")
+    eq(#log_seen, 0, "guard_why: ... without a request")
+    ---Forget the stored reason (and with `edit` change the stored entry).
+    local function forget(edit)
+      for _, cf in ipairs(vim.fn.glob(state .. "/testing/ci-remote/*.json", true, true)) do
+        local fh = assert(io.open(cf, "rb"))
+        local stored = vim.json.decode(fh:read("*a"))
+        fh:close()
+        for _, entry in ipairs(type(stored.jobs) == "table" and stored.jobs or {}) do
+          entry.why = nil
+          if edit then
+            edit(entry)
+          end
+        end
+        fh = assert(io.open(cf, "wb"))
+        fh:write(vim.json.encode(stored))
+        fh:close()
+      end
+    end
+    forget()
+    gw = why_of({ body = log_of("no_answer") })
+    eq(gw.guard_why, "no_answer", "guard_why: GitHub did not answer the guard")
+    has(
+      gw.note,
+      "alone is enough, no release is needed",
+      "guard_why: ... and the note says a re-run is enough"
+    )
+    eq(gw.guard, "refused", "guard_why: ... beside guard")
+    -- a log that names no word (an older hook): unknown, stored, never a guess from its text
+    forget()
+    gw = why_of({ body = log_of() })
+    eq(gw.guard_why, "unknown", "guard_why: a log without the line is unknown")
+    gw = why_of({ body = log_of("actor") })
+    eq(gw.guard_why, "unknown", "guard_why: ... and that answer is stored")
+    eq(#log_seen, 0, "guard_why: ... no second request for a log that was read")
+    -- a log that cannot be read: unknown, and asked for again the next time
+    forget()
+    gw = why_of({ status = 500, body = log_of("actor") })
+    eq(gw.guard_why, "unknown", "guard_why: a log that is not answered is unknown")
+    eq(gw.guard, "refused", "guard_why: ... the refusal itself stands")
+    gw = why_of({ redirect = false })
+    eq(gw.guard_why, "unknown", "guard_why: no redirect, no log")
+    eq(#log_seen, 1, "guard_why: ... it was asked for again")
+    gw = why_of({ redirect = "http://results.example.invalid/logs/job-1201" })
+    eq(gw.guard_why, "unknown", "guard_why: a redirect that is not https is not followed")
+    eq(#log_seen, 1, "guard_why: ... no request went there")
+    gw = why_of({ redirect = "file:///etc/passwd" })
+    eq(gw.guard_why, "unknown", "guard_why: nor a redirect to a file")
+    eq(#log_seen, 1, "guard_why: ... no request")
+    -- a stored word that is none of the set is not handed on
+    forget(function(entry)
+      entry.why = "<b>anything</b>"
+    end)
+    gw = why_of({ body = log_of("event") })
+    eq(gw.guard_why, "event", "guard_why: a stored word outside the set is read anew")
+    -- a red test asks for no log
+    local red_run = run(
+      { "--json", dirs.older },
+      { transport = with_log({ body = log_of("actor") }) }
+    )
+    eq(vim.json.decode(red_run.out).repos[1].guard_why, nil, "guard_why: a red test has none")
+    eq(#log_seen, 0, "guard_why: ... and no log is asked for")
+
     -- setup_failed: only a failed setup with nothing run after it
     eq(remote.setup_failed(steps_refused), true, "setup_failed: the hook refused the job")
     eq(

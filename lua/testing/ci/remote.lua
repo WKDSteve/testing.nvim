@@ -381,6 +381,49 @@ function M.setup_failed(steps)
   return true
 end
 
+---The words `guard_why` can be: those of the runner guard (`runner_guard.WHY`), `other` (a refusal the guard has no
+---word for) and `unknown` (the log could not be read, or names no word: nothing is guessed from its text).
+---@param word any
+---@return string|nil
+local function why_word(word)
+  if type(word) ~= "string" then
+    return nil
+  end
+  if word == "other" or word == "unknown" or require("testing.ci.runner_guard").WHY[word] then
+    return word
+  end
+  return nil
+end
+
+---The most a job's log is read for the guard's word: a refused job's log is a few kB (its setup, the hook's lines).
+M.LOG_MAX_BYTES = 256 * 1024
+
+---Why the runner guard refused a job, from the job's log: the word of the line the hook writes for a reader that is
+---a program (`runner_guard.why_line`). Only that line counts, whole, after the timestamp GitHub puts before it;
+---`nil` when the log has none, or two that differ (never a guess from the text around it).
+---@param log any The text of the job's log.
+---@return string|nil word A word of `runner_guard.WHY`, or `other`.
+function M.refusal_why(log)
+  if type(log) ~= "string" then
+    return nil
+  end
+  local mark = require("testing.ci.runner_guard").WHY_MARK
+  local found
+  for line in (log:sub(1, M.LOG_MAX_BYTES) .. "\n"):gmatch("([^\n]*)\n") do
+    line = line:gsub("\r$", "")
+    -- GitHub's line is `<time> <text>`; the hook's own output has no prefix
+    local rest = line:match("^%S+Z (.*)$") or line
+    if rest:sub(1, #mark) == mark then
+      local word = why_word(rest:sub(#mark + 1))
+      if not word or word == "unknown" or (found and found ~= word) then
+        return nil
+      end
+      found = word
+    end
+  end
+  return found
+end
+
 ---@param raw any
 ---@return table|nil
 local function trim_job(raw)
@@ -435,6 +478,73 @@ end
 
 ---The version of a stored runs list: 2 since runs carry `head_branch` (`testing ci land`, `pick_run`).
 M.RUNS_V = 2
+
+---Read the log of a job, for the word of the runner guard in it. Two requests: the API answers with a redirect to
+---a signed address of the log (the token goes to the API alone, never there; that address is not kept or printed).
+---`cb(nil)` for anything else than the log's text: nothing is said about why.
+---@param rec { owner: string, repo: string }
+---@param job_id integer
+---@param token string
+---@param cb fun(log: string|nil)
+function M.job_log(rec, job_id, token, cb)
+  local github = require("lib.nvim.net.github")
+  local send = M.deps.transport or require("lib.nvim.net.curl").fetch_raw
+  local called = false
+  local function deliver(log)
+    if called then
+      return
+    end
+    called = true
+    vim.schedule(function()
+      cb(log)
+    end)
+  end
+  ---@param resp any
+  ---@return string|nil
+  local function body_of(resp)
+    if type(resp) == "table" and resp.status == 200 and type(resp.body) == "string" then
+      return resp.body
+    end
+    return nil
+  end
+  local limits = { timeout_ms = 15000, max_bytes = M.LOG_MAX_BYTES }
+  local url = ("%s/repos/%s/%s/actions/jobs/%d/logs"):format(
+    github.API_BASE,
+    rec.owner,
+    rec.repo,
+    job_id
+  )
+  local sent = pcall(
+    send,
+    url,
+    vim.tbl_extend("force", {
+      headers = {
+        Accept = "application/vnd.github+json",
+        ["X-GitHub-Api-Version"] = github.API_VERSION,
+      },
+      bearer_token = token,
+    }, limits),
+    function(ok, resp)
+      if not ok or type(resp) ~= "table" then
+        return deliver(nil)
+      end
+      local to = type(resp.headers) == "table" and resp.headers["location"] or nil
+      if resp.status ~= 302 or type(to) ~= "string" or not to:find("^https://[%w%.%-]+[/:?]") then
+        return deliver(body_of(resp))
+      end
+      -- the log itself: no token, no header of the API
+      local again = pcall(send, to, vim.deepcopy(limits), function(ok2, resp2)
+        deliver(ok2 and body_of(resp2) or nil)
+      end)
+      if not again then
+        deliver(nil)
+      end
+    end
+  )
+  if not sent then
+    deliver(nil)
+  end
+end
 
 ---The version of a stored jobs list: 1 since jobs carry `refused` (the runner guard refused them, `guard`).
 M.JOBS_V = 1
@@ -812,6 +922,8 @@ local function read_cache(path)
           etag = type(j.etag) == "string" and j.etag or nil,
           list = list,
           v = j.v == M.JOBS_V and M.JOBS_V or nil,
+          -- what the log of a refused job said (`guard_why`), once it was read
+          why = why_word(j.why),
         }
       end
     end
@@ -980,6 +1092,59 @@ local function fetch(rec, ctx, done)
     )
   end
 
+  ---The verdict of the repository from the jobs of its run; for a run the runner guard refused, also why
+  ---(`guard_why`): from the stored answer, else from the log of the first refused job, read once and stored with
+  ---the jobs. A log that cannot be read is `unknown` and asked for again next time.
+  ---@param run table
+  ---@param entry table The jobs to store (`keep_jobs`).
+  local function judge(run, entry)
+    fresh.jobs = keep_jobs(cache, entry)
+    M.classify(rec, run, vim.deepcopy(entry.list), ctx.non_gating[rec], ctx.now)
+    if rec.guard ~= "refused" then
+      entry.why = nil
+      return finish()
+    end
+    ---@param word string
+    local function say(word)
+      rec.guard_why = word
+      if word == "no_answer" then
+        -- the note of `classify` names a release: here a re-run is enough. First, so that a reader who cuts the
+        -- note still sees it
+        rec.note = "GitHub did not answer the guard: the re-run alone is enough, no release is needed"
+          .. ((rec.note or "") ~= "" and ("; " .. rec.note) or "")
+      end
+      finish()
+    end
+    if entry.why then
+      return say(entry.why)
+    end
+    local first
+    for _, job in ipairs(entry.list) do
+      if job.refused and (not first or job.id < first.id) then
+        first = job
+      end
+    end
+    -- stored answers stand in for requests (`max_age`): no request for the log either
+    if reuse or not first then
+      return say("unknown")
+    end
+    M.job_log(rec, first.id, ctx.token, function(log)
+      if ctx.closed then
+        return
+      end
+      local ok, perr = pcall(function()
+        if log == nil then
+          return say("unknown")
+        end
+        entry.why = M.refusal_why(log) or "unknown"
+        say(entry.why)
+      end)
+      if not ok then
+        finish("internal error: " .. tostring(perr))
+      end
+    end)
+  end
+
   ---Judge the run that decided the commit: its jobs, then the verdict of the repository.
   ---@param run table
   local function with_run(run)
@@ -1000,9 +1165,7 @@ local function fetch(rec, ctx, done)
       and jc.run_status == "completed"
       and jc.run_updated_at == run.updated_at
     then
-      fresh.jobs = keep_jobs(cache, jc)
-      M.classify(rec, run, vim.deepcopy(jc.list), ctx.non_gating[rec], ctx.now)
-      return finish()
+      return judge(run, jc)
     end
     ask(
       jc,
@@ -1025,7 +1188,7 @@ local function fetch(rec, ctx, done)
               return finish("GitHub answered the jobs without a jobs list")
             end
           end
-          fresh.jobs = keep_jobs(cache, {
+          judge(run, {
             run_id = run.id,
             run_status = run.status,
             run_updated_at = run.updated_at,
@@ -1034,9 +1197,9 @@ local function fetch(rec, ctx, done)
             etag = res2.not_modified and (res2.etag or (jc and jc.etag)) or res2.etag,
             list = jobs,
             v = M.JOBS_V,
+            -- the stored reason belongs to the stored list: a list that changed is read again
+            why = res2.not_modified and jc and jc.why or nil,
           })
-          M.classify(rec, run, vim.deepcopy(jobs), ctx.non_gating[rec], ctx.now)
-          finish()
         end)
         if not ok2 then
           finish("internal error: " .. tostring(perr2))

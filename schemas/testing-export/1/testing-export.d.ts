@@ -132,6 +132,10 @@ export type CiRemote = null | {
    * Only when the runner guard refused every job of the run (docs/RUNNER-GUARD.md): no test ran, the commit waits for its release. `state` is `failure` then; absent in every other case.
    */
   guard?: "refused";
+  /**
+   * Only beside `guard`: why the runner guard refused the run, as the one word it wrote into the job's log. `unreviewed`: the commit is not released (a release helps); `no_answer`: GitHub did not answer the guard (a re-run helps, a release does not); `pull_request`, `event`, `actor`: the guard never runs this (no release helps); `no_facts`: the hook got nothing to decide on; `other`: a refusal without a word of its own; `unknown`: the log could not be read or names no word (an older guard), nothing is guessed. Absent from an engine that does not read the log.
+   */
+  guard_why?: "no_facts" | "pull_request" | "event" | "actor" | "unreviewed" | "no_answer" | "other" | "unknown";
 };
 export type RemoteState =
   | "failure"

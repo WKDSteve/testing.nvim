@@ -293,11 +293,40 @@ local function lc(s)
   return (s or ""):lower()
 end
 
+---Why the hook refused a job, as the one word it writes into the job's log (`M.why_line`): what `testing ci remote`
+---reads there and hands on. A fixed set, so that no text of a log travels into a contract.
+---   no_facts      the hook got no GITHUB_* to decide on
+---   pull_request  the event is a pull request: its code never runs here
+---   event         an event this runner does not take
+---   actor         the actor or the triggering actor is not the maintainer
+---   unreviewed    the commit is not on the list and no signature released it: a release helps
+---   no_answer     GitHub did not answer the question about the signatures: a re-run helps, a release does not
+---@type table<string, true>
+M.WHY = {
+  no_facts = true,
+  pull_request = true,
+  event = true,
+  actor = true,
+  unreviewed = true,
+  no_answer = true,
+}
+
+---The marker of the line that names the word.
+M.WHY_MARK = "runner-guard: refused-because: "
+
+---The line of the job's log that names why the job was refused.
+---@param why string|nil A word of `M.WHY`; anything else is written as `other`.
+---@return string
+function M.why_line(why)
+  return M.WHY_MARK .. ((why and M.WHY[why]) and why or "other")
+end
+
 ---Pure decision.
 ---@param f Testing.RunnerGuard.Facts
 ---@return boolean run
 ---@return string reason
----@return string|nil why `unreviewed`: only the list was missing (rule 6 may still release it)
+---@return string|nil why For a refusal, a word of `M.WHY`; `unreviewed`: only the list was missing (rule 6 may still
+---release it)
 function M.decide(f)
   local mode = f.entry and f.entry.mode or "auto"
   if mode == "off" then
@@ -310,10 +339,13 @@ function M.decide(f)
     or (f.actor or "") == ""
   then
     return false,
-      "the hook got no GITHUB_EVENT_NAME / GITHUB_REPOSITORY / GITHUB_SHA / GITHUB_ACTOR: nothing to decide on"
+      "the hook got no GITHUB_EVENT_NAME / GITHUB_REPOSITORY / GITHUB_SHA / GITHUB_ACTOR: nothing to decide on",
+      "no_facts"
   end
   if f.event == "pull_request" or f.event == "pull_request_target" then
-    return false, ("event %s: the code of a pull request never runs on this runner"):format(f.event)
+    return false,
+      ("event %s: the code of a pull request never runs on this runner"):format(f.event),
+      "pull_request"
   end
   -- an allowlist: events that run the code of a ref the maintainer pushed or chose (pull_request_review and
   -- the like run the merge ref of a pull request)
@@ -321,15 +353,17 @@ function M.decide(f)
     return false,
       ("event %s is not one this runner takes (push, workflow_dispatch, workflow_run, schedule, release)"):format(
         f.event
-      )
+      ),
+      "event"
   end
   local owner = lc(f.owner ~= "" and f.owner or (f.repo or ""):match("^([^/]+)/"))
   if lc(f.actor) ~= owner then
-    return false, ("actor %s is not the maintainer (%s)"):format(f.actor, owner)
+    return false, ("actor %s is not the maintainer (%s)"):format(f.actor, owner), "actor"
   end
   if f.triggering_actor and f.triggering_actor ~= "" and lc(f.triggering_actor) ~= owner then
     return false,
-      ("triggering actor %s is not the maintainer (%s)"):format(f.triggering_actor, owner)
+      ("triggering actor %s is not the maintainer (%s)"):format(f.triggering_actor, owner),
+      "actor"
   end
   if f.is_private == true and mode ~= "always" then
     return true, "private repository, maintainer"
@@ -1143,6 +1177,8 @@ local function check(sv, ctx)
     end
   end
   sv.err("runner-guard: JOB REFUSED: " .. reason)
+  -- the same in one word, for a reader of the log that is a program (`testing ci remote`)
+  sv.err(M.why_line(query_failed and "no_answer" or why))
   if query_failed then
     -- a release would not help: the commits may well be signed, GitHub only did not say so
     local run_id = read_var(ctx, "GITHUB_RUN_ID")

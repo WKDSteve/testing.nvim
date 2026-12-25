@@ -68,6 +68,11 @@ A refused push run says so in its log ("Set up job") and names the command: firs
 `testing ci release <repo> <sha>` (`testing.nvim/bin` on the PATH, which `setup-claude-code.ps1` sets), then the call that
 works from anywhere (`"<nvim>" -n -i NONE --headless -u NONE -l "<checkout>/scripts/testing.lua" ci release <repo> <sha>`).
 
+Below the reason the log carries one more line, for a reader that is a program: `runner-guard: refused-because: <word>`,
+with `unreviewed`, `no_answer` (GitHub did not answer the question about the signatures: restart the job, no release
+is needed), `pull_request`, `event`, `actor`, `no_facts` or `other`. `testing ci remote` reads that word from the log
+and reports it as `guard_why` ([CI.md](CI.md)); the line decides nothing.
+
 **The short way: `testing ci release`.** One word for the whole way, a small wizard in a terminal:
 
 ```sh

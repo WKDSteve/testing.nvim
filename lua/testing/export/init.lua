@@ -76,6 +76,20 @@ M.HELLO_CAPABILITIES = {
   "targets",
 }
 
+---The words of `ci_remote.guard_why`: those of the runner guard (`testing.ci.runner_guard.WHY`), `other` and
+---`unknown` (`testing.ci.remote`). Written out here: the schema names the same set, a spec holds the three together.
+---@type table<string, true>
+M.GUARD_WHY = {
+  no_facts = true,
+  pull_request = true,
+  event = true,
+  actor = true,
+  unreviewed = true,
+  no_answer = true,
+  other = true,
+  unknown = true,
+}
+
 ---The kinds a reader of this version knows.
 ---@type table<string, true>
 M.KINDS = { fleet = true, repo = true, manifest = true, hello = true }
@@ -1032,6 +1046,9 @@ local function ci_remote_part(rec, dir, state_dir)
     -- Absent otherwise, so a document without a refusal is the one it was; `state` stays `failure` for a reader that
     -- does not know the key.
     guard = rec.guard == "refused" and "refused" or nil,
+    -- why, as the one word the guard wrote into the job's log; `unknown` when that log could not be read. Only
+    -- beside `guard`, and only a word of the fixed set: no text of a log travels.
+    guard_why = rec.guard == "refused" and M.GUARD_WHY[rec.guard_why] and rec.guard_why or nil,
   }
 end
 
