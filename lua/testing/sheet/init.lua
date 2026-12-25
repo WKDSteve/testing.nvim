@@ -593,6 +593,9 @@ function M.check_args(list, at)
   return nil
 end
 
+---The states a desktop `wait` or `expect` can ask for: of a toggle, and of what folds.
+local WANT_STATES = { on = true, off = true, expanded = true, collapsed = true }
+
 ---What a desktop `wait` or `expect` asks of an element; `window` looks into another program's window (read only).
 ---`contains` names a text by a part of its name instead of `name` (a message whose wording holds paths of the run).
 ---@param v table
@@ -604,6 +607,7 @@ local function check_want(v, at)
       k ~= "name"
       and k ~= "contains"
       and k ~= "state"
+      and k ~= "focus"
       and k ~= "value"
       and k ~= "text"
       and k ~= "window"
@@ -621,8 +625,11 @@ local function check_want(v, at)
   elseif type(v.name) ~= "string" or v.name == "" then
     return at .. ".name must be a non-empty string"
   end
-  if v.state ~= nil and v.state ~= "on" and v.state ~= "off" then
-    return at .. '.state must be "on" or "off"'
+  if v.state ~= nil and not WANT_STATES[v.state] then
+    return at .. '.state must be "on" or "off", "expanded" or "collapsed"'
+  end
+  if v.focus ~= nil and type(v.focus) ~= "boolean" then
+    return at .. ".focus must be true or false"
   end
   if v.value ~= nil and type(v.value) ~= "number" then
     return at .. ".value must be a number"
@@ -1972,6 +1979,9 @@ function M.value_text(v)
   local parts = { v.contains ~= nil and ("contains %q"):format(v.contains) or tostring(v.name) }
   if v.state ~= nil then
     parts[#parts + 1] = "state=" .. tostring(v.state)
+  end
+  if v.focus ~= nil then
+    parts[#parts + 1] = "focus=" .. tostring(v.focus)
   end
   if v.value ~= nil then
     parts[#parts + 1] = "value=" .. tostring(v.value)

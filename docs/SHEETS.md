@@ -1306,10 +1306,10 @@ return {
 
 | Step | Does | Fails when |
 |---|---|---|
-| `wait = name` or `{ name, state, value, text }` (`timeout` ms, default 2000) | waits until the element is there and holds what is asked; `state` is `on` or `off`; `text` is the whole text of a field; `contains` in place of `name` names a text by a part of it | it does not in time |
+| `wait = name` or `{ name, state, focus, value, text }` (`timeout` ms, default 2000) | waits until the element is there and holds what is asked; `state` is `on` or `off` for a toggle, `expanded` or `collapsed` for what folds; `focus` is whether the keyboard's focus is on it; `text` is the whole text of a field; `contains` in place of `name` names a text by a part of it | it does not in time |
 | `expect = ...` | the same, for 1 s: a window draws a change in a later frame | it does not |
 | `toggle = name` | switches a toggle | the element has no toggle |
-| `click = name` | invokes a button or selects a tab; a menu button opens its menu, whose items are then buttons of their own (`click = "Scene"`, `click = "Abend"`) | it can do neither |
+| `click = name` | invokes a button or selects a tab; a menu button opens its menu, whose items are then buttons of their own (`click = "Scene"`, `click = "Abend"`); what can only unfold and fold (a button with `aria-expanded` in a WebView2 page) does the one it is not | it can do none of these |
 | `set = name`, `value = n` | sets a slider | it has no settable range |
 | `fill = name`, `value = "text"` | puts the whole text into a field (UI Automation `ValuePattern.SetValue`, as a screen reader's edit does: no keys, no focus) | no element of that name takes text, or two do, or it is read only |
 | `press = key` | presses a key in the app's window, which needs no focus for it: `Space`, `Enter`, `Escape`, `Tab`, `Backspace`, `Insert`, `Delete`, `Home`, `End`, `PageUp`, `PageDown`, `ArrowLeft` (`Right`, `Up`, `Down`), `F1` to `F12`, or one character (`j`, `#`, `?`); before it `Shift+`, `Control+`, `Alt+` | the driver does not know the key, or the keyboard layout of the window has no key for the character |
@@ -1350,6 +1350,11 @@ return {
   A driver from before the command counts as level 0.
 * `press` needs a driver of level 2 (appkit `5c6a2ff`). A sheet with a `press` step is a reported skip with an older
   one, before the app starts; the other sheets run on with it.
+* A driver of level 3 knows `focus` and the states `expanded` and `collapsed`: a sheet that asks for one is a
+  reported skip with an older driver. Two more things of it cannot be told from the sheet, so an older driver is red
+  there: a `click` on what can only unfold and fold, and a `press` in an app whose window is a web page (Tauri,
+  WebView2). The page takes its keys in a window of its own, and the key goes there; with two pages in the window the
+  step is red.
 * `press` is green when the key went to the window, whatever the app makes of it: check the effect with a step after it
   (`wait`, `expect`, `control`, `exit`). A key that ends the app is pressed all the same.
 * `exit` is not the driver's: testing.nvim started the app and sees it end. It does not ask the app to end, a step before

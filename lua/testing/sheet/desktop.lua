@@ -7,7 +7,8 @@
 --- the sheet is a reported skip, never green. The program comes from `sheets.apps` of `.testing.lua`, the driver gets
 --- its process and `window` (a part of the title). A driver whose `level` (command `version`) is below `M.LEVEL` is
 --- older than what testing.nvim expects (shots with a frame, missing steps): the run warns once per driver file and
---- goes on. A sheet with a step of `M.STEP_LEVELS` (`press`) is a reported skip on a driver that is too old for it.
+--- goes on. A sheet with a step of `M.STEP_LEVELS` (`press`) or a question of `M.WANT_LEVELS` (`focus`, a fold) is a
+--- reported skip on a driver that is too old for it.
 --- The step `exit` is not the driver's: this process started the app and sees it end (`testing.sheet.driver_proc`).
 
 local M = {}
@@ -21,6 +22,12 @@ M.LEVEL = 1
 ---`press` (appkit@5c6a2ff).
 ---@type table<string, integer>
 M.STEP_LEVELS = { press = 2 }
+
+---The same for what a `wait` or `expect` asks: a field of it, or `field=value` for one value. 3: `focus` and the states
+---of what folds. An older driver answers `state = "expanded"` with a red step and passes over `focus` in silence, which
+---would be a green step that looked at nothing.
+---@type table<string, integer>
+M.WANT_LEVELS = { focus = 3, ["state=expanded"] = 3, ["state=collapsed"] = 3 }
 
 ---What a driver can: its `level`, 0 for one from before the command `version`; nil and why when it gave no answer.
 ---@param argv string[]
@@ -71,7 +78,17 @@ function M.lacks(s, argv)
   for _, step in ipairs(s.steps or {}) do
     for a, level in pairs(M.STEP_LEVELS) do
       if step[a] ~= nil and level > (need or 0) then
-        action, need = a, level
+        action, need = "the step " .. a, level
+      end
+    end
+    local want = step.wait or step.expect
+    if type(want) == "table" then
+      for asked, level in pairs(M.WANT_LEVELS) do
+        local field, value = asked:match("^(%w+)=?(%w*)$")
+        local has = want[field] ~= nil and (value == "" or want[field] == value)
+        if has and level > (need or 0) then
+          action, need = asked .. " in a wait or expect", level
+        end
       end
     end
   end
@@ -83,7 +100,7 @@ function M.lacks(s, argv)
     return nil
   end
   return (
-    "the desktop driver %s does not know the step %s (level %d, needs %d): build sheet-driver of appkit anew and "
+    "the desktop driver %s does not know %s (level %d, needs %d): build sheet-driver of appkit anew and "
     .. "install it, or point $TESTING_DESKTOP_DRIVER at the new build"
   ):format(argv[#argv], action, level, need)
 end

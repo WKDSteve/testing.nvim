@@ -145,6 +145,8 @@ end
       { shot = "desk" },
       { close = "clip.mkv - Media Player", timeout = 3000 },
       { press = "Shift+ArrowLeft" },
+      { expect = { name = "More", state = "collapsed", focus = true } },
+      { wait = { name = "Fold", state = "expanded", focus = false } },
       { exit = 0 },
       { exit = 4294967295, timeout = 3000 },
     })
@@ -154,7 +156,11 @@ end
       { { open = "x" }, "open is not a step of a desktop sheet" },
       { { wait = {} }, "name must be" },
       { { wait = { name = "" } }, "name must be" },
-      { { wait = { name = "a", state = "red" } }, 'must be "on" or "off"' },
+      {
+        { wait = { name = "a", state = "red" } },
+        'must be "on" or "off", "expanded" or "collapsed"',
+      },
+      { { wait = { name = "a", focus = "yes" } }, "focus must be true or false" },
       { { wait = { name = "a", value = "x" } }, "value must be a number" },
       { { wait = { name = "a", role = "x" } }, "unknown field role" },
       { { wait = { name = "a", window = "" } }, "window must be a part of a title" },
@@ -405,6 +411,34 @@ end
       "a sheet without press runs on such a driver"
     )
     eq(select(2, commands()), 0, "... which is not asked for its level")
+
+    -- what a wait asks can need a newer driver too: one that does not know `focus` would pass over it and be green
+    for ask, want in pairs({
+      ["focus"] = { name = "a", focus = true },
+      ["state=expanded"] = { name = "a", state = "expanded" },
+      ["state=collapsed"] = { name = "a", state = "collapsed" },
+    }) do
+      for _, action in ipairs({ "wait", "expect" }) do
+        vim.fn.delete(log)
+        local s = desktop("window", { { press = "j" }, { [action] = want } })
+        local skipped = sheet.run(s, opts(2))
+        eq(skipped.status, "skip", action .. " " .. ask .. ": a skip on a driver of level 2")
+        has(
+          skipped.skipped,
+          ("does not know %s in a wait or expect (level 2, needs 3)"):format(ask),
+          "... says why"
+        )
+        for _, doc in ipairs(commands()) do
+          ok(doc.cmd ~= "open" and doc.cmd ~= "step", "... and nothing ran: " .. doc.cmd)
+        end
+        eq(sheet.run(s, opts(3)).status, "pass", "... and it runs on one of level 3")
+      end
+    end
+    eq(
+      sheet.run(desktop("window", { { expect = { name = "a", state = "on" } } }), opts(1)).status,
+      "pass",
+      "the state of a toggle needs no newer driver"
+    )
   end
 
   -- 3. no driver, a second instance -----------------------------------------------------------------------------------
