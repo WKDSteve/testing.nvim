@@ -222,6 +222,30 @@ return function(H)
     ok(on, "toggle starts")
     ok(not watch.toggle(root), "toggle stops")
   end)
+  -- a root spelled through a link: Neovim resolves the folder in the name of the written buffer (it is opened by its real
+  -- name here, for the systems that do not). The file lies in a folder no watcher looks at.
+  local ok_link, lerr = pcall(function()
+    watch.stop_all()
+    local target, link = vim.fs.normalize(tmp) .. "/linked-to", vim.fs.normalize(tmp) .. "/link"
+    vim.fn.mkdir(target .. "/other", "p")
+    if not vim.uv.fs_symlink(target, link, { dir = true, junction = true }) then
+      print("n/a  a watched root behind a link: this system lets this user make none")
+      return
+    end
+    ok(watch.start(link), "a root behind a link is watched")
+    for _, case in ipairs({ { target .. "/other/a.txt", 1 }, { tmp .. "/outside.txt", 0 } }) do
+      runs = {}
+      vim.cmd("silent edit " .. vim.fn.fnameescape(case[1]))
+      vim.cmd("silent write")
+      vim.wait(case[2] == 1 and 2000 or 200, function()
+        return #runs >= 1
+      end, 5)
+      eq(#runs, case[2], "runs after a write of " .. vim.fs.basename(case[1]))
+      vim.cmd("silent bwipeout!")
+    end
+    vim.uv.fs_unlink(link)
+  end)
+  ok(ok_link, "a watched root behind a link: " .. tostring(lerr))
   watch.stop_all()
   watch.start_child, watch.show, watch.DEBOUNCE_MS = real_child, real_show, real_ms
   vim.fn.delete(tmp, "rf")
