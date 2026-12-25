@@ -284,8 +284,11 @@ return function(H)
   local this = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p")
   local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(this))))
   local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-debug"
-  local spec = tmp .. "/TESTS/x_spec.lua"
   vim.fn.mkdir(tmp .. "/TESTS", "p")
+  -- a breakpoint is set on the file by the name the running code has, whose folders are resolved: the client asks the
+  -- same way (the temp folder is reached through a link on macOS)
+  tmp = vim.fs.normalize(assert(vim.uv.fs_realpath(tmp)))
+  local spec = tmp .. "/TESTS/x_spec.lua"
   vim.fn.writefile({
     "return function(H)",
     "  local a = 1",
