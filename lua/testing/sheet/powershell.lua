@@ -129,14 +129,16 @@ function Server:ask(line, what, timeout_ms)
   end
   local obj = self.obj --[[@as vim.SystemObj]]
   local limit = timeout_ms or M.CALL_MS
-  local text, code, why
+  local text, why = "", ""
+  local code ---@type integer|nil
   local function answered()
     local all = "\n" .. self.said.out
     local from, to, c, rest = all:find("\nend (%d+)([^\n]*)\n")
     if not from then
       return false
     end
-    text, code, why = all:sub(2, from), tonumber(c), vim.trim(rest)
+    text, why = all:sub(2, from), vim.trim(rest)
+    code = tonumber(c) --[[@as integer]]
     self.said.out = all:sub(to + 1)
     return true
   end
