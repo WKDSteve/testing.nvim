@@ -424,15 +424,15 @@ end
 ---@field notes string[] Store and environment problems.
 
 ---The git seam (specs replace it): stdout of `git -C <dir> <args...>`, nil when git cannot start, fails or takes
----longer than `GIT_TIMEOUT_MS`.
+---longer than `GIT_TIMEOUT_MS`. The question is asked before the root is trusted, so no setting of the repository may
+---start a program (`testing.git_safe`).
 M.io = {
   ---@param dir string
   ---@param args string[]
   ---@return string|nil stdout
   ---@return string|nil why How it failed (`git_agrees` names it): "timed out after N ms", "exit N: <stderr>", "could not start".
   git = function(dir, args)
-    local cmd = { "git", "-C", dir }
-    vim.list_extend(cmd, args)
+    local cmd = require("testing.git_safe").argv(vim.list_extend({ "-C", dir }, args))
     local ok, r = pcall(function()
       return vim.system(cmd, { text = true, timeout = M.GIT_TIMEOUT_MS }):wait()
     end)
