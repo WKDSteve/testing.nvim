@@ -57,6 +57,5 @@ return {
   },
   manual = {
     "In the real config (with its cmdline plugin, e.g. noice or cmp-cmdline): :Testing run --file=<Tab> offers the spec files of the project you are in",
-    "In a project with its own roots or spec_pattern (filetree.nvim: TESTS/units.lua), after one run: the offer has the files the run discovered",
   },
 }

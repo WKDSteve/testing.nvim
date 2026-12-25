@@ -6,7 +6,7 @@
 -- The pipeline is played in: the events are the words `testing ci --events` writes (the recording of
 -- `tree_ci_spec`), handed to the listener the view registered, and `ci.json` is written as a run writes it. No
 -- process is started: `r` reaches a stand-in that records what it was asked to run (`Testing.Tree.Opts.ci_run`). What
--- a real run adds (the child process, its timing) is `testing.ci-editor-live` and a manual line below.
+-- a real run adds (the child process, its timing) is `testing.tests-view-ci-live`.
 -- Acceptance of what stays for a person: testing.nvim/abnahme-tests-view-and-file-completion.
 -- filetree.nvim and ui.nvim come from .deps/ (CI: ci.workflow.checkouts in .testing.lua) or beside this repository;
 -- without them the sheet is a reported skip (n/a) on a developer's machine and red on CI.
@@ -241,7 +241,6 @@ return {
     "again: only luacheck stands below the pipeline while the second run goes",
   },
   manual = {
-    "In the real config, in a repository with a red step: :Testing ci with the view tests open, the steps move while the run goes, r on the red step runs it again",
-    "<CR> on a finding jumps to its file and line",
+    "In the real config (its theme, font and tree width), :Testing ci with the view tests open: the signs and colours of the steps read well",
   },
 }
