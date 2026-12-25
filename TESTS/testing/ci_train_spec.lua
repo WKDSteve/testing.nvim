@@ -1,0 +1,430 @@
+-- TESTS/testing/ci_train_spec.lua -- `testing ci train add|approve|revoke|status`: the slip, who may approve what, a
+-- revocation, files that cannot be read, the document and its schema. Real git and ssh-keygen in the temp directory;
+-- the list lies there too, and a git call that pushes or fetches ends the spec.
+-- @cache-allow spawn
+
+---@diagnostic disable: need-check-nil, missing-fields, duplicate-set-field
+
+return function(H)
+  local ok, eq = H.ok, H.eq
+  local train = require("testing.ci.train")
+  local store = require("testing.ci.train_store")
+
+  local function has(text, part, msg)
+    ok((text or ""):find(part, 1, true) ~= nil, ("%s: %s"):format(msg, tostring(text)))
+  end
+
+  local A = "aaaaaaaa-0000-4000-8000-000000000001" -- the author
+  local B = "bbbbbbbb-0000-4000-8000-000000000002"
+  local C = "cccccccc-0000-4000-8000-000000000003"
+  local O = "dddddddd-0000-4000-8000-000000000004" -- the orchestrator
+  local SHA = ("ab"):rep(20)
+
+  -- ── the slip ──
+  local slip, problem = store.parse_slip(table.concat({
+    "```",
+    "repo:       x.nvim",
+    "commit:     " .. SHA:upper() .. "          base: " .. ("cd"):rep(20),
+    "task:       x.nvim/a-slug",
+    "needs:      lib.nvim@1234567, ui.nvim@" .. SHA,
+    "tested:     Linux 0.12.2, 12:30:45",
+    "not_tested: macOS",
+    "reviewed:   ja",
+    "risk:       niedrig",
+    "note:       two",
+    "            lines",
+    "```",
+  }, "\r\n"))
+  ok(slip, "a slip: " .. tostring(problem))
+  eq(
+    { slip.repo, slip.commit, slip.base },
+    { "x.nvim", SHA, ("cd"):rep(20) },
+    "its commit and base"
+  )
+  eq(
+    slip.needs,
+    { { repo = "lib.nvim", sha = "1234567" }, { repo = "ui.nvim", sha = SHA } },
+    "what it needs"
+  )
+  eq({ slip.risk, slip.note }, { "low", "two lines" }, "its risk, and a line that goes on")
+  eq(slip.tested, "Linux 0.12.2, 12:30:45", "a version and a time are no address")
+
+  local function risk_of(repo, risk)
+    local s = store.parse_slip(("repo: %s\ncommit: %s\nrisk: %s"):format(repo, SHA, risk))
+    return s and s.risk
+  end
+  eq(risk_of("x.nvim", ""), "high", "without a risk it is high")
+  for _, repo in ipairs({ "lib.nvim", "appkit", "testing.nvim" }) do
+    eq(risk_of(repo, "niedrig"), "high", repo .. " is always high")
+  end
+
+  local head = ("repo: x.nvim\ncommit: %s\n"):format(SHA)
+  for what, text in pairs({
+    ["a short SHA"] = "repo: x.nvim\ncommit: abc1234",
+    ["no repository"] = "commit: " .. SHA,
+    ["a path as repository"] = "repo: ../x\ncommit: " .. SHA,
+    ["a dot as repository"] = "repo: ..\ncommit: " .. SHA,
+    ["an unknown field"] = head .. "approved: yes",
+    ["a field twice"] = head .. "commit: " .. SHA,
+    ["an unknown risk"] = head .. "risk: none",
+    ["a need without a SHA"] = head .. "needs: lib.nvim",
+    ["prose"] = "please land this",
+    ["a long note"] = head .. "note: " .. ("x"):rep(store.MAX_TEXT + 1),
+  }) do
+    ok(store.parse_slip(text) == nil, what .. " is refused")
+  end
+  for what, text in pairs({
+    ["an IP address"] = "ran on 192.0.2.10",
+    ["an IP address v6"] = "ran on 2001:db8:0:0:1",
+    ["a MAC address"] = "02:00:00:00:00:01",
+    ["a Tailnet name"] = "box.tail1234.ts.net",
+    ["an e-mail address"] = "ask a@example.com",
+    ["a link"] = "see https://example.com/x",
+  }) do
+    local s, why = store.parse_slip(head .. "note: " .. text)
+    ok(s == nil, what .. " does not get into the list")
+    has(why, "does not belong in the list", what)
+  end
+
+  -- ── the arguments ──
+  for what, argv in pairs({
+    ["no verb"] = {},
+    ["an unknown verb"] = { "push" },
+    ["add without a slip"] = { "add" },
+    ["approve without an entry"] = { "approve" },
+    ["two entries"] = { "revoke", "a", "b" },
+    ["a flag of another verb"] = { "approve", "a", "--reason=x" },
+    ["an author by name"] = { "add", "--slip=-", "--author=somebody" },
+    ["an address as name"] = { "approve", "a", "--by=a@example.com" },
+    ["a remote that is an option"] = { "add", "--slip=-", "--remote=--upload-pack=x" },
+  }) do
+    ok(train.parse(argv) == nil, what .. " is refused")
+  end
+
+  -- ── who has to approve ──
+  local function entry(risk, marks)
+    local s = {
+      v = 1,
+      id = "x.nvim-" .. SHA:sub(1, 12),
+      repo = "x.nvim",
+      branch = "main",
+      commit = SHA,
+      base = ("cd"):rep(20),
+      risk = risk,
+      needs = {},
+      author = A,
+      added = { at = "2026-01-01T00:00:00Z", by = "a" },
+    }
+    local e = { dir = "", slip = s, marks = {} }
+    for _, m in ipairs(marks) do
+      e.marks[#e.marks + 1] = {
+        kind = m[2] or "approve",
+        commit = m[3] or SHA,
+        session = m[1],
+        by = m[1]:sub(1, 1),
+        at = "2026-01-01T00:00:00Z",
+      }
+    end
+    return e
+  end
+  for _, c in ipairs({
+    -- risk, marks, orchestrator, approved?
+    { "low", {}, O, false },
+    { "low", { { A } }, O, true },
+    { "normal", { { A } }, O, false },
+    { "normal", { { B } }, O, true },
+    { "normal", { { B } }, nil, true },
+    { "high", { { B } }, O, false },
+    { "high", { { B }, { C } }, O, false },
+    { "high", { { O } }, O, false },
+    { "high", { { O }, { O } }, O, false },
+    { "high", { { O }, { A } }, O, false },
+    { "high", { { O }, { B } }, O, true },
+    { "high", { { O }, { B } }, nil, false },
+    { "high", { { A }, { B } }, A, false },
+    -- another commit, a revocation, and an approval after it
+    { "low", { { B, "approve", ("ef"):rep(20) } }, O, false },
+    { "low", { { B }, { C, "revoke" } }, O, false },
+    { "low", { { B }, { C, "revoke" }, { B } }, O, true },
+    { "high", { { O }, { B, "revoke" }, { B } }, O, false },
+  }) do
+    local e = entry(c[1], c[2])
+    local state = store.state(e, { orchestrator = c[3] })
+    eq(state == "approved", c[4], ("%s: %s"):format(state, vim.inspect({ c[1], c[2], c[3] })))
+  end
+  local _, why = store.state(entry("high", { { O }, { B } }), {})
+  has(why, "orchestrator named on this machine", "without an orchestrator it says why")
+
+  local function alive()
+    return true
+  end
+  local function dead()
+    return false
+  end
+  local going = entry("low", { { A }, { B, "revoke" } })
+  going.run = { v = 1, state = "pushing", pid = 1 }
+  eq(
+    { store.state(going, { alive = alive }) },
+    { "running", "revoked too late: the push runs" },
+    ""
+  )
+  eq(store.state(going, { alive = dead }), "revoked", "a dead push does not hide the revocation")
+  going.run.state = "landed"
+  eq(store.state(going, {}), "landed", "what landed is landed")
+
+  -- ── the command, on real git ──
+  local kg = vim.fn.exepath("ssh-keygen")
+  if kg == "" then
+    print("n/a  ci train: no ssh-keygen on this machine")
+    return
+  end
+  local base = vim.fs.normalize(vim.fn.tempname()) .. "-train-spec"
+  local root, home, conf = base .. "/x.nvim", base .. "/state", base .. "/config"
+  vim.fn.mkdir(root, "p")
+  vim.fn.mkdir(conf .. "/testing", "p")
+  for _, name in ipairs({ "device", "stranger" }) do
+    local key = base .. "/" .. name
+    local r = vim.system({ kg, "-q", "-t", "ed25519", "-N", "", "-C", name, "-f", key }):wait()
+    ok(r.code == 0, "ssh-keygen: a key " .. name)
+  end
+  vim.fn.writefile(
+    { 'd@d namespaces="git" ' .. vim.fn.readfile(base .. "/device.pub")[1] },
+    base .. "/allowed_signers"
+  )
+  local function gitconfig(key)
+    vim.fn.writefile({
+      "[user]",
+      "  name = t",
+      "  email = t@t",
+      "  signingkey = " .. base .. "/" .. key .. ".pub",
+      "[gpg]",
+      "  format = ssh",
+      "[core]",
+      "  autocrlf = false",
+    }, base .. "/gitconfig")
+  end
+  gitconfig("device")
+  local saved = { env = {}, deps = train.deps }
+  for name, value in pairs({
+    GIT_CONFIG_GLOBAL = base .. "/gitconfig",
+    GIT_CONFIG_NOSYSTEM = "1",
+    TESTING_ALLOWED_SIGNERS = base .. "/allowed_signers",
+  }) do
+    saved.env[name] = vim.env[name] or false
+    vim.env[name] = value
+  end
+
+  local real, calls = saved.deps.git, {}
+  local who, role, stdin = A, "default", ""
+  train.deps = {
+    git = function(dir, a)
+      calls[#calls + 1] = table.concat(a, " ")
+      for _, word in ipairs(a) do
+        assert(word ~= "push" and word ~= "fetch", "the list never talks to a remote")
+      end
+      return real(dir, a)
+    end,
+    home = function()
+      return home
+    end,
+    getenv = function(name)
+      return ({ CLAUDE_CODE_SESSION_ID = who, XDG_CONFIG_HOME = conf })[name]
+    end,
+    role = function()
+      return role
+    end,
+    stdin = function()
+      return stdin
+    end,
+  }
+  local function call(session, argv)
+    who = session
+    local said = {}
+    local function out(s)
+      said[#said + 1] = s
+    end
+    return train.main(argv, { out = out, err = out }), table.concat(said, "\n")
+  end
+
+  local fine, err = pcall(function()
+    local function g(...)
+      local c, o, e = real(root, { ... })
+      ok(c == 0, ("git %s: %s"):format(table.concat({ ... }, " "), e))
+      return vim.trim(o)
+    end
+    local function commit(text)
+      vim.fn.writefile({ text }, root .. "/a.txt")
+      g("add", "a.txt")
+      g("commit", "-q", "--no-verify", "-m", text)
+      return g("rev-parse", "HEAD")
+    end
+    g("init", "-q", "-b", "main")
+    g("remote", "add", "origin", "https://example.invalid/somebody/x.nvim.git")
+    local first = commit("one")
+    g("update-ref", "refs/remotes/origin/main", first)
+    local second = commit("two")
+    local third = commit("three")
+    local before = g("for-each-ref") .. g("status", "--porcelain")
+
+    local function add(session, sha, more, extra)
+      stdin = ("repo: x.nvim\ncommit: %s\n%s"):format(sha, more or "")
+      return call(session, vim.list_extend({ "add", "--slip=-", "--root=" .. root }, extra or {}))
+    end
+    local id = "x.nvim-" .. second:sub(1, 12)
+    local list = store.dir(
+      home,
+      "x.nvim",
+      (
+        (require("testing.ci.land_queue").lane_name(root, "origin", "main", real)):gsub(
+          "^land%-",
+          ""
+        )
+      )
+    )
+
+    -- ── add ──
+    local code, said = call(A, { "status" })
+    eq(code, 0, "no list yet is an empty one: " .. said)
+    code, said = add(A, first)
+    eq(code, train.EXIT_REFUSED, "a commit that is on the target: " .. said)
+    code, said = add(A, SHA)
+    eq(code, train.EXIT_REFUSED, "a commit nobody has: " .. said)
+    code, said = add(A, second, "base: " .. third)
+    eq(code, train.EXIT_REFUSED, "a base that is not below it: " .. said)
+    stdin = "repo: y.nvim\ncommit: " .. second
+    code, said = call(A, { "add", "--slip=-", "--root=" .. root })
+    eq(code, train.EXIT_REFUSED, "a slip of another repository")
+    has(said, "this is a checkout of x.nvim", "... says so")
+    code, said = add(A, second, "risk: normal\nneeds: lib.nvim@1234567\nnote: n")
+    eq(code, 0, "add: " .. said)
+    has(said, id .. " is on the list, risk normal", "add says the id")
+    local file = list .. "/" .. id .. ".slip.json"
+    local text = table.concat(vim.fn.readfile(file), "\n")
+    eq(vim.json.decode(text).base, first, "the base is the common commit with the target")
+    code, said = add(B, second, "risk: low")
+    eq(code, train.EXIT_REFUSED, "the same commit again: " .. said)
+    eq(table.concat(vim.fn.readfile(file), "\n"), text, "... and the slip is as it was")
+
+    -- ── approve ──
+    code, said = call(A, { "approve", id, "--root=" .. root })
+    eq(code, 0, "the author may say so: " .. said)
+    has(said, "it still lacks: an approval of a session that is not the author's", "... but alone")
+    role = "workstation"
+    code = call(B, { "approve", id, "--root=" .. root })
+    eq(code, train.EXIT_REFUSED, "not on the workstation")
+    role = "default"
+    gitconfig("stranger")
+    code, said = call(B, { "approve", id, "--root=" .. root })
+    eq(code, train.EXIT_REFUSED, "not with a key the registry lacks: " .. said)
+    has(said, "not one of the registry", "... says why")
+    gitconfig("device")
+    eq(call(B, { "approve", "x.nvim-000000000000", "--root=" .. root }), train.EXIT_REFUSED, "none")
+    eq(call(B, { "approve", second:sub(1, 6), "--root=" .. root }), train.EXIT_REFUSED, "too short")
+    local function doc()
+      local c, s = call(B, { "status", "--json" })
+      return vim.json.decode(s), c, s
+    end
+    eq(doc().entries[1].state, "waiting", "none of these counted")
+    code, said = call(B, { "approve", second:sub(1, 9), "--root=" .. root, "--by=B" })
+    eq(code, 0, "approve: " .. said)
+    has(said, second, "approve names the full SHA")
+    has(said, "nothing is missing", "... and that it is enough")
+
+    -- ── the document ──
+    local d, dcode, dtext = doc()
+    eq(dcode, 0, "status")
+    local schema = require("testing.export.schema")
+    local plugin = require("testing.export").PLUGIN_ROOT
+    local rules =
+      schema.load(plugin .. "/schemas/testing-land-train/1/testing-land-train.schema.json")
+    local valid, problems = schema.validate(rules, d)
+    ok(valid, "the document keeps its schema: " .. vim.inspect(problems))
+    local e = d.entries[1]
+    eq({ e.id, e.state, e.risk, e.commit }, { id, "approved", "normal", second }, "the entry")
+    eq(e.needs, { { repo = "lib.nvim", sha = "1234567" } }, "... with what it needs")
+    eq({ #e.approvals, e.approvals[2].by }, { 2, "B" }, "... and who approved")
+    for _, secret in ipairs({ A, B, "example.invalid", "somebody", "://" }) do
+      ok(not dtext:find(secret, 1, true), "the document has no " .. secret)
+    end
+    ok(dtext:find('"problems":[]', 1, true), "an empty list is one: " .. dtext)
+
+    -- ── a new commit is a new entry ──
+    code, said = add(A, third, "risk: high\nbase: " .. second)
+    eq(code, 0, "a commit on top of an entry: " .. said)
+    has(said, "an orchestrator named on this machine", "high needs an orchestrator")
+    eq({ doc().entries[2].state, doc().orchestrator_named }, { "waiting", false }, "it waits")
+    local config = conf .. "/testing/land-train.json"
+    for what, bad in pairs({ ["no JSON"] = "{", ["no session"] = '{"orchestrator":"terminal"}' }) do
+      vim.fn.writefile({ bad }, config)
+      local c
+      d, c = doc()
+      eq({ c, d.orchestrator_named, #d.problems }, { train.EXIT_INFRA, false, 1 }, what)
+    end
+    vim.fn.writefile({ ('{ "orchestrator": "%s" }'):format(O) }, config)
+    eq(call(O, { "approve", third, "--root=" .. root }), 0, "the orchestrator approves")
+    eq(doc().entries[2].state, "waiting", "... alone it is not enough")
+    eq(call(B, { "approve", third, "--root=" .. root }), 0, "a second session")
+    e = doc().entries[2]
+    eq({ e.state, e.approvals[1].orchestrator, e.approvals[2].orchestrator }, {
+      "approved",
+      true,
+      false,
+    }, "now it is")
+
+    -- ── revoke ──
+    code, said = call(C, { "revoke", id, "--reason=not yet" })
+    eq(code, 0, "revoke: " .. said)
+    has(said, "it does not land", "... is clear")
+    e = doc().entries[1]
+    eq({ e.state, e.reason, #e.approvals }, { "revoked", "not yet", 0 }, "revoked, with the reason")
+    local id3 = "x.nvim-" .. third:sub(1, 12)
+    local run = list .. "/" .. id3 .. ".run.json"
+    vim.fn.writefile({ ('{"v":1,"state":"pushing","pid":%d}'):format(vim.uv.os_getpid()) }, run)
+    code, said = call(C, { "revoke", id3 })
+    eq(code, train.EXIT_REFUSED, "a push that runs is not stopped: " .. said)
+    has(said, "too late", "... and it says so")
+    vim.fn.writefile({ '{"v":1,"state":"landed"}' }, run)
+    eq(call(C, { "revoke", id3 }), train.EXIT_REFUSED, "nor one that landed")
+    eq(call(B, { "approve", id3, "--root=" .. root }), train.EXIT_REFUSED, "nothing to approve")
+    os.remove(run)
+    eq(doc().entries[2].state, "revoked", "the revocation of a late moment stands")
+
+    -- ── files that cannot be read ──
+    eq(call(B, { "approve", id, "--root=" .. root }), 0, "approved again after a revocation")
+    eq(doc().entries[1].state, "approved", "... and that counts")
+    local approval = list .. "/" .. id .. ".approval.json"
+    local good = vim.fn.readfile(approval)
+    for what, bad in pairs({
+      ["half a file"] = '{"v":1,"marks":[{"kind":"appr',
+      ["an empty file"] = "",
+      ["another version"] = '{"v":2,"marks":[]}',
+      ["a mark that is none"] = '{"v":1,"marks":[{"kind":"approve"}]}',
+    }) do
+      vim.fn.writefile({ bad }, approval)
+      e = doc().entries[1]
+      eq(e.state, "waiting", what .. " is no approval")
+      eq(call(B, { "approve", id, "--root=" .. root }), train.EXIT_INFRA, what .. ": not on top")
+      eq(table.concat(vim.fn.readfile(approval), "\n"), bad, what .. ": left as it is")
+    end
+    eq(call(B, { "revoke", id }), 0, "a revocation works on a broken file")
+    eq(doc().entries[1].state, "revoked", "... and stands")
+    vim.fn.writefile(good, approval)
+    eq(doc().entries[1].state, "approved", "the good file again")
+    vim.fn.writefile({ "{" }, list .. "/" .. id .. ".run.json")
+    eq(doc().entries[1].state, "waiting", "a broken progress is no approval either")
+    os.remove(list .. "/" .. id .. ".run.json")
+    vim.fn.writefile({ "{" }, file)
+    d, dcode = doc()
+    eq({ #d.entries, #d.problems, dcode }, { 1, 1, train.EXIT_INFRA }, "a broken slip is told")
+
+    eq(g("for-each-ref") .. g("status", "--porcelain"), before, "no branch and no file is changed")
+    ok(#calls > 0, "the git of the spec was the one asked")
+  end)
+
+  train.deps = saved.deps
+  for name, value in pairs(saved.env) do
+    vim.env[name] = value or nil
+  end
+  vim.fn.delete(base, "rf")
+  ok(fine, tostring(err))
+end

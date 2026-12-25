@@ -53,6 +53,7 @@ M.USAGE = table.concat({
   "       testing ci tag-check <repo>@<tag> [--repos-root=<dir>] [--workflow=<name>] [--state-dir=<dir>]",
   "       testing ci overview [<root>...] [--repos-root=<dir>] [--out=<file.html>] [--json] [--no-remote] ...",
   "       testing ci land-branch <branch> [--root=<dir>] [--signers=<file>] [--yes]",
+  "       testing ci train add|approve|revoke|status ...   (commits that wait to land; `ci train --help`)",
   "       testing ci hook install|remove|status [--run=<profile>] [--verify=<profile>] [--auto-trust] [--no-snapshot] [--root=<dir>]",
   "       testing ci runner-guard check|install|remove|status [--runners=<dir>]",
   "       testing ci trust [<owner/repo>] [<sha>] [--show|--list|--revoke|--mode=<m> [--all]] [--runners=<dir>]",
@@ -1422,6 +1423,7 @@ local SUB_WITHOUT_STATE_DIR = {
   reuse = true,
   superseded = true,
   ["land-branch"] = true,
+  train = true,
 }
 
 ---`scripts/test.sh ci <sub>` puts its `--state-dir <dir>` in front of the subcommand (copies of the script older
@@ -1475,6 +1477,10 @@ function M.main(argv, sv)
   -- a cloud session's claude/* branch, replayed with the device key (GIT-09)
   if argv[1] == "land-branch" then
     return require("testing.ci.land_branch").main(vim.list_slice(argv, 2), sv)
+  end
+  -- the commits that wait to land, and who approved them; pushes nothing
+  if argv[1] == "train" then
+    return require("testing.ci.train").main(vim.list_slice(argv, 2), sv)
   end
   -- which jobs of a hosted run another run already proved green; is this commit overtaken (testing.ci.reuse)
   if argv[1] == "reuse" or argv[1] == "superseded" then

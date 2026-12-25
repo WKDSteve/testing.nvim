@@ -572,8 +572,8 @@ translated path, and macOS would stay uncovered anyway. By hand it works: the sp
 
 From a repository with the template's `scripts/test.sh`: `scripts/test.sh ci commit HEAD`. The script hands every
 subcommand of `testing ci` on as its first argument (`verify`, `commit`, `remote`, `overview` and `land` with its
-`--state-dir` after it; `list`, `hook`, `runner-guard`, `trust`, `land-branch` and `release` without), so `scripts/test.sh ci land`
-works as well; `testing init --update` brings an older copy of the script up to date.
+`--state-dir` after it; `list`, `hook`, `runner-guard`, `trust`, `land-branch`, `train` and `release` without), so
+`scripts/test.sh ci land` works as well; `testing init --update` brings an older copy of the script up to date.
 
 Since a time, and across repositories: `testing ci commit --since=<time>` checks every non-merge commit of `HEAD` newer
 than the time (git's date: `2.days.ago`, `2026-11-01`), oldest first; `testing ci commit --repos-root=<dir>
@@ -941,6 +941,65 @@ The tests are not run here: check the branch before (`testing ci commit <sha>`),
 as with every push. A repository with `ci.workflow.land = true` is refused (exit 2), it lands with `testing ci land`.
 Exit codes: 0 landed (or nothing to land), 1 not landed, 2 usage, 3 git failed or the push is not seen on the target.
 
+## A list of commits that wait to land: `testing ci train`
+
+```
+testing ci train add --slip=<file>|- [--root=<dir>] [--branch=main] [--remote=origin] [--author=<session>] [--by=<name>]
+testing ci train approve <entry> [--by=<name>] [--root=<dir>]
+testing ci train revoke <entry> [--reason=<text>] [--by=<name>]
+testing ci train status [--repo=<name>] [--json]
+```
+
+When several sessions work on one machine, one of them makes a commit and others decide whether it lands. This is their
+list. It pushes nothing: `testing ci land` still does the landing, and does not read the list.
+
+`add` puts a commit on the list from a slip, lines of `key: value` (`--slip=-` reads them from stdin). An indented line
+goes on the one before it:
+
+```
+repo:       x.nvim
+commit:     <full SHA>
+base:       <full SHA it sits on; left out: the common commit with the target>
+task:       <area>/<slug>
+needs:      lib.nvim@<sha>
+tested:     Linux, Windows
+not_tested: macOS
+reviewed:   yes
+risk:       low | normal | high (or niedrig | hoch)
+note:       what a person has to know
+```
+
+Only `repo` and `commit` have to be there. A slip without a risk is high, and `lib.nvim`, `appkit` and `testing.nvim`
+always are. A slip with an IP or MAC address, an e-mail address, a Tailnet name or a link is refused, because the list is
+printed and read by other programs.
+
+`approve` counts for the one full SHA of the entry; a new commit is a new entry without an approval. How many it needs
+depends on the risk:
+
+| Risk | Approvals |
+| --- | --- |
+| low | one, the author's own too |
+| normal | one of a session that is not the author's |
+| high | two of such sessions, one of them the orchestrator |
+
+The author is the session that runs `add`; `--author=<session id>` names another one. The orchestrator is named on the
+machine, in `~/.config/testing/land-train.json` (or below `$XDG_CONFIG_HOME`), as `{ "orchestrator": "<session id>" }`.
+Without that file nothing of high risk gets approved, and `status` says so. The first line of `status` shows the id of
+the session that asks. `approve` also needs a device key: it signs a commit object no branch knows, and the signature has
+to be one of the device registry (as for `ci land-branch`). It is refused on the workstation.
+
+A session says itself who it is (`$CLAUDE_CODE_SESSION_ID`; without it, it is `terminal`). **All this guards against a
+mistake, not against intent.**
+
+`revoke` takes all approvals of an entry back, and needs no key. When a push of the entry runs already, or it has landed,
+it says `too late` (exit 1).
+
+`status` shows what waits and for what; `--json` prints `testing-land-train/1`
+([schema](../schemas/testing-land-train/1/testing-land-train.schema.json)). Names of sessions are in it, their ids are
+not. The list lies in the state directory of the machine (`testing/land-train`), one folder per repository and target,
+so every worktree sees the same one. A file of it that cannot be read never counts as an approval.
+Exit codes: 0 done, 1 refused or too late, 2 usage, 3 the list could not be read or written.
+
 ## One heavy run at a time: the queue
 
 Two heavy runs at once on one machine (two sessions, a review next to a fleet roll) make load-sensitive specs time
@@ -1039,8 +1098,8 @@ priority its runner gave it); `TESTING_PRIORITY=normal` keeps the normal priorit
 lower (`Idle`, a higher nice) is never raised. Like the queue, only the command-line entry does it, never a library
 call of `cli.main`.
 
-The commands of `ci` that run nothing heavy keep it too: `land`, `land-branch`, `remote`, `hook`, `release`, `trust` and
-`runner-guard` ask git and GitHub while somebody waits. On Windows they also start their children with
+The commands of `ci` that run nothing heavy keep it too: `land`, `land-branch`, `train`, `remote`, `hook`, `release`,
+`trust` and `runner-guard` ask git and GitHub while somebody waits. On Windows they also start their children with
 `GODEBUG=asyncpreemptoff=1` (`testing.go_start`): with every core busy, `gh`, a Go program, took 10 to 37 s for
 `gh --version` and 1 to 7 s with it, while git answered in 0.2 s. A `GODEBUG` of your own is kept, and one that names
 `asyncpreemptoff` decides; a suite never gets it.

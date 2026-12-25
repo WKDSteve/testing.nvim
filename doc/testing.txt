@@ -409,6 +409,9 @@ worktree of its own, signed with the key of this device, checks every signature
 against the device registry, asks once, pushes and checks that it landed; for
 repositories without `ci.workflow.land` (docs/CI.md, "Land the branch of a
 cloud session").
+`ci train add|approve|revoke|status` keeps a list of commits that wait to land
+and who approved them, for several sessions on one machine; it pushes nothing
+(docs/CI.md, "A list of commits that wait to land").
 `ci reuse --job={key}={pathspecs}...` (in a GitHub workflow) says which jobs a
 push run of an ancestor already had green with those paths unchanged
 (`{key}=reuse|run`, in doubt `run`); `ci superseded` whether a newer commit on
