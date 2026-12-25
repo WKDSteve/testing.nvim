@@ -399,6 +399,10 @@ return function(H)
       ["an empty file"] = "",
       ["another version"] = '{"v":2,"marks":[]}',
       ["a mark that is none"] = '{"v":1,"marks":[{"kind":"approve"}]}',
+      ["a mark without a time"] = ('{"v":1,"marks":[{"kind":"approve","commit":"%s","session":"%s","by":"B"}]}'):format(
+        second,
+        B
+      ),
     }) do
       vim.fn.writefile({ bad }, approval)
       e = doc().entries[1]
@@ -412,6 +416,41 @@ return function(H)
     eq(doc().entries[1].state, "approved", "the good file again")
     vim.fn.writefile({ "{" }, list .. "/" .. id .. ".run.json")
     eq(doc().entries[1].state, "waiting", "a broken progress is no approval either")
+    os.remove(list .. "/" .. id .. ".run.json")
+    -- a slip somebody edited by hand: named, and it ends no command
+    local whole = table.concat(vim.fn.readfile(file), "\n")
+    for what, change in pairs({
+      ["added without by"] = function(s)
+        s.added.by = nil
+      end,
+      ["added without at"] = function(s)
+        s.added.at = nil
+      end,
+      ["a need without repo"] = function(s)
+        s.needs[1].repo = nil
+      end,
+      ["a need without sha"] = function(s)
+        s.needs[1].sha = nil
+      end,
+      ["needs that are no list"] = function(s)
+        s.needs = { repo = "x", sha = "1234567" }
+      end,
+      ["a note that is no text"] = function(s)
+        s.note = { "x" }
+      end,
+    }) do
+      local s = vim.json.decode(whole)
+      change(s)
+      vim.fn.writefile({ vim.json.encode(s) }, file)
+      local c, plain = call(B, { "status" })
+      eq(c, train.EXIT_INFRA, what .. ": " .. plain)
+      has(plain, id .. ": the slip is not one", what .. " is named")
+      has(plain, id3, what .. ": ... and the other entry is still shown")
+    end
+    vim.fn.writefile({ whole }, file)
+    vim.fn.writefile({ '{"v":1,"state":"red","reason":{}}' }, list .. "/" .. id .. ".run.json")
+    eq(call(B, { "status" }), 0, "a reason that is no text ends nothing")
+    eq(doc().entries[1].state, "waiting", "... and is no approval")
     os.remove(list .. "/" .. id .. ".run.json")
     vim.fn.writefile({ "{" }, file)
     d, dcode = doc()
