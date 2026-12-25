@@ -5,7 +5,8 @@
 ---@brief The machines a check can run on, and `testing machines [--json]`: which are there, what they do, what they did.
 ---@description
 --- ```
---- testing machines [--json] [--no-probe] [--timeout=<seconds>]
+--- testing machines [--json] [--no-probe] [--timeout=<seconds>] [--history[=<days>] [--refresh]]
+--- testing machines runs [--json] --machine=<id>|--repo=<name> [--day=<day>] [--limit=<n>] [--cursor=<next>]
 --- ```
 ---
 --- The list is the user's own file, outside the app folders that a sandboxed app redirects: `$TESTING_MACHINES_FILE`,
@@ -51,6 +52,10 @@ M.RESERVED = {
   auto = true,
   wsl = true,
   ["local"] = true,
+  -- what `--history` calls this machine, its WSL2 and a run of nobody knows where
+  this = true,
+  ["this-wsl"] = true,
+  unknown = true,
 }
 
 M.KINDS = { ssh = true, wsl = true, ["local"] = true }
@@ -60,10 +65,14 @@ M.CONNECT_S = 3
 M.TIMEOUT_S = 8
 
 M.USAGE = table.concat({
-  "usage: testing machines [--json] [--no-probe] [--timeout=<seconds>]",
+  "usage: testing machines [--json] [--no-probe] [--timeout=<seconds>] [--history[=<days>] [--refresh]]",
+  "       testing machines runs [--json] --machine=<id>|--repo=<name> [--day=<YYYY-MM-DD>] [--limit=50] [--cursor=<next>]",
   "  --json       print testing-machines/1 (id, label, kind, state, capabilities, slots, wake, load, current, last, stats)",
   "  --no-probe   ask nobody: every state is unknown",
   "  --timeout=N  seconds one machine may take to answer (default 8)",
+  "  --history=N  what ran on each machine in the last N days, today included (default 30)",
+  "  --refresh    with --history: read the runs the ssh machines recorded themselves",
+  "  runs         the runs one by one, newest first (testing-machine-runs/1)",
   "The list: $TESTING_MACHINES_FILE, else <config home>/testing/machines.lua (docs/CI.md, Machines).",
 }, "\n")
 
@@ -307,7 +316,8 @@ function M.validate(e)
     return nil, ("id %s: lowercase letters, digits, - and _, up to 32"):format(vim.inspect(id))
   end
   if M.RESERVED[id] then
-    return nil, ("%s: the name is a target of --on"):format(id)
+    return nil,
+      ("%s: the name has a meaning of its own (a target of --on, or --history)"):format(id)
   end
   local kind = e.kind == nil and "ssh" or e.kind
   if not M.KINDS[kind] then
@@ -529,7 +539,8 @@ end
 ---Ask every ssh machine at once; each answer is `{ code, stdout }` or `{ spawn_error }`. Returns when all answered or
 ---ran out of time.
 ---@param list table[]
----@param o { timeout_s: number, getenv?: fun(name: string): string|nil }
+---@param o { timeout_s: number, getenv?: fun(name: string): string|nil, script?: fun(m: table): string } `script`: what to
+---ask (default: the probe).
 ---@return table<string, table> answers by id
 function M.ask(list, o)
   local answers, pending = {}, 0
@@ -540,7 +551,7 @@ function M.ask(list, o)
       local argv = vim.list_extend({ ssh }, M.ssh_args(m, { "sh", "-s" }))
       local ok, err = pcall(M.spawn, argv, {
         text = true,
-        stdin = M.probe_script(m),
+        stdin = (o.script or M.probe_script)(m),
         timeout = math.floor(o.timeout_s * 1000),
       }, function(res)
         local answer = {
@@ -935,7 +946,32 @@ end
 ---@param sv table `out`, `err`, `getenv`, `now`, `metrics` (path holder), `list` (a spec's list), `answers`.
 ---@return integer code
 function M.main(argv, sv)
+  local history = require("testing.machines_history")
+  local runs_args ---@type Testing.Machines.RunsArgs|nil
+  local days ---@type integer|nil
+  local refresh = false
   local json, probe = false, true
+  if argv[1] == "runs" then
+    local rest = {}
+    for _, a in ipairs(vim.list_slice(argv, 2)) do
+      if a == "--help" or a == "-h" then
+        sv.out(M.USAGE)
+        return 0
+      elseif a == "--json" then
+        json = true
+      else
+        rest[#rest + 1] = a
+      end
+    end
+    local problem
+    runs_args, problem = history.parse_runs(rest)
+    if not runs_args then
+      sv.err("testing machines: " .. problem)
+      sv.err(M.USAGE)
+      return 2
+    end
+    argv, probe = {}, false
+  end
   ---@type number|nil
   local timeout_s = M.TIMEOUT_S
   for _, a in ipairs(argv) do
@@ -947,6 +983,17 @@ function M.main(argv, sv)
       json = true
     elseif a == "--no-probe" then
       probe = false
+    elseif a == "--history" then
+      days = history.DEFAULT_DAYS
+    elseif a:match("^%-%-history=") then
+      local n = a:match("=(%d+)$")
+      days = n and #n < 9 and tonumber(n) --[[@as integer]] or 0
+      if days < 1 or days > history.MAX_DAYS then
+        sv.err(("testing machines: --history is from 1 to %d days"):format(history.MAX_DAYS))
+        return 2
+      end
+    elseif a == "--refresh" then
+      refresh = true
     elseif secs then
       timeout_s = tonumber(secs)
       if not timeout_s or timeout_s < 1 or timeout_s > 60 then
@@ -959,6 +1006,10 @@ function M.main(argv, sv)
       return 2
     end
   end
+  if refresh and not (days and probe) then
+    sv.err("testing machines: --refresh goes with --history and without --no-probe")
+    return 2
+  end
   local getenv = sv.getenv or os.getenv
   local list, problems = sv.list, {}
   if not list then
@@ -968,18 +1019,26 @@ function M.main(argv, sv)
     sv.err("testing machines: " .. p)
   end
   local entries = {}
-  local mpath = sv.metrics and sv.metrics.path
-  if not mpath then
-    local mm = require("testing.metrics").from_env(function(name)
+  local mm = sv.metrics
+  if not (mm and mm.path) then
+    mm = require("testing.metrics").from_env(function(name)
       if name == "TESTING_METRICS" or name == "CI" then
         return nil
       end
       return getenv(name)
     end)
-    mpath = mm and mm.path
   end
-  if mpath then
-    entries = require("testing.metrics").read(mpath)
+  if mm then
+    entries = require("testing.metrics").read(mm.path)
+  end
+  local now = (sv.now or os.time)()
+  if runs_args then
+    local got = history.gather(list, { metrics = mm, entries = entries, now = now })
+    local doc = history.runs(got.ran, runs_args, now)
+    for _, line in ipairs(json and { vim.json.encode(doc) } or history.render_runs(doc)) do
+      sv.out(line)
+    end
+    return 0
   end
   local answers = sv.answers
   if probe and not answers then
@@ -990,6 +1049,22 @@ function M.main(argv, sv)
     if a and a.denied then
       sv.err(("testing machines: %s answers but does not let us in: %s"):format(m.id, a.denied))
     end
+  end
+  local got
+  if days then
+    -- only a machine that just answered is asked again: a sleeping one costs its time limit once
+    local up = vim.tbl_filter(function(m)
+      return m.kind ~= "ssh" or ((answers or {})[m.id] or {}).code == 0
+    end, list)
+    got = history.gather(list, {
+      metrics = mm,
+      entries = entries,
+      now = now,
+      refresh = refresh and up or nil,
+      timeout_s = timeout_s,
+      getenv = getenv,
+    })
+    list = history.with_this(list, got.ran)
   end
   local wsl_probe = sv.wsl_probe
   if probe and not wsl_probe then
@@ -1003,14 +1078,17 @@ function M.main(argv, sv)
   local doc = M.document(list, {
     answers = answers,
     entries = entries,
-    now = (sv.now or os.time)(),
+    now = now,
     probe = probe,
     wsl_probe = wsl_probe,
   })
+  if got and days then
+    history.extend(doc, list, got, { now = now, days = days })
+  end
   if json then
     sv.out(vim.json.encode(doc))
   else
-    for _, line in ipairs(M.render(doc)) do
+    for _, line in ipairs(got and history.render(doc, days) or M.render(doc)) do
       sv.out(line)
     end
   end

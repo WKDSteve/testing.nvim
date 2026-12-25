@@ -65,8 +65,8 @@ M.CAPABILITIES = {
 }
 
 ---What `testing call hello` says this engine answers: the capabilities of its documents, the findings
----(`testing-finding/1`), the files of `TESTS/cases` not committed yet (`cases`), `hello` itself and the request on
----stdin (`--params=-`); sorted.
+---(`testing-finding/1`), the files of `TESTS/cases` not committed yet (`cases`), `testing machines --history` with
+---`machines runs` (`machine_history`), `hello` itself and the request on stdin (`--params=-`); sorted.
 ---@type string[]
 M.HELLO_CAPABILITIES = {
   "cases",
@@ -76,6 +76,7 @@ M.HELLO_CAPABILITIES = {
   "fleet",
   "fleet_metrics",
   "hello",
+  "machine_history",
   "manifest",
   "metrics",
   "params",

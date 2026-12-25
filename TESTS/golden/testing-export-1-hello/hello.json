@@ -7,6 +7,7 @@
     "fleet",
     "fleet_metrics",
     "hello",
+    "machine_history",
     "manifest",
     "metrics",
     "params",

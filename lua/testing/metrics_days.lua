@@ -66,9 +66,10 @@ local function text_of(v, default)
   return type(v) == "string" and v or default
 end
 
+---Is it a line of the days, of this version and with the fields a reader needs?
 ---@param doc any
 ---@return boolean
-local function is_day(doc)
+function M.is_day(doc)
   if type(doc) ~= "table" or doc.v ~= M.SCHEMA_V then
     return false
   end
@@ -99,7 +100,7 @@ local function load(path)
   for line in f:lines() do
     line = line:gsub("\r$", "")
     local ok, doc = pcall(vim.json.decode, line)
-    if ok and is_day(doc) then
+    if ok and M.is_day(doc) then
       days[#days + 1] = doc
     elseif
       ok

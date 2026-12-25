@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-machine-runs/1/testing-machine-runs.schema.json",
+  "title": "testing-machine-runs/1",
+  "description": "What `testing machines runs --json` prints (docs/CI.md, Machines): the runs of a machine or a repository one by one, newest first. Never an address or the name a computer gives itself. A reader ignores unknown fields.",
+  "type": "object",
+  "required": ["schema", "generated", "tz", "runs"],
+  "properties": {
+    "schema": { "const": "testing-machine-runs/1" },
+    "generated": { "type": "string", "description": "UTC, `YYYY-MM-DDTHH:MM:SSZ`, as every point in time here." },
+    "tz": { "type": "string", "pattern": "^[+-][0-9]{2}:[0-9]{2}$", "description": "What the machine that answers is ahead of UTC now; `--day` is one of its days." },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["started", "at", "machine", "kind", "repo", "verdict", "duration_s"],
+        "properties": {
+          "started": { "type": "string" },
+          "at": { "type": "string", "description": "When it ended." },
+          "machine": { "type": "string", "description": "Where it ran: an id of the list, `this`, `this-wsl` or `unknown`." },
+          "started_from": { "type": "string", "description": "Where its command was given; missing: on the same machine." },
+          "kind": { "type": "string", "description": "suite, ci, ci-commit, ci-commit-quick, land; a reader shows an unknown one as it is. Selections are not listed." },
+          "repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
+          "sha": { "type": "string" },
+          "profile": { "type": "string" },
+          "verdict": { "type": "string" },
+          "duration_s": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
+    "next": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,128}$", "description": "The `--cursor` of the next page, for the same filters; missing on the last one." }
+  }
+}

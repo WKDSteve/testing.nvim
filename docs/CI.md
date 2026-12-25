@@ -1081,13 +1081,52 @@ return {
 
 `host`, `user`, `port` and `repos` go into the argument list of `ssh` only, after a check that rules out anything an
 option could be made of (`-oProxyCommand=...` as a host is refused); a bad entry is skipped and named on stderr. The
-names of the `--on` targets (`host`, `linux`, `pool`, `auto`, ...) cannot be used as ids. The machines are asked side by
+names of the `--on` targets (`host`, `linux`, `pool`, `auto`, ...) and `this`, `this-wsl`, `unknown` cannot be used as ids. The machines are asked side by
 side (3 s to connect, 8 s in all), so a slow one does not hold up the others. A machine that does not answer is `asleep`
 when it has `wake` and `offline` otherwise; reading never wakes one. A machine that answers but does not let the PC in
 (`Permission denied`, a changed host key, a Tailscale check that is due) is `unknown`, with the reason on stderr: waking it
 would not help. The lock of the machine is asked too, read-only: a run of someone else holds it, and `current.what` says
 `busy`; what a run left behind without the lock (a hard end) is not told. `slots` above 1 are refused for now (the places would share one mirror). The history comes from the metrics file: every
 `ci commit` on a machine writes `machine = "<id>"` into its line. Not allowed on the workstation.
+
+### What ran where: `--history` and `machines runs`
+
+`testing machines --history[=<days>]` (default 30, today included) says per machine what ran **on** it: whole runs and
+checked commits, runs of a selection, busy time, verdicts, the repositories and the days. With `--json` each machine of
+`testing-machines/1` carries `history` (capability `machine_history` of `testing call hello`); a reader that does not know
+the field sees no difference. The single runs come page by page:
+
+```
+testing machines runs --machine=box1 --limit=50                 # newest first; `next` is the --cursor of the next page
+testing machines runs --repo=x.nvim --day=2026-01-10 --json     # every machine, one day: testing-machine-runs/1
+```
+
+**An example with two computers.** You sit at a desktop PC, an old laptop is `box1` in the list. You start the suite on the
+PC, send a commit over with `ci commit --on=box1`, and once you log in on the laptop and start a suite there.
+
+- The suite of the PC is counted under `this` (the PC, when the list has no `local` entry). Runs in its WSL2 are `this-wsl`.
+- The commit is counted under `box1`, where it ran, with `started_from: "this"`.
+- The suite you started on the laptop is only recorded there. `testing machines --history --refresh` fetches it: it reads the
+  metrics files of the account in the list over the same ssh way, writes nothing over there, wakes nobody and
+  keeps the answer for the next time. `sources` says how old it is (`read`, `kept`, `never`, `failed`).
+
+Without `--refresh` only the state is asked as always (`--no-probe` asks nothing at all). You need no list for the history
+of your own computer.
+
+- **Not assignable:** a run recorded under a computer name that is not the one of its machine is in `unknown` and counts
+  nowhere else. A machine you took off the list keeps its runs in `former`. The computer names themselves are never printed
+  or kept.
+- **Days** are those of the computer that answers (`tz`), points in time are UTC. `since` is the oldest known day: before it
+  nothing is known, which does not mean that nothing ran.
+- **Landings** (`testing ci land`) are counted on their own: the hosted CI does the work.
+- **Not visible** (`gaps`): runs of another account of the machine, runs started inside WSL2, and scripts that do not say what
+  they ran. A script says it at its end:
+
+```
+testing record --verdict=green --duration=812 --repo=x.nvim     # one line for stats and history, nothing runs
+```
+
+### A chat on the machine
 
 `current.what` says `chat` when a Claude chat is open in a terminal of the machine, with its start in `since` (the oldest
 one, when there are several). The source is the process list: a process named `claude` that sits at a terminal. Only

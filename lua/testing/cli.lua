@@ -751,6 +751,10 @@ local function execute(argv, sv)
   if argv[1] == "machines" then
     return require("testing.machines").main(vim.list_slice(argv, 2), sv --[[@as table]])
   end
+  -- `testing record`: a run of the user's own script as a line of the metrics (testing.record)
+  if argv[1] == "record" then
+    return require("testing.record").main(vim.list_slice(argv, 2), sv --[[@as table]])
+  end
   -- `testing queue`: the heavy runs of this machine, running and waiting (testing.queue_cmd)
   if argv[1] == "queue" then
     local services = vim.tbl_extend("keep", {}, sv --[[@as table]])

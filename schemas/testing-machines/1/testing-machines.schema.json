@@ -41,7 +41,104 @@
           "stats": {
             "type": "object",
             "properties": { "runs_7d": { "type": "integer" }, "busy_s_7d": { "type": "integer" }, "green_7d": { "type": "integer" } }
+          },
+          "history": { "$ref": "#/$defs/history" }
+        }
+      }
+    },
+    "tz": { "type": "string", "pattern": "^[+-][0-9]{2}:[0-9]{2}$", "description": "With --history: what the machine that answers is ahead of UTC now. `day` and `since` are its days; points in time are UTC." },
+    "former": {
+      "description": "With --history: machines that runs name and the list no longer does.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "history"],
+        "properties": { "id": { "type": "string" }, "label": { "type": "string" }, "history": { "$ref": "#/$defs/history" } }
+      }
+    },
+    "unknown": { "description": "With --history: runs that belong to no known machine. They count nowhere else.", "$ref": "#/$defs/history" }
+  },
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "day": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "verdicts": {
+      "description": "Of `runs` only. green: green, clean, known-red, flaky, docs-only. red: red, regression. other: no verdict on the code (infra, error, unclassified, ...).",
+      "type": "object",
+      "required": ["green", "red", "other"],
+      "properties": { "green": { "$ref": "#/$defs/count" }, "red": { "$ref": "#/$defs/count" }, "other": { "$ref": "#/$defs/count" } }
+    },
+    "history": {
+      "description": "What ran ON the machine in the asked days (`testing machines --history=<days>`).",
+      "type": "object",
+      "required": ["totals", "days", "repos", "started_from", "sources", "gaps"],
+      "properties": {
+        "since": { "description": "The oldest known day, asked for or not. Before it nothing is known, which does not say that nothing ran. Missing: nothing is known at all.", "$ref": "#/$defs/day" },
+        "totals": {
+          "type": "object",
+          "required": ["runs", "partial_runs", "busy_s", "verdicts"],
+          "properties": {
+            "runs": { "description": "Whole runs and checked commits (suite, ci, ci-commit, ci-commit-quick).", "$ref": "#/$defs/count" },
+            "partial_runs": { "description": "Runs of a selection (suite-partial).", "$ref": "#/$defs/count" },
+            "busy_s": { "description": "How long all of them took together, without the wait in the queue.", "$ref": "#/$defs/count" },
+            "verdicts": { "$ref": "#/$defs/verdicts" },
+            "landings": { "description": "`testing ci land`: the hosted CI did the work, so it is no run of this machine. Missing: none.", "$ref": "#/$defs/count" }
           }
+        },
+        "days": {
+          "description": "Newest first; a day without a run is missing.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["day", "runs", "partial_runs", "busy_s", "verdicts"],
+            "properties": {
+              "day": { "$ref": "#/$defs/day" },
+              "runs": { "$ref": "#/$defs/count" },
+              "partial_runs": { "$ref": "#/$defs/count" },
+              "busy_s": { "$ref": "#/$defs/count" },
+              "verdicts": { "$ref": "#/$defs/verdicts" },
+              "landings": { "$ref": "#/$defs/count" }
+            }
+          }
+        },
+        "repos": {
+          "description": "Most runs first.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["repo", "runs", "partial_runs", "busy_s", "verdicts", "last"],
+            "properties": {
+              "repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
+              "runs": { "$ref": "#/$defs/count" },
+              "partial_runs": { "$ref": "#/$defs/count" },
+              "busy_s": { "$ref": "#/$defs/count" },
+              "verdicts": { "$ref": "#/$defs/verdicts" },
+              "landings": { "$ref": "#/$defs/count" },
+              "last": { "type": "string" }
+            }
+          }
+        },
+        "started_from": {
+          "description": "Where the commands of `runs` were given: the id of a machine, its own included, or `unknown`.",
+          "type": "array",
+          "items": { "type": "object", "required": ["machine", "runs"], "properties": { "machine": { "type": "string" }, "runs": { "$ref": "#/$defs/count" } } }
+        },
+        "sources": {
+          "description": "here: the metrics of the machine that answers. machine: those of the ssh machine itself, read with --refresh.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["what", "state"],
+            "properties": {
+              "what": { "enum": ["here", "machine"] },
+              "state": { "enum": ["read", "kept", "never", "failed"], "description": "read: just now. kept: as of `at`. never: not asked yet. failed: it answered, but not readably; `at` names what is still shown, if anything." },
+              "at": { "type": "string" }
+            }
+          }
+        },
+        "gaps": {
+          "description": "What this history cannot see, in fixed words; a reader ignores one it does not know. unrecorded-scripts: runs of scripts that do not call `testing record`. other-accounts: runs of another account of the machine. inside-wsl: runs started inside WSL2 that kept their metrics there. older-runs: more lines than one answer of the machine carries.",
+          "type": "array",
+          "items": { "type": "string" }
         }
       }
     }
