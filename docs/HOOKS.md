@@ -23,7 +23,9 @@ the Claude Code registration are yours. The scripts look for the runner where `s
 (`$TESTING_NVIM_DIR`, `.deps/testing.nvim`, `../testing.nvim`, `stdpath('data')/lazy/testing.nvim`) and say so, exit 1,
 when they find none. One that came with the repository (`.deps`, a relative `$TESTING_NVIM_DIR`, or `..` when that folder
 is part of a repository too) is started only when the repository is trusted: the runner outside of it is asked first and
-does the work otherwise. With nothing but `.deps/testing.nvim`, set `TESTING_NVIM_DIR` to its absolute path. Hook files
+does the work otherwise. A `../testing.nvim` in a folder that is part of no repository is taken without a question, also
+when other users can write to that folder: keep the repository in a folder of your own, or set `TESTING_NVIM_DIR`. With
+nothing but `.deps/testing.nvim`, set `TESTING_NVIM_DIR` to its absolute path. Hook files
 written earlier stay as they are: delete `scripts/hooks/_testing.sh` and run `init --hooks` again to renew it.
 Tested with Git Bash on Windows and with bash on Linux and macOS (the spec runs the hooks where `bash` exists).
 
