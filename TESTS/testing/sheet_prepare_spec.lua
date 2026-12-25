@@ -190,6 +190,44 @@ end
     eq(mine.state, "mine", limit .. ": with what it held")
   end
 
+  -- the limit comes early enough to put the clipboard back before the process of the file is killed, and only while a
+  -- sheet holds it
+  local now = 0
+  local g = timeout.start({
+    label = "prep",
+    case_ms = 60000,
+    file_ms = 10000,
+    clock = function()
+      return now
+    end,
+  })
+  timeout.run_guarded(g, function()
+    calls = {}
+    local held = session_mod.open(endless, {
+      root = root,
+      getenv = none,
+      clipboard_backend = clip(),
+      drivers = { a = target("a") },
+    })
+    eq(
+      { g.case_deadline, g.file_deadline },
+      { 60000, 10000 },
+      "not held yet: the limits as they are"
+    )
+    held:peek()
+    eq({ g.case_deadline, g.file_deadline }, { 52000, 5000 }, "held: 8 s earlier, at most the half")
+    held:close()
+    eq({ g.case_deadline, g.file_deadline }, { 60000, 10000 }, "given back: the limits are back")
+    -- one that has fired stays: the case is over, the file is not run on
+    local release = timeout.reserve(8000)
+    now = 5000
+    pcall(vim.wait, 1)
+    release()
+    eq({ g.fired_file, g.file_deadline }, { true, 5000 }, "a limit that has passed stays passed")
+    now = 0
+    g.file_deadline = nil
+  end)
+
   -- a step that raises for another reason: the same
   calls = {}
   local mine = clip()

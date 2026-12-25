@@ -295,6 +295,34 @@ function M.resume()
   end
 end
 
+---Let every active guard raise up to `ms` earlier until the returned function is called: a case that holds something
+---of the user (the real clipboard of a sheet) needs the time to give it back. The parent of a run in processes of their
+---own kills one soon after its limit, whatever it is doing. Never more than half of the time a deadline has left.
+---@param ms integer
+---@return fun() release Puts the deadlines back; one that has raised, or a newer window (`arm_case`), stays as it is.
+function M.reserve(ms)
+  local moved = {}
+  for _, g in ipairs_(active) do
+    local now = g.clock()
+    for _, key in ipairs_({ "file_deadline", "case_deadline" }) do
+      local at = g[key]
+      if at and at > now then
+        local early = at - math.min(ms, (at - now) / 2)
+        g[key] = early
+        moved[#moved + 1] = { g = g, key = key, at = at, early = early }
+      end
+    end
+  end
+  return function()
+    for _, m in ipairs_(moved) do
+      if m.g[m.key] == m.early and not (m.key == "file_deadline" and m.g.fired_file) then
+        m.g[m.key] = m.at
+      end
+    end
+    moved = {}
+  end
+end
+
 ---Stop guarding. Safe to call twice. Returns whether the FILE deadline fired.
 ---@return boolean fired_file
 function Guard:stop()

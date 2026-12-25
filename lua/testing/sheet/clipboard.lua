@@ -21,6 +21,9 @@ local M = {}
 M.FORMATS = { "text", "html", "image" }
 ---How long a `read` waits for its format by default (ms).
 M.DEFAULT_WAIT_MS = 5000
+---The part of a time limit that is kept for putting the clipboard back (ms): one start of PowerShell took 3 s on a busy
+---machine, and a run in a process of its own is killed 2 s after its limit.
+M.RESTORE_MS = 8000
 
 ---@class Testing.Sheet.ClipboardBackend
 ---@field save fun(dir: string): string|nil Everything the clipboard holds into `dir`; an error or nil.

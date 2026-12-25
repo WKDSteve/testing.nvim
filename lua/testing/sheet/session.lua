@@ -60,6 +60,7 @@ end
 ---@field clipboard? Testing.Sheet.Clipboard The real clipboard, saved by `prepare`, put back by `close`.
 ---@field windows? Testing.Sheet.Windows The windows of other programs, with those open at `prepare`.
 ---@field prepared? true
+---@field release_limits? fun() Gives back what `prepare` kept of the time limits for `close`.
 ---@field prepare_error? string Why nothing may run: the clipboard was not saved or the windows were not listed.
 ---@field machine_skip? true The skip is the gate of the clipboard, of the windows or of a phone (not here by design: no CI failure
 ---of a feature sheet).
@@ -207,6 +208,10 @@ function Session:_prepare()
   if self.clipboard then
     local serr = self.clipboard:save()
     err = serr and ("the clipboard could not be saved, nothing ran: " .. serr)
+    if not serr then
+      self.release_limits =
+        require("testing.run.timeout").reserve(require("testing.sheet.clipboard").RESTORE_MS)
+    end
   end
   if not err and self.windows then
     local berr = self.windows:baseline()
@@ -416,6 +421,10 @@ function Session:_close()
     if not ok or rerr then
       self.failures[#self.failures + 1] = "the clipboard could not be put back: " .. tostring(rerr)
     end
+  end
+  if self.release_limits then
+    self.release_limits()
+    self.release_limits = nil
   end
   if self.windows then
     pcall(self.windows.stop, self.windows)

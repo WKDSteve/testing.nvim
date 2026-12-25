@@ -1567,8 +1567,9 @@ return {
   skipped this way is no failure of the CI's provision.
 * Before the first size the run keeps what the clipboard holds (every format that is data: texts, streams, lists of
   files) and puts it back when it ends: after a green run, a red one, an abort and the time limit of the case. A
-  harness that is killed cannot: a suite that runs its files in processes of their own kills one 2 s after its limit,
-  so a sheet with these steps gets a limit it does not reach (`-- @timeout case=...` in the spec file).
+  harness that is killed cannot. A suite that runs its files in processes of their own kills one 2 s after its limit:
+  so while a sheet holds the clipboard, the limits of the case and the file come 8 s earlier (at most half of the time
+  that is left), and that time is for putting it back.
 * A sheet that `requires` or the gate of a live sheet skips leaves the clipboard alone: it is kept after both, and
   before `files` and `setup`. In a sheet with `requires`, its minimal init, its `app` and the expressions of `requires`
   run before that, so they must not write the clipboard. A multi sheet with `requires` opens its rpc targets first.
