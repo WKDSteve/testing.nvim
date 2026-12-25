@@ -117,4 +117,22 @@ function M.argv(args, cwd)
   return vim.list_extend({ "git" }, M.args(args, cwd))
 end
 
+---The filter `.gitattributes` names for a file, nil when there is none. It is off here, so what git says about the file
+---can differ from what it says to the user.
+---@param root string
+---@param rel string
+---@return string|nil
+function M.filter_of(root, rel)
+  local ok, res = pcall(function()
+    return vim
+      .system(M.argv({ "-C", root, "check-attr", "-z", "filter", "--", rel }), { text = true })
+      :wait()
+  end)
+  local name = ok and res.code == 0 and (res.stdout or ""):match("^%Z*%zfilter%z(%Z+)") or nil
+  if name == "unspecified" or name == "unset" or name == "set" then
+    return nil
+  end
+  return name
+end
+
 return M

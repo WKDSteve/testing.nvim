@@ -886,21 +886,42 @@ function M.plan(root, opts)
 end
 
 ---Uncommitted changes of `rel` (modified, staged or untracked): what `apply` would destroy for good. Nil outside a
----git work tree, or when git cannot answer (then nothing can be told, and nothing is held for it).
+---git work tree, or when git cannot answer (then nothing can be told, and nothing is held for it). Nobody was asked to
+---trust the root, so no program it names runs (`testing.git_safe`): a filter of the repository is off, and git may
+---call a file changed that is not.
 ---@param root string
 ---@param rel string
 ---@return string|nil status The porcelain line.
+---@return string|nil filter The filter that was off for the file.
 local function uncommitted(root, rel)
+  local git_safe = require("testing.git_safe")
   local ok, res = pcall(function()
     return vim
-      .system({ "git", "-C", root, "status", "--porcelain", "--", rel }, { text = true })
+      .system(git_safe.argv({ "-C", root, "status", "--porcelain", "--", rel }), { text = true })
       :wait()
   end)
   if not ok or not res or res.code ~= 0 then
     return nil
   end
   local line = vim.trim(res.stdout or "")
-  return line ~= "" and line or nil
+  if line == "" then
+    return nil
+  end
+  return line, git_safe.filter_of(root, rel)
+end
+
+---Why a file with uncommitted changes is not written.
+---@param line string
+---@param filter? string
+---@return string
+local function dirty_reason(line, filter)
+  if not filter then
+    return ("it has uncommitted changes (%s); commit them first, or --force"):format(line)
+  end
+  return (
+    "git calls it changed (%s), but the filter %s of this repository was not run, so that can be wrong; "
+    .. "look at `git status` yourself: commit what is changed, or --force when nothing is"
+  ):format(line, text.show(filter, 60))
 end
 
 ---@class Testing.Scaffold.UpdateHeld
@@ -911,7 +932,7 @@ end
 ---or that has uncommitted changes (they would be gone for good), is held back unless `opts.force`; a file that would
 ---lose comments of the repository's own (`lost_comments`) also unless `opts.force_comments`.
 ---@param plan Testing.Scaffold.UpdatePlan
----@param opts? { force?: boolean, force_comments?: boolean, git?: fun(root: string, rel: string): string|nil } `git`: the uncommitted-check (specs).
+---@param opts? { force?: boolean, force_comments?: boolean, git?: fun(root: string, rel: string): string|nil, string|nil } `git`: the uncommitted-check (specs).
 ---@return string[] written Paths below the root.
 ---@return string[] errors
 ---@return Testing.Scaffold.UpdateHeld[] held
@@ -923,7 +944,10 @@ function M.apply(plan, opts)
   end
   local check = opts.git or uncommitted
   for _, f in ipairs(plan.files) do
-    local dirty = f.changed and f.before ~= nil and not opts.force and check(plan.root, f.rel)
+    local dirty, filter
+    if f.changed and f.before ~= nil and not opts.force then
+      dirty, filter = check(plan.root, f.rel)
+    end
     if f.changed and not opts.force and #f.risks > 0 then
       held[#held + 1] = { rel = f.rel, why = "it has a risk (see above); --force writes it anyway" }
     elseif f.changed and not opts.force and not opts.force_comments and #f.lost_comments > 0 then
@@ -934,7 +958,7 @@ function M.apply(plan, opts)
     elseif dirty then
       held[#held + 1] = {
         rel = f.rel,
-        why = ("it has uncommitted changes (%s); commit them first, or --force"):format(dirty),
+        why = dirty_reason(dirty, filter),
       }
     elseif f.changed then
       local path = plan.root .. "/" .. f.rel
