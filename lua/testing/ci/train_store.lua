@@ -487,9 +487,9 @@ function M.all(home)
   if not vim.uv.fs_stat(home) then
     return list, problems
   end
-  for name, kind in vim.fs.dir(home) do
+  for name, kind in require("testing.paths").dir(home) do
     if kind == "directory" then
-      for file in vim.fs.dir(home .. "/" .. name) do
+      for file in require("testing.paths").dir(home .. "/" .. name) do
         local id = file:match("^(.+)%.slip%.json$")
         if id then
           local entry, problem = M.load(home .. "/" .. name, id)
