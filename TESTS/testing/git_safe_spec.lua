@@ -131,6 +131,7 @@ return function(H)
   local stats = require("testing.stats")
   local trust = require("testing.trust")
   local lint = require("testing.lint")
+  local usrcmds = require("testing.bindings.usrcmds")
 
   local calls = {
     {
@@ -181,6 +182,17 @@ return function(H)
       "lint --changed",
       function()
         return (lint.scope_files(root, { scope = "changed" }))
+      end,
+    },
+    {
+      "the completion of commits",
+      function()
+        usrcmds.recent_reset()
+        usrcmds.recent_commits(root)
+        vim.wait(10000, function()
+          return #usrcmds.recent_commits(root) > 1
+        end, 20)
+        return usrcmds.recent_commits(root)
       end,
     },
   }
@@ -250,6 +262,7 @@ return function(H)
   end)
   safe.argv = argv
   package.loaded["lib.nvim.git.safe"], package.preload["lib.nvim.git.safe"] = lib, preload
+  usrcmds.recent_reset()
   vim.fn.delete(base, "rf")
   assert(done, err)
 end

@@ -25,7 +25,7 @@ return function(H)
       "first <Tab>: HEAD at once, git runs in the background"
     )
     eq(#calls, 1, "git is asked once")
-    eq(calls[1].argv[2], "log", "... with git log")
+    eq(vim.tbl_contains(calls[1].argv, "log"), true, "... with git log")
     eq(type(pending[1]), "function", "... in the background (a callback, no wait)")
     eq(usrcmds.recent_commits(root), { "HEAD" }, "a second <Tab> while git runs: no second git")
     eq(#calls, 1, "... still one call")

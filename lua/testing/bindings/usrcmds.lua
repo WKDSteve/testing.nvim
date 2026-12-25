@@ -543,7 +543,7 @@ function M.recent_commits(root)
     c.loading = true
     local ok = pcall(
       M.recent_system,
-      { "git", "log", "-n", "30", "--format=%h", "--no-color" },
+      require("testing.git_safe").argv({ "log", "-n", "30", "--format=%h", "--no-color" }, root),
       { cwd = root, text = true, timeout = 5000 },
       function(res)
         local list = { "HEAD" }
