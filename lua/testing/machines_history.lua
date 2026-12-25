@@ -69,26 +69,36 @@ local function utc(y, mo, d, h, mi, s)
   return (era * 146097 + doe - 719468) * 86400 + (h or 0) * 3600 + (mi or 0) * 60 + (s or 0)
 end
 
+---Midnight UTC of the days seen: thousands of lines share a day. `false`: no day.
+---@type table<string, integer|false>
+local midnight = {}
+
 ---@param v any `YYYY-MM-DDTHH:MM:SSZ`
 ---@return integer|nil
 function M.epoch(v)
   if type(v) ~= "string" then
     return nil
   end
-  local y, mo, d, h, mi, s = v:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)Z$")
-  if not y then
+  local day, h, mi, s = v:match("^(%d%d%d%d%-%d%d%-%d%d)T(%d%d):(%d%d):(%d%d)Z$")
+  if not day or h > "23" or mi > "59" or s > "59" then
     return nil
   end
-  local t = utc(
-    tonumber(y) --[[@as integer]],
-    tonumber(mo) --[[@as integer]],
-    tonumber(d) --[[@as integer]],
-    tonumber(h) --[[@as integer]],
-    tonumber(mi) --[[@as integer]],
-    tonumber(s) --[[@as integer]]
-  )
-  -- the 31st of February is another day: a broken line
-  return t >= 0 and os.date("!%Y-%m-%dT%H:%M:%SZ", t) == v and t or nil
+  local start = midnight[day]
+  if start == nil then
+    local y, mo, d = day:match("^(%d+)%-(%d+)%-(%d+)$")
+    local t = utc(
+      tonumber(y) --[[@as integer]],
+      tonumber(mo) --[[@as integer]],
+      tonumber(d) --[[@as integer]]
+    )
+    -- the 31st of February is another day: a broken line
+    start = t >= 0 and os.date("!%Y-%m-%d", t) == day and t or false
+    midnight[day] = start
+  end
+  if not start then
+    return nil
+  end
+  return start + (tonumber(h) or 0) * 3600 + (tonumber(mi) or 0) * 60 + (tonumber(s) or 0)
 end
 
 ---@param t integer
@@ -159,19 +169,32 @@ function M.items(entries, days, host)
   local whole = require("testing.metrics_days").WHOLE
   local seconds_of = require("testing.metrics").seconds_of
   local out = {}
+  -- the same few words in every line
+  local words = {}
+  local function word(v, max)
+    if type(v) ~= "string" then
+      return nil
+    end
+    local seen = words[max] or {}
+    words[max] = seen
+    if seen[v] == nil then
+      seen[v] = M.word(v, max) or false
+    end
+    return seen[v] or nil
+  end
   local function add(line, t, ms, item)
     if not t then
       return
     end
     item.t = t
     item.ms = number(ms, MAX_MS * (item.n or 1))
-    item.kind = M.word(line.kind, 40) or "unknown"
-    item.repo = M.word(line.repo) or "unknown"
-    item.verdict = (M.word(item.verdict, 40) or "unknown"):lower()
-    item.sha = M.word(item.sha, 12)
-    item.profile = M.word(item.profile, 40)
-    item.os = M.word(line.os, 20)
-    item.machine = M.word(line.machine, 32)
+    item.kind = word(line.kind, 40) or "unknown"
+    item.repo = word(line.repo, 80) or "unknown"
+    item.verdict = (word(item.verdict, 40) or "unknown"):lower()
+    item.sha = word(item.sha, 12)
+    item.profile = word(item.profile, 40)
+    item.os = word(line.os, 20)
+    item.machine = word(line.machine, 32)
     item.stranger = not host or host == "?" or line.host ~= host or nil
     out[#out + 1] = item
   end

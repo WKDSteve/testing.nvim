@@ -352,6 +352,15 @@ return function(H)
   local h = machine(hist(odd, 7).doc, "this").history
   eq({ h.totals.runs, h.totals.busy_s, h.repos[1].repo }, { 1, 0, "unknown" }, "hostile lines")
 
+  for _, no in ipairs({ "2026-01-10T24:00:00Z", "2026-01-10T01:60:00Z", "2026-13-01T00:00:00Z", 7 }) do
+    eq(history.epoch(no), nil, "no point in time: " .. tostring(no))
+  end
+  for _ = 1, 2 do
+    eq(history.epoch("2026-01-10T12:00:00Z"), NOW, "a point in time, and again from the known day")
+    eq(history.epoch("2026-02-31T12:00:00Z"), nil, "no such day, and again")
+  end
+  eq(history.epoch("2024-02-29T23:59:59Z"), 1709251199, "a leap day")
+
   -- ── the script itself, in a real shell ──
   if vim.fn.executable("sh") == 1 then
     local own = metrics_of({ line("2026-01-10T07:00:00Z") }, { line("2026-01-09T07:00:00Z") })
