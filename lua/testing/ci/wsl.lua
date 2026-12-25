@@ -299,8 +299,10 @@ function M.lock_lines(label)
     "}",
     "testing_wsl_holder() {",
     '  h=""; w=0; x=""; seen=" "',
+    -- the fd table names the file with every link on the way resolved (a home reached through a link)
+    '  lock="$(cd "$M" 2>/dev/null && pwd -P)/.lock"',
     -- one find over every fd table, not a readlink per descriptor
-    '  for f in $(find /proc/[0-9]*/fd -maxdepth 1 -lname "$M/.lock" 2>/dev/null); do',
+    '  for f in $(find /proc/[0-9]*/fd -maxdepth 1 -lname "$lock" 2>/dev/null); do',
     '    p="${f#/proc/}"; p="${p%%/*}"',
     '    case "$seen" in *" $p "*) continue;; esac',
     '    seen="$seen$p "',

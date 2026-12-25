@@ -300,6 +300,36 @@ return function(H)
     )
   end
 
+  -- the mirror behind a link (a home on another disk): /proc names the lock file with the link resolved
+  do
+    local dir = home()
+    assert(vim.uv.fs_rename(dir .. "/m", dir .. "/elsewhere"))
+    assert(vim.uv.fs_symlink(dir .. "/elsewhere", dir .. "/m"))
+    local holder = vim.system({
+      "bash",
+      "-c",
+      'exec 9>"$0"; flock 9; exec sleep 31.8',
+      dir .. "/m/.lock",
+    }, { stdout = false, stderr = false })
+    vim.wait(2000, function()
+      return not lock_free(dir)
+    end, 20)
+    local err = {}
+    local job = start(dir, "true", function(_, data)
+      err[#err + 1] = data
+    end)
+    vim.wait(10000, function()
+      return table.concat(err):find("held by:[^\n]*\n") ~= nil
+    end, 20)
+    local text = table.concat(err)
+    holder:kill(9)
+    ok(
+      text:find("held by: +" .. holder.pid .. " ") ~= nil,
+      "holder: named through a link, too: " .. text
+    )
+    ok(job:wait(10000).code == 0, "holder: ... and the run goes on")
+  end
+
   -- a check that has to wait says at once what holds the lock and what else waits, by the names the checks gave
   -- themselves; the notes are gone with them
   do
