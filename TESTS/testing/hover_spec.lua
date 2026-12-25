@@ -932,6 +932,8 @@ return function(H)
 
   -- the float without hover.nvim ------------------------------------------------------------------------------------------
   close_floats()
+  vim.cmd("new") -- a window of its own, with a place to move to
+  vim.api.nvim_buf_set_lines(0, 0, -1, false, { "first", "second" })
   local fwin = float.open({ lines = { "one", "two" }, title = "t" }, nil)
   ok(fwin ~= nil and vim.api.nvim_win_is_valid(fwin), "float: opens through lib.nvim.window")
   ---@cast fwin integer
@@ -944,8 +946,19 @@ return function(H)
     #vim.api.nvim_get_autocmds({ group = "TestingHoverFloat" }) > 0,
     "float: its close autocmds live in the named group"
   )
+  -- the move of the click before it can be reported when the float is there already: that one closes nothing
+  vim.api.nvim_exec_autocmds("CursorMoved", { modeline = false })
+  ok(
+    vim.api.nvim_win_is_valid(fwin),
+    "float: a move reported late, with the cursor where it was, leaves it open"
+  )
+  vim.api.nvim_win_set_cursor(0, { 2, 0 })
   vim.api.nvim_exec_autocmds("CursorMoved", { modeline = false })
   ok(not vim.api.nvim_win_is_valid(fwin), "float: closes when the cursor moves")
+  ok(
+    #vim.api.nvim_get_autocmds({ group = "TestingHoverFloat" }) == 0,
+    "float: nothing listens once it is closed"
+  )
   for _, event in ipairs({ "InsertEnter", "BufLeave" }) do
     fwin = float.open({ lines = { "one" }, title = "t" }, nil)
     ok(fwin ~= nil and vim.api.nvim_win_is_valid(fwin), "float: opens again")
@@ -953,6 +966,7 @@ return function(H)
     vim.api.nvim_exec_autocmds(event, { modeline = false })
     ok(not vim.api.nvim_win_is_valid(fwin), "float: closes on " .. event)
   end
+  vim.cmd("bwipeout!")
   -- ... and its first line carries the verdict colour, with a group that exists
   local function first_line_group(content_in)
     local w = assert(float.open(content_in, nil), "float: opens")

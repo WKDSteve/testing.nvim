@@ -29,6 +29,14 @@ function M.ensure_highlight(name)
   return true
 end
 
+---Where the cursor stands: the window, its buffer, line and column.
+---@return integer[]
+local function here()
+  local win = vim.api.nvim_get_current_win()
+  local pos = vim.api.nvim_win_get_cursor(win)
+  return { win, vim.api.nvim_win_get_buf(win), pos[1], pos[2] }
+end
+
 ---@param content Testing.Hover.Content
 ---@param limits? Testing.Hover.Limits  The configured size; without it the defaults (80 x 20).
 ---@return integer|nil winid
@@ -60,13 +68,23 @@ function M.open(content, limits)
       }
     )
   end
+  local at = here()
   vim.api.nvim_create_autocmd({ "CursorMoved", "InsertEnter", "BufLeave" }, {
     group = vim.api.nvim_create_augroup("TestingHoverFloat", { clear = false }),
-    once = true,
-    callback = function()
+    callback = function(ev)
+      -- A move from before the float (the right click whose menu opened it) is reported only when Neovim is idle again,
+      -- which may be after the float is there: the cursor still stands where it stood then.
+      if
+        ev.event == "CursorMoved"
+        and vim.api.nvim_win_is_valid(winid)
+        and vim.deep_equal(here(), at)
+      then
+        return
+      end
       if vim.api.nvim_win_is_valid(winid) then
         pcall(vim.api.nvim_win_close, winid, true)
       end
+      pcall(vim.api.nvim_del_autocmd, ev.id) -- for all three events; `return true` ends only the one that came
     end,
   })
   return winid
