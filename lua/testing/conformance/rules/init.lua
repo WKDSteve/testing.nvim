@@ -17,7 +17,15 @@ local M = {}
 
 ---@type Testing.Conformance.Rule[]
 M.rules = {}
-for _, name in ipairs({ "tooling", "layout", "hygiene", "paths", "actions", "telescope" }) do
+for _, name in ipairs({
+  "tooling",
+  "layout",
+  "hygiene",
+  "paths",
+  "actions",
+  "telescope",
+  "module_path",
+}) do
   for _, rule in ipairs(require("testing.conformance.rules." .. name).rules) do
     M.rules[#M.rules + 1] = rule
   end
