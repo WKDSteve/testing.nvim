@@ -7,9 +7,10 @@
     "fleet_metrics",
     "manifest",
     "metrics",
-    "repo"
+    "repo",
+    "spec_files"
   ],
-  "digest": "sha256:7b88dfbb4ac2d967",
+  "digest": "sha256:7d64aa68d8dc429e",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -37,35 +38,35 @@
       "sha256": "2eea1de07a7f1b72df5a967a68219a585e1e18cf5c417247c5d54a0a88d91312"
     },
     {
-      "bytes": 8387,
+      "bytes": 8405,
       "path": "fleet.json",
-      "sha256": "7b9f67de90b80227bfd6548a2b4331c961403cdadb5099821b7f56b7440509df"
+      "sha256": "626cec503fab365f70713094cb928955d0660b5e4ed234dd3aff01a136a73d1f"
     },
     {
-      "bytes": 1079,
+      "bytes": 1097,
       "path": "links.json",
-      "sha256": "d216be842315ecd8ecca876f0798eb97dec176860f4d580dac07cbf244fbd69d"
+      "sha256": "2c82922de83bfddd06152a2821d195a650a70f4d2413d7af62aa51530e46e6c6"
     },
     {
-      "bytes": 3792,
+      "bytes": 4096,
       "path": "repos/alpha.nvim-356bf237c7fc.json",
-      "sha256": "442d2f07d6f3d05c3263e3fd89463e3da460401491c14c7361a95ea32d853110"
+      "sha256": "c4d6503ade7f8c5d6b000001a414d40787301dfa42611b67bea9e7cf17de3a5f"
     },
     {
-      "bytes": 7728,
+      "bytes": 7908,
       "path": "repos/beta.nvim-ac6d3a4ece7f.json",
-      "sha256": "4fb148c277b7ed1605b5ba16aeba39513a57b42fa4eac9fc8cdd6d604879a217"
+      "sha256": "254b12f2978cfe26a7beede191b9f5d58cb35401d0e8a6b6b72bbc6e77624d98"
     },
     {
-      "bytes": 2247,
+      "bytes": 2312,
       "path": "repos/gamma.nvim-bed2b5150df9.json",
-      "sha256": "03b9e2ed41074b99d7a6cf934c3b0f88d97aa124836a3a80fa3828dd9d78981c"
+      "sha256": "0a13ac00a83a29d6fe4f4c9f897e4b5ca98ba6230695a6229aaf6661f7f6c793"
     }
   ],
   "form": "export",
   "generated_at": "2026-10-31T12:00:00Z",
   "kind": "manifest",
   "plugin": "testing.nvim",
-  "rev": "rev:50ff86",
+  "rev": "rev:969200",
   "schema": "testing-export/1"
 }

@@ -186,8 +186,10 @@ function M.build(base)
     }),
   }, "\n") .. "\n")
 
-  -- alpha: green, the last green run is this run (its commit is known)
+  -- alpha: green, the last green run is this run (its commit is known); the record of b_spec is one of an older engine
   local run_a = "2026-10-31T11:00:00Z-aaaa"
+  local proven = spec_file(alpha, "TESTS/a_spec.lua", run_a)
+  proven.started, proven.ok, proven.cases = M.TS - 3700, true, 2
   M.write(
     sdir(alpha) .. "/last.json",
     json.encode({
@@ -196,7 +198,7 @@ function M.build(base)
       ts = M.TS - 3600,
       partial = false,
       files = {
-        ["TESTS/a_spec.lua"] = spec_file(alpha, "TESTS/a_spec.lua", run_a),
+        ["TESTS/a_spec.lua"] = proven,
         ["TESTS/b_spec.lua"] = spec_file(alpha, "TESTS/b_spec.lua", run_a),
       },
       cases = {

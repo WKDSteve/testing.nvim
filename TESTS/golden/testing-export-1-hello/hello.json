@@ -12,6 +12,7 @@
     "params",
     "remote_token",
     "repo",
+    "spec_files",
     "steps",
     "targets"
   ],

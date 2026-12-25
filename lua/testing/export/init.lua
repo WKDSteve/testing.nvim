@@ -61,6 +61,7 @@ M.CAPABILITIES = {
   "manifest",
   "metrics",
   "repo",
+  "spec_files",
 }
 
 ---What `testing call hello` says this engine answers: the capabilities of its documents, the findings
@@ -80,6 +81,7 @@ M.HELLO_CAPABILITIES = {
   "params",
   "remote_token",
   "repo",
+  "spec_files",
   "steps",
   "targets",
 }
@@ -110,6 +112,9 @@ M.TEXT_MAX = 4096
 M.NOTE_MAX = 300
 ---Red cases listed in a `repo` document; the rest is counted in `cases_omitted`.
 M.MAX_CASES = 500
+---Spec files listed in a `repo` document, and the bytes of a path in it; the rest is counted in `spec_files_omitted`.
+M.MAX_SPEC_FILES = 5000
+M.SPEC_PATH_MAX = 500
 ---The folder of the test cases of a repository (`testing-case/1`), from its root; `testing call cases` reads its state.
 M.CASES_DIR = "TESTS/cases"
 ---The time a git question of `testing call cases` may take.
@@ -2109,6 +2114,34 @@ local function history_of(dir, opts)
     ("history:%d:%s"):format(#entries, last and last.run or "-")
 end
 
+---`spec_files` of a `repo` document: what is known of each spec file, by name. When there are too many the red ones stay.
+---@param st Testing.State
+---@param dir string
+---@param state_dir? string
+---@return table[] list
+---@return integer omitted
+function M.spec_files_of(st, dir, state_dir)
+  local states = require("testing.state").file_states(st)
+  local red, rest = {}, {}
+  for _, f in ipairs(states) do
+    if #f.file <= M.SPEC_PATH_MAX then
+      local held = f.status == "pass" or f.status == "xfail" or f.status == "skip"
+      local into = held and rest or red
+      into[#into + 1] = {
+        file = M.clean(f.file, dir, state_dir, 1000) or "",
+        status = f.status,
+        stale = f.stale,
+        ts = f.ts and os.date("!%Y-%m-%dT%H:%M:%SZ", f.ts) or NIL,
+      }
+    end
+  end
+  local list = vim.list_slice(vim.list_extend(red, rest), 1, M.MAX_SPEC_FILES)
+  table.sort(list, function(a, b)
+    return a.file < b.file
+  end)
+  return list, #states - #list
+end
+
 ---@param dir string
 ---@param row table
 ---@param src Testing.Export.Sources
@@ -2131,6 +2164,7 @@ local function build_repo(dir, row, src, opts, remote_info, found)
   -- required integers of version 1: widening them to null would break a reader of version 1
   doc.cases_red = #red
   doc.cases_omitted = #red - #cases
+  doc.spec_files, doc.spec_files_omitted = M.spec_files_of(src.st, dir, opts.state_dir)
   local notes = {}
   for _, n in ipairs(src.notes) do
     notes[#notes + 1] = M.clean(n, dir, opts.state_dir) or ""
@@ -2142,7 +2176,13 @@ local function build_repo(dir, row, src, opts, remote_info, found)
   doc.history = history
   local metrics, metrics_line = metrics_of(dir, opts)
   doc.metrics = metrics
-  local lines = { src.rev, history_line, metrics_line }
+  -- a spec that was edited since is stale without a new result
+  local seen = {}
+  for i, f in ipairs(doc.spec_files) do
+    seen[i] = ("%s\t%s\t%s\t%s"):format(f.file, f.status, tostring(f.stale), tostring(f.ts))
+  end
+  local specs_line = "spec_files:" .. vim.fn.sha256(table.concat(seen, "\n")):sub(1, 16)
+  local lines = { src.rev, history_line, metrics_line, specs_line }
   if found ~= nil then
     doc.findings = NIL
     lines[#lines + 1] = "findings:-"

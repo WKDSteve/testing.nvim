@@ -7,13 +7,14 @@
     "fleet_metrics",
     "manifest",
     "metrics",
-    "repo"
+    "repo",
+    "spec_files"
   ],
   "classes": {
     "checked": true,
     "problem": null
   },
-  "digest": "sha256:cb3e0c63bc0ca3e4",
+  "digest": "sha256:1f829fc44f314c0c",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -349,6 +350,6 @@
       "name": "gamma.nvim"
     }
   ],
-  "rev": "rev:e20973",
+  "rev": "rev:8c203c",
   "schema": "testing-export/1"
 }

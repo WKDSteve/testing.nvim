@@ -371,7 +371,7 @@ Every document starts with the same fields:
 | `engine` | `{ version, git, nvim }` of testing.nvim. |
 | `rev` | What the sources looked like (`last.json`, `last_green.json`, `ci.json` with the paths of this machine replaced by their placeholders, the CI run). |
 | `digest` | `sha256:<16 hex>` of the content **without** `generated_at` and `engine`: two documents of an unchanged state have the same digest, whenever and wherever they were made. The manifest's `rev` and `digest` follow the path and digest of each of its files, not their bytes (which hold `generated_at`). |
-| `capabilities` | What this engine writes (`ci_commit`, `data_classes`, `fleet`, `fleet_metrics`, `manifest`, `metrics`, `repo`); a client shows only what is listed. `ci_commit`: every row carries `ci_commit` and `ci_proof`. `data_classes`: the fleet carries `excluded_by` and `classes`, fleet and repo carry `local_read`. `metrics`: a repo document carries `metrics`. `fleet_metrics`: the fleet carries `metrics` too. |
+| `capabilities` | What this engine writes (`ci_commit`, `data_classes`, `fleet`, `fleet_metrics`, `manifest`, `metrics`, `repo`, `spec_files`); a client shows only what is listed. `ci_commit`: every row carries `ci_commit` and `ci_proof`. `data_classes`: the fleet carries `excluded_by` and `classes`, fleet and repo carry `local_read`. `metrics`: a repo document carries `metrics`. `fleet_metrics`: the fleet carries `metrics` too. `spec_files`: a repo document carries `spec_files`. |
 | `root` | Only in the local form: the repos root (fleet, when exactly one `--repos-root` was named) or the repository (repo). |
 
 The bytes are canonical (`lib.nvim.json.canonical`): keys sorted by byte value, no whitespace (stdout, the form that is
@@ -445,6 +445,19 @@ as `cases[]`: `id`, `file`, `line`, `status`, `name`, `describe`, `duration_ms`,
 not be used. `history` is the log of its runs (`testing history`). A run in it may carry `slowest[{ id, ms }]` (the at most
 5 slowest cases that ran) and `skips` (reason -> number of cases skipped or not applicable, the 10 most frequent reasons,
 the rest as `other`); both are optional, a run logged before 2026-12-24 has neither.
+
+`spec_files[{ file, status, stale, ts }]` (capability `spec_files`) says what is known of each spec file that is still
+there, by name, so that a reader can show green because it is proven and not because nothing red is listed:
+
+| Field | Meaning |
+|---|---|
+| `status` | The worst status of its cases: `crash`, `timeout`, `error`, `fail`, `xpass`, `skip`, `xfail`, `pass`. A case that does not apply on this machine (n/a) does not count; a file with nothing else is `skip`. |
+| `stale` | Not proven for the file as it is now: it changed since its last whole run, it never ran as a whole, or that run was not green and only a selection of its cases was seen green since. |
+| `ts` | When the last run that ran the whole file started, taken before it looked at any input: a source changed after it is not tested. A file answered from the cache counts as run. `null`: unknown (a result from before 2026-12-25). |
+
+Green is `pass` or `xfail` with `stale: false`. A run of a selection (`--filter`, `--lf`, a stop at `--maxfail`) can make a
+file red, never green. A spec file without an entry is unknown: it never ran, or only in a selection that was not red.
+At most 5000 files, the red ones first, and none with a path over 500 bytes; `spec_files_omitted` counts the rest.
 
 `metrics` (capability `metrics`) is what the heavy runs of this repository cost on this machine (docs/CI.md,
 "Metrics"): the lines of `metrics.jsonl` whose `repo` is the directory name, summed up like `testing stats` does.
@@ -659,7 +672,7 @@ the suite exports a fixture below `$HOME` and greps the folder for a drive lette
 directory and the user name (with a positive control that must hit).
 
 On the workstation (`NVIM_MACHINE_ROLE=workstation`) the export reads no local result (there are no local runs):
-`local_read` is `false`; `local`, `last_green`, `ci_local`, `ci_commit`, `ci_proof` and `counts` are `null`, a repo document has no case and
+`local_read` is `false`; `local`, `last_green`, `ci_local`, `ci_commit`, `ci_proof` and `counts` are `null`, a repo document has no case, `spec_files` is empty and
 `cases_red`/`cases_omitted` are `0` (required integers of version 1, never widened to `null`: with `local_read:
 false` a client shows them as unknown); `--remote` still asks the CI adapter. Another value than `workstation` or
 `default` is refused (exit `2`). The export never starts a test run, on any machine.

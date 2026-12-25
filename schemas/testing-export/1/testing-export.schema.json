@@ -422,6 +422,26 @@
       },
       "additionalProperties": false
     },
+    "spec_file": {
+      "type": "object",
+      "required": ["file", "status", "stale", "ts"],
+      "properties": {
+        "file": { "type": "string" },
+        "status": {
+          "description": "The worst status of its cases (crash, timeout, error, fail, xpass, skip, xfail, pass). A case that does not apply on this machine does not count; a file with nothing else is skip.",
+          "$ref": "#/$defs/status"
+        },
+        "stale": {
+          "description": "Not proven for the file as it is now: it changed since, never ran as a whole, or its last whole run was not green while the cases seen since are.",
+          "type": "boolean"
+        },
+        "ts": {
+          "description": "When the last run that ran the whole file started; a source changed after it is not tested. null: unknown.",
+          "$ref": "#/$defs/time_or_null"
+        }
+      },
+      "additionalProperties": false
+    },
     "case": {
       "type": "object",
       "required": ["id", "file", "line", "status", "name", "describe", "duration_ms", "flaky", "message", "expected", "actual", "fails", "fails_total"],
@@ -646,6 +666,15 @@
         },
         "cases_omitted": {
           "description": "Red cases not listed because of the size limit (0 when the local results were not read).",
+          "$ref": "#/$defs/count"
+        },
+        "spec_files": {
+          "description": "What is known of each spec file that is still there, by name (capability spec_files; an engine without it leaves the field out). A spec file without an entry is unknown, never green. Empty when the local results were not read.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/spec_file" }
+        },
+        "spec_files_omitted": {
+          "description": "Spec files not listed because of a size limit; the red ones are listed first.",
           "$ref": "#/$defs/count"
         },
         "history": {

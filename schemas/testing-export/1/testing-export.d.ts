@@ -330,6 +330,14 @@ export interface RepoDoc {
    */
   cases_omitted: number;
   /**
+   * What is known of each spec file that is still there, by name (capability spec_files; an engine without it leaves the field out). A spec file without an entry is unknown, never green. Empty when the local results were not read.
+   */
+  spec_files?: SpecFile[];
+  /**
+   * Spec files not listed because of a size limit; the red ones are listed first.
+   */
+  spec_files_omitted?: number;
+  /**
    * The log of the runs of this repository (`testing history`), newest first: what ran when with which result. The statistics end at the last run, so an export without a new run stays the same. null: the local results were not read (the workstation).
    */
   history: null | History;
@@ -366,6 +374,21 @@ export interface Case {
 export interface Fail {
   line: number | null;
   msg: TextOrNull;
+}
+export interface SpecFile {
+  file: string;
+  /**
+   * The worst status of its cases (crash, timeout, error, fail, xpass, skip, xfail, pass). A case that does not apply on this machine does not count; a file with nothing else is skip.
+   */
+  status: "pass" | "fail" | "error" | "skip" | "xfail" | "xpass" | "timeout" | "crash";
+  /**
+   * Not proven for the file as it is now: it changed since, never ran as a whole, or its last whole run was not green while the cases seen since are.
+   */
+  stale: boolean;
+  /**
+   * When the last run that ran the whole file started; a source changed after it is not tested. null: unknown.
+   */
+  ts: Time | null;
 }
 export interface History {
   /**

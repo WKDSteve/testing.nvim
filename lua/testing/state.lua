@@ -63,6 +63,19 @@ local STATUS = {
 -- what makes a run red
 local BAD = { fail = true, error = true, timeout = true, crash = true, xpass = true }
 
+---The statuses of a case, the worst first: the status of a file is the worst of its cases.
+local RANK = {
+  crash = 1,
+  timeout = 2,
+  error = 3,
+  fail = 4,
+  xpass = 5,
+  skip = 6,
+  xfail = 7,
+  pass = 8,
+}
+local HELD = { pass = true, xfail = true }
+
 local uv = vim.uv or vim.loop
 
 ---@class Testing.State.Fail
@@ -91,6 +104,9 @@ local uv = vim.uv or vim.loop
 ---@field size integer
 ---@field run string  Id of the run that recorded it.
 ---@field ts integer
+---@field started? integer  When that run discovered its files, before it looked at an input (Unix time). This and the two below are missing in a record from before 2026-12-25.
+---@field ok? boolean  Every case of the file that applies here passed in that run (`pass`, `xfail`), and there was one.
+---@field cases? integer  How many cases the file had in that run.
 
 ---@class Testing.State
 ---@field root string
@@ -388,7 +404,23 @@ local function validate_file(raw)
   if type(ts) ~= "number" or ts ~= ts or ts < 0 or ts > 4102444800 then
     ts = 0
   end
-  return { mtime_ns = raw.mtime_ns, size = raw.size, run = raw.run, ts = ts }
+  local function count(n, max)
+    local fine = type(n) == "number" and n == math.floor(n) and n >= 0 and n <= max
+    return fine and n or nil
+  end
+  local ok
+  if type(raw.ok) == "boolean" then
+    ok = raw.ok
+  end
+  return {
+    mtime_ns = raw.mtime_ns,
+    size = raw.size,
+    run = raw.run,
+    ts = ts,
+    started = count(raw.started, 4102444800),
+    ok = ok,
+    cases = count(raw.cases, 2 ^ 31),
+  }
 end
 
 ---Validate a decoded `last.json` into a state. Never raises.
@@ -661,6 +693,57 @@ function M.file_summary(st, file)
   return out
 end
 
+---The worst status per spec file. A case that does not apply here (`na`) does not count, unless it is red; a file with
+---nothing else is `skip`.
+---@param cases Testing.State.Case[]
+---@return table<string, { status: string, cases: integer }>
+local function worst_of(cases)
+  local by = {}
+  for _, c in ipairs(cases) do
+    local f = by[c.file] or { cases = 0 }
+    by[c.file] = f
+    f.cases = f.cases + 1
+    local counts = type(c.na) ~= "string" or BAD[c.status]
+    if counts and (not f.status or (RANK[c.status] or 1) < (RANK[f.status] or 1)) then
+      f.status = c.status
+    end
+  end
+  for _, f in pairs(by) do
+    f.status = f.status or "skip"
+  end
+  return by
+end
+
+---@class Testing.State.FileState
+---@field file string
+---@field status string  The worst status of its cases.
+---@field stale boolean  Not proven for the file as it is now.
+---@field ts? integer  When the last run that ran the whole file started (Unix time).
+
+---What is known of each spec file that is still there, by name. A file that never ran is not in the list, and a green
+---one without `stale` is one whose last WHOLE run was green: a run of a selection of its cases can make a file red, never
+---green. A file that only ran in selections is listed when it is red.
+---@param st Testing.State
+---@return Testing.State.FileState[]
+function M.file_states(st)
+  local out = {}
+  for file, f in pairs(worst_of(st.cases)) do
+    local rec = st.files[file]
+    if (rec or BAD[f.status]) and M.stat(st.root, file) then
+      local stale = M.is_stale(st, file)
+      if rec and HELD[f.status] then
+        -- fewer cases than the whole run had: some were dropped, one of them may have been red
+        stale = stale or rec.ok ~= true or not rec.cases or f.cases < rec.cases
+      end
+      out[#out + 1] = { file = file, status = f.status, stale = stale, ts = rec and rec.started }
+    end
+  end
+  table.sort(out, function(a, b)
+    return a.file < b.file
+  end)
+  return out
+end
+
 ---The red cases, by file and line.
 ---@param st Testing.State
 ---@return Testing.State.Case[]
@@ -838,11 +921,26 @@ function M.apply(st, res, info)
 
   local stat = info.stat or M.stat
   local ts = info.time or os.time()
+  -- the moment of the discovery, not of the record: a spec written while the run went is newer than the list
+  local started = info.known_time
+  if type(started) ~= "number" or started ~= started or started < 0 or started > ts then
+    started = nil
+  end
+  local at = math.floor(started or ts)
+  local worst = worst_of(now)
   for file in pairs(ran_files) do
     local rec = stat(st.root, file)
+    local f = worst[norm_file(file)]
     if rec then
-      st.files[norm_file(file)] =
-        { mtime_ns = rec.mtime_ns, size = rec.size, run = res.run.id, ts = ts }
+      st.files[norm_file(file)] = {
+        mtime_ns = rec.mtime_ns,
+        size = rec.size,
+        run = res.run.id,
+        ts = ts,
+        started = started and at or nil, -- never the end of the run in its place
+        ok = f ~= nil and HELD[f.status] == true,
+        cases = f and f.cases or 0,
+      }
     end
   end
   if known then
@@ -859,12 +957,7 @@ function M.apply(st, res, info)
       end
     end
     table.sort(specs)
-    -- the moment of the discovery, not of the record: a spec written while the run went is newer than the list
-    local at = info.known_time
-    if type(at) ~= "number" or at ~= at or at < 0 or at > ts then
-      at = ts
-    end
-    st.specs, st.specs_ts = specs, math.floor(at)
+    st.specs, st.specs_ts = specs, at
   end
   st.run, st.ts, st.partial = res.run.id, ts, info.partial == true
   emit(st, "apply")

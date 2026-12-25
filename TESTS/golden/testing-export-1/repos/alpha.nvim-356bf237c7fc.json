@@ -7,12 +7,13 @@
     "fleet_metrics",
     "manifest",
     "metrics",
-    "repo"
+    "repo",
+    "spec_files"
   ],
   "cases": [],
   "cases_omitted": 0,
   "cases_red": 0,
-  "digest": "sha256:2935858014a7b128",
+  "digest": "sha256:7e0002d64c02b739",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -155,6 +156,21 @@
     },
     "name": "alpha.nvim"
   },
-  "rev": "rev:fd4a6d",
-  "schema": "testing-export/1"
+  "rev": "rev:1966e6",
+  "schema": "testing-export/1",
+  "spec_files": [
+    {
+      "file": "TESTS/a_spec.lua",
+      "stale": false,
+      "status": "pass",
+      "ts": "2026-10-31T10:58:20Z"
+    },
+    {
+      "file": "TESTS/b_spec.lua",
+      "stale": true,
+      "status": "pass",
+      "ts": null
+    }
+  ],
+  "spec_files_omitted": 0
 }

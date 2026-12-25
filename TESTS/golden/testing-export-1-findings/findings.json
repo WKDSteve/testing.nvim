@@ -7,9 +7,10 @@
     "fleet_metrics",
     "manifest",
     "metrics",
-    "repo"
+    "repo",
+    "spec_files"
   ],
-  "digest": "sha256:2737a1dc3a88506d",
+  "digest": "sha256:a8c349a2304a6f99",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",

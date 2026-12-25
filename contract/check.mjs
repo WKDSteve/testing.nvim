@@ -245,6 +245,16 @@ mutate(
   "repo:beta.nvim",
   (d) => delete d.cases_red,
 );
+mutate(
+  "a spec file with a status outside the enum",
+  "repo:beta.nvim",
+  (d) => (d.spec_files[0].status = "unknown"),
+);
+mutate(
+  "a spec file without stale",
+  "repo:beta.nvim",
+  (d) => delete d.spec_files[0].stale,
+);
 mutate("a manifest in the local form", "manifest", (d) => (d.form = "local"));
 mutate(
   "a manifest file outside the folder",
