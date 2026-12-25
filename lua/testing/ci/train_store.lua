@@ -527,8 +527,10 @@ end
 ---@return string|nil reason
 function M.state(entry, o)
   local run = entry.run
-  if run and (run.state == "landed" or run.state == "red" or run.state == "conflict") then
-    return run.state, run.reason
+  local ended = run and run.state
+  if run and (ended == "landed" or ended == "red" or ended == "conflict") then
+    ---@cast ended "landed"|"red"|"conflict"
+    return ended, run.reason
   end
   local _, revoked = M.standing(entry)
   if M.is_live(entry, o.alive) then
