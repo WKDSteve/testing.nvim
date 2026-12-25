@@ -537,14 +537,39 @@ end
 ---Most lines of a `:checkhealth` report the probe hands back (a report is a few hundred lines).
 M.HEALTH_MAX_LINES = 20000
 
+---Run `fn` while Neovim looks for a health module at the top of the `lua/` of `root` only.
+---`:checkhealth <plugin>` searches every directory of the runtimepath for `lua/**/<plugin>/health...`, twice,
+---through all folders of the runtime and of every dependency: most of the time of the call, and on a busy
+---machine enough to reach `timeout_ms`. The runtimepath itself stays as it is: the check that is found requires
+---its dependencies.
+---@param root string
+---@param fn fun()
+---@return boolean ok
+---@return any err
+local function with_health_search_in(root, fn)
+  local find = vim.api.nvim_get_runtime_file
+  vim.api.nvim_get_runtime_file = function(name, all)
+    if name:sub(1, 7) ~= "lua/**/" then
+      return find(name, all)
+    end
+    -- (a path, not a pattern: a directory may have brackets or commas in its name)
+    local path = root .. "/lua/" .. name:sub(8)
+    return vim.uv.fs_stat(path) and { path } or {}
+  end
+  local ok, err = pcall(fn)
+  vim.api.nvim_get_runtime_file = find
+  return ok, err
+end
+
 ---`:checkhealth <plugin>`: the lines of the report.
 ---@param plugin string
+---@param root string The repository of the plugin: its health module is looked for there.
 ---@return { ok: boolean, err?: string, lines: string[] }
-function M.health(plugin)
+function M.health(plugin, root)
   if not plugin:match("^[%w_%.%-]+$") then
     return { ok = false, err = "invalid plugin name", lines = {} }
   end
-  local ok, err = pcall(function()
+  local ok, err = with_health_search_in(root, function()
     vim.cmd("checkhealth " .. plugin)
   end)
   local lines = {}

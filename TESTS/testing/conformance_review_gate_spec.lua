@@ -216,9 +216,24 @@ return function(H)
         "end }",
       }, "\n")
     )
+    -- a second plugin with a module of that name deeper in its tree: its folders are not searched
+    local other = hroot .. "-other"
+    S.write(
+      other .. "/lua/cfother/cfhealthx/health.lua",
+      'return { check = function() vim.health.error("not this plugin") end }'
+    )
     vim.opt.rtp:prepend(hroot)
-    local health = probe.health("cfhealthx")
+    vim.opt.rtp:append(other)
+    local find = vim.api.nvim_get_runtime_file
+    local health = probe.health("cfhealthx", hroot)
+    ok(vim.api.nvim_get_runtime_file == find, "the search of the editor is put back")
     vim.opt.rtp:remove(hroot)
+    vim.opt.rtp:remove(other)
+    pcall(vim.fn.delete, other, "rf")
+    ok(
+      not table.concat(health.lines or {}, "\n"):find("not this plugin", 1, true),
+      "K6 looks for the health module in the repository only"
+    )
     pcall(vim.cmd --[[@as function]], "silent! tabclose!")
     pcall(vim.fn.delete, hroot, "rf")
     local late = false

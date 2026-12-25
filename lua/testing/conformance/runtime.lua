@@ -358,7 +358,7 @@ function M.main(ctx)
     end)
     if ctx.fs:is_file("lua/" .. plugin .. "/health.lua") then
       data.health = try(function()
-        return P("health", plugin)
+        return P("health", plugin, ctx.root)
       end)
     end
     local docs = M.docs_spec(ctx)
