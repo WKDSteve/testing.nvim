@@ -218,8 +218,7 @@ end
 ---@type Testing.Inventory.Io
 M.io = {
   git = function(dir, args)
-    local cmd = { "git", "-C", dir }
-    vim.list_extend(cmd, args)
+    local cmd = require("testing.git_safe").argv(vim.list_extend({ "-C", dir }, args))
     local ok, r = pcall(function()
       return vim.system(cmd, { text = true }):wait()
     end)
