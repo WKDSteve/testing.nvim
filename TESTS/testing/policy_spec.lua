@@ -197,6 +197,15 @@ return function(H)
   local file_methods = getmetatable(io.stdout).__index
   ---@diagnostic disable-next-line: deprecated
   local orig_write, orig_method, orig_api = io.write, file_methods.write, vim.api.nvim_out_write
+  ---@diagnostic disable-next-line: deprecated
+  local real_err_write = vim.api.nvim_err_write
+  -- The error writer is a stand-in: on Neovim 0.11 the real one puts "Error detected while processing command line:"
+  -- before the text, which the scheduled_error guard rightly takes for an error of this spec.
+  local err_written = {}
+  ---@diagnostic disable-next-line: duplicate-set-field, deprecated
+  vim.api.nvim_err_write = function(text)
+    err_written[#err_written + 1] = text
+  end
   local cap = policy.capture()
   ok(io.write ~= orig_write, "capture hooks io.write")
   io.write("io.write ")
@@ -213,7 +222,10 @@ return function(H)
   sf:close()
   io.write("no newline at the end")
   local seen_lines = cap.stop()
+  ---@diagnostic disable-next-line: deprecated
+  vim.api.nvim_err_write = real_err_write
   vim.fn.delete(sidefile)
+  eq(err_written, { "api err\n" }, "the text still reaches the original writer")
   eq(
     seen_lines,
     {
