@@ -166,10 +166,9 @@ end
 ---@return integer code 124: out of time.
 ---@return string stdout
 local function run_git(argv, cwd, stdin, timeout_ms)
+  local cmd = require("testing.git_safe").argv(argv, cwd)
   local ok, res = pcall(function()
-    return vim
-      .system(vim.list_extend({ "git" }, argv), { cwd = cwd, text = true, stdin = stdin })
-      :wait(timeout_ms or 30000)
+    return vim.system(cmd, { cwd = cwd, text = true, stdin = stdin }):wait(timeout_ms or 30000)
   end)
   if not ok or not res then
     return 127, ""
