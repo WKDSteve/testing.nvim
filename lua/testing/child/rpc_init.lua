@@ -83,6 +83,14 @@ for _, dir in ipairs(job.rtp or {}) do
   vim.opt.rtp:append(entry(dir))
 end
 
+-- `testing run --linked-tmp`: the proof of this child, as in `testing.child.boot`
+if vim.uv.os_getenv("TESTING_OUTER_LINKED_TMP") then
+  local lok, linked = pcall(require, "testing.child.linked_tmp")
+  if lok then
+    pcall(linked.prove)
+  end
+end
+
 -- a throwaway editor never writes the user's clipboard: `+`/`*` stay in this process (the minit may replace it);
 -- only a sheet that says `clipboard = "real"` gets the machine's (`job.real_clipboard`). With `ui = "before-enter"` the
 -- UI of the runner is attached already. Without the fake the child does not start: its stderr reaches nobody, and the

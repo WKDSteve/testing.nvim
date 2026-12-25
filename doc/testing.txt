@@ -132,8 +132,8 @@ integrations ~
 :Testing [run] [{root}] [{options}]
         Run the specs of the project in a headless child Neovim, never in this
         editor. {options} are `--file=..`, `--filter=..`, `--reporter=..`,
-        `--cached`, `--no-cache`, `--changed`, `--since={rev}` and
-        `--shard={i}/{n}`. {root} defaults to the nearest directory upwards that holds
+        `--cached`, `--no-cache`, `--linked-tmp`, `--changed`,
+        `--since={rev}` and `--shard={i}/{n}`. {root} defaults to the nearest directory upwards that holds
         `.testing.lua`, `TESTS` or `.git`. `--cached` skips spec files whose
         inputs did not change since a green run (reported as cached);
         `--changed` and `--since` run only the specs the changes can reach (a
@@ -538,6 +538,12 @@ Control ~
   --no-trace         No trace artifact for a child that timed out or died.
   --isolate-home     A child gets a home directory of its own (HOME,
                      USERPROFILE, APPDATA, LOCALAPPDATA in its sandbox).
+  --linked-tmp       The temp folder of every child is reached through a
+                     link (macOS, a junction): finds code that compares a
+                     typed path with the one Neovim resolved. A child that
+                     cannot prove it ends the run with exit 3, named. Not
+                     with --watch, --debug, --list; keys of its own in the
+                     cache (docs/ISOLATION.md).
   --update-snapshots Rewrite screen snapshots that differ (testing.screen);
                      implies --no-cache.
   --host {c|l}       A child starts like plenary's host (`c`, default) or like

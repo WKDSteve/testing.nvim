@@ -21,6 +21,7 @@
 ---@field config? string `--config=<file>`
 ---@field cached? boolean `--cached`: reuse the results of unchanged spec files
 ---@field no_cache? boolean `--no-cache`
+---@field linked_tmp? boolean `--linked-tmp`: every temp folder of the run is reached through a link
 ---@field changed? boolean `--changed`: only the specs the working tree can reach
 ---@field since? string `--since=<rev>`
 ---@field shard? string `--shard=<i>/<n>`

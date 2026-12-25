@@ -87,6 +87,7 @@ M.AGENT_BUDGET_MIN = 200
 ---@field pool_reuse? boolean `--pool-reuse` (true) / `--no-pool-reuse` (false); nil = the config decides
 ---@field determinism? boolean `--no-determinism` (false); nil = the config decides
 ---@field isolate_home? boolean `--isolate-home` (true); nil = the config decides
+---@field linked_tmp boolean `--linked-tmp`: every temp folder of the run is reached through a link (`testing.child.linked_tmp`)
 ---@field trace? boolean `--no-trace` (false); nil = the config decides
 ---@field update_snapshots boolean `--update-snapshots`: `testing.screen` rewrites differing snapshots (implies `no_cache`)
 ---@field jobs? integer `--jobs <n>`: children running at once (isolated runs)
@@ -516,6 +517,14 @@ local OPTIONS = {
     help = "children get a home directory of their own (HOME, USERPROFILE, APPDATA, LOCALAPPDATA in the sandbox)",
   },
   {
+    name = "linked_tmp",
+    long = "linked-tmp",
+    kind = "flag",
+    field = "linked_tmp",
+    const = true,
+    help = "the temp folder of every child is reached through a link; a child that cannot prove it ends the run with exit 3",
+  },
+  {
     name = "trace",
     long = "no-trace",
     kind = "flag",
@@ -928,6 +937,14 @@ function M.check_combination(args)
         .. args.isolated
     end
   end
+  if args.linked_tmp then
+    if args.watch or args.debug then
+      return "--linked-tmp is one run with a temp folder of its own; it cannot be combined with --watch or --debug"
+    end
+    if args.list then
+      return "--linked-tmp runs the specs; it cannot be combined with --list"
+    end
+  end
   if args.profile and args.list then
     return "--profile measures a run; it cannot be combined with --list"
   end
@@ -1063,6 +1080,7 @@ local function new_args()
     cache_clear = false,
     cache_stats = false,
     update_snapshots = false,
+    linked_tmp = false,
     no_cache = false,
     cache_refresh = false,
     changed = false,

@@ -30,6 +30,7 @@ more. All subcommands and options are in [CLI.md](CLI.md).
 | **isolation mode** | What runs where: `none`, `soft`, `file`, `case` or `auto` (`--isolated`). | [ISOLATION.md](ISOLATION.md#isolated) |
 | **RPC child** | A child editor that a spec drives like a user: keys, screen, notifications (`testing.rpc`). | [CHILD.md](CHILD.md) |
 | **warm pool** | Opt-in reuse of child editors from file to file, each reset and checked in between (`--pool-reuse`). | [ISOLATION.md](ISOLATION.md#the-warm-pool) |
+| **linked temp folder** | Opt-in run in which the temp folder of every child is behind a link, and proves it (`--linked-tmp`). | [ISOLATION.md](ISOLATION.md#a-temp-folder-behind-a-link---linked-tmp) |
 | **guard** | A safety net around a spec that reports what it leaves behind, writes, spawns or asks. Not a sandbox. | [GUARDS.md](GUARDS.md) |
 | **effects ledger** | The record of what a case did to the outside world: processes, network, writes outside the temp directory. | [GUARDS.md](GUARDS.md#the-effects-ledger) |
 | **trusted root** | A project whose Lua the command-line runner may run; any other root ends with exit `2` before anything of it is loaded. | [CONFIG.md](CONFIG.md#workspace-trust) |

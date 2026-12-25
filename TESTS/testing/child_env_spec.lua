@@ -189,7 +189,8 @@ return function(H)
   })
   eq(
     vim.tbl_filter(function(k)
-      return k:match("^TESTING_OUTER_") ~= nil
+      -- (the pair of a run with --linked-tmp names no home)
+      return k:match("^TESTING_OUTER_") ~= nil and k ~= require("testing.child.linked_tmp").ENV
     end, vim.tbl_keys(isolated.env)),
     {},
     "isolate_home: no outer value, not even one an outer child passed on (none may name the real home)"

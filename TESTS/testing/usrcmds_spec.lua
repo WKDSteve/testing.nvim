@@ -92,6 +92,7 @@ return function(H)
     "--config",
     "--file",
     "--filter",
+    "--linked-tmp",
     "--no-cache",
     "--reporter",
     "--rtp",

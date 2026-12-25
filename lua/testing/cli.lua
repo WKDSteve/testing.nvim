@@ -83,6 +83,8 @@ M.OWN_ARGS = { migrate = true, conformance = true, surface = true }
 ---@field argv string[] The effective arguments (stored in the IR header).
 ---@field stamp? table The own flags of `testing stamp` (`--out`, `--note`): the run writes a stamp after a complete green verdict.
 ---@field last_report? table The report of the run (`run_measured`), for the metrics line.
+---@field linked? Testing.LinkedTmp.Pair `--linked-tmp`: the pair of this run.
+---@field unproven? boolean `--linked-tmp`: a child had no proof, so this run says nothing.
 ---@field sharded_out? string[] Spec files of the other shards (`--shard`), which this run does not run.
 
 ---Parse; kept as a delegate for callers of the M0 API.
@@ -655,7 +657,13 @@ run_measured = function(plan, sv)
       sv.err("testing: note: --profile: no run happened, nothing to profile")
     end
   end
-  if last and (code == M.EXIT_OK or code == M.EXIT_FAILED) and complete_enough(args, last) then
+  -- (what `--linked-tmp` runs is slower by its proofs and may be red: the memory is the normal run's)
+  if
+    last
+    and (code == M.EXIT_OK or code == M.EXIT_FAILED)
+    and complete_enough(args, last)
+    and not args.linked_tmp
+  then
     local shard = require("testing.run.shard")
     -- `record_durations` answers `false, note` for a lock it could not get or a file it could not write, and
     -- raises only for a bug: both are a note
@@ -684,6 +692,26 @@ run_measured = function(plan, sv)
   end
   -- the caller records the run (testing.metrics)
   plan.last_report = last
+  return code
+end
+
+---`--linked-tmp`: the run with a pair of folders of its own, removed on every way out. No pair, no run: without the link
+---it would look like one that checked it.
+---@param plan Testing.Cli.RunPlan
+---@param sv Testing.Run.Services
+---@return integer exit_code
+local function with_linked_tmp(plan, sv)
+  local pair, why = require("testing.child.linked_tmp").start()
+  if not pair then
+    sv.err("testing: --linked-tmp: nothing ran: " .. tostring(why))
+    return M.EXIT_INFRA
+  end
+  plan.linked = pair
+  local ok, code = pcall(run_measured, plan, sv)
+  pair:close()
+  if not ok then
+    error(code, 0)
+  end
   return code
 end
 
@@ -1104,7 +1132,11 @@ local function execute(argv, sv)
       sv.err("testing: queue: " .. tostring(waited_too_long))
       return M.EXIT_INFRA
     end
-  elseif not require("testing.stamp.write").refuse(args) and not args.shard and not args.debug then
+  elseif
+    not require("testing.stamp.write").refuse(vim.tbl_extend("force", args, { linked_tmp = false }))
+    and not args.shard
+    and not args.debug
+  then
     handle, waited_too_long = queue.acquire(
       (sv --[[@as table]]).queue,
       ("the suite of %s"):format(vim.fs.basename(root)),
@@ -1117,6 +1149,9 @@ local function execute(argv, sv)
   end
   local started = vim.uv.hrtime()
   local ok_run, code = pcall(queue.quiet_children, function()
+    if args.linked_tmp then
+      return with_linked_tmp(plan, sv)
+    end
     return run_measured(plan, sv)
   end)
   queue.release(handle)
@@ -1144,7 +1179,7 @@ end
 function M.record_metrics(sv, plan, handle, seconds)
   local m = (sv --[[@as table]]).metrics
   local last = plan.last_report
-  if not m or not last or not last.result then
+  if not m or not last or not last.result or plan.unproven then
     return
   end
   local v = require("testing.report.verdict").of(last.result)

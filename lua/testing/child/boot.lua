@@ -81,6 +81,15 @@ for _, dir in ipairs(job.rtp or {}) do
   vim.opt.rtp:append(rtp_entry(dir))
 end
 
+-- `testing run --linked-tmp`: the proof that the temp folder of this child goes through the link, before anything of the
+-- project runs. A child that cannot give it is missed by the runner (exit 3)
+if vim.uv.os_getenv("TESTING_OUTER_LINKED_TMP") then
+  local lok, linked = pcall(require, "testing.child.linked_tmp")
+  if lok then
+    pcall(linked.prove)
+  end
+end
+
 -- a throwaway editor never writes the user's clipboard: `+`/`*` stay in this process (the minit may replace it)
 do
   local cok, clip = pcall(require, "testing.child.clipboard")

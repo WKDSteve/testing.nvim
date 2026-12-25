@@ -162,6 +162,11 @@ local function run_flags()
       desc = "Never read or write the result cache (wins over --cached)",
     },
     {
+      name = "linked-tmp",
+      bool = true,
+      desc = "Reach the temp folder of every spec through a link",
+    },
+    {
       name = "changed",
       bool = true,
       desc = "Only specs reachable from uncommitted changes (vs HEAD)",
@@ -182,7 +187,7 @@ end
 ---The run flags that `list` does nothing with: nothing runs there, so there is no result cache to read
 ---(`execute_run` returns the list before `cached.prepare`) and no output to format. Offering them would
 ---promise a skip or a report that never happens, and the child would accept them silently.
-local LIST_UNUSED = { cached = true, reporter = true }
+local LIST_UNUSED = { cached = true, reporter = true, ["linked-tmp"] = true }
 
 ---The flags of `:Testing list`: `run_flags()` without `LIST_UNUSED`. `--no-cache` stays, with a text of
 ---its own: on `list` it only decides whether `--changed` and `--since` read the stored analysis index.
@@ -231,6 +236,7 @@ function M.child_flags(flags)
     config = flags.config,
     cached = flags.cached or nil,
     no_cache = flags["no-cache"] or nil,
+    linked_tmp = flags["linked-tmp"] or nil,
     changed = flags.changed or nil,
     since = flags.since,
     shard = flags.shard,

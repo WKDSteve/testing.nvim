@@ -87,6 +87,8 @@ pipe on Windows, a socket in the private `XDG_RUNTIME_DIR` elsewhere), nothing h
   name it too (Windows; libuv would otherwise copy the parent's into the child) or are removed. `~` and
   `vim.uv.os_homedir()` of a spec are then the sandbox. Tools that need the user's identity (git with
   `~/.gitconfig`) do not find it: that is why it is off by default.
+* **Behind a link** (`--linked-tmp`): the sandbox lies below a link to its real folder, and the child proves it when it
+  boots ([ISOLATION.md](ISOLATION.md#a-temp-folder-behind-a-link---linked-tmp)).
 
 ## The handle
 
