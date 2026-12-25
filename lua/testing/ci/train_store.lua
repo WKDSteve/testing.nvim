@@ -276,6 +276,34 @@ function M.locked(dir, fn)
   return require("testing.statelock").with(dir .. "/list", fn)
 end
 
+---Are the fields of `doc` that are there texts?
+---@param doc table
+---@param names string[]
+---@return boolean
+local function texts(doc, names)
+  for _, name in ipairs(names) do
+    if doc[name] ~= nil and type(doc[name]) ~= "string" then
+      return false
+    end
+  end
+  return true
+end
+
+---@param list any
+---@return boolean
+local function are_needs(list)
+  if type(list) ~= "table" or not vim.islist(list) then
+    return false
+  end
+  for _, n in ipairs(list) do
+    if type(n) ~= "table" or type(n.repo) ~= "string" or type(n.sha) ~= "string" then
+      return false
+    end
+  end
+  return true
+end
+
+---Everything a reader of an entry relies on: a slip somebody edited by hand is named as a problem, it ends no command.
 ---@param doc any
 ---@return boolean
 local function is_slip(doc)
@@ -287,16 +315,19 @@ local function is_slip(doc)
     and full_sha(doc.commit) ~= nil
     and full_sha(doc.base) ~= nil
     and (doc.risk == "low" or doc.risk == "normal" or doc.risk == "high")
-    and type(doc.needs) == "table"
+    and are_needs(doc.needs)
     and type(doc.author) == "string"
     and type(doc.added) == "table"
+    and type(doc.added.at) == "string"
+    and type(doc.added.by) == "string"
+    and texts(doc, { "task", "tested", "not_tested", "reviewed", "note" })
     and doc.id == M.id(doc)
 end
 
 ---@param doc table
 ---@return boolean
 local function are_marks(doc)
-  if type(doc.marks) ~= "table" then
+  if type(doc.marks) ~= "table" or not vim.islist(doc.marks) then
     return false
   end
   for _, m in ipairs(doc.marks) do
@@ -306,6 +337,8 @@ local function are_marks(doc)
       or type(m.commit) ~= "string"
       or type(m.session) ~= "string"
       or type(m.by) ~= "string"
+      or type(m.at) ~= "string"
+      or not texts(m, { "reason" })
     then
       return false
     end
@@ -344,7 +377,7 @@ function M.load(dir, id)
     entry.broken = "the approvals " .. (aproblem or "cannot be read")
   end
   local run, rproblem = read_doc(at .. ".run.json")
-  if run and RUN_STATES[run.state] then
+  if run and RUN_STATES[run.state] and texts(run, { "reason", "landed_as" }) then
     entry.run = run
   elseif run or rproblem then
     entry.broken = "the progress " .. (rproblem or "cannot be read")
