@@ -1396,20 +1396,24 @@ deletes it. The hook computes no verdict of its own:
    below), or with `--no-snapshot` `testing ci --profile=<run> --reuse` in the working tree. Its exit code is the hook's:
    a red pipeline blocks the push. A push that names no commit on a branch (tags, a deletion) runs nothing.
 
-`git push --no-verify` skips the hook. It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`,
-the repository itself when it is a checkout of testing.nvim (`scripts/testing.lua` and `lua/testing`: a worktree of
-testing.nvim pushes with its own state, not with the one of the checkout `install` ran from),
-`<repo>/.deps/testing.nvim`, `<repo>/../testing.nvim`, then the checkout `install` ran from. When that last one is a
-linked worktree (`git worktree add`), `install` warns (`warning: it falls back to the driver of <dir>, a linked
-worktree: ...`): once that worktree is removed, a push that finds no other testing.nvim is blocked with `testing.nvim
-was not found`; install from the main checkout. Both profiles must exist
+`git push --no-verify` skips the hook. It finds testing.nvim without any Neovim configuration. `$TESTING_NVIM_DIR` with
+an absolute path is taken as it is. Otherwise the checkout `install` ran from starts first: what the repository brings
+is code nobody vouched for before the repository is trusted ([CONFIG.md](CONFIG.md#workspace-trust)). When there is
+another testing.nvim, that checkout is asked `testing trust check`, and with a yes the other one does the work, the first
+of: the repository itself when it is a checkout of testing.nvim (`scripts/testing.lua` and `lua/testing`: a worktree of
+testing.nvim pushes with its own state), `<repo>/.deps/testing.nvim`, `<repo>/../testing.nvim`. With a no the checkout
+`install` ran from goes on and refuses the repository as every command does. It must stay where it is: when it is gone
+every push is blocked with `testing.nvim was not found where this hook was installed from`, and `install` warns
+(`warning: it starts the driver of <dir>, a linked worktree: ...`) when it is a linked worktree (`git worktree add`);
+install from the main checkout. Both profiles must exist
 in the `ci` section, or `install` refuses (exit `2`) and writes nothing. A git that does not answer within 10 s (a full machine: killed
 at the limit, or an end without a word) is not taken for a missing checkout: `ci hook` says `git did not answer within
 10 s (a busy machine? ...); nothing changed, try again`, writes and removes nothing and ends with exit `3`; only a git
 that says `not a git repository` gives `is not a git checkout` (exit `2`). With `--all` such a repository is named the
 same way and the whole call ends with exit `3`.
 
-A hook written by an earlier version has no guard: `testing ci hook status` names it out of date and the `install` line
+A hook written before 2026-12-25 starts the testing.nvim of the repository without asking; it goes on doing so until it
+is installed again. A hook written by an earlier version has no guard: `testing ci hook status` names it out of date and the `install` line
 that renews it.
 
 **The hook proves what is pushed** (the default since 2026-12-07): each commit the push names on a branch gets
@@ -1432,7 +1436,7 @@ The hook is a text that does not follow testing.nvim once it is written, so a fi
 install. `status` compares the installed hook with what this version writes for the same options, read from the hook,
 changes nothing, and names the `install` line that renews it: exit `0` when nothing is out of date, `1` otherwise.
 A hook that is not ours is reported and is not out of date, and neither is one installed from another checkout of
-testing.nvim: that path is only the last place the hook looks. A hook that runs in the working tree without the
+testing.nvim. A hook that runs in the working tree without the
 `--no-snapshot` line (every install before the snapshot was the default) is out of date: the line `status` names
 renews it on a snapshot, with its other options kept.
 

@@ -77,15 +77,11 @@ return function(H)
   has(text, hook.MARK, "text: carries the mark")
   has(text, "testing_ci verify --profile=full && exit 0", "text: asks verify first")
   has(text, "--profile=fast --reuse", "text: runs the profile only when needed")
+  has(text, '\ninstalled="/opt/testing.nvim"\n', "text: the runner that is asked first")
   has(
     text,
-    '"$root/.deps/testing.nvim" "$root/../testing.nvim" "/opt/testing.nvim"',
-    "text: finds testing.nvim"
-  )
-  has(
-    text,
-    '"${TESTING_NVIM_DIR:-}" "$root" "$root/.deps/testing.nvim"',
-    "text: a checkout of testing.nvim itself comes right after the variable"
+    '"$root" "$root/.deps/testing.nvim" "$root/../testing.nvim"',
+    "text: a checkout of testing.nvim itself comes before the others"
   )
   lacks(text, "\\", "text: no backslash (Git Bash and Linux sh alike)")
   lacks(
@@ -213,7 +209,11 @@ return function(H)
     for _, r in ipairs({ own, other }) do
       write(
         r .. "/.git/hooks/pre-push",
-        hook.text({ run = "fast", driver_dir = tmp .. "/no-testing-nvim-here", snapshot = true })
+        hook.text({
+          run = "fast",
+          driver_dir = r == own and hook._plugin_root() or tmp .. "/no-testing-nvim-here",
+          snapshot = true,
+        })
       )
     end
     local function push_hook(r)
@@ -222,7 +222,7 @@ return function(H)
           cwd = r,
           text = true,
           stdin = "",
-          env = { TESTING_NVIM_DIR = "", NVIM_MACHINE_ROLE = "" },
+          env = { TESTING_NVIM_DIR = "", NVIM_MACHINE_ROLE = "", TESTING_TRUST = "1" },
         })
         :wait(60000)
       return { code = res.code, out = (res.stdout or "") .. (res.stderr or "") }
@@ -248,14 +248,14 @@ return function(H)
       project("stderr-driver", CFG, { ["scripts/testing.lua"] = stub, ["lua/testing/x.lua"] = "" })
     write(
       r .. "/.git/hooks/pre-push",
-      hook.text({ run = "fast", driver_dir = tmp .. "/no-testing-nvim-here", snapshot = false })
+      hook.text({ run = "fast", driver_dir = hook._plugin_root(), snapshot = false })
     )
     local res = vim
       .system({ bash_here, r .. "/.git/hooks/pre-push" }, {
         cwd = r,
         text = true,
         stdin = "",
-        env = { TESTING_NVIM_DIR = "", NVIM_MACHINE_ROLE = "" },
+        env = { TESTING_NVIM_DIR = "", NVIM_MACHINE_ROLE = "", TESTING_TRUST = "1" },
       })
       :wait(60000)
     eq(res.code, 1, "stderr: the red run blocks the push (" .. tostring(res.stderr) .. ")")
