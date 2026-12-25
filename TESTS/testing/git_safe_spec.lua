@@ -193,8 +193,7 @@ return function(H)
   local plain = function(args)
     return vim.list_extend({ "git" }, args)
   end
-  local argv, lib = safe.argv, package.loaded["lib.nvim.git.safe"]
-  local preload = package.preload["lib.nvim.git.safe"]
+  local argv, json = safe.argv, require("lib.nvim.json")
 
   local done, err = pcall(function()
     ran()
@@ -229,10 +228,10 @@ return function(H)
     end
 
     -- a lib.nvim without the list: the fixed switches (a filter is not among them)
-    package.loaded["lib.nvim.git.safe"] = nil
-    package.preload["lib.nvim.git.safe"] = function()
-      error("no such module")
-    end
+    local filter_off = "filter.spec.clean="
+    ok(vim.tbl_contains(safe.args({ "status" }, root), filter_off), "the switches of lib.nvim")
+    package.loaded["lib.nvim.json"] = setmetatable({}, { __index = json })
+    ok(not vim.tbl_contains(safe.args({ "status" }, root), filter_off), "the fixed switches")
     for _, c in ipairs(calls) do
       eq(c[2](), answers[c[1]], "older lib.nvim, " .. c[1] .. ": the answer of plain git")
       eq(
@@ -251,7 +250,7 @@ return function(H)
     )
   end)
   safe.argv = argv
-  package.loaded["lib.nvim.git.safe"], package.preload["lib.nvim.git.safe"] = lib, preload
+  package.loaded["lib.nvim.json"] = json
   usrcmds.recent_reset()
   vim.fn.delete(base, "rf")
   assert(done, err)
