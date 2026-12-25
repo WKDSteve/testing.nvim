@@ -353,7 +353,11 @@ if (port) {
   else
     eq(start.native, "msedge-fake", "... with msedgedriver as its native driver")
   end
-  eq(start.cwd, root, "... in the project root")
+  -- a process reports its folder with every link resolved (the temp folder is reached through one on macOS)
+  local function real(dir)
+    return vim.fs.normalize(vim.uv.fs_realpath(dir or "") or tostring(dir))
+  end
+  eq(real(start.cwd), real(root), "... in the project root")
   ok(
     type(start.probe) == "string"
       and start.probe:find("^probe%-") ~= nil
