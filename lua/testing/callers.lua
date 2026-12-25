@@ -119,8 +119,7 @@ end
 ---@type Testing.Callers.Io
 M.io = {
   git = function(root, args)
-    local cmd = { "git", "-C", root }
-    vim.list_extend(cmd, args)
+    local cmd = require("testing.git_safe").argv(vim.list_extend({ "-C", root }, args))
     local r = vim.system(cmd, { text = true }):wait()
     if r.code ~= 0 then
       return nil, vim.trim(r.stderr or "") ~= "" and vim.trim(r.stderr) or ("git exited " .. r.code)
@@ -460,8 +459,7 @@ function M.sources(roots)
   local jobs = {}
   for i, dir in ipairs(roots) do
     if vim.uv.fs_stat(dir .. "/.git") then
-      local ok, job = pcall(vim.system, {
-        "git",
+      local argv = require("testing.git_safe").argv({
         "-C",
         dir,
         "ls-files",
@@ -472,7 +470,8 @@ function M.sources(roots)
         "--",
         "*.lua",
         "*.vim",
-      }, { text = true })
+      })
+      local ok, job = pcall(vim.system, argv, { text = true })
       jobs[i] = ok and job or nil
     end
   end
