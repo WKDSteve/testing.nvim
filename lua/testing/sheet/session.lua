@@ -381,6 +381,9 @@ function Session:close()
       self.failures[#self.failures + 1] = "the clipboard could not be put back: " .. tostring(rerr)
     end
   end
+  if self.windows then
+    pcall(self.windows.stop, self.windows)
+  end
   if self.provided then
     require("testing.perf.run").restore_deps(self.provided)
     self.provided = nil

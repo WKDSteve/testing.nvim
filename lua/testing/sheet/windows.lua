@@ -35,6 +35,7 @@ M.GONE_MS = 5000
 ---@class Testing.Sheet.WindowsBackend
 ---@field list fun(): Testing.Sheet.Window[]|nil, string|nil
 ---@field close fun(handle: string): boolean|nil, string|nil True when asked; false when there is no such window.
+---@field stop? fun() The run is over: what the backend started ends.
 
 ---Whether this step is one of this module's in a sheet of this engine (`close` of a desktop target is the driver's).
 ---@param step table
@@ -101,38 +102,27 @@ function M.parse(text)
   return out
 end
 
----The backend of Windows.
+---The backend of Windows: one process of `windows.ps1` for all looks, from the first one until `stop`.
 ---@return Testing.Sheet.WindowsBackend
 function M.windows_backend()
-  local ps = require("testing.sheet.powershell")
+  local server = require("testing.sheet.powershell").serve("windows")
   local B = {}
   function B.list()
-    local file = vim.fn.tempname() .. "-windows.tsv"
-    local code, err = ps.run("windows", {
-      TESTING_WIN_OP = "list",
-      TESTING_WIN_OUT = (file:gsub("/", "\\")),
-    }, "list the windows")
-    if err then
-      return nil, err
+    local code, text = server:ask("list", "list the windows")
+    if not code then
+      return nil, text
     end
-    local f = code == 0 and io.open(file, "rb")
-    if not f then
-      return nil, "the list of windows was not written"
-    end
-    local text = f:read("*a")
-    f:close()
-    os.remove(file)
-    return M.parse(text:gsub("^\239\187\191", ""))
+    return M.parse(text)
   end
   function B.close(handle)
-    local code, err = ps.run("windows", {
-      TESTING_WIN_OP = "close",
-      TESTING_WIN_HANDLE = handle,
-    }, "close a window")
-    if err then
+    local code, err = server:ask("close " .. handle, "close a window")
+    if not code then
       return nil, err
     end
     return code == 0
+  end
+  function B.stop()
+    server:stop()
   end
   return B
 end
@@ -331,6 +321,13 @@ function W:close_window(step, opts)
       }
     end
     sleep(250)
+  end
+end
+
+---The run is over.
+function W:stop()
+  if self.backend.stop then
+    self.backend.stop()
   end
 end
 

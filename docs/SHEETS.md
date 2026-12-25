@@ -1599,7 +1599,7 @@ steps = {
   of that title are not guessed between), through UI Automation as its close button does; it never kills.
 * The steps open real programs on the screen of the person at the machine: never on CI (a reported skip, no failure
   of a feature sheet) and Windows only so far: `powershell.exe` with UI Automation (`lua/testing/sheet/windows.ps1`,
-  about a quarter of a second per look), no sheet-driver needed. In a desktop sheet `window` works the same, `close`
+  one process per sheet, which ends with it), no sheet-driver needed. In a desktop sheet `window` works the same, `close`
   stays the driver's.
 * A program that is not there or broken shows as what it is: no window comes (a `.pdf` bound to a program that is not
   installed opens nothing, by hand either).
