@@ -1,7 +1,8 @@
 -- TESTS/testing/ci_hook_spec.lua -- `testing ci hook install|remove`: the pre-push hook in a temporary repository
 -- (install, again, remove; a foreign hook is never touched; the hook of `:MyPlugins ci` is replaced), the script's text,
 -- and the hook run for real with bash: a proven state passes without a run, an unproven one runs the profile, a red
--- profile blocks the push.
+-- profile blocks the push. The fixture repositories are copies of a few made with git: one git process each time would be
+-- most of the starts of this spec, and a start is what costs on Windows.
 -- It starts git (fixture repositories in the temp directory) and bash (the generated hook script): the key holds both
 -- versions, git's configuration, the editor and the dependency checkouts (reviewed 2026-11-04).
 -- @cache-allow spawn
@@ -31,6 +32,9 @@ return function(H)
 
   local hook = require("testing.ci.hook")
   local cli = require("testing.cli")
+  local repos = dofile(
+    vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))) .. "/repo_support.lua"
+  )
 
   -- the temporary repositories must not see this machine's git configuration (a global `core.hooksPath` would be a
   -- "pre-push hook that is not ours" in every one of them)
@@ -121,6 +125,8 @@ return function(H)
         "commit.gpgsign=false",
         "-c",
         "core.autocrlf=false",
+        "-c",
+        "maintenance.auto=false", -- no process behind a commit
         ...,
       }, { cwd = root, text = true })
       :wait(30000)
@@ -136,22 +142,34 @@ return function(H)
     return "{ " .. table.concat(parts, ", ") .. " }"
   end
 
+  ---The repositories made with git, by what is in them; every project is a copy.
+  ---@type table<string, string>
+  local templates, made = {}, 0
   ---@param name string
   ---@param ci_lua string
   ---@param files? table<string, string>
   local function project(name, ci_lua, files)
-    local root = tmp .. "/" .. name
-    write(
-      root .. "/.testing.lua",
-      "return { plugin = 'proj', minit = false, guards = { fs = 'off' }, ci = " .. ci_lua .. " }\n"
-    )
-    for rel, body in pairs(files or {}) do
-      write(root .. "/" .. rel, body)
+    local key = vim.inspect({ ci_lua, files or {} })
+    if not templates[key] then
+      made = made + 1
+      local root = tmp .. "/template-" .. made
+      write(
+        root .. "/.testing.lua",
+        "return { plugin = 'proj', minit = false, guards = { fs = 'off' }, ci = "
+          .. ci_lua
+          .. " }\n"
+      )
+      for rel, body in pairs(files or {}) do
+        write(root .. "/" .. rel, body)
+      end
+      git(root, "init", "-q")
+      git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+      git(root, "add", "-A")
+      git(root, "commit", "-q", "-m", "init")
+      templates[key] = root
     end
-    git(root, "init", "-q")
-    git(root, "symbolic-ref", "HEAD", "refs/heads/main")
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", "init")
+    local root = tmp .. "/" .. name
+    repos.copy(templates[key], root)
     return root
   end
 
@@ -496,14 +514,20 @@ return function(H)
     local hook_text = hook.text({ run = "fast", driver_dir = "x" })
     local fn = hook_text:match("\n(blocked%(%) {.-\n})\n")
     ok(fn ~= nil, "blocked: the hook defines its message by exit code")
+    -- one bash for the three, each in a subshell: `blocked` ends the shell it is in
+    local said = sh(root, {
+      bash,
+      "-c",
+      (fn or "") .. '\nfor c in 1 2 3; do echo "== $c"; (blocked $c) 2>&1; echo "exit $?"; done',
+    }).out
     for code, want in pairs({
       [1] = "testing ci is red (",
       [2] = "testing ci could not run (exit 2:",
       [3] = "testing ci ended without a verdict (exit 3:",
     }) do
-      local r = sh(root, { bash, "-c", (fn or "") .. "\nblocked " .. code })
-      eq(r.code, 1, ("blocked %d: the push is refused"):format(code))
-      has(r.out, want, ("blocked %d: says what kind of no"):format(code))
+      local words, exit = said:match(("== %d\n(.-)\nexit (%%d+)"):format(code))
+      eq(exit, "1", ("blocked %d: the push is refused"):format(code))
+      has(words, want, ("blocked %d: says what kind of no"):format(code))
     end
 
     -- the runs of the hook keep the normal priority: lowered, the gate of the tasks-vault got no CPU under load and
@@ -573,7 +597,7 @@ return function(H)
       '#!/bin/sh\n# guard\nhook="$(git rev-parse --git-common-dir)/hooks/pre-push"\n[ -x "$hook" ] && exec "$hook" "$@"\nexit 0\n'
     write(global .. "/pre-push", chain)
     local root = project("chained", CFG, { ["lua/proj/echo.lua"] = ECHO })
-    git(root, "config", "core.hooksPath", global)
+    repos.set(root .. "/.git", "core", "hooksPath", global)
     local res = run("install", "--root=" .. root)
     eq(res.code, 0, "chained: install works through the global hook (" .. res.err .. ")")
     has(res.out, "a global hook chains to it", "chained: said so")
@@ -591,7 +615,7 @@ return function(H)
 
     local plain = project("global-plain", CFG, { ["lua/proj/echo.lua"] = ECHO })
     write(global .. "-plain/pre-push", "#!/bin/sh\necho no chain\nexit 0\n")
-    git(plain, "config", "core.hooksPath", global .. "-plain")
+    repos.set(plain .. "/.git", "core", "hooksPath", global .. "-plain")
     res = run("install", "--root=" .. plain)
     eq(res.code, 1, "global without a chain: refused")
     eq(read(plain .. "/.git/hooks/pre-push"), nil, "global without a chain: nothing written")
@@ -629,7 +653,7 @@ return function(H)
       local root = project(name, CFG, { ["lua/proj/echo.lua"] = ECHO })
       write(root .. "/.husky/pre-push", hook_body)
       vim.uv.fs_chmod(root .. "/.husky/pre-push", tonumber("755", 8))
-      git(root, "config", "core.hooksPath", ".husky")
+      repos.set(root .. "/.git", "core", "hooksPath", ".husky")
       return root
     end
 
@@ -1133,7 +1157,16 @@ return function(H)
       })
       return code, table.concat(out, "\n"), table.concat(err, "\n")
     end
-    local path = hook.hooks_dir(dir) .. "/pre-push"
+    -- where git looks is asked once and is the same for every text below (install, husky and --all ask it each time)
+    local ask_git = hook.hooks_dir
+    local hooks = ask_git(dir)
+    rawset(hook, "hooks_dir", function(asked, ...)
+      if asked == dir then
+        return hooks
+      end
+      return ask_git(asked, ...)
+    end)
+    local path = hooks .. "/pre-push"
     local driver = hook._plugin_root()
     local function put(body)
       vim.fn.mkdir(vim.fs.dirname(path), "p")
@@ -1246,6 +1279,8 @@ return function(H)
       "#!/bin/sh\necho mine",
       "status: and is left alone"
     )
+
+    rawset(hook, "hooks_dir", ask_git)
 
     -- --all: one line per repository; one out of date is exit 1
     local root = vim.fn.tempname() .. "-hook-all"
