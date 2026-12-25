@@ -200,6 +200,34 @@ return function(H)
     eq(#built.config["workspace.library"], 5, "none: runtime, ${3rd}, lib.nvim")
   end
 
+  -- without `deps` in the options: the ones of the project's `.testing.lua`
+  do
+    local root = tmp .. "/configured"
+    write(root .. "/.testing.lua", 'return { deps = { "mydep" } }\n')
+    local opts = {
+      vimruntime = runtime,
+      resolve = resolver({ ["lib.nvim"] = lib_dir, mydep = dep_dir }),
+      self_dir = tmp .. "/runner",
+    }
+    local built, problems = luarc.build(root, opts)
+    eq(problems, {}, "configured: no problem")
+    eq(
+      built.library[#built.library],
+      dep_dir .. "/lua",
+      "configured: the dependency of .testing.lua is in the library"
+    )
+    write(root .. "/.testing.lua", "return {")
+    local broken, why, infra = luarc.build(root, opts)
+    eq(broken, nil, "unusable configuration: nothing is built")
+    has(why[1], ".testing.lua", "unusable configuration: named")
+    eq(infra, false, "unusable configuration: a configuration error")
+    eq(
+      luarc.build(root, vim.tbl_extend("force", opts, { deps = {} })) ~= nil,
+      true,
+      "given deps: the configuration is not asked"
+    )
+  end
+
   -- what cannot be had is reported, never a smaller library
   do
     local root = tmp .. "/none"
