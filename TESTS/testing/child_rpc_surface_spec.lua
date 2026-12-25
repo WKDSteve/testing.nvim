@@ -289,6 +289,9 @@ return function(H)
       c.cmd("setlocal rightleft")
       under_cursor("rightleft")
       c.cmd("setlocal norightleft")
+      -- a float has no status line: its ruler goes to the last row, and Neovim 0.11 leaves it there after the float
+      -- is gone (even `redraw!` does). The snapshot below compares that row with one from before.
+      c.cmd("set noruler")
       local fb = c.api.nvim_create_buf(false, true)
       c.api.nvim_buf_set_lines(fb, 0, -1, false, { "aaaaa", "aaYaa" })
       c.api.nvim_open_win(fb, true, {
@@ -302,6 +305,8 @@ return function(H)
       c.api.nvim_win_set_cursor(0, { 2, 2 })
       under_cursor("inside a float border")
       c.cmd("tabclose!")
+      c.cmd("set ruler")
+      eq(vim.trim(c.screen().lines[24]), "", "the float leaves nothing in the last row")
     end
 
     -- a snapshot of the real screen: written once, matched again, a change differs; the clock is masked
