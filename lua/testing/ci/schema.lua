@@ -603,12 +603,13 @@ local DERIVED_KEYS = {
 ---`steps` (a derived step defined anew, or a step of its own, which joins `full`). The one function `testing ci`,
 ---`ci list`, `ci verify` and `ci hook` read the pipeline through.
 ---@param root string
+---@param at? { loaded: Testing.ProjectConfig.Loaded, tree: Testing.Ci.Derive.Tree } A commit instead of the files of `root`.
 ---@return Testing.Ci.Pipeline|nil pipeline With `derived` (`step = why`) when it was derived.
 ---@return string[]|nil problems
 ---@return "absent"|nil why `absent`: the project simply has no pipeline (no `ci` section, nothing to derive), as
 ---opposed to a configuration that cannot be used or a root that is not trusted.
-function M.load(root)
-  local loaded = require("testing.config.project").load(root)
+function M.load(root, at)
+  local loaded = at and at.loaded or require("testing.config.project").load(root)
   if loaded.error then
     return nil, { loaded.error }
   end
@@ -642,7 +643,7 @@ function M.load(root)
     end
   end
   problems[#problems + 1] = select(2, M.reads(raw.reads))
-  local section, why = require("testing.ci.derive").section(root, loaded.config)
+  local section, why = require("testing.ci.derive").section(root, loaded.config, at and at.tree)
   if not section then
     local only = #problems == 0
     problems[#problems + 1] = ("%s/.testing.lua has no `ci` section, and %s (docs/CI.md)"):format(

@@ -285,6 +285,32 @@ function M.is_doc(file, as_code)
     or name:match("^CHANGELOG") ~= nil
 end
 
+---The configuration in the `.testing.lua` of a commit: run only past the workspace trust, nil when it is refused or gives
+---no table.
+---@param root string
+---@param text string
+---@return Testing.ProjectConfig|nil config
+---@return string[]|nil problems
+local function config_of(root, text)
+  local trust = require("testing.trust")
+  if trust.check(root) or trust.check_commit_file(root, text) then
+    return nil
+  end
+  local project = require("testing.config.project")
+  if #text > project.MAX_BYTES then
+    return nil
+  end
+  local chunk = load(text, "=.testing.lua", "t")
+  if not chunk then
+    return nil
+  end
+  local okc, raw = pcall(chunk)
+  if not okc or type(raw) ~= "table" then
+    return nil
+  end
+  return project.validate(raw)
+end
+
 ---The globs of `ci_commit.docs_as_code` in the `.testing.lua` a commit carries: files that count as code although they
 ---are documentation. The file is the commit's: it is run only when it names the key and passes the workspace trust
 ---(`testing.trust`, the root and the file the commit carries, as `plan_repo`; `ci land` asks too), and anything it
@@ -297,25 +323,40 @@ function M.docs_as_code(root, sha)
   if not text or not text:find("docs_as_code", 1, true) then
     return {}
   end
-  local trust = require("testing.trust")
-  if trust.check(root) or trust.check_commit_file(root, text) then
-    return {}
-  end
-  local project = require("testing.config.project")
-  if #text > project.MAX_BYTES then
-    return {}
-  end
-  local chunk = load(text, "=.testing.lua", "t")
-  if not chunk then
-    return {}
-  end
-  local okc, raw = pcall(chunk)
-  if not okc or type(raw) ~= "table" then
-    return {}
-  end
-  local config = project.validate(raw)
-  local globs = type(config.ci_commit) == "table" and config.ci_commit.docs_as_code
+  local config = config_of(root, text)
+  local globs = config and type(config.ci_commit) == "table" and config.ci_commit.docs_as_code
   return type(globs) == "table" and globs or {}
+end
+
+---The pipeline of a commit, from the `.testing.lua` it carries and, where that writes none down, from the files of its
+---tree (`testing.ci.derive`). Nothing is checked out.
+---@param root string
+---@param sha string
+---@return Testing.Ci.Pipeline|nil
+function M.pipeline_at(root, sha)
+  local text = M.testing_lua_at(root, sha)
+  local config, problems
+  if text then
+    config, problems = config_of(root, text)
+  else
+    config, problems = require("testing.config.project").validate(nil)
+  end
+  if not config then
+    return nil
+  end
+  return (
+    require("testing.ci.schema").load(root, {
+      loaded = { config = config, problems = problems or {} },
+      tree = {
+        kind = function(rel)
+          local code, kind = git({ "cat-file", "-t", ("%s:%s"):format(sha, rel) }, root)
+          return code == 0 and ({ blob = "file", tree = "directory" })[vim.trim(kind)] or nil
+        end,
+        -- what the suite starts is there in any case: whether it has a spec makes no difference to the tools
+        spec = "?",
+      },
+    })
+  )
 end
 
 ---The checkout of this testing.nvim (its root, the folder with `lua/` and `scripts/`): what `--wsl` mirrors when the
@@ -1323,6 +1364,77 @@ end
 ---@type fun(root: string, sha: string, args: Testing.Ci.Commit.Args, say: fun(s: string), snaps: table, r: table, base: string|nil, mem: string): table
 local run_check
 
+---What a commit is compared with: `--base`, else its parent.
+---@param root string
+---@param sha string
+---@param args Testing.Ci.Commit.Args
+---@return string|nil base
+---@return string|nil problem
+local function base_of(root, sha, args)
+  if args.base then
+    return snapshot.resolve(root, args.base)
+  end
+  return snapshot.parent(root, sha)
+end
+
+---The files a commit changes, and whether they are documentation only.
+---@param root string
+---@param sha string
+---@param base string|nil
+---@return string[]|nil changed
+---@return string|nil problem
+---@return boolean docs_only
+local function changes_of(root, sha, base)
+  local changed, problem = snapshot.changed_files(root, sha, base)
+  if not changed then
+    return nil, problem, false
+  end
+  local docs_only = #changed > 0
+  local as_code = docs_only and M.docs_as_code(root, sha) or {}
+  for _, f in ipairs(changed) do
+    docs_only = docs_only and M.is_doc(f, as_code)
+  end
+  return changed, nil, docs_only
+end
+
+---The commits of a check that start something in WSL2: not one that changes nothing or documentation only, nor one whose
+---verdict from there is kept.
+---@param root string
+---@param shas string[]
+---@param args Testing.Ci.Commit.Args
+---@return string[]
+function M.starts_in_wsl(root, shas, args)
+  local kept = {}
+  if not args.force then
+    for _, r in ipairs(M.recall(root, shas, args.state_dir).commits) do
+      kept[r.sha] = kept[r.sha] or {}
+      table.insert(kept[r.sha], r)
+    end
+  end
+  return vim.tbl_filter(function(sha)
+    local base, problem = base_of(root, sha, args)
+    if problem then
+      return true
+    end
+    local changed, _, docs_only = changes_of(root, sha, base)
+    if changed and not args.include_docs and (#changed == 0 or docs_only) then
+      return false
+    end
+    for _, r in ipairs(kept[sha] or {}) do
+      if
+        r.from_wsl
+        and r.base == base
+        and r.profile == args.profile
+        and (r.quick == true) == (args.quick == true)
+        and vim.deep_equal(r.suite_args or {}, args.suite_args or {})
+      then
+        return false
+      end
+    end
+    return true
+  end, shas)
+end
+
 ---Check one commit (the body of `M.check`).
 ---@param root string
 ---@param sha string
@@ -1331,17 +1443,9 @@ local run_check
 ---@param snaps Testing.Ci.Snapshot[] Filled with the snapshots made, so a failure can still remove them.
 ---@return table result
 local function check(root, sha, args, say, snaps)
-  local base, problem
-  if args.base then
-    base, problem = snapshot.resolve(root, args.base)
-    if not base then
-      return { sha = sha, verdict = "error", problems = { problem } }
-    end
-  else
-    base, problem = snapshot.parent(root, sha)
-    if problem then
-      return { sha = sha, verdict = "infra", problems = { problem } }
-    end
+  local base, problem = base_of(root, sha, args)
+  if problem then
+    return { sha = sha, verdict = args.base and "error" or "infra", problems = { problem } }
   end
   local r = {
     sha = sha,
@@ -1360,18 +1464,13 @@ local function check(root, sha, args, say, snaps)
       args.base and (" --base=" .. args.base) or ""
     ),
   }
-  local changed
-  changed, problem = snapshot.changed_files(root, sha, base)
+  local changed, docs_only
+  changed, problem, docs_only = changes_of(root, sha, base)
   if not changed then
     r.verdict, r.problems, r.stage = "infra", { problem }, "reading the files the commit changes"
     return r
   end
   r.changed_files = changed
-  local docs_only = #changed > 0
-  local as_code = docs_only and M.docs_as_code(root, sha) or {}
-  for _, f in ipairs(changed) do
-    docs_only = docs_only and M.is_doc(f, as_code)
-  end
   r.docs_only = docs_only
   if not args.include_docs and (#changed == 0 or docs_only) then
     r.verdict = #changed == 0 and "empty" or "docs-only"
@@ -2700,16 +2799,10 @@ function M.choose_wsl(args, env)
   return true
 end
 
----The programs a check in WSL2 starts: nvim and git, and per step of the profile that runs on Linux its `needs` and
----the program of its `run` (a bare name; `pnpm.cmd` as `pnpm`, a `.sh` script as `bash`). Each once, sorted. Only the
----checkout's pipeline is asked (as `ci verify` asks it); one that does not load gives nvim and git.
----@param root string
----@param profile string|nil The profile asked for, else the pipeline's default.
----@return string[]
-function M.wsl_tools(root, profile)
-  local set = { nvim = true, git = true }
-  local ok, loaded = pcall(require("testing.ci.schema").load, root)
-  local pipeline = ok and type(loaded) == "table" and loaded or {}
+---@param set table<string, boolean> Filled.
+---@param pipeline table
+---@param profile string|nil
+local function add_tools(set, pipeline, profile)
   local profiles = type(pipeline.profiles) == "table" and pipeline.profiles or {}
   local steps = type(pipeline.steps) == "table" and pipeline.steps or {}
   local names = profiles[profile or pipeline.default or ""]
@@ -2733,11 +2826,31 @@ function M.wsl_tools(root, profile)
       end
     end
   end
+end
+
+---The programs a check in WSL2 starts: nvim and git, and per step of the profile that runs on Linux its `needs` and
+---the program of its `run` (a bare name; `pnpm.cmd` as `pnpm`, a `.sh` script as `bash`). Each once, sorted. With
+---`shas` the pipeline each of these commits carries is asked, else that of the checkout; one that does not load gives nvim
+---and git.
+---@param root string
+---@param profile string|nil The profile asked for, else the pipeline's default.
+---@param shas? string[]
+---@return string[]
+function M.wsl_tools(root, profile, shas)
+  local set = { nvim = true, git = true }
+  if shas then
+    for _, sha in ipairs(shas) do
+      local ok, at = pcall(M.pipeline_at, root, sha)
+      add_tools(set, ok and at or {}, profile)
+    end
+  else
+    local ok, loaded = pcall(require("testing.ci.schema").load, root)
+    add_tools(set, ok and type(loaded) == "table" and loaded or {}, profile)
+  end
   local list = vim.tbl_keys(set)
   table.sort(list)
   return list
 end
-
 ---Replaced by a spec: which of `tools` WSL2 lacks (on the PATH a check there gets, `~/.local/bin` first). A tool found
 ---only below `/mnt/` is the Windows one (pnpm's shim in `AppData`), which would start Windows programs on Linux paths,
 ---and counts as missing. The second value is set when WSL2 does not start or does not answer within 30 s.
@@ -2832,9 +2945,11 @@ function M.main_wsl(argv, args, sv, machine)
   -- `--wsl` as given: a step without its tool ended INFRA in there, after the mirrors were brought up to date (pult,
   -- `step fmt needs cargo`, 2026-12-16). Asked first, it ends here and names them; it never moves to Windows by itself.
   -- (`--quick` without `--wsl` asked in `choose_wsl`.) No answer is not a missing tool: a WSL2 that is slow under load
-  -- goes on, and one that does not start is reported by the run
-  if not machine and args.wsl then
-    local missing = M.wsl_missing(M.wsl_tools(root, args.profile))
+  -- goes on, and one that does not start is reported by the run. Nor is it asked for commits that start nothing there:
+  -- documentation only stays DOCS-ONLY without cargo
+  local starts = not machine and args.wsl and M.starts_in_wsl(root, plan.shas or {}, args) or {}
+  if #starts > 0 then
+    local missing = M.wsl_missing(M.wsl_tools(root, args.profile, starts))
     if missing and #missing > 0 then
       local msg = ("WSL2 lacks %s (what the steps start), nothing ran; scripts/wsl-tools.sh installs the pipeline's tools, without --wsl the check runs on Windows"):format(
         table.concat(missing, ", ")

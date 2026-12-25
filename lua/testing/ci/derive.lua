@@ -29,10 +29,14 @@ M.SURFACE_STEP = {
   when = { os = { "linux" } },
 }
 
+---@class Testing.Ci.Derive.Tree What is asked of a tree that is not on the disk (that of a commit).
+---@field kind fun(rel: string): string|nil `file`, `directory`, nil when absent
+---@field spec string|nil A spec file.
+
 ---@param root string
 ---@param rel string
 ---@return string|nil kind `file`, `directory`, nil when absent
-local function kind(root, rel)
+local function kind_on_disk(root, rel)
   local st = vim.uv.fs_stat(root .. "/" .. rel)
   return st and st.type or nil
 end
@@ -56,9 +60,16 @@ end
 ---The derived `ci` section of a project, before the project's own `skip` and `steps` are applied.
 ---@param root string
 ---@param project table The configuration of `.testing.lua` (`roots`, `spec_pattern`, `conformance`, `surface`).
+---@param tree? Testing.Ci.Derive.Tree
 ---@return table|nil section `{ default, profiles }`, nil when nothing can be derived
 ---@return table<string, string>|string why The reason of each derived step, or why nothing was derived.
-function M.section(root, project)
+function M.section(root, project, tree)
+  local function kind(_, rel)
+    if tree then
+      return tree.kind(rel)
+    end
+    return kind_on_disk(root, rel)
+  end
   if kind(root, "lua") ~= "directory" then
     return nil, "not a Lua project (no lua/ folder), so nothing is derived"
   end
@@ -72,7 +83,12 @@ function M.section(root, project)
     fast[#fast + 1] = "luacheck"
     why.luacheck = ".luacheckrc"
   end
-  local spec = first_spec(root, project)
+  local spec
+  if tree then
+    spec = tree.spec
+  else
+    spec = first_spec(root, project)
+  end
   if spec then
     rest[#rest + 1] = "suite"
     why.suite = ("spec files, e.g. %s"):format(spec)
