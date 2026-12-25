@@ -1407,7 +1407,7 @@ return function(H)
     eq(
       where({ "HEAD", "--quick", "--wsl" }, {}, true, true),
       { true },
-      "wsl: --wsl as given is not second-guessed"
+      "wsl: --wsl as given stays WSL2 (main_wsl ends it, never Windows by itself)"
     )
     missing_says = { {} }
     do

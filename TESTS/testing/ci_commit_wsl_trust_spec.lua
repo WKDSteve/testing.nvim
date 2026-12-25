@@ -51,6 +51,13 @@ return function(H)
     return 3, "", "fake"
   end
   wsl.run, wsl.run_bash = fake_run, fake_bash
+  local saved_missing = commit.wsl_missing
+  local lacks, asked = {}, 0
+  local function fake_missing()
+    asked = asked + 1
+    return lacks, lacks == nil and "exit 124" or nil
+  end
+  commit.wsl_missing = fake_missing
   local function call(...)
     local out, err = {}, {}
     local code = commit.main({ ... }, {
@@ -74,6 +81,7 @@ return function(H)
   has(r.err, trust.REFUSED, "... with the refusal of the gate")
   has(r.out, "ci commit ERROR", "... and a verdict line for an agent")
   eq(reached, 0, "... and nothing went to WSL2")
+  eq(asked, 0, "... nor was it asked for its tools (the pipeline of the root says which)")
   -- --quick goes to WSL2 by itself: the same gate
   r = call("HEAD", "--quick", "--wsl", "--root=" .. root)
   eq({ r.code, reached }, { 2, 0 }, "--quick --wsl: refused before WSL2 as well")
@@ -100,6 +108,19 @@ return function(H)
   ok(r.code ~= 2, "the commit with the trusted file goes on: " .. r.err)
   eq(reached, 1, "... to WSL2")
 
+  -- a tool the steps need is missing there: the end at once, with its name; WSL2 without an answer goes on
+  reached, lacks = 0, { "cargo", "pnpm" }
+  r = call(c1, "--wsl", "--root=" .. root, "--agent")
+  eq({ r.code, reached }, { 3, 0 }, "a missing tool with --wsl: exit 3, nothing went to WSL2")
+  has(r.err, "WSL2 lacks cargo, pnpm", "... it names the tools")
+  has(r.out, "ci commit INFRA --wsl: WSL2 lacks cargo, pnpm", "... in the verdict line too")
+  r = call(c1, "--quick", "--wsl", "--root=" .. root)
+  eq({ r.code, reached }, { 3, 0 }, "... --quick --wsl as well")
+  lacks = nil
+  call(c1, "--wsl", "--root=" .. root)
+  eq(reached, 1, "no answer is not a missing tool: the run goes on")
+  lacks = {}
+
   -- the globs of ci_commit.docs_as_code come from the commit's .testing.lua: never run past the gate
   local c3 = commit_file(
     "_G.__docs_as_code_ran = true\nreturn { ci_commit = { docs_as_code = { 'notes/**' } } }\n",
@@ -124,5 +145,6 @@ return function(H)
   end
   _G.__docs_as_code_ran = nil
   wsl.run, wsl.run_bash = saved_run, saved_bash
+  commit.wsl_missing = saved_missing
   vim.fn.delete(base, "rf")
 end

@@ -470,7 +470,9 @@ git, each step's `needs` and the program of its `run`, `pnpm.cmd` as `pnpm`; a W
 missing there (or is only the Windows one below `/mnt/`), or WSL2 does not start at all, the check stays on Windows
 with a line that names it (`ci commit --quick: WSL2 lacks cargo, cmake (what the steps start), the check runs on
 Windows; ...`, `ci commit --quick: WSL2 does not start (exit ...: <its message>), ...`) instead of ending INFRA in
-there without a verdict. `--wsl` as given is not second-guessed. Measured 2026-11-12 to 11-20 before this: 725 quick checks on Windows (median 170 s) against
+there without a verdict. `--wsl` as given asks the same question and never moves to Windows by itself: a missing tool ends it
+at once with exit 3 and its name (`ci commit INFRA --wsl: WSL2 lacks cargo (what the steps start), nothing ran; ...`), before a
+mirror is touched; a WSL2 that does not answer in time goes on, the run itself says what is wrong. Measured 2026-11-12 to 11-20 before this: 725 quick checks on Windows (median 170 s) against
 one in WSL2. A full check goes to WSL2 only with `--wsl`, as before. Linux and macOS are not touched.
 WSL needs `nvim`, `git` and the tools of the pipeline (`stylua`, `luacheck`, at the versions of
 `testing.ci.workflow.TOOLS`) on its PATH; `~/.local/bin` is added (a shell started by `wsl.exe` reads no profile), so

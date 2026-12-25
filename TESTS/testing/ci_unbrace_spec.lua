@@ -75,11 +75,17 @@ return function(H)
     return 3, "", "fake"
   end
   wsl.run_bash = record_bash
+  -- never the WSL2 of this machine: it lacks nothing here
+  local saved_missing = commit.wsl_missing
+  local function lacks_nothing()
+    return {}
+  end
+  commit.wsl_missing = lacks_nothing
   commit.main(
     { "HEAD", "--base=@upstream", "--wsl", "--root=" .. root },
     { out = function() end, err = function() end }
   )
-  wsl.run_bash = saved_run
+  wsl.run_bash, commit.wsl_missing = saved_run, saved_missing
   local inner = (seen or ""):match("ci commit (.-)\n") or ""
   ok(
     inner:find(("'--base=%s'"):format(a), 1, true) ~= nil,

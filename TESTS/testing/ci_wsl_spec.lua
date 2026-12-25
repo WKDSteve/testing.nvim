@@ -905,6 +905,12 @@ return function(H)
   vim.fn.mkdir(tmp, "p")
   local lines = {}
   local mfile = { path = tmp .. "/m.jsonl", host = "h" }
+  -- never the WSL2 of this machine: it lacks nothing here
+  local saved_missing = commit.wsl_missing
+  local function lacks_nothing()
+    return {}
+  end
+  commit.wsl_missing = lacks_nothing
   local code = commit.main({ "HEAD", "--wsl", "--no-agent", "--", "--cached" }, {
     out = function(s)
       lines[#lines + 1] = s
@@ -1042,7 +1048,7 @@ return function(H)
     commit.EXIT_USAGE,
     "ci commit --wsl: one repository, not --repos-root"
   )
-  wsl.run_bash = saved_run
+  wsl.run_bash, commit.wsl_missing = saved_run, saved_missing
   vim.fn.delete(tmp, "rf")
 
   -- a dependency checkout behind what the hosted CI takes (`origin/ci-verified`, else `origin/main`) is named before

@@ -2829,6 +2829,27 @@ function M.main_wsl(argv, args, sv, machine)
     end
     return M.EXIT_USAGE
   end
+  -- `--wsl` as given: a step without its tool ended INFRA in there, after the mirrors were brought up to date (pult,
+  -- `step fmt needs cargo`, 2026-12-16). Asked first, it ends here and names them; it never moves to Windows by itself.
+  -- (`--quick` without `--wsl` asked in `choose_wsl`.) No answer is not a missing tool: a WSL2 that is slow under load
+  -- goes on, and one that does not start is reported by the run
+  if not machine and args.wsl then
+    local missing = M.wsl_missing(M.wsl_tools(root, args.profile))
+    if missing and #missing > 0 then
+      local msg = ("WSL2 lacks %s (what the steps start), nothing ran; scripts/wsl-tools.sh installs the pipeline's tools, without --wsl the check runs on Windows"):format(
+        table.concat(missing, ", ")
+      )
+      err(("testing ci commit %s: %s"):format(target, msg))
+      local agent0 = args.agent
+      if agent0 == nil then
+        agent0 = require("testing.report.agent").choose(nil, sv.env) == "agent"
+      end
+      if agent0 then
+        out(("ci commit INFRA %s: %s exit %d"):format(target, msg, M.EXIT_INFRA))
+      end
+      return M.EXIT_INFRA
+    end
+  end
   -- what goes to the inner `ci commit`: everything but the options of this side
   -- Options of this side, in both spellings (`--state-dir <dir>` and `--state-dir=<dir>`): their values are Windows
   -- paths (scripts/test.sh hands down its real state folder, and a cache folder for `--cached`), WSL keeps its own.
