@@ -4,7 +4,7 @@
 --
 -- Part 1 is a real prompt, with the same expectation on every version. Part 2 gives an older editor the answers of
 -- 0.13: the mode in the child (`vim.api.nvim_get_mode`) and the answers to the parent (`nvim_get_mode`,
--- `nvim_get_api_info`) on the wire. It shows what settle makes of these answers, not that 0.13 gives them.
+-- the version in the answer of the boot request) on the wire. It shows what settle makes of these answers, not that 0.13 gives them.
 -- @cache-allow spawn
 -- (it starts child editors)
 ---@diagnostic disable: duplicate-set-field
@@ -37,7 +37,8 @@ return function(H)
       function w:request(method, args, on_done)
         local id, err = getmetatable(self).__index.request(self, method, args, on_done)
         if id then
-          asked[id] = method
+          local boot = method == "nvim_exec_lua" and args[1]:find("install(...)", 1, true)
+          asked[id] = boot and "boot" or method
         end
         return id, err
       end
@@ -45,8 +46,8 @@ return function(H)
         local method = msg[1] == 1 and asked[msg[2]]
         if method == "nvim_get_mode" then
           msg[4] = { mode = "r", blocking = false }
-        elseif method == "nvim_get_api_info" then
-          msg[4][2].version.major, msg[4][2].version.minor = 0, minor or 13
+        elseif method == "boot" and type(msg[4]) == "table" then
+          msg[4].nvim = ("0.%d.0"):format(minor or 13)
         end
         return getmetatable(self).__index._dispatch(self, msg)
       end
@@ -102,6 +103,14 @@ return function(H)
     do
       local c, modes = child_013(true)
       modes({}, "r")
+      local called, err = pcall(c.settle, 1500)
+      ok(not called, "0.13, watched: settle raises")
+      has(err, WATCHED, "0.13, watched: ... the message of 0.12")
+      has(err, "waits behind it until it is answered", "0.13, watched: ... all of it")
+    end
+    do
+      local c, modes = child_013(false)
+      modes({}, "r")
       ok(
         vim.deep_equal(
           c.lua("return require('testing.child.rpc_boot').settle_state()"),
@@ -109,23 +118,6 @@ return function(H)
         ),
         "the child reports a mode r without blocking"
       )
-      local called, err = pcall(c.settle, 1500)
-      ok(not called, "0.13, watched: settle raises")
-      has(err, WATCHED, "0.13, watched: ... the message of 0.12")
-      has(err, "waits behind it until it is answered", "0.13, watched: ... all of it")
-
-      -- the keys were still running: the confirming request finds another mode
-      modes({ "r", "n" }, "n")
-      ok(c.settle(1500), "0.13: a hit-enter the keys end is no prompt")
-      -- one probe met a prompt, the next one did not
-      modes({ "r", "r" }, "n")
-      ok(c.settle(1500), "0.13: a prompt in one probe alone does not count")
-      modes({ "r", "r", "n", "r", "r" }, "n")
-      ok(c.settle(1500), "0.13: ... nor in two that do not follow each other")
-    end
-    do
-      local c, modes = child_013(false)
-      modes({}, "r")
       local settled, why = c.settle(100)
       ok(settled == false, "0.13, not watched: settle answers false")
       ok(
@@ -141,6 +133,15 @@ return function(H)
         "0.13, not watched: raise = true raises it"
       )
       ok(c.lua_get("1 + 1") == 2, "0.13, not watched: the child lives on")
+
+      -- the keys were still running: the confirming request finds another mode
+      modes({ "r", "n" }, "n")
+      ok(c.settle(1500), "0.13: a hit-enter the keys end is no prompt")
+      -- one probe met a prompt, the next one did not
+      modes({ "r", "r" }, "n")
+      ok(c.settle(1500), "0.13: a prompt in one probe alone does not count")
+      modes({ "r", "r", "n", "r", "r" }, "n")
+      ok(c.settle(1500), "0.13: ... nor in two that do not follow each other")
     end
     -- before 0.13 a mode r without blocking is one the editor passes: as it was
     do
