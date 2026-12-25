@@ -1,0 +1,564 @@
+---@module 'testing.ci.train_store'
+-- @cache-allow env outside
+-- (the list lies in the user's state directory and names no spec input; specs hand in a directory of their own)
+---@brief The list of commits that wait to land: the slips, their approvals, and the state that follows from both.
+---@description
+--- One directory per repository and target branch below `<state home>/testing/land-train/` (`queue.state_home`: the
+--- place all sessions and terminals of a machine share), three files per entry:
+---
+---   `<id>.slip.json`      what is to land, as it was handed over; never changed
+---   `<id>.approval.json`  the approvals and revocations, in their order
+---   `<id>.run.json`       how far a landing got
+---
+--- Three files, because three hands write them: a landing that notes its progress can never overwrite a revocation.
+--- The state of an entry is not stored, it is worked out from the three (`M.state`). A file that cannot be read never
+--- counts as an approval.
+---
+--- An approval is bound to the full SHA of the entry. Who may give it depends on the risk (`M.missing`):
+---   low     one approval, the author's own too
+---   normal  one of a session that is not the author's
+---   high    two of two such sessions, one of them the orchestrator named in the configuration of this machine
+--- A session names itself (`CLAUDE_CODE_SESSION_ID`): this guards against a mistake, not against intent.
+
+local queue = require("testing.queue")
+
+local M = {}
+
+M.V = 1
+M.RISKS = {
+  niedrig = "low",
+  low = "low",
+  normal = "normal",
+  hoch = "high",
+  high = "high",
+}
+---Repositories others build on: always `high`, whatever the slip says.
+M.FOUNDATIONS = { ["lib.nvim"] = true, ["appkit"] = true, ["testing.nvim"] = true }
+---Longest text of one field of a slip.
+M.MAX_TEXT = 600
+---What a session is called that has no id: a command typed in a terminal.
+M.TERMINAL = "terminal"
+
+---@class Testing.Train.Slip
+---@field v integer
+---@field id string `<repo>-<first 12 digits of the commit>`
+---@field repo string
+---@field branch string The target.
+---@field commit string
+---@field base string
+---@field risk "low"|"normal"|"high"
+---@field needs { repo: string, sha: string }[]
+---@field author string The session that made the commit.
+---@field added { at: string, by: string }
+---@field task? string
+---@field tested? string
+---@field not_tested? string
+---@field reviewed? string
+---@field note? string
+
+---@class Testing.Train.Mark
+---@field kind "approve"|"revoke"
+---@field commit string
+---@field by string The name to show.
+---@field session string
+---@field at string
+---@field reason? string
+
+---@class Testing.Train.Run
+---@field state "running"|"pushing"|"landed"|"red"|"conflict"
+---@field pid? integer
+---@field since? number
+---@field reason? string
+---@field landed_as? string
+
+-- ------------------------------------------------------------------------------------------------ the slip
+
+local FIELDS = {
+  repo = true,
+  commit = true,
+  base = true,
+  task = true,
+  needs = true,
+  tested = true,
+  not_tested = true,
+  reviewed = true,
+  risk = true,
+  note = true,
+}
+
+---Why a text must not be in the list (it is printed, and read by the apps), or nil: an address of a machine or a
+---person, or a link, which names an account.
+---@param text string
+---@return string|nil
+function M.private(text)
+  local lower = text:lower()
+  for a, b, c, d in lower:gmatch("%f[%d](%d+)%.(%d+)%.(%d+)%.(%d+)%f[^%d]") do
+    if tonumber(a) < 256 and tonumber(b) < 256 and tonumber(c) < 256 and tonumber(d) < 256 then
+      return "an IP address"
+    end
+  end
+  if lower:find("%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x") then
+    return "a MAC address"
+  end
+  if lower:find("%x+:%x*:%x*:%x*:%x*") or lower:find("fe80::") then
+    return "an IP address"
+  end
+  if lower:find("%.ts%.net") then
+    return "a Tailnet name"
+  end
+  if lower:find("[%w.+_-]+@[%w-]+%.%a[%w.-]*") then
+    return "an e-mail address"
+  end
+  if lower:find("%a[%w+.-]*://") then
+    return "a link"
+  end
+  return nil
+end
+
+---@param s string
+---@return boolean
+local function is_repo(s)
+  return #s <= 80 and s:match("^[%w_][%w._-]*$") ~= nil
+end
+
+---@param s string|nil
+---@return string|nil sha
+local function full_sha(s)
+  local sha = (s or ""):lower():match("^(%x+)$")
+  return sha and #sha == 40 and sha or nil
+end
+
+---Read a slip: `key: value` lines, `commit:` and `base:` may share one, an indented line goes on the one before it.
+---@param text string
+---@return table|nil slip `repo`, `commit`, `base`, `risk`, `needs` and the texts; no id yet.
+---@return string|nil problem
+function M.parse_slip(text)
+  local raw, last = {}, nil
+  for line in (text .. "\n"):gmatch("(.-)\r?\n") do
+    if vim.trim(line) ~= "" and not line:match("^%s*```") then
+      local key, value = line:match("^(%l[%l_]*):%s*(.-)%s*$")
+      if key then
+        if not FIELDS[key] then
+          return nil, ("the slip has no field %q"):format(key)
+        elseif raw[key] then
+          return nil, ("%s is there twice"):format(key)
+        end
+        if key == "commit" then
+          local commit, base = value:match("^(%S+)%s+base:%s*(%S+)$")
+          if commit then
+            value, raw.base = commit, base
+          end
+        end
+        raw[key], last = value, key
+      elseif last and line:match("^%s") then
+        raw[last] = vim.trim(raw[last] .. " " .. vim.trim(line))
+      else
+        return nil, ("not a line of a slip: %s"):format(line:sub(1, 80))
+      end
+    end
+  end
+  local slip = { needs = {} }
+  if not raw.repo or not is_repo(raw.repo) then
+    return nil, "repo: the name of the repository is missing or not a name"
+  end
+  slip.repo = raw.repo
+  slip.commit = full_sha(raw.commit)
+  if not slip.commit then
+    return nil, "commit: the full SHA (40 digits) is needed"
+  end
+  if (raw.base or "") ~= "" then
+    slip.base = full_sha(raw.base)
+    if not slip.base then
+      return nil, "base: the full SHA (40 digits), or leave it out"
+    end
+  end
+  for word in (raw.needs or ""):gmatch("[^%s,]+") do
+    local repo, sha = word:match("^([^@]+)@(%x+)$")
+    if not repo or not is_repo(repo) or #sha < 7 or #sha > 40 then
+      return nil, ("needs: <repo>@<sha>, not %s"):format(word:sub(1, 80))
+    end
+    slip.needs[#slip.needs + 1] = { repo = repo, sha = sha:lower() }
+  end
+  -- a slip without a risk, or with one nobody knows, is not a small one
+  local risk = vim.trim(raw.risk or "")
+  if risk ~= "" and not M.RISKS[risk:lower()] then
+    return nil, ("risk: niedrig, normal or hoch, not %s"):format(risk:sub(1, 40))
+  end
+  slip.risk = M.FOUNDATIONS[slip.repo] and "high" or M.RISKS[risk:lower()] or "high"
+  for _, key in ipairs({ "task", "tested", "not_tested", "reviewed", "note" }) do
+    local v = raw[key]
+    if v and v ~= "" then
+      if #v > M.MAX_TEXT then
+        return nil, ("%s: longer than %d characters"):format(key, M.MAX_TEXT)
+      end
+      local why = M.private(v)
+      if why then
+        return nil, ("%s: %s does not belong in the list"):format(key, why)
+      end
+      slip[key] = v
+    end
+  end
+  return slip
+end
+
+-- ------------------------------------------------------------------------------------------------ the files
+
+---The directory all lists lie in.
+---@param getenv? fun(name: string): string|nil
+---@return string
+function M.home(getenv)
+  return queue.state_home(getenv) .. "/testing/land-train"
+end
+
+---@param s string
+---@return string
+local function plain(s)
+  return (s:gsub("[^%w._-]", "_"))
+end
+
+---The directory of one repository and target. `hash` tells two repositories of one name apart.
+---@param home string
+---@param repo string
+---@param hash string
+---@return string
+function M.dir(home, repo, hash)
+  return ("%s/%s-%s"):format(home, plain(repo), plain(hash))
+end
+
+---@param slip { repo: string, commit: string }
+---@return string
+function M.id(slip)
+  return ("%s-%s"):format(slip.repo, slip.commit:sub(1, 12))
+end
+
+---@param path string
+---@return table|nil doc nil: not there, or not to be read (then with the reason)
+---@return string|nil problem
+local function read_doc(path)
+  if not vim.uv.fs_stat(path) then
+    return nil
+  end
+  local text = require("lib.nvim.fs.read")(path)
+  local ok, doc = pcall(vim.json.decode, text or "", { luanil = { object = true, array = true } })
+  if not ok or type(doc) ~= "table" then
+    return nil, "cannot be read"
+  end
+  if doc.v ~= M.V then
+    return nil, "is of another version"
+  end
+  return doc
+end
+
+---@param path string
+---@param doc table
+---@return boolean ok
+---@return string|nil err
+local function write_doc(path, doc)
+  local called, ok, err = pcall(
+    require("lib.nvim.fs.write.atomic"),
+    path,
+    vim.json.encode(doc) .. "\n",
+    { mkdirp = true }
+  )
+  if not called then
+    return false, tostring(ok)
+  end
+  return ok and true or false, err and tostring(err) or nil
+end
+
+---Do something while nobody else changes this list. One lock per directory, taken for a read and a write of small
+---files only.
+---@param dir string
+---@param fn fun(): any, any
+---@return boolean ran
+---@return any ... What `fn` returned, or why it did not run.
+function M.locked(dir, fn)
+  return require("testing.statelock").with(dir .. "/list", fn)
+end
+
+---@param doc any
+---@return boolean
+local function is_slip(doc)
+  return type(doc) == "table"
+    and type(doc.id) == "string"
+    and type(doc.repo) == "string"
+    and is_repo(doc.repo)
+    and type(doc.branch) == "string"
+    and full_sha(doc.commit) ~= nil
+    and full_sha(doc.base) ~= nil
+    and (doc.risk == "low" or doc.risk == "normal" or doc.risk == "high")
+    and type(doc.needs) == "table"
+    and type(doc.author) == "string"
+    and type(doc.added) == "table"
+    and doc.id == M.id(doc)
+end
+
+---@param doc table
+---@return boolean
+local function are_marks(doc)
+  if type(doc.marks) ~= "table" then
+    return false
+  end
+  for _, m in ipairs(doc.marks) do
+    if
+      type(m) ~= "table"
+      or not (m.kind == "approve" or m.kind == "revoke")
+      or type(m.commit) ~= "string"
+      or type(m.session) ~= "string"
+      or type(m.by) ~= "string"
+    then
+      return false
+    end
+  end
+  return true
+end
+
+local RUN_STATES = { running = true, pushing = true, landed = true, red = true, conflict = true }
+
+---@class Testing.Train.Entry
+---@field dir string
+---@field slip Testing.Train.Slip
+---@field marks Testing.Train.Mark[]
+---@field run Testing.Train.Run|nil
+---@field broken string|nil Why the approvals or the progress cannot be trusted.
+
+---Read one entry anew.
+---@param dir string
+---@param id string
+---@return Testing.Train.Entry|nil
+---@return string|nil problem
+function M.load(dir, id)
+  local at = ("%s/%s"):format(dir, id)
+  local slip, problem = read_doc(at .. ".slip.json")
+  if not slip then
+    return nil, ("%s: the slip %s"):format(id, problem or "is not there")
+  end
+  if not is_slip(slip) or slip.id ~= id then
+    return nil, ("%s: the slip is not one"):format(id)
+  end
+  local entry = { dir = dir, slip = slip, marks = {} }
+  local approval, aproblem = read_doc(at .. ".approval.json")
+  if approval and are_marks(approval) then
+    entry.marks = approval.marks
+  elseif approval or aproblem then
+    entry.broken = "the approvals " .. (aproblem or "cannot be read")
+  end
+  local run, rproblem = read_doc(at .. ".run.json")
+  if run and RUN_STATES[run.state] then
+    entry.run = run
+  elseif run or rproblem then
+    entry.broken = "the progress " .. (rproblem or "cannot be read")
+  end
+  return entry
+end
+
+---Put a new slip on the list.
+---@param dir string
+---@param slip Testing.Train.Slip
+---@return boolean ok
+---@return string|nil problem
+function M.add(dir, slip)
+  local path = ("%s/%s.slip.json"):format(dir, slip.id)
+  local ran, ok, err = M.locked(dir, function()
+    if vim.uv.fs_stat(path) then
+      return false, slip.id .. " is on the list already"
+    end
+    return write_doc(path, slip)
+  end)
+  if not ran then
+    return false, ok
+  end
+  return ok, err
+end
+
+---Add an approval or a revocation. Read and written under one lock; an approval on top of a file that cannot be read is
+---refused, a revocation replaces it (then the entry is revoked, and that is what was asked for).
+---@param dir string
+---@param id string
+---@param mark Testing.Train.Mark
+---@return Testing.Train.Entry|nil entry As it is now.
+---@return string|nil problem
+function M.mark(dir, id, mark)
+  local ran, entry, err = M.locked(dir, function()
+    local e, problem = M.load(dir, id)
+    if not e then
+      return nil, problem
+    end
+    if mark.kind == "approve" and e.broken then
+      return nil, ("%s: %s, nothing approved"):format(id, e.broken)
+    end
+    e.marks[#e.marks + 1] = mark
+    local ok, werr =
+      write_doc(("%s/%s.approval.json"):format(dir, id), { v = M.V, marks = e.marks })
+    if not ok then
+      return nil, ("%s: not written: %s"):format(id, tostring(werr))
+    end
+    return (M.load(dir, id))
+  end)
+  if not ran then
+    return nil, entry
+  end
+  return entry, err
+end
+
+---Every entry below `home`, oldest first within a repository.
+---@param home string
+---@return Testing.Train.Entry[]
+---@return string[] problems
+function M.all(home)
+  local list, problems = {}, {}
+  if not vim.uv.fs_stat(home) then
+    return list, problems
+  end
+  for name, kind in vim.fs.dir(home) do
+    if kind == "directory" then
+      for file in vim.fs.dir(home .. "/" .. name) do
+        local id = file:match("^(.+)%.slip%.json$")
+        if id then
+          local entry, problem = M.load(home .. "/" .. name, id)
+          if entry then
+            list[#list + 1] = entry
+          else
+            problems[#problems + 1] = problem
+          end
+        end
+      end
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.dir ~= b.dir then
+      return a.dir < b.dir
+    end
+    local x, y = tostring(a.slip.added.at), tostring(b.slip.added.at)
+    return x == y and a.slip.id < b.slip.id or x < y
+  end)
+  table.sort(problems)
+  return list, problems
+end
+
+---The entry a person means: its id, or the first digits (7 or more) of its commit.
+---@param home string
+---@param word string
+---@return Testing.Train.Entry|nil
+---@return string|nil problem
+function M.find(home, word)
+  local hits = {}
+  local low = word:lower()
+  for _, e in ipairs((M.all(home))) do
+    if
+      e.slip.id == word or (low:match("^%x+$") and #low >= 7 and vim.startswith(e.slip.commit, low))
+    then
+      hits[#hits + 1] = e
+    end
+  end
+  if #hits == 1 then
+    return hits[1]
+  end
+  return nil,
+    #hits == 0 and ("%s is not on the list"):format(word)
+      or ("%s names %d entries, use the id"):format(word, #hits)
+end
+
+-- ------------------------------------------------------------------------------------------------ what follows
+
+---The approvals that count: for this commit, after the last revocation, one per session.
+---@param entry Testing.Train.Entry
+---@return Testing.Train.Mark[]
+---@return Testing.Train.Mark|nil revoked The revocation, when nothing came after it.
+function M.standing(entry)
+  local list, seen, revoked = {}, {}, nil
+  for _, m in ipairs(entry.marks) do
+    if m.kind == "revoke" then
+      list, seen, revoked = {}, {}, m
+    elseif m.commit == entry.slip.commit then
+      revoked = nil
+      if not seen[m.session] then
+        seen[m.session] = true
+        list[#list + 1] = m
+      end
+    end
+  end
+  return list, revoked
+end
+
+---What an entry lacks to be approved; nil: nothing.
+---@param entry Testing.Train.Entry
+---@param orchestrator string|nil The session named in the configuration of this machine.
+---@return string|nil
+function M.missing(entry, orchestrator)
+  if entry.broken then
+    return entry.broken
+  end
+  local slip = entry.slip
+  local list = M.standing(entry)
+  if slip.risk == "low" then
+    return #list == 0 and "an approval" or nil
+  end
+  local others, by_orchestrator = 0, false
+  for _, m in ipairs(list) do
+    if m.session ~= slip.author then
+      others = others + 1
+      by_orchestrator = by_orchestrator or m.session == orchestrator
+    end
+  end
+  if slip.risk == "normal" then
+    return others == 0 and "an approval of a session that is not the author's" or nil
+  end
+  if not orchestrator then
+    return "an orchestrator named on this machine (nothing of high risk lands without one)"
+  end
+  if slip.author == orchestrator then
+    return "an author who is not the orchestrator (add --author=<session> names the session that made it)"
+  end
+  local lacks = {}
+  if not by_orchestrator then
+    lacks[#lacks + 1] = "the approval of the orchestrator"
+  end
+  if others - (by_orchestrator and 1 or 0) < 1 then
+    lacks[#lacks + 1] = "the approval of a second session"
+  end
+  return #lacks > 0 and table.concat(lacks, " and ") or nil
+end
+
+---The state of an entry, and why.
+---@param entry Testing.Train.Entry
+---@param o { orchestrator?: string, alive?: fun(pid: integer, since: number|nil): boolean }
+---@return "waiting"|"approved"|"running"|"landed"|"red"|"conflict"|"revoked" state
+---@return string|nil reason
+function M.state(entry, o)
+  local run = entry.run
+  if run and (run.state == "landed" or run.state == "red" or run.state == "conflict") then
+    return run.state, run.reason
+  end
+  local _, revoked = M.standing(entry)
+  if M.is_live(entry, o.alive) then
+    if run and run.state == "pushing" then
+      return "running", revoked and "revoked too late: the push runs" or "the push runs"
+    end
+    if not revoked then
+      return "running", run and run.reason or nil
+    end
+  end
+  if revoked then
+    return "revoked", revoked.reason
+  end
+  local missing = M.missing(entry, o.orchestrator)
+  if missing then
+    return "waiting", missing
+  end
+  return "approved"
+end
+
+---Does a landing of this entry go on right now? One whose process is gone does not.
+---@param entry Testing.Train.Entry
+---@param alive? fun(pid: integer, since: number|nil): boolean
+---@return boolean
+function M.is_live(entry, alive)
+  local run = entry.run
+  if not run or not (run.state == "running" or run.state == "pushing") then
+    return false
+  end
+  return type(run.pid) == "number" and (alive or queue.alive)(run.pid, run.since)
+end
+
+return M

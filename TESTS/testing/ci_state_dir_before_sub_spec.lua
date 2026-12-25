@@ -26,6 +26,7 @@ return function(H)
   stand_in("testing.ci.release", "main")
   stand_in("testing.ci.list", "main")
   stand_in("testing.ci.land_branch", "main")
+  stand_in("testing.ci.train", "main")
 
   local ok_run, problem = pcall(function()
     -- reads --state-dir: it follows the subcommand's name
@@ -45,7 +46,7 @@ return function(H)
       eq(seen[mod], { "--y" }, sub .. ": ... its arguments unchanged")
     end
     -- has no --state-dir: it goes on without it
-    for _, sub in ipairs({ "hook", "release", "list", "land-branch" }) do
+    for _, sub in ipairs({ "hook", "release", "list", "land-branch", "train" }) do
       local mod = "testing.ci." .. sub:gsub("-", "_")
       eq(
         ci.main({ "--state-dir", "/s", sub, "status" }, sv),

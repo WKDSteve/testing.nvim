@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-land-train/1/testing-land-train.schema.json",
+  "title": "testing-land-train/1",
+  "description": "What `testing ci train status --json` prints (docs/CI.md, A list of commits that wait to land). Never a link, an address or a session id. A reader ignores unknown fields.",
+  "type": "object",
+  "required": ["schema", "generated", "orchestrator_named", "entries", "problems"],
+  "properties": {
+    "schema": { "const": "testing-land-train/1" },
+    "generated": { "type": "string", "description": "UTC, `YYYY-MM-DDTHH:MM:SSZ`, as every point in time here." },
+    "orchestrator_named": { "type": "boolean", "description": "Does this machine name an orchestrator? Without one nothing of high risk is approved." },
+    "entries": {
+      "type": "array",
+      "description": "By repository, oldest first.",
+      "items": {
+        "type": "object",
+        "required": ["id", "repo", "branch", "commit", "base", "risk", "needs", "added", "state", "approvals"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,100}$" },
+          "repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
+          "branch": { "type": "string", "description": "Where it is to land." },
+          "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+          "base": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+          "risk": { "enum": ["low", "normal", "high"] },
+          "needs": {
+            "type": "array",
+            "description": "Commits of other repositories that have to be there first.",
+            "items": {
+              "type": "object",
+              "required": ["repo", "sha"],
+              "properties": {
+                "repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
+                "sha": { "type": "string", "pattern": "^[0-9a-f]{7,40}$" }
+              }
+            }
+          },
+          "added": {
+            "type": "object",
+            "required": ["at", "by"],
+            "properties": { "at": { "type": "string" }, "by": { "type": "string" } }
+          },
+          "task": { "type": "string" },
+          "tested": { "type": "string" },
+          "not_tested": { "type": "string" },
+          "reviewed": { "type": "string" },
+          "note": { "type": "string" },
+          "state": { "type": "string", "description": "waiting, approved, running, landed, red, conflict, revoked; a reader shows an unknown one as it is." },
+          "reason": { "type": "string", "description": "Why: what it waits for, or why it did not land." },
+          "approvals": {
+            "type": "array",
+            "description": "Those that stand: for this commit, after the last revocation, one per session.",
+            "items": {
+              "type": "object",
+              "required": ["by", "at", "orchestrator"],
+              "properties": {
+                "by": { "type": "string" },
+                "at": { "type": "string" },
+                "orchestrator": { "type": "boolean" }
+              }
+            }
+          },
+          "landed_as": { "type": "string", "description": "Its commit on the target." }
+        }
+      }
+    },
+    "problems": { "type": "array", "items": { "type": "string" }, "description": "What of the list could not be read." }
+  }
+}

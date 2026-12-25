@@ -54,7 +54,8 @@ local DISPATCHED = {
 }
 
 -- the subcommands of `ci` that run nothing heavy, with the reasons in `M.heavy`
-M.LIGHT_CI = { "land", "land-branch", "remote", "hook", "release", "trust", "runner-guard" }
+M.LIGHT_CI =
+  { "land", "land-branch", "train", "remote", "hook", "release", "trust", "runner-guard" }
 
 ---The command of a command line as `cli.main` sees it: the first word when it names one, `run` otherwise.
 ---@param args string[]
