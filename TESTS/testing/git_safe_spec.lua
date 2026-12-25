@@ -126,6 +126,7 @@ return function(H)
   git({ "config", "log.showSignature", "true" })
 
   local safe = require("testing.git_safe")
+  local inventory = require("testing.inventory")
   local trust = require("testing.trust")
 
   local calls = {
@@ -133,6 +134,15 @@ return function(H)
       "trust",
       function()
         return trust.io.git(root, { "ls-files", "-z", "--others", "--exclude-standard" })
+      end,
+    },
+    {
+      "inventory",
+      function()
+        return inventory.io.git(
+          root,
+          { "ls-files", "-z", "--cached", "--others", "--exclude-standard" }
+        )
       end,
     },
   }
