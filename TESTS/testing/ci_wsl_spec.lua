@@ -34,6 +34,11 @@ return function(H)
     local tools = require("testing.ci.workflow").TOOLS
     eq(text:match('STYLUA_VERSION="([^"]+)"'), tools.stylua, "wsl-tools.sh: stylua as in TOOLS")
     eq(
+      text:match('STYLUA_SHA256="([^"]+)"'),
+      require("testing.ci.workflow").SHA256.stylua,
+      "wsl-tools.sh: the sum of stylua as in SHA256"
+    )
+    eq(
       text:match('LUACHECK_VERSION="([^"]+)"'),
       tools.luacheck,
       "wsl-tools.sh: luacheck as in TOOLS"
