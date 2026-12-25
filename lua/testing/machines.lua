@@ -539,8 +539,8 @@ end
 ---Ask every ssh machine at once; each answer is `{ code, stdout }` or `{ spawn_error }`. Returns when all answered or
 ---ran out of time.
 ---@param list table[]
----@param o { timeout_s: number, getenv?: fun(name: string): string|nil, script?: fun(m: table): string } `script`: what to
----ask (default: the probe).
+---@param o { timeout_s: number, getenv?: (fun(name: string): string|nil), script?: (fun(m: table): string) } `script`:
+---what to ask (default: the probe).
 ---@return table<string, table> answers by id
 function M.ask(list, o)
   local answers, pending = {}, 0
@@ -1088,7 +1088,7 @@ function M.main(argv, sv)
   if json then
     sv.out(vim.json.encode(doc))
   else
-    for _, line in ipairs(got and history.render(doc, days) or M.render(doc)) do
+    for _, line in ipairs(got and days and history.render(doc, days) or M.render(doc)) do
       sv.out(line)
     end
   end
