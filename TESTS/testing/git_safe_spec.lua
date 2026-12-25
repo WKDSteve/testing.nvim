@@ -128,6 +128,7 @@ return function(H)
   local safe = require("testing.git_safe")
   local callers = require("testing.callers")
   local inventory = require("testing.inventory")
+  local stats = require("testing.stats")
   local trust = require("testing.trust")
 
   local calls = {
@@ -158,6 +159,23 @@ return function(H)
         return callers.removed(root, "HEAD~1")
       end,
     },
+    {
+      "stats: the pushes",
+      function()
+        -- git is asked where the reflog cannot be read from the file: a linked worktree, for one
+        local real = vim.uv.fs_stat
+        vim.uv.fs_stat = function(path, ...)
+          if path == root .. "/.git/reftable" then
+            return { type = "directory" }
+          end
+          return real(path, ...)
+        end
+        local done, list = pcall(stats.push_entries, root)
+        vim.uv.fs_stat = real
+        assert(done, list)
+        return list
+      end,
+    },
   }
 
   local plain = function(args)
@@ -178,6 +196,7 @@ return function(H)
     end
     safe.argv = argv
     ok(#answers["callers: what went away"] == 1, "the function that went away is found")
+    eq(#answers["stats: the pushes"], 1, "the push is found")
 
     for _, c in ipairs(calls) do
       git({
