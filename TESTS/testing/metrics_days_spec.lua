@@ -81,6 +81,12 @@ return function(H)
     { "suite-partial", 2, 1500, { green = 1, red = 1 }, nil },
     "selections as a sum"
   )
+  eq(
+    got[2].hours,
+    { ["11"] = { 1, 1000 }, ["12"] = { 1, 500 } },
+    "and per hour, for days of another zone"
+  )
+  eq(got[1].hours, nil, "a listed run has its time already")
   eq({ got[3].host, got[3].machine, got[3].runs }, { "h1", "box1", 1 }, "ran on another machine")
   eq({ got[4].host, got[4].runs }, { "h2", 1 }, "started on another machine")
   eq({ got[5].day, got[5].duration_ms }, { "2026-01-03", 2000 }, "an older line with seconds")
@@ -96,10 +102,11 @@ return function(H)
   -- the same day again: it grows; a line of a later version stays
   local later = '{"v":9,"day":"2026-01-02","new":true}'
   write(days.path_of(path), { (kept:gsub("\n$", "")), later })
-  write(older, { run("2026-01-02T09:00:00Z", "ci") })
+  write(older, { run("2026-01-02T09:00:00Z", "ci"), run("2026-01-02T12:30:00Z", "suite-partial") })
   ok(days.fold(path, older), "a second file")
   got = days.read(path)
   eq({ #got, got[1].runs, got[1].list[1][1] }, { 5, 3, "09:00:00" }, "the day grows, in order")
+  eq(got[2].hours["12"], { 2, 1500 }, "and so does the hour")
   local f = assert(io.open(days.path_of(path), "rb"))
   local text = f:read("*a")
   f:close()
