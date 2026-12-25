@@ -30,6 +30,8 @@ local presets = require("testing.ci.presets")
 local M = {}
 
 M.EXIT_OK, M.EXIT_FAILED, M.EXIT_USAGE, M.EXIT_INFRA = 0, 1, 2, 3
+---A check was ended at its time limit: no result, neither findings nor green (the code `vim.system` and `timeout` give).
+M.EXIT_TIMEOUT = 124
 
 M.SCHEMA = "testing-lint/1"
 
@@ -48,7 +50,8 @@ M.USAGE = table.concat({
   "                environment: TESTING_AGENT, CLAUDECODE, ...); --no-agent: the terminal report",
   "  --json        write the testing-lint/1 document to stdout instead of a report",
   "  --root=<dir>  the project root (default: the current directory)",
-  "exit: 0 green or nothing to check, 1 findings, 2 usage, 3 a tool is missing or a check could not run",
+  "exit: 0 green or nothing to check, 1 findings, 2 usage, 3 a tool is missing or a check could not run,",
+  "      124 a check was ended at its time limit: no result",
 }, "\n")
 
 ---@class Testing.Lint.Args
@@ -250,6 +253,7 @@ end
 ---@field findings_total integer
 ---@field fixed string[] Files the fix changed.
 ---@field no_fix? boolean `--fix` and the check has none.
+---@field timed_out? boolean Ended at its time limit (exit 124).
 ---@field missing? boolean Skipped because a tool it needs is missing (exit 3).
 ---@field nothing? boolean No file in scope for this check.
 ---@field not_checked? string[] Files of the scope outside the paths of the check's args.
@@ -520,6 +524,10 @@ local function run_check(check, files, root, ctx)
   local r = internal.run_process(p, root, { out = quiet, err = quiet }, { keep = keep })
   r.ms = math.floor((vim.uv.hrtime() - t0) / 1e6)
   r.notes = p.notes
+  if r.timed_out then
+    -- how far it came says nothing about the rest: no result, on a full machine as on a broken one
+    r.state = "infra"
+  end
   for _, f in ipairs(r.findings or {}) do
     f.file = M.relative(root, f.file) or f.file
     if (f.text or "") == "" and lint.message then
@@ -627,9 +635,16 @@ end
 ---@return string|nil deciding
 function M.exit_code(results)
   local worst, deciding = M.EXIT_OK, nil
-  local rank = { [M.EXIT_OK] = 0, [M.EXIT_FAILED] = 1, [M.EXIT_USAGE] = 2, [M.EXIT_INFRA] = 3 }
+  local rank = {
+    [M.EXIT_OK] = 0,
+    [M.EXIT_FAILED] = 1,
+    [M.EXIT_USAGE] = 2,
+    [M.EXIT_INFRA] = 3,
+    [M.EXIT_TIMEOUT] = 4,
+  }
   for _, r in ipairs(results) do
-    local code = (r.missing or r.state == "infra") and M.EXIT_INFRA
+    local code = r.timed_out and M.EXIT_TIMEOUT
+      or (r.missing or r.state == "infra") and M.EXIT_INFRA
       or r.state == "error" and M.EXIT_USAGE
       or r.state == "red" and M.EXIT_FAILED
       or M.EXIT_OK

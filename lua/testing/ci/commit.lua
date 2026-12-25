@@ -1104,6 +1104,16 @@ function M.timeout_ms(tree, extra)
   return pipeline.commit_timeouts_ms[name or pipeline.default] or M.TIMEOUT_MS
 end
 
+---The time limit of one step of the pipeline in `tree`, nil when it cannot be read.
+---@param tree string
+---@param step string
+---@return integer|nil ms
+function M.step_timeout_ms(tree, step)
+  local pipeline = load_pipeline(tree)
+  local def = pipeline and pipeline.steps and pipeline.steps[step]
+  return def and tonumber(def.timeout_ms) or nil
+end
+
 ---Does the profile (nil: the pipeline's default) of the pipeline in `tree` run a suite step? `--quick` selects through
 ---the suite (`--affected`); a pipeline of process steps only has nothing to select. The snapshot of a trusted
 ---repository is trusted (its `.testing.lua` passed `trust.check_commit_file`; the child gets `TESTING_TRUST=1`), so the
@@ -1564,7 +1574,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
   snaps[#snaps + 1] = head_snap
   -- LuaLS first (fail fast): a new finding against the base ends the check before the suite, the same rule and the same
   -- kept check of the base as `ci land`; a full run that waited an hour in the queue is not wasted on it any more
-  local held, unchecked = M.luals_gate(root, sha, base, head_snap, args, say)
+  local held, unchecked, no_result = M.luals_gate(root, sha, base, head_snap, args, say)
   if held then
     r.verdict = "regression"
     r.new = held
@@ -1852,6 +1862,14 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       )
     end
   end
+  if no_result and exit_of(r.verdict) == M.EXIT_OK then
+    -- a LuaLS ended at its time limit found nothing because nobody waited for it: that is no green commit
+    r.problems[#r.problems + 1] = ("%s; without LuaLS the commit is %s"):format(
+      no_result,
+      r.verdict
+    )
+    r.verdict, r.stage = "infra", "LuaLS"
+  end
   cleanup()
   r.exit = exit_of(r.verdict)
   -- unclassified is kept only for a root commit: a base that did not run is asked again next time. Never when files
@@ -1866,7 +1884,8 @@ end
 ---lua-language-server is here, `testing lint <step> --all` runs on the snapshot of the commit, and its findings are
 ---compared with those of the base (kept per base commit, shared with `ci land`). New findings: the items of a
 ---regression (the suite does not run). Nothing new: kept for the tree and the base, so `ci land` does not run it again.
----A LuaLS that gives no verdict, or a repository without the stage, lets the suite run (with a line saying so).
+---A LuaLS that gives no verdict, or a repository without the stage, lets the suite run (with a line saying so); one that
+---was ended at its time limit too, but then the commit is not green (`infra`): `no_result`.
 ---@param root string
 ---@param sha string
 ---@param base string|nil
@@ -1875,6 +1894,7 @@ end
 ---@param say fun(s: string)
 ---@return table[]|nil held The new findings as items (step, file, line, col, text), nil when nothing holds.
 ---@return boolean|nil unchecked The base could not be checked: every finding counts, but that is not to be kept.
+---@return string|nil no_result Why there is no result: LuaLS was ended at its time limit.
 function M.luals_gate(root, sha, base, snap, args, say)
   local land = require("testing.ci.land")
   local short = sha:sub(1, 7)
@@ -1898,6 +1918,14 @@ function M.luals_gate(root, sha, base, snap, args, say)
     say(("ci commit %s: %s"):format(short, differs))
   end
   local code, out = land.luals_lint(root, snap.tree, step)
+  if code == M.EXIT_TIMEOUT then
+    say(
+      ("ci commit %s: LuaLS was ended at its time limit, no result; the suite runs, the commit counts as not checked"):format(
+        short
+      )
+    )
+    return nil, nil, "LuaLS was ended at its time limit (is the machine full?): no result"
+  end
   if code ~= 0 and code ~= 1 then
     say(
       ("ci commit %s: LuaLS gave no verdict (exit %s); the suite runs, the hosted CI checks LuaLS"):format(

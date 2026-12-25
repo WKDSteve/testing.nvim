@@ -47,6 +47,8 @@ local testing_paths = require("testing.paths")
 local M = {}
 
 M.EXIT_OK, M.EXIT_RED, M.EXIT_USAGE, M.EXIT_INFRA = 0, 1, 2, 3
+---The code of a LuaLS check that was ended at its time limit (`testing.lint`); `land` itself ends with 3 then.
+M.EXIT_TIMEOUT = 124
 
 ---Seconds between two looks at the run.
 M.POLL_S = 30
@@ -228,6 +230,8 @@ end
 ---wait in the queue of testing.nvim behind heavy runs. A push that takes longer is not taken as failed blindly: land
 ---asks the remote where the ref is (`arrived`).
 M.GIT_TIMEOUT_MS = 600000
+---What the child of a LuaLS check gets beside the time limit of its step: the step ends LuaLS itself and says so.
+M.LUALS_GRACE_MS = 120000
 
 ---How long `lua-language-server --version` may take.
 M.LUALS_VERSION_MS = 10000
@@ -798,7 +802,7 @@ end
 
 ---Run the LuaLS step of the pipeline on a tree that is already there (a worktree of land, a snapshot of `ci commit`):
 ---`testing lint <step> --all` in a child with the dependencies of the real repository (`testing.ci.commit.child_env`).
----The caller has passed the trust gate for it. 0 clean, 1 findings, anything else no verdict.
+---The caller has passed the trust gate for it. 0 clean, 1 findings, 124 ended at its time limit, anything else no verdict.
 ---@param root string The repository.
 ---@param tree string The checked-out tree.
 ---@param step string
@@ -811,7 +815,9 @@ function M.luals_lint(root, tree, step, driver)
         vim.fn.fnamemodify(debug.getinfo(1, "S").source:gsub("^@", ""), ":p:h:h:h:h")
       )
       .. "/scripts/testing.lua"
-  local env = require("testing.ci.commit").child_env(root, tree)
+  local commit = require("testing.ci.commit")
+  local env = commit.child_env(root, tree)
+  local limit = (commit.step_timeout_ms(tree, step) or M.GIT_TIMEOUT_MS) + M.LUALS_GRACE_MS
   local ok, res = pcall(function()
     return vim
       .system({
@@ -830,7 +836,7 @@ function M.luals_lint(root, tree, step, driver)
         "--no-agent",
         "--root=" .. tree,
       }, { text = true, env = env })
-      :wait(M.GIT_TIMEOUT_MS)
+      :wait(limit)
   end)
   if not ok or not res then
     return 127, tostring(res)
@@ -1497,6 +1503,15 @@ local function land_once(args, say, state_dir)
       local lc, lout = d.luals_run(root, sha, step)
       if lc == 0 then
         say(("land: LuaLS clean on %s"):format(short))
+      elseif lc == M.EXIT_TIMEOUT then
+        -- no result is not "nothing found": a full machine must not let a finding through
+        say(
+          ("land: LuaLS on %s was ended at its time limit (is the machine full?): no result, nothing pushed"):format(
+            short
+          )
+        )
+        say("land: land again when it is quieter; --no-luals lands without the check")
+        return M.EXIT_INFRA
       elseif lc ~= 1 then
         say(
           ("land: LuaLS could not check %s here (exit %s); the hosted CI checks it"):format(

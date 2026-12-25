@@ -347,7 +347,9 @@ once as a `regression` with the findings as its new items (`LuaLS finds <n> new 
 does not run`): the suite never starts, so a full run that waited an hour in the queue is not spent on a duplicate
 field. Nothing new is kept for the tree of the commit and its base (`LuaLS: nothing new against <base>`), and `ci land`
 of the same tree on the same base does not run LuaLS again. A LuaLS without a verdict, a missing tool or a repository
-without the stage lets the suite run with a line saying so (the hosted CI checks LuaLS).
+without the stage lets the suite run with a line saying so (the hosted CI checks LuaLS). A LuaLS that was ended at its
+time limit has no result either, but it never counts as green: the suite runs, and a commit that would be green is
+`infra` (exit 3), not kept.
 
 A red run is not the end: the red steps (only those) run again on the snapshot of the base (`--base`, default the
 first parent), and every finding is sorted:
@@ -865,7 +867,8 @@ not "no token": `land` waits and asks again.
   already, in whatever file: a change can make LuaLS report in a file it does not touch (2026-12-07,
   `runlog.lua`), and each such round once cost ~15 min of hosted CI. Findings are compared without their position
   (file, message, code), so a finding whose line moved is not new; nothing is pushed (`land: LuaLS finds <n> new
-  finding(s) in <sha> that origin/main does not have; nothing pushed:`, the findings, exit 1). Findings the base has
+  finding(s) in <sha> that origin/main does not have; nothing pushed:`, the findings, exit 1). A LuaLS that was ended at
+  its time limit holds the land too (`no result, nothing pushed`, exit 3): land again when the machine is quieter. Findings the base has
   already are one line (`<n> on origin/main already`) and the land goes on: a red `origin/main` holds no land. The
   check of the base is kept per base commit below the state directory (`testing/land-luals/`), so lands on the same
   base run LuaLS once; it is only asked when the commit has findings. A base that cannot be checked makes every finding
@@ -1974,7 +1977,8 @@ The lint checks without the rest of the pipeline, for the files that changed, th
 - **A missing tool** skips that check with a reason that names the tool and where it was searched; the other checks
   still run, and the exit code is `3`, never `0`, also next to a red check.
 - **Exit codes**, the worst wins: `0` green (or nothing to check), `1` findings, `2` usage, `3` a tool is missing or
-  a check could not run.
+  a check could not run, `124` a check was ended at its time limit (`timeout` of its step, 10 min without one): no
+  result, `state` is `infra`. LuaLS on a large repository gets there on a full machine.
 - **Output**: the terminal report has a section per check (`== luacheck (2 files)`, its findings as
   `file:line:col: message`, `-- luacheck: red, 2 finding(s)`) and the verdict (`lint: GREEN 2/2`, `lint: RED luacheck
   (exit 1)`). `--agent` (the default in an agent environment, as for `testing ci`) prints the verdict first
