@@ -300,6 +300,9 @@ value snapshots (`a.snapshot`) yet.
   `vim.g.leaked_global`, `1 active timer handle(s)`. An empty list = clean. Autocmds, mappings,
   globals and `package.loaded` are *not* undone (a reset cannot); a non-empty list means
   `restart()`. The editor's own lazily created `nvim.*` groups are ignored.
+  Callbacks the wiping itself schedules (Neovim 0.13 does, for every buffer) run before the answer, for at most
+  100 ms. A callback that was already waiting when the reset began, or that does not come to an end, is
+  named with the place that scheduled it: `1 scheduled callback(s) that have not run (my/mod.lua:12)`.
 * `restart()`: kills the tree and starts a new process with the same options; the handle is the same
   (`pid`, `sandbox`, `dirs` change). `restart({ quit = true, keep_sandbox = true, args = { ... } })` ends the
   editor the way a person does instead (`:qall!`, so `VimLeavePre` and `VimLeave` run; an editor that has not
