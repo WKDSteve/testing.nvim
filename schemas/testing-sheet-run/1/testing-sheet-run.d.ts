@@ -25,6 +25,8 @@ export interface Sheet {
   /** The id of the sheet; of a sheet that does not load, its file below the root. */
   id: string;
   status: "pass" | "fail" | "skip";
+  /** Remarks that change no verdict: its `g:clipboard` leaves the child. Absent without one. */
+  notes?: string[];
   /** Only with `--repeat N`: how often it ran (fewer than N when a run was red or skipped). */
   runs?: number;
   /** Only with `--repeat N`: per step that ran (and per browser `wait` since its acting step), milliseconds. */

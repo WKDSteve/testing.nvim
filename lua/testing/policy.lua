@@ -323,6 +323,28 @@ function M.capture()
   }
 end
 
+---How a side remark of a case starts (`M.note`): the reports show these notes of a green case too, not its other ones.
+M.NOTE = "note: "
+---The remarks of the cases that are running (`M.guard`), oldest first.
+---@type string[][]
+local open_notes = {}
+
+---A side remark for the case that is running: it ends in `case.notes` and changes no verdict. A remark said twice counts
+---once.
+---@param text string One line.
+---@return boolean taken False when no case runs under this policy (a project's own runner): the caller has to print it.
+function M.note(text)
+  local notes = open_notes[#open_notes]
+  if not notes then
+    return false
+  end
+  local line = M.NOTE .. trim((text:gsub("%s+", " "))):sub(1, M.MAX_LINE_BYTES)
+  if not vim.tbl_contains(notes, line) then
+    notes[#notes + 1] = line
+  end
+  return true
+end
+
 ---Run one case under the policy: `print` is captured while `run` executes, then `apply` is called on
 ---the finished case it returned. The dialects wrap their `a.run_case(...)` in this.
 ---@param opts? { assertions?: "error"|"warn" }
@@ -331,6 +353,8 @@ end
 function M.guard(opts, run)
   local timeout = require("testing.run.timeout")
   local capture = M.capture()
+  local notes, depth = {}, #open_notes + 1
+  open_notes[depth] = notes
   -- The case is over: putting the writers back and judging it is the runner's work, not the spec's, and must not be
   -- cut off by a file deadline the spec has passed (it stays armed: a raise before or inside `stop` left `io.write`
   -- patched). The pause starts INSIDE the protected call (after `run`, or in the handler when it raised), so no
@@ -351,6 +375,10 @@ function M.guard(opts, run)
     return e
   end, capture)
   pause()
+  -- whatever a case inside this one left open goes with it
+  for i = #open_notes, depth, -1 do
+    open_notes[i] = nil
+  end
   local sok, printed, own = pcall(capture.stop)
   local aok, aerr = true, nil
   if ok and sok then
@@ -370,6 +398,8 @@ function M.guard(opts, run)
   if not aok then
     error(aerr, 0)
   end
+  -- after the notes of the policy: the first one of a skip is its reason
+  vim.list_extend(case.notes, notes)
   return case
 end
 

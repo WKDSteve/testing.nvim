@@ -985,6 +985,10 @@ function M.main(argv, sv, deps)
     end
     task_failed = task_failed or not results
   end
+  -- (the notes of the document are those a person took)
+  for _, note in ipairs(res.notes or {}) do
+    sv.err(("testing sheets: note: sheet %s: %s"):format(s.id, note))
+  end
   emit("end", {
     status = res.status,
     ok = res.ok,

@@ -311,6 +311,22 @@ function M.unasserted_ids(result)
   return ids
 end
 
+---The side remarks of the cases (`testing.policy.note`), with what a green run would not show otherwise.
+---@param result Testing.Result
+---@return string[]
+function M.said_notes(result)
+  local mark = require("testing.policy").NOTE
+  local out = {}
+  for _, c in ipairs(result.cases or {}) do
+    for _, n in ipairs(c.notes or {}) do
+      if n:sub(1, #mark) == mark then
+        out[#out + 1] = n
+      end
+    end
+  end
+  return out
+end
+
 ---Files of a busted spec that registered no case (`assertions = "warn"` skips them with a note).
 ---@param result Testing.Result
 ---@return string[]

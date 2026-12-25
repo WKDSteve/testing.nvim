@@ -154,6 +154,14 @@ function M.open(s, opts)
     cancelled = function()
       return self.aborted
     end,
+    -- once per sheet, not once per size. None with `clipboard = "real"`, the only one is about that; asked here because
+    -- the sheet of a target (`multi`) does not carry the field.
+    note = s.clipboard ~= "real" and function(text)
+      self.notes = self.notes or {}
+      if not vim.tbl_contains(self.notes, text) then
+        self.notes[#self.notes + 1] = text
+      end
+    end or nil,
   }
   if s.engine == "rpc" then
     self.driver = require("testing.sheet.driver_rpc").new(s, opts, ctx)
@@ -389,6 +397,7 @@ function Session:result()
     measures = self.measures,
     timings = self.timings,
     browser = self.browser,
+    notes = self.notes,
   }
   if self.aborted then
     -- nothing is proved by half a run, whatever its steps did so far

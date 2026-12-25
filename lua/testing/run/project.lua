@@ -943,6 +943,9 @@ local function print_trailer(ctx)
   local cached_mod = require("testing.run.cached")
   print_findings(findings, out)
   if primary == "term" then
+    for _, note in ipairs(util.said_notes(res)) do
+      out(safe(note))
+    end
     print_unasserted(res, out)
     print_no_case(res, out)
   end

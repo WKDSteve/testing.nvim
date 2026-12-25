@@ -254,6 +254,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field browser? string The version of the Chromium a sheet with `chromium` ran in, as that browser says it.
 ---@field measures? Testing.Sheet.Measure[] What the `measure` steps measured, in order.
 ---@field timings? Testing.Sheet.Timing[] How long each step that ran took, in order.
+---@field notes? string[] Remarks that change no verdict (a clipboard outside the child).
 
 ---@class Testing.Sheet.Timing
 ---@field size string The size it ran in (`1000x700`).
@@ -2083,6 +2084,19 @@ end
 M._failed_text = failed_text -- for the spec
 M._describe = describe -- for the spec
 
+---The remarks of a result go into the notes of the case that runs it, or are printed where no such case is.
+---@param s Testing.Sheet
+---@param res Testing.Sheet.Result
+local function say_notes(s, res)
+  local policy = require("testing.policy")
+  for _, note in ipairs(res.notes or {}) do
+    local text = ("sheet %s: %s"):format(s.id, note)
+    if not policy.note(text) then
+      print(policy.NOTE .. text)
+    end
+  end
+end
+
 ---Run a sheet and raise on a failure (busted style specs): `it(sheet.spec_name(s), function() sheet.check(path) end)`.
 ---@param target string|Testing.Sheet A path or a loaded sheet.
 ---@param opts? table As `run`.
@@ -2093,6 +2107,7 @@ function M.check(target, opts)
     error("test sheet: " .. tostring(res), 2)
   end
   ---@cast res Testing.Sheet.Result
+  say_notes(s, res)
   if not res.ok then
     error(failed_text(s, res), 2)
   end
@@ -2114,6 +2129,7 @@ function M.expect(ok_fn, target, opts)
     return false, res
   end
   ---@cast res Testing.Sheet.Result
+  say_notes(s, res)
   if res.status == "skip" then
     print("n/a  " .. tostring(res.skipped))
   end
