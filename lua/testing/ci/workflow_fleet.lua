@@ -18,8 +18,13 @@
 --- -- .github/workflows/ci.yml`, so the staged changes of other sessions stay out); it holds back a repository whose
 --- `ci.yml` or `.testing.lua` has uncommitted changes, or whose HEAD is detached, and pushes nothing.
 ---
---- Exit codes: 0 every repository in sync (or written), 1 a difference is left (own, held, missing), 2 bad usage or no
---- repository, 3 a workflow could not be rendered, written or committed.
+--- The nightly file of `ci.workflow.linked_tmp = true` (`.github/workflows/linked-tmp.yml`) has a line of its own, only
+--- in the repositories that switched it on: compared, signed and written like `ci.yml`, and `--write` also creates it
+--- where it is missing. One that is left over after the switch was taken back is named, never deleted; one somebody
+--- wrote by hand is named, never replaced, not even with `--sig`.
+---
+--- Exit codes: 0 every repository in sync (or written), 1 a difference is left (own, held, missing, left over, not
+--- generated), 2 bad usage or no repository, 3 a workflow could not be rendered, written or committed.
 
 local M = {}
 
@@ -30,6 +35,11 @@ M.SIG_LEN = 8
 M.COMMIT_MESSAGE = "ci: regenerate the workflow from the testing.nvim template\n\n"
   .. "Written by `testing init --workflow=public --fleet --write`: the difference came from the template\n"
   .. "(the same in every repository it reached), not from this repository."
+
+---The message for a nightly file that was not there yet.
+M.COMMIT_MESSAGE_LINKED = "ci: add the nightly run behind a link\n\n"
+  .. "Written by `testing init --workflow=public --fleet --write`: `.testing.lua` has\n"
+  .. "`ci.workflow.linked_tmp = true` and the file was missing."
 
 ---How long one git call may take, in milliseconds.
 M.GIT_WAIT_MS = 30000
@@ -71,7 +81,8 @@ end
 ---@class Testing.Ci.WorkflowFleet.Row
 ---@field dir string
 ---@field name string
----@field state "in-sync"|"drift"|"missing"|"error"
+---@field path? string The workflow below `dir` (default `ci.yml`).
+---@field state "in-sync"|"drift"|"missing"|"error"|"foreign"|"left-over" The last two only of the nightly file.
 ---@field sig? string
 ---@field diff? string
 ---@field want? string
@@ -80,6 +91,7 @@ end
 ---The state of one repository, or nil when it has no `ci.workflow` (not opted in: not checked).
 ---@param dir string
 ---@return Testing.Ci.WorkflowFleet.Row|nil
+---@return Testing.Ci.WorkflowFleet.Row|nil linked The nightly file, when it is switched on or left over.
 function M.inspect(dir)
   local workflow = require("testing.ci.workflow")
   local row = { dir = dir, name = vim.fs.basename(dir) }
@@ -92,7 +104,7 @@ function M.inspect(dir)
   if type(ci) ~= "table" or ci.workflow == nil then
     return nil
   end
-  local want, problems = workflow.render(dir)
+  local want, problems, linked = workflow.render(dir)
   if not want then
     row.state, row.problem = "error", table.concat(problems, "; ")
     return row
@@ -107,24 +119,34 @@ function M.inspect(dir)
     row.diff = workflow.diff(have, want)
     row.sig = M.signature(row.diff)
   end
-  return row
+  local state, have_linked = workflow.linked_state(dir, linked)
+  if not state then
+    return row
+  end
+  local second =
+    { dir = dir, name = row.name, path = workflow.LINKED_PATH, state = state, want = linked }
+  if state == "drift" then
+    second.diff = workflow.diff(have_linked, linked)
+    -- the path goes in: a new action SHA changes the same lines of both files, and the two files of one repository
+    -- must not count as two repositories
+    second.sig = M.signature(second.diff .. "\n+" .. workflow.LINKED_PATH)
+  end
+  return row, second
 end
 
 ---Why `--write` leaves a repository alone, or nil when it may write it.
 ---@param dir string
 ---@param system fun(cmd: string[], opts: table): table
+---@param path? string The workflow to write (default `ci.yml`).
 ---@return string|nil
-function M.hold_reason(dir, system)
-  local code, out, err = git(
-    system,
-    dir,
-    { "status", "--porcelain", "--", require("testing.ci.workflow").PATH, ".testing.lua" }
-  )
+function M.hold_reason(dir, system, path)
+  path = path or require("testing.ci.workflow").PATH
+  local code, out, err = git(system, dir, { "status", "--porcelain", "--", path, ".testing.lua" })
   if code ~= 0 then
     return "git status failed: " .. vim.trim(err ~= "" and err or out)
   end
   if vim.trim(out) ~= "" then
-    return "uncommitted changes in ci.yml or .testing.lua"
+    return ("uncommitted changes in %s or .testing.lua"):format(vim.fs.basename(path))
   end
   code = git(system, dir, { "symbolic-ref", "-q", "HEAD" })
   if code ~= 0 then
@@ -139,13 +161,24 @@ end
 ---@return string|nil sha
 ---@return string|nil err
 function M.write(row, system)
-  local path = require("testing.ci.workflow").PATH
-  local ok, err = require("lib.nvim.fs.write.atomic")(row.dir .. "/" .. path, row.want)
+  local path = row.path or require("testing.ci.workflow").PATH
+  local full, new = row.dir .. "/" .. path, row.state == "missing"
+  local ok, err = require("lib.nvim.fs.mkdirp")(vim.fs.dirname(full))
+  if ok then
+    ok, err = require("lib.nvim.fs.write.atomic")(full, row.want)
+  end
   if not ok then
     return nil, ("cannot write %s: %s"):format(path, tostring(err))
   end
-  local code, out, gerr =
-    git(system, row.dir, { "commit", "-q", "-m", M.COMMIT_MESSAGE, "--", path })
+  if new then
+    -- `git commit -- <path>` does not know a file git has never seen
+    local added, aout, aerr = git(system, row.dir, { "add", "--", path })
+    if added ~= 0 then
+      return nil, "git add failed: " .. vim.trim(aerr ~= "" and aerr or aout)
+    end
+  end
+  local message = new and M.COMMIT_MESSAGE_LINKED or M.COMMIT_MESSAGE
+  local code, out, gerr = git(system, row.dir, { "commit", "-q", "-m", message, "--", path })
   if code ~= 0 then
     return nil, "git commit failed: " .. vim.trim(gerr ~= "" and gerr or out)
   end
@@ -174,13 +207,14 @@ function M.run(opts, sv)
     end
     vim.list_extend(dirs, require("testing.ci.repos").scan(root))
   end
-  local rows, count = {}, {}
+  local rows, count, repos = {}, {}, 0
   for _, dir in ipairs(dirs) do
-    local row = M.inspect(dir)
-    if row then
-      rows[#rows + 1] = row
-      if row.sig then
-        count[row.sig] = (count[row.sig] or 0) + 1
+    local row, linked = M.inspect(dir)
+    repos = repos + (row and 1 or 0)
+    for _, r in ipairs({ row, linked }) do
+      rows[#rows + 1] = r
+      if r.sig then
+        count[r.sig] = (count[r.sig] or 0) + 1
       end
     end
   end
@@ -196,43 +230,64 @@ function M.run(opts, sv)
     return (count[row.sig] >= 2 or named[row.sig]) and "template" or "own"
   end
 
-  local worst, totals =
-    0, { ["in-sync"] = 0, template = 0, own = 0, missing = 0, error = 0, written = 0, held = 0 }
+  local function zero()
+    return { ["in-sync"] = 0, template = 0, own = 0, missing = 0, error = 0, written = 0, held = 0 }
+  end
+  local worst, main, nightly = 0, zero(), nil
   local shown = {}
+  ---Write the file of `row`, or say why not.
+  local function write(row, totals)
+    local why = M.hold_reason(row.dir, system, row.path)
+    if why then
+      totals.held, worst = totals.held + 1, math.max(worst, 1)
+      return "; held: " .. why
+    end
+    local sha, err = M.write(row, system)
+    if not sha then
+      worst = 3
+      return "; " .. err
+    end
+    totals.written = totals.written + 1
+    return "; written " .. sha
+  end
   for _, row in ipairs(rows) do
     local line
+    local totals = main
+    if row.path then
+      nightly = nightly or vim.tbl_extend("error", zero(), { foreign = 0, ["left-over"] = 0 })
+      totals = nightly
+    end
     if row.state == "in-sync" then
       totals["in-sync"] = totals["in-sync"] + 1
-      line = "in sync"
+      line = (row.path and vim.fs.basename(row.path) .. " " or "") .. "in sync"
     elseif row.state == "missing" then
-      totals.missing, worst = totals.missing + 1, math.max(worst, 1)
-      line = "missing: no " .. require("testing.ci.workflow").PATH
+      totals.missing = totals.missing + 1
+      line = "missing: no " .. (row.path or require("testing.ci.workflow").PATH)
+      if opts.write and row.path then
+        line = line .. write(row, totals)
+      else
+        worst = math.max(worst, 1)
+      end
+    elseif row.state == "foreign" then
+      totals.foreign, worst = totals.foreign + 1, math.max(worst, 1)
+      line = ("not generated: %s is kept as it is"):format(row.path)
+    elseif row.state == "left-over" then
+      totals["left-over"], worst = totals["left-over"] + 1, math.max(worst, 1)
+      line = ("left over: %s (ci.workflow.linked_tmp is off; delete the file)"):format(row.path)
     elseif row.state == "error" then
       totals.error, worst = totals.error + 1, 3
       line = "error: " .. row.problem
     else
       local k = kind(row)
       totals[k] = totals[k] + 1
-      line = ("out of sync %s (%s%s)"):format(
+      line = ("%sout of sync %s (%s%s)"):format(
+        row.path and vim.fs.basename(row.path) .. " " or "",
         row.sig,
         k,
         k == "template" and (", %d repositories"):format(count[row.sig]) or ": only this repository"
       )
       if opts.write and k == "template" then
-        local why = M.hold_reason(row.dir, system)
-        if why then
-          totals.held, worst = totals.held + 1, math.max(worst, 1)
-          line = line .. "; held: " .. why
-        else
-          local sha, err = M.write(row, system)
-          if sha then
-            totals.written = totals.written + 1
-            line = line .. "; written " .. sha
-          else
-            worst = 3
-            line = line .. "; " .. err
-          end
-        end
+        line = line .. write(row, totals)
       else
         worst = math.max(worst, 1)
       end
@@ -254,19 +309,35 @@ function M.run(opts, sv)
   end
   sv.out(
     ("\ntesting init --fleet: %d repositor%s, %d in sync, %d template, %d own, %d missing, %d error%s"):format(
-      #rows,
-      #rows == 1 and "y" or "ies",
-      totals["in-sync"],
-      totals.template,
-      totals.own,
-      totals.missing,
-      totals.error,
-      opts.write and ("; %d written, %d held (nothing pushed)"):format(totals.written, totals.held)
+      repos,
+      repos == 1 and "y" or "ies",
+      main["in-sync"],
+      main.template,
+      main.own,
+      main.missing,
+      main.error,
+      opts.write and ("; %d written, %d held (nothing pushed)"):format(main.written, main.held)
         or (
-          totals.template > 0 and "; --write regenerates the template ones and commits ci.yml" or ""
+          main.template > 0 and "; --write regenerates the template ones and commits ci.yml" or ""
         )
     )
   )
+  if nightly then
+    sv.out(
+      ("%s: %d in sync, %d template, %d own, %d missing, %d not generated, %d left over%s"):format(
+        require("testing.ci.workflow").LINKED_PATH,
+        nightly["in-sync"],
+        nightly.template,
+        nightly.own,
+        nightly.missing,
+        nightly.foreign,
+        nightly["left-over"],
+        opts.write
+            and ("; %d written, %d held (nothing pushed)"):format(nightly.written, nightly.held)
+          or ""
+      )
+    )
+  end
   return worst
 end
 
