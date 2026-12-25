@@ -25,3 +25,7 @@ exclude_files = {
   "**/@types/**",
   ".deps/**",
 }
+
+-- luacheck has a rule of its own for `**/tests/**/*_spec.lua` that adds busted's names. On Windows it takes TESTS for
+-- tests, so a spec was clean there and red on the hosted Linux run. The same key replaces the rule.
+files["**/tests/**/*_spec.lua"] = { std = "luajit" }

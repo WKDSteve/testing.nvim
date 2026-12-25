@@ -3,6 +3,7 @@
 -- the checkout path below `stdpath('cache')`, said "0 entries removed" and left every entry where it was. The clear runs
 -- in a child like a run: the editor does not wait, and a repository that is not trusted is not executed.
 -- `:Testing cache stats` and the health check count below `TESTING_CACHE_HOME` and say when the project names its folder.
+-- luacheck: globals describe it before_each after_each assert
 -- @cache off
 
 ---@diagnostic disable: duplicate-set-field
