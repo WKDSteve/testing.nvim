@@ -371,11 +371,14 @@ local function add(args, sv)
     return M.EXIT_REFUSED
   end
   slip.v = store.V
+  -- one name for one repository, however the slip spells it: the id, the folder and the risk hang on it
+  slip.repo = repo
+  slip.lane = (lane:gsub("^land%-", ""))
   slip.id = store.id(slip)
   slip.branch = args.branch
   slip.author = args.author or session()
   slip.added = { at = now(), by = name_of(args) }
-  local ok, err = store.add(store.dir(M.deps.home(), slip.repo, (lane:gsub("^land%-", ""))), slip)
+  local ok, err = store.add(store.dir(M.deps.home(), slip.repo, slip.lane), slip)
   if not ok then
     sv.err("train add: " .. tostring(err))
     return M.EXIT_REFUSED
@@ -410,15 +413,15 @@ local function approve(args, sv)
     sv.err("train approve: " .. (rproblem or "not on the workstation"))
     return M.EXIT_REFUSED
   end
-  local entry, problem = store.find(M.deps.home(), args.entry)
-  if not entry then
-    sv.err("train approve: " .. tostring(problem))
+  local seen, nothing = store.find(M.deps.home(), args.entry)
+  if not seen then
+    sv.err("train approve: " .. tostring(nothing))
     return M.EXIT_REFUSED
   end
   local orchestrator, oproblem = M.orchestrator()
-  local state = store.state(entry, { orchestrator = orchestrator })
+  local state = store.state(seen, { orchestrator = orchestrator })
   if state == "landed" or state == "red" or state == "conflict" then
-    sv.err(("train approve: %s is %s; a new commit is a new entry"):format(entry.slip.id, state))
+    sv.err(("train approve: %s is %s; a new commit is a new entry"):format(seen.slip.id, state))
     return M.EXIT_REFUSED
   end
   local root = top_of(args)
@@ -431,7 +434,7 @@ local function approve(args, sv)
     sv.err("train approve: " .. no)
     return M.EXIT_REFUSED
   end
-  entry, problem = store.mark(entry.dir, entry.slip.id, mark_of(args, "approve", entry))
+  local entry, problem = store.mark(seen.dir, seen.slip.id, mark_of(args, "approve", seen), seen)
   if not entry then
     sv.err("train approve: " .. tostring(problem))
     return M.EXIT_INFRA
@@ -444,6 +447,16 @@ local function approve(args, sv)
       missing and (", it still lacks: " .. missing) or ", nothing is missing"
     )
   )
+  local _, lifted = store.standing(seen)
+  if lifted then
+    sv.out(
+      ("  this lifts the revocation by %s, %s%s"):format(
+        lifted.by,
+        lifted.at,
+        lifted.reason and (": " .. lifted.reason) or ""
+      )
+    )
+  end
   if oproblem then
     sv.out("  " .. oproblem)
   end
@@ -460,7 +473,7 @@ local function revoke(args, sv)
     return M.EXIT_REFUSED
   end
   -- the answer is read back under the lock of the write: a push that is noted there before it began is seen
-  local entry, problem = store.mark(found.dir, found.slip.id, mark_of(args, "revoke", found))
+  local entry, problem = store.mark(found.dir, found.slip.id, mark_of(args, "revoke", found), found)
   if not entry then
     sv.err("train revoke: " .. tostring(problem))
     return M.EXIT_INFRA
@@ -477,6 +490,15 @@ local function revoke(args, sv)
       )
     )
     return M.EXIT_REFUSED
+  end
+  if entry.broken then
+    sv.err(
+      ("train revoke: %s is revoked, but %s: whether its push runs is not known"):format(
+        id,
+        entry.broken
+      )
+    )
+    return M.EXIT_INFRA
   end
   sv.out(("train: %s is revoked, it does not land"):format(id))
   return M.EXIT_OK
@@ -532,7 +554,7 @@ end
 local function status(args, sv)
   local all, problems = store.all(M.deps.home())
   local entries = vim.tbl_filter(function(e)
-    return not args.repo or e.slip.repo == args.repo
+    return not args.repo or e.slip.repo:lower() == args.repo:lower()
   end, all)
   local orchestrator, oproblem = M.orchestrator()
   if oproblem then
@@ -547,9 +569,10 @@ local function status(args, sv)
   sv.out(("train: %d on the list; this session is %s"):format(#doc.entries, session()))
   for _, e in ipairs(doc.entries) do
     sv.out(
-      ("  %-9s %s  risk %s, by %s%s"):format(
+      ("  %-9s %s  onto %s, risk %s, by %s%s"):format(
         e.state,
         e.id,
+        e.branch,
         e.risk,
         e.added.by,
         e.reason and (e.state == "waiting" and ", it lacks: " or ": ") .. e.reason or ""
