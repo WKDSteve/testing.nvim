@@ -156,6 +156,7 @@ local IS_MAC = require("testing.platform").is_macos()
 ---@field snaps table<string, any>
 ---@field installed boolean
 ---@field findings_dropped? integer
+---@field endless? boolean The last `check` ended with callbacks still scheduling each other.
 local Handle = {}
 Handle.__index = Handle
 
@@ -434,6 +435,14 @@ function Handle:snapshot(opts)
   self.snaps = snaps
 end
 
+---How long `check` lets callbacks run that schedule the next one (ms). Work in slices has to be over before the next
+---case, on a busy machine as well: far above what such work takes.
+M.CHAIN_MS = 2000
+
+---The same once a chain used up `CHAIN_MS`: it most likely never ends, and a file with many cases must not pay the full
+---time for each. Until a case ends with nothing scheduled.
+M.CHAIN_AGAIN_MS = 100
+
 ---Compare the current state with the snapshot and collect what the guards found. Idempotent: the
 ---same finding is stored once. Returns every finding of the case so far (live and compared).
 ---@param ctx? Testing.Guard.CaseCtx
@@ -448,11 +457,13 @@ function Handle:check(ctx)
   -- result to the hard limit
   local settle = ctx.settle_ms or self.cfg.settle_ms
   local started = vim.uv.hrtime()
-  local spent = 0
+  local limit = self.endless and M.CHAIN_AGAIN_MS or M.CHAIN_MS
+  local spent, kept = 0
   repeat
-    local kept = boot.round(math.max(0, math.ceil(settle - spent)))
+    kept = boot.round(math.max(0, math.ceil(settle - spent)))
     spent = (vim.uv.hrtime() - started) / 1e6
-  until spent >= settle and (kept == 0 or spent >= boot.DRAIN_MS)
+  until spent >= settle and (kept == 0 or spent >= limit)
+  self.endless = kept > 0
   for _, name in ipairs(config.ORDER) do
     local g = self.guards[name]
     if g and g.check then
