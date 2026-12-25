@@ -101,6 +101,12 @@ function M.guard_exit()
       pcall(function()
         require("testing.run.events").abort()
       end)
+      -- the reaper of the children (`VimLeavePre` as well) was hooked later than this: `os.exit` is before its turn, and
+      -- a stopped run (Ctrl-C, SIGTERM) left its children running up to the limit of their file
+      local child = package.loaded["testing.child"]
+      if type(child) == "table" and child.kill_all then
+        pcall(child.kill_all)
+      end
       real_exit(M.EXIT_INFRA)
     end,
   })
