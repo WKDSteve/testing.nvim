@@ -16,7 +16,8 @@ local ENV = {
   "XDG_STATE_HOME",
 }
 
-describe("the result cache from the editor", function()
+return function(H)
+  local eq, ok = H.eq, H.ok
   local usrcmds = require("testing.bindings.usrcmds")
   local prompt = require("testing.bindings.trust_prompt")
   local cache = require("testing.cache")
@@ -30,7 +31,7 @@ describe("the result cache from the editor", function()
     f:close()
   end
 
-  before_each(function()
+  local function before()
     base = vim.fs.normalize(vim.fn.tempname()) .. "-cache-cmd"
     root = base .. "/proj"
     saved = {
@@ -55,16 +56,24 @@ describe("the result cache from the editor", function()
       return false
     end
     write(root .. "/TESTS/a_spec.lua", "return function(H)\n  H.ok(true, 'a')\nend\n")
-  end)
+  end
 
-  after_each(function()
+  local function after()
     vim.ui.select = saved.select
     for _, name in ipairs(ENV) do
       vim.env[name] = saved.env[name]
     end
     vim.notify, prompt.interactive, store.project_key = saved.notify, saved.interactive, saved.key
     vim.fn.delete(base, "rf")
-  end)
+  end
+
+  ---One case with a project, an environment and an editor state of its own; `name` starts every message.
+  local function case(name, fn)
+    before()
+    local passed, err = pcall(fn)
+    after()
+    ok(passed, name .. ": " .. tostring(err))
+  end
 
   ---The `.testing.lua` of the project; it leaves a mark whenever it is executed.
   local function project(cache_table)
@@ -104,7 +113,7 @@ describe("the result cache from the editor", function()
   local function command(name)
     notes = {}
     route(name)({ args = { root = root }, flags = {} })
-    assert.is_true(
+    ok(
       vim.wait(60000, function()
         return notes[1] ~= nil
       end, 20),
@@ -113,74 +122,74 @@ describe("the result cache from the editor", function()
     return notes[1].msg, notes[1].level
   end
   local function has(text, part)
-    assert.is_true(text:find(part, 1, true) ~= nil, ("%q is not in: %s"):format(part, text))
+    ok(text:find(part, 1, true) ~= nil, ("%q is not in: %s"):format(part, text))
   end
 
-  it("clear empties the folder cache.project_key names @spawn", function()
+  case("clear empties the folder cache.project_key names", function()
     vim.env.TESTING_TRUST = "1"
     project("{ project_key = 'demo-key' }")
     local dir = fill(nil, "demo-key")
     local msg = command("clear")
-    assert.are.equal(0, left(dir), "entries left; it said: " .. msg)
+    eq(left(dir), 0, "entries left; it said: " .. msg)
     has(msg, "2 entries removed (" .. dir .. ")")
     has(command("clear"), "0 entries removed (" .. dir .. ")")
   end)
 
-  it("clear empties the folder below TESTING_CACHE_HOME @spawn", function()
+  case("clear empties the folder below TESTING_CACHE_HOME", function()
     vim.env.TESTING_TRUST = "1"
     vim.env.TESTING_CACHE_HOME = base .. "/elsewhere"
     project("{}")
     local dir = fill(base .. "/elsewhere")
     local msg = command("clear")
-    assert.are.equal(0, left(dir), "entries left; it said: " .. msg)
+    eq(left(dir), 0, "entries left; it said: " .. msg)
     has(msg, "2 entries removed (" .. dir .. ")")
   end)
 
-  it("a repository that is not trusted is not executed, and the message says so @spawn", function()
+  case("a repository that is not trusted is not executed, and the message says so", function()
     project("{ project_key = 'demo-key' }")
     local dir = fill(nil, "demo-key")
     local msg, level = command("clear")
-    assert.is_false(executed(), "its .testing.lua was executed")
-    assert.are.equal(2, left(dir))
+    ok(not executed(), "its .testing.lua was executed")
+    eq(left(dir), 2, "both entries are still there")
     has(msg, "not cleared: the repository is not trusted")
-    assert.are.equal(vim.log.levels.ERROR, level)
+    eq(level, vim.log.levels.ERROR, "it is an error")
   end)
 
-  it("clear does not wait for the child, and the editor forgets its state after it", function()
+  case("clear does not wait for the child, and the editor forgets its state after it", function()
     local real, forgot, on_done = usrcmds.start_child, {}, nil
     local forget = cache.forget
     usrcmds.start_child = function(sub, opts, cb)
-      assert.are.equal("cache-clear", sub)
-      assert.are.equal(root, opts.root)
+      eq(sub, "cache-clear", "what the child does")
+      eq(opts.root, root, "the project of the child")
       on_done = cb
       return true
     end
     cache.forget = function(opts)
       forgot[#forgot + 1] = opts.root or opts.dir
     end
-    local ok, err = pcall(function()
+    local passed, err = pcall(function()
       route("clear")({ args = { root = root }, flags = {} })
-      assert.are.same({}, forgot)
+      eq(forgot, {}, "nothing is forgotten before the child says it is done")
       on_done({ level = "error", message = "no", items = {} })
-      assert.are.same({}, forgot)
+      eq(forgot, {}, "nothing is forgotten before the child says it is done")
       on_done({ level = "info", message = "yes", items = {}, cache_dir = "/c/x" })
-      assert.are.same({ root, "/c/x" }, forgot)
+      eq(forgot, { root, "/c/x" }, "the state of both folders is forgotten")
     end)
     usrcmds.start_child, cache.forget = real, forget
-    assert.is_true(ok, tostring(err))
+    ok(passed, tostring(err))
   end)
 
-  it("stats counts the folder cache.project_key names @spawn", function()
+  case("stats counts the folder cache.project_key names", function()
     vim.env.TESTING_TRUST = "1"
     project("{ project_key = 'demo-key' }")
     local dir = fill(nil, "demo-key")
     local msg, level = command("stats")
     has(msg, ("result cache of %s: 2 entries, 0.0 KB (%s)"):format(root, dir))
-    assert.are.equal(vim.log.levels.INFO, level)
-    assert.are.equal(2, left(dir))
+    eq(level, vim.log.levels.INFO, "it is no warning")
+    eq(left(dir), 2, "both entries are still there")
   end)
 
-  it("stats counts below TESTING_CACHE_HOME @spawn", function()
+  case("stats counts below TESTING_CACHE_HOME", function()
     vim.env.TESTING_CACHE_HOME = base .. "/elsewhere"
     project("{}")
     local dir = fill(base .. "/elsewhere")
@@ -189,24 +198,21 @@ describe("the result cache from the editor", function()
     has(msg, "(" .. dir .. ")")
   end)
 
-  it(
-    "stats of a repository that is not trusted asks nothing and executes nothing @spawn",
-    function()
-      local asked = 0
-      prompt.interactive = function()
-        return true
-      end
-      vim.ui.select = function()
-        asked = asked + 1
-      end
-      project("{ project_key = 'demo-key' }")
-      local msg = command("stats")
-      has(msg, "0 entries")
-      has(msg, "cache.project_key")
-      assert.is_false(executed(), "its .testing.lua was executed")
-      write(root .. "/.testing.lua", "return {} -- no project_key here\n")
-      assert.is_nil(command("stats"):find("project_key", 1, true))
-      assert.are.equal(0, asked)
+  case("stats of a repository that is not trusted asks nothing and executes nothing", function()
+    local asked = 0
+    prompt.interactive = function()
+      return true
     end
-  )
-end)
+    vim.ui.select = function()
+      asked = asked + 1
+    end
+    project("{ project_key = 'demo-key' }")
+    local msg = command("stats")
+    has(msg, "0 entries")
+    has(msg, "cache.project_key")
+    ok(not executed(), "its .testing.lua was executed")
+    write(root .. "/.testing.lua", "return {} -- no project_key here\n")
+    ok(not command("stats"):find("project_key", 1, true), "a comment names no folder")
+    eq(asked, 0, "questions asked")
+  end)
+end
