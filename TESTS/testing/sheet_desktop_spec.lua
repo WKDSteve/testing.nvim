@@ -63,6 +63,7 @@ if code then os.exit(code) end
   end
   write(".testing.lua", "return { sheets = { apps = " .. vim.inspect({
     window = app_entry("stay", { window_ms = 45000 }),
+    tray = app_entry("stay", { window = false }),
     second = app_entry("handover", { ended_early = "it runs already" }),
     second_silent = app_entry("handover"),
     crashes = app_entry("crash", { ended_early = "it runs already" }),
@@ -97,6 +98,7 @@ while true do
   elseif cmd.step.toggle == "nope" then say({ ok = false, reason = "no element is called nope" })
   elseif cmd.step.press == "Escape" then quit("0"); say({ ok = true })
   elseif cmd.step.press == "F12" then quit("3"); say({ ok = true })
+  elseif cmd.step.item == "Quit" then quit("0"); say({ ok = true })
   elseif cmd.step.shot then say({ ok = true, shot = "out/x.png" })
   else say({ ok = true }) end
 end
@@ -147,6 +149,12 @@ end
       { press = "Shift+ArrowLeft" },
       { expect = { name = "More", state = "collapsed", focus = true } },
       { wait = { name = "Fold", state = "expanded", focus = false } },
+      { tray = "hub-desktop" },
+      { tray = "hub-desktop", count = 0, timeout = 3000 },
+      { tray = "hub-desktop", activate = true },
+      { tray = "hub-desktop", item = "Quit" },
+      { notice = "hub-desktop" },
+      { notice = "hub-desktop", title = "Run failed", text = "3 of", timeout = 8000 },
       { exit = 0 },
       { exit = 4294967295, timeout = 3000 },
     })
@@ -187,8 +195,21 @@ end
       { { exit = 0, press = "a" }, "two actions" },
       {
         { click = "a", timeout = 10 },
-        "timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard or window step",
+        "timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard, window, tray or notice step",
       },
+      { { tray = "" }, "must not be empty" },
+      { { tray = "a", item = "" }, "item must not be empty" },
+      { { tray = "a", activate = false }, "activate must be true" },
+      { { tray = "a", activate = true, item = "Quit" }, "one of count, activate and item" },
+      { { tray = "a", count = 1, item = "Quit" }, "one of count, activate and item" },
+      { { tray = "a", count = -1 }, "a whole number from 0 to 20" },
+      { { tray = "a", count = 1.5 }, "a whole number from 0 to 20" },
+      { { tray = "a", notice = "b" }, "two actions" },
+      { { click = "a", item = "Quit" }, "belong to a tray step" },
+      { { notice = "" }, "must not be empty" },
+      { { notice = "a", text = "" }, "text must not be empty" },
+      { { notice = "a", count = 1 }, "belong to a tray step" },
+      { { click = "a", title = "b" }, "belong to a notice step" },
     }) do
       local none, why = sheet.validate({
         id = "x",
@@ -439,6 +460,39 @@ end
       "pass",
       "the state of a toggle needs no newer driver"
     )
+  end
+
+  -- 2d. an app with an icon in the tray only ---------------------------------------------------------------------------
+  do
+    local steps = {
+      { tray = "demo" },
+      { notice = "demo", text = "3 of" },
+      { tray = "demo", item = "Quit" },
+      { exit = 0 },
+      { tray = "demo", count = 0 },
+    }
+    vim.fn.delete(log)
+    local res = sheet.run(desktop("tray", steps), opts(4))
+    eq({ res.status, res.failures }, { "pass", {} }, "an app without a window runs")
+    local seen = {}
+    for _, line in ipairs(vim.fn.readfile(log)) do
+      local doc = vim.json.decode(line)
+      eq(select(2, schema.validate(driver_schema, doc)), {}, "a command fits the schema: " .. line)
+      if doc.cmd == "open" then
+        eq(doc.options.window, false, "the driver is told that there is no window")
+        ok(type(doc.options.pid) == "number", "... and which process it is")
+      elseif doc.cmd == "step" then
+        seen[#seen + 1] = doc.step
+      end
+    end
+    eq(seen, { steps[1], steps[2], steps[3], steps[5] }, "its steps go as they stand, no exit")
+
+    for _, step in ipairs({ { tray = "demo" }, { notice = "demo" } }) do
+      vim.fn.delete(log)
+      local old = sheet.run(desktop("tray", { step }), opts(3))
+      eq(old.status, "skip", "a driver of level 3: a skip")
+      has(old.skipped, "(level 3, needs 4)", "... says why")
+    end
   end
 
   -- 3. no driver, a second instance -----------------------------------------------------------------------------------

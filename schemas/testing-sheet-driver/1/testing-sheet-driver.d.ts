@@ -7,7 +7,7 @@ export type TestingSheetDriverCommand =
       /** `headed`, and what the engine's driver needs to find (`playwright_dir`, `channel`). */
       options: { headed?: boolean; [key: string]: unknown };
     }
-  /** The step as the sheet has it, e.g. `{ click: "Mute" }`, `{ press: "Shift+ArrowLeft" }` (sheet-driver from level 2 on). */
+  /** The step as the sheet has it, e.g. `{ click: "Mute" }`, `{ press: "Shift+ArrowLeft" }` (sheet-driver from level 2 on), `{ tray: "hub", item: "Quit" }`, `{ notice: "hub" }` (from level 4 on). */
   | { cmd: "step"; n: number; step: Record<string, unknown> }
   | { cmd: "close" }
   /** After `open`: the tree of the target for `testing sheets scan` (desktop, webview); at most `max` elements. */
@@ -39,7 +39,7 @@ export interface TestingSheetDriverAnswer {
   url?: string;
   elements?: Record<string, unknown>[];
   problems?: string[];
-  /** `version`: what the driver can, as one number it raises with every change a sheet can see (sheet-driver: 2 knows `press`). */
+  /** `version`: what the driver can, as one number it raises with every change a sheet can see (sheet-driver: 2 knows `press`, 3 `tray` and `notice`). */
   level?: number;
   driver?: string;
   version?: string;

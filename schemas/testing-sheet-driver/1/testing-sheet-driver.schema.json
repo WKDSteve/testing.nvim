@@ -26,7 +26,7 @@
           "properties": { "rows": { "type": "integer", "minimum": 1 }, "cols": { "type": "integer", "minimum": 1 } }
         },
         "options": {
-          "description": "Engine options: `headed`, and what the engine's driver needs to find (`playwright_dir`, `channel`).",
+          "description": "Engine options: `headed`, and what the engine's driver needs to find (`playwright_dir`, `channel`). Desktop: `pid`, `window` (a part of the title; `false`: the program shows no window, sheet-driver from level 3 on) and `window_ms`.",
           "type": "object",
           "properties": { "headed": { "type": "boolean" } }
         }
@@ -39,7 +39,7 @@
       "properties": {
         "cmd": { "const": "step" },
         "n": { "type": "integer", "minimum": 1 },
-        "step": { "description": "The step as the sheet has it, e.g. `{ \"click\": \"Mute\" }` or `{ \"press\": \"Shift+ArrowLeft\" }` (a key by Playwright's name or one character; sheet-driver from level 2 on). A step the driver does not know is answered with `ok: false` and a `reason`.", "type": "object" }
+        "step": { "description": "The step as the sheet has it, e.g. `{ \"click\": \"Mute\" }` or `{ \"press\": \"Shift+ArrowLeft\" }` (a key by Playwright's name or one character; sheet-driver from level 2 on), `{ \"tray\": \"hub\", \"item\": \"Quit\" }` and `{ \"notice\": \"hub\", \"text\": \"3 of 40\" }` (from level 3 on). A step the driver does not know is answered with `ok: false` and a `reason`.", "type": "object" }
       }
     },
     "close": {
@@ -81,7 +81,7 @@
         "url": { "description": "`scan`: the address of the page (none for a window).", "type": "string" },
         "elements": { "description": "`scan`: the elements of testing-scan/1 without `suggested` (testing.nvim names them).", "type": "array", "items": { "type": "object" } },
         "problems": { "description": "`scan`: what was left out or could not be read.", "type": "array", "items": { "type": "string" } },
-        "level": { "description": "`version`: what the driver can, as one number. sheet-driver: 1 `scan`, `fill`, `contains`, `close`; 2 `press`, and a step after the program ended names the window as gone; 3 `focus`, the states `expanded` and `collapsed`, a `click` that unfolds and folds, `press` into a web page.", "type": "integer", "minimum": 0 },
+        "level": { "description": "`version`: what the driver can, as one number. sheet-driver: 1 `scan`, `fill`, `contains`, `close`; 2 `press`, and a step after the program ended names the window as gone; 3 `focus`, the states `expanded` and `collapsed`, a `click` that unfolds and folds, `press` into a web page; 4 `tray`, `notice`, and `open` with `window: false`.", "type": "integer", "minimum": 0 },
         "driver": { "description": "`version`: the name of the driver.", "type": "string" },
         "version": { "description": "`version`: the version of the driver's package.", "type": "string" }
       }
