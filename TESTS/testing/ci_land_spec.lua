@@ -262,6 +262,15 @@ return function(H)
         return true
       end,
     }
+    -- `o.quick`: what the quick steps on the commit give (`ci commit --before-land`; default nothing to check)
+    w.quick_runs = {}
+    land.deps.before_land = function(_, sha, base, opts, say)
+      w.quick_runs[#w.quick_runs + 1] = { sha, base, opts.no_luals }
+      if o.quick_says then
+        say(o.quick_says)
+      end
+      return o.quick or { verdict = "empty" }
+    end
     -- `o.luals_step` (`o.luals_why`): the pipeline's LuaLS step here; `o.luals`: what its run on the commit gives
     w.luals_runs = {}
     -- `o.luals_pinned`: the version the hosted luals stage installs; `o.luals_here`: the one on PATH here
@@ -1068,6 +1077,69 @@ return function(H)
     "--no-rebase: exit 1, no rebase, nothing pushed"
   )
   has(w.text, "it moved meanwhile (--no-rebase)", "--no-rebase: says so")
+
+  -- the quick steps before the check branch: a new finding holds, with nothing pushed and no LuaLS after it
+  local FORMAT =
+    { step = "stylua", file = "lua/x.lua", line = 3, col = vim.NIL, text = "not formatted" }
+  w = scenario({
+    luals_step = "luals",
+    quick = { verdict = "regression", new = { FORMAT }, steps_head = {} },
+    quick_says = "ci commit aaaaaaa: stylua, luacheck",
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, w.pushes, w.luals_runs }, { 1, {}, {} }, "quick new: exit 1, nothing pushed")
+  eq(w.quick_runs, { { SHA, BASE, false } }, "quick new: the commit against the base")
+  has(w.text, "land: ci commit aaaaaaa: stylua, luacheck", "quick new: says what runs")
+  has(w.text, "[stylua] lua/x.lua:3: not formatted", "quick new: step, file and line")
+  has(w.text, "--no-check lands anyway", "quick new: ... with the way past it")
+  -- no result because of the time limit: held too
+  w = scenario({
+    quick = { verdict = "infra", late = true, problems = { "luacheck was ended" }, new = {} },
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, w.pushes }, { 3, {} }, "quick time limit: exit 3, nothing pushed")
+  has(w.text, "luacheck was ended; nothing pushed", "quick time limit: says why")
+  -- only what the base has already, or no verdict at all: the land goes on and says so
+  w = scenario({
+    quick = {
+      verdict = "known-red",
+      new = {},
+      known = { FORMAT },
+      kept_steps = { "luacheck" },
+      steps_head = { { name = "stylua", state = "red" }, { name = "map", state = "skipped" } },
+    },
+    states = { { overall = "success" } },
+  })
+  eq({ w.code, #w.pushes }, { 0, 3 }, "quick old: landed")
+  has(
+    w.text,
+    "nothing new in aaaaaaa (luacheck, stylua; 1 finding(s) origin/main has already)",
+    "quick old: says so"
+  )
+  w = scenario({
+    quick = { verdict = "infra", problems = { "no snapshot" }, new = {} },
+    states = { { overall = "success" } },
+  })
+  eq(w.code, 0, "quick no verdict: landed")
+  has(w.text, "the quick steps gave no verdict here (no snapshot)", "quick no verdict: says so")
+  -- the switches
+  w = scenario({
+    luals_step = "luals",
+    quick = { verdict = "regression", new = { FORMAT } },
+    states = { { overall = "success" } },
+  }, { "--no-check" })
+  eq(
+    { w.code, w.quick_runs, w.luals_runs },
+    { 0, {}, {} },
+    "--no-check: neither quick steps nor LuaLS"
+  )
+  has(w.text, "not checked here (--no-check)", "--no-check: says so")
+  w = scenario({ luals_step = "luals", states = { { overall = "success" } } }, { "--no-luals" })
+  eq(
+    { w.code, w.quick_runs, w.luals_runs },
+    { 0, { { SHA, BASE, true } }, {} },
+    "--no-luals: the quick steps still run"
+  )
 
   -- LuaLS kept by `ci commit` for this tree and base: land does not run it again
   w = scenario({ luals_step = "luals", luals_kept = 2, states = { { overall = "success" } } })

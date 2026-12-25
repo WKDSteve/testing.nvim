@@ -16,8 +16,8 @@
 --- without anyone asking, after `ci land`. A folder that does not fit (`testing.export.update` says when) stays as it is
 --- after `ci commit` and a suite run: the line names the reason and the command that puts it right.
 ---
---- Never under a CI service (`CI` set), never for a library call (nothing armed), never for `--quick`, `--help` or
---- `--repos-root` of `ci commit`. The export never changes the verdict or the exit code of the run: one line says what
+--- Never under a CI service (`CI` set), never for a library call (nothing armed), never for `--quick`,
+--- `--before-land`, `--help` or `--repos-root` of `ci commit`. The export never changes the verdict or the exit code of the run: one line says what
 --- became of it. Nothing is committed or pushed (`testing-results/export.sh` does that by hand).
 
 local testing_paths = require("testing.paths")
@@ -61,7 +61,10 @@ function M.final_root(kind, argv)
     return nil
   end
   -- (`--recall` only reads what is kept: no run, nothing new to export)
-  if kind == "commit" and (args.quick or args.recall or #(args.repos_roots or {}) > 0) then
+  if
+    kind == "commit"
+    and (args.quick or args.before_land or args.recall or #(args.repos_roots or {}) > 0)
+  then
     return nil
   end
   local root = testing_paths.root(args.root or "."):gsub("/$", "")

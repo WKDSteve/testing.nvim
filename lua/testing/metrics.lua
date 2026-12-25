@@ -17,7 +17,7 @@
 --- and `wait_s` instead, `seconds_of` reads both.
 ---
 --- `kind`: `suite` (a whole suite), `suite-partial` (a selection), `ci` (`testing ci`), `ci-commit` / `ci-commit-quick`
---- (one commit of `testing ci commit`), `land`, `sheet` (one sheet of `testing sheets run`, its id as `profile`). `repo`: the directory name of the main checkout (`M.repo_name`: a linked
+--- (one commit of `testing ci commit`), `ci-before-land` (its `--before-land`), `land`, `sheet` (one sheet of `testing sheets run`, its id as `profile`). `repo`: the directory name of the main checkout (`M.repo_name`: a linked
 --- worktree counts for it). Never a secret, an environment value or a path below the repository.
 ---
 --- Where: `$TESTING_METRICS_FILE`, else the user's data folder read from the environment, not from `stdpath()`

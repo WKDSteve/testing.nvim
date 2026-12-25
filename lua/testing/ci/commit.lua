@@ -76,6 +76,8 @@ M.USAGE = table.concat({
   "  --include-docs    run a commit that changes only documentation too",
   "  --quick           only the spec files the diff to the base reaches (--affected); never a proof of the tree",
   "                    (a profile without a suite step runs all of its steps)",
+  "  --before-land     only the quick steps `testing ci land` asks before it pushes: the profile fast, the presets stylua,",
+  "                    luacheck, conformance and workflow-in-sync, steps with before_land = true, then LuaLS; no suite",
   "  --recall          run nothing: what is kept about the commits (verdicts of earlier checks, proofs of their tree)",
   "  --wsl             run the check in WSL2 (about ten times faster than on Windows); not with --repos-root",
   "                    (--quick of one repository goes there by itself where WSL2 is; --no-wsl keeps it on Windows)",
@@ -104,6 +106,9 @@ M.USAGE = table.concat({
 ---@field keep boolean
 ---@field include_docs boolean
 ---@field quick boolean `--quick`: the suite runs what the diff to the base reaches (`--affected=<base>`).
+---@field before_land? boolean `--before-land`: only the quick steps (`testing.ci.before_land`), LuaLS last.
+---@field no_luals? boolean With `before_land`: without LuaLS (`testing ci land` runs that itself).
+---@field skip_own_luals? boolean With `before_land`: also without a step of the repository's own called `luals`.
 ---@field on? string `--on=<machine>`: the check runs on a machine of the list (`testing.ci.worker`).
 ---@field wsl? boolean `--wsl`: the check runs in WSL2 (`testing.ci.wsl`), the report and the exit code come back.
 ---@field supersede? boolean A full check of one commit that waits in the queue is dropped when a run for a later commit of the same line covers it (`M.overtaken_by`); set by `main`, off with `--no-supersede`.
@@ -170,6 +175,8 @@ function M.parse(argv)
       args.include_docs = true
     elseif key == "quick" and value == nil then
       args.quick = true
+    elseif key == "before-land" and value == nil then
+      args.before_land = true
     elseif key == "wsl" and value == nil then
       args.wsl = true
     elseif key == "no-wsl" and value == nil then
@@ -231,6 +238,13 @@ function M.parse(argv)
     end
     if args.since and (args.since:sub(1, 1) == "-" or args.since:find("%c")) then
       return nil, "--since: expected a date git understands (2.days.ago, 2026-11-01)"
+    end
+    if
+      args.before_land
+      and (args.quick or args.wsl or args.on or args.profile or #args.suite_args > 0)
+    then
+      return nil,
+        "--before-land chooses the steps itself and runs here: no --quick, --profile, --wsl, --on or options after --"
     end
     if args.quick and M.selects(args.suite_args) then
       return nil,
@@ -428,13 +442,14 @@ end
 ---@param root string The real repository.
 ---@param extra string[] More arguments of `testing ci` (`--profile=`, `--step=`).
 ---@param suite_args string[]
+---@param o? { normal_priority?: boolean } `normal_priority`: the run does not lower itself (`testing.priority`).
 ---@return integer code
 ---@return table|nil doc
 ---@return string tail The last lines of stderr (for a run that did not end in a document).
 ---@return string|nil stdout
 ---@return string|nil why Why the run gave no verdict of its own (`M.ended_why`): killed at the deadline, by a signal,
 ---or no readable document. Nil when it ended with one.
-function M.run_ci(snap, root, extra, suite_args)
+function M.run_ci(snap, root, extra, suite_args, o)
   local deadline = M.timeout_ms(snap.tree, extra)
   local json = snap.state .. "/ci-run.json"
   os.remove(json)
@@ -464,6 +479,9 @@ function M.run_ci(snap, root, extra, suite_args)
   local machine = require("testing.machine")
   if machine.is_workstation() then
     env[machine.QUICK_ENV] = "1" -- the gate let this check pass, its own run passes too
+  end
+  if o and o.normal_priority then
+    env[require("testing.priority").ENV] = "normal"
   end
   local ok, res = pcall(function()
     return snapshot
@@ -1351,7 +1369,14 @@ end
 ---@param args Testing.Ci.Commit.Args
 ---@return table opts
 function M.supersede_opts(root, sha, base, args)
-  if not args.supersede or args.quick or args.force or args.keep or not base then
+  if
+    not args.supersede
+    or args.quick
+    or args.before_land
+    or args.force
+    or args.keep
+    or not base
+  then
     return {}
   end
   -- absolute from git itself: a plain --git-common-dir answers `.git` in the main checkout, relative to `root`, not to
@@ -1469,8 +1494,9 @@ local function check(root, sha, args, say, snaps)
     known = {},
     fixed = {},
     snapshots = {},
-    rerun = ("testing ci commit %s --force --keep%s"):format(
+    rerun = ("testing ci commit %s --force --keep%s%s"):format(
       sha:sub(1, 12),
+      args.before_land and " --before-land" or "",
       args.base and (" --base=" .. args.base) or ""
     ),
   }
@@ -1482,13 +1508,15 @@ local function check(root, sha, args, say, snaps)
   end
   r.changed_files = changed
   r.docs_only = docs_only
-  if not args.include_docs and (#changed == 0 or docs_only) then
+  -- (documentation can leave a generated file behind: the quick steps run for it too)
+  if not args.include_docs and (#changed == 0 or (docs_only and not args.before_land)) then
     r.verdict = #changed == 0 and "empty" or "docs-only"
     return r
   end
 
   local mem = memory_path(root, sha, args, base)
-  if not args.force then
+  -- (`--before-land` has a memory of its own, per step and tree)
+  if not args.force and not args.before_land then
     local text = require("lib.nvim.fs.read")(mem)
     local okd, kept = pcall(vim.json.decode, text or "", { luanil = { object = true } })
     if okd and type(kept) == "table" and kept.sha == sha and KEPT[kept.verdict] then
@@ -1503,7 +1531,7 @@ local function check(root, sha, args, say, snaps)
   -- `--quick` has a lane of its own: it waits for another quick run, never behind a full run of another session
   local queue = require("testing.queue")
   local queued, waited_too_long, overtaken = queue.acquire(
-    args.quick and queue.lane(args.queue, "quick") or args.queue,
+    (args.quick or args.before_land) and queue.lane(args.queue, "quick") or args.queue,
     ("ci commit %s in %s"):format(sha:sub(1, 7), vim.fs.basename(root)),
     args.queue_say or say,
     M.supersede_opts(root, sha, base, args)
@@ -1535,7 +1563,7 @@ local function check(root, sha, args, say, snaps)
     end
   end
   require("testing.metrics").record(args.metrics, {
-    kind = res.quick and "ci-commit-quick" or "ci-commit",
+    kind = res.before_land and "ci-before-land" or res.quick and "ci-commit-quick" or "ci-commit",
     repo = require("testing.metrics").repo_name(root),
     sha = sha,
     duration_s = (vim.uv.hrtime() - started) / 1e9,
@@ -1572,6 +1600,12 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     return r
   end
   snaps[#snaps + 1] = head_snap
+  if args.before_land then
+    M.quick_steps(root, sha, base, head_snap, args, say, r, snaps)
+    cleanup()
+    r.exit = exit_of(r.verdict)
+    return r
+  end
   -- LuaLS first (fail fast): a new finding against the base ends the check before the suite, the same rule and the same
   -- kept check of the base as `ci land`; a full run that waited an hour in the queue is not wasted on it any more
   local held, unchecked, no_result = M.luals_gate(root, sha, base, head_snap, args, say)
@@ -1877,7 +1911,169 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
   if KEPT[r.verdict] and not (r.verdict == "unclassified" and (base or unrun + left_out > 0)) then
     keep_result(mem, r, say)
   end
+  if base and r.exit == M.EXIT_OK then
+    local before_land = require("testing.ci.before_land")
+    local tree = before_land.tree_of(root, sha)
+    if tree then
+      before_land.keep(args.state_dir, tree, base, r.steps_head)
+    end
+  end
   return r
+end
+
+---`--before-land`: the quick steps on the snapshot, what is red compared with the base, then LuaLS. Fills `r`. A step
+---or a LuaLS that was ended at its time limit has no result, so the commit is `infra`, never green; a step whose tool
+---is missing here is named and holds nothing.
+---@param root string
+---@param sha string
+---@param base string|nil
+---@param snap Testing.Ci.Snapshot
+---@param args Testing.Ci.Commit.Args
+---@param say fun(s: string)
+---@param r table
+---@param snaps Testing.Ci.Snapshot[] The snapshot of the base is added.
+function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
+  local before_land = require("testing.ci.before_land")
+  local short = sha:sub(1, 7)
+  r.before_land = true
+  r.steps_head, r.kept_steps, r.missing_steps = {}, {}, {}
+  if not base then
+    r.verdict = "unclassified"
+    r.problems[1] = "a root commit: there is no base to compare with"
+    return
+  end
+  local pipeline = load_pipeline(snap.tree)
+  if not pipeline then
+    r.verdict, r.stage = "infra", "reading the pipeline of the commit"
+    r.problems[1] = "the pipeline of the commit cannot be read (testing ci names the problem)"
+    return
+  end
+  local names, missing = before_land.able(
+    pipeline,
+    before_land.select(pipeline, { no_luals = args.skip_own_luals }),
+    snap.tree
+  )
+  r.missing_steps = missing
+  for _, line in ipairs(missing) do
+    say(("ci commit %s: %s"):format(short, line))
+  end
+  local tree = before_land.tree_of(root, sha)
+  if tree and not args.force then
+    local kept = before_land.kept(args.state_dir, tree, base)
+    names = vim.tbl_filter(function(name)
+      if kept[name] then
+        r.kept_steps[#r.kept_steps + 1] = name
+      end
+      return not kept[name]
+    end, names)
+  end
+  r.verdict = "clean"
+  ---@return boolean ended There is no result: the run was ended, or one of its steps.
+  local function no_result(code, doc, tail, ended, at)
+    local late = before_land.late(doc)
+    if #late > 0 then
+      r.problems[#r.problems + 1] = ("%s was ended at its time limit at %s (is the machine full?): no result"):format(
+        table.concat(late, ", "),
+        at
+      )
+      r.late = true
+    elseif not doc or (code ~= M.EXIT_OK and code ~= M.EXIT_FAILED) then
+      r.problems[#r.problems + 1] = ("the quick steps gave no verdict at %s (exit %s): %s"):format(
+        at,
+        tostring(code),
+        ended or (doc and (doc.problems or {})[1]) or tail or ""
+      )
+    else
+      return false
+    end
+    r.verdict, r.stage = "infra", "the quick steps at " .. at
+    return true
+  end
+  if #names > 0 then
+    say(("ci commit %s: %s"):format(short, table.concat(names, ", ")))
+    local code, doc, tail, _, ended = M.run_ci(
+      snap,
+      root,
+      { "--step=" .. table.concat(names, ",") },
+      {},
+      { normal_priority = true }
+    )
+    r.head, r.steps_head = doc or vim.NIL, step_states(doc)
+    if no_result(code, doc, tail, ended, "the commit") then
+      return
+    end
+    if code == M.EXIT_FAILED then
+      local red = baseline.classify(doc --[[@as table]], nil).red_steps
+      say(
+        ("ci commit %s: red (%s), the same at the base %s"):format(
+          short,
+          table.concat(red, ", "),
+          base:sub(1, 7)
+        )
+      )
+      local base_snap, why = snapshot.create(root, base, { state_dir = args.state_dir })
+      if not base_snap then
+        r.verdict, r.stage = "infra", "the snapshot of the base"
+        r.problems[#r.problems + 1] = why
+        return
+      end
+      snaps[#snaps + 1] = base_snap
+      -- a step the base does not have yet is new as a whole
+      local base_pipeline = load_pipeline(base_snap.tree)
+      local there = vim.tbl_filter(function(name)
+        return not base_pipeline or base_pipeline.steps[name] ~= nil
+      end, red)
+      local base_doc = { steps = {} }
+      if #there > 0 then
+        local base_code
+        base_code, base_doc, tail, _, ended = M.run_ci(
+          base_snap,
+          root,
+          { "--step=" .. table.concat(there, ",") },
+          {},
+          { normal_priority = true }
+        )
+        if no_result(base_code, base_doc, tail, ended, "the base") then
+          -- nothing to compare with: what is red at the commit is shown, and it holds
+          r.new = items_doc(baseline.classify(doc --[[@as table]], nil).new)
+          r.verdict, r.late = "unclassified", nil
+          return
+        end
+      end
+      r.base_run, r.steps_base = base_doc or vim.NIL, step_states(base_doc)
+      local cls = baseline.classify(doc --[[@as table]], base_doc)
+      r.new, r.known, r.fixed, r.exact =
+        items_doc(cls.new), items_doc(cls.known), items_doc(cls.fixed), cls.exact
+      r.verdict = #cls.new > 0 and "regression" or #cls.cut > 0 and "unclassified" or "known-red"
+      for _, c in ipairs(cls.cut) do
+        r.problems[#r.problems + 1] = ("%s: %d more finding(s) at the commit are not listed and were not compared"):format(
+          c.step,
+          c.n
+        )
+      end
+    end
+    if tree and exit_of(r.verdict) == M.EXIT_OK then
+      before_land.keep(args.state_dir, tree, base, r.steps_head)
+    end
+  end
+  if args.no_luals or r.docs_only or exit_of(r.verdict) ~= M.EXIT_OK then
+    return
+  end
+  local land = require("testing.ci.land")
+  local step = land.deps.luals_step(root)
+  local state_dir = args.state_dir or vim.fn.stdpath("state") --[[@as string]]
+  if step and not args.force and land.deps.luals_kept(root, sha, base, step, state_dir) then
+    r.kept_steps[#r.kept_steps + 1] = step
+    return
+  end
+  local held, _, why = M.luals_gate(root, sha, base, snap, args, say)
+  if held then
+    r.verdict, r.luals = "regression", true
+    vim.list_extend(r.new, held)
+  elseif why then
+    r.verdict, r.stage, r.late = "infra", "LuaLS", true
+    r.problems[#r.problems + 1] = why
+  end
 end
 
 ---The LuaLS step before the suite (`ci land`'s rule, `testing.ci.land`): when the hosted CI has a luals stage and
@@ -1912,7 +2108,12 @@ function M.luals_gate(root, sha, base, snap, args, say)
     return nil
   end
   local state_dir = args.state_dir or vim.fn.stdpath("state") --[[@as string]]
-  say(("ci commit %s: LuaLS first (step %s), before the suite"):format(short, step))
+  say(
+    (
+      args.before_land and "ci commit %s: LuaLS last (step %s)"
+      or "ci commit %s: LuaLS first (step %s), before the suite"
+    ):format(short, step)
+  )
   local differs = land.luals_conditions(pinned, pinned and land.deps.luals_version() or nil)
   if differs then
     say(("ci commit %s: %s"):format(short, differs))
@@ -1920,17 +2121,19 @@ function M.luals_gate(root, sha, base, snap, args, say)
   local code, out = land.luals_lint(root, snap.tree, step)
   if code == M.EXIT_TIMEOUT then
     say(
-      ("ci commit %s: LuaLS was ended at its time limit, no result; the suite runs, the commit counts as not checked"):format(
-        short
+      ("ci commit %s: LuaLS was ended at its time limit, no result%s: the commit counts as not checked"):format(
+        short,
+        args.before_land and "" or "; the suite runs"
       )
     )
     return nil, nil, "LuaLS was ended at its time limit (is the machine full?): no result"
   end
   if code ~= 0 and code ~= 1 then
     say(
-      ("ci commit %s: LuaLS gave no verdict (exit %s); the suite runs, the hosted CI checks LuaLS"):format(
+      ("ci commit %s: LuaLS gave no verdict (exit %s);%s the hosted CI checks LuaLS"):format(
         short,
-        tostring(code)
+        tostring(code),
+        args.before_land and "" or " the suite runs,"
       )
     )
     return nil
@@ -1985,10 +2188,11 @@ function M.luals_gate(root, sha, base, snap, args, say)
     return nil
   end
   say(
-    ("ci commit %s: LuaLS finds %d new finding(s) against %s; the suite does not run"):format(
+    ("ci commit %s: LuaLS finds %d new finding(s) against %s%s"):format(
       short,
       #new,
-      base:sub(1, 7)
+      base:sub(1, 7),
+      args.before_land and "" or "; the suite does not run"
     )
   )
   local items = {}
@@ -2118,7 +2322,7 @@ M.AGENT_LISTED = 5
 function M.headline(r)
   local short = r.sha:sub(1, 7)
   -- `CLEAN quick`: what the diff reaches was green, not the whole suite
-  local v = r.verdict:upper() .. (r.quick and " quick" or "")
+  local v = r.verdict:upper() .. (r.quick and " quick" or r.before_land and " before-land" or "")
   local tail = ("exit %d"):format(r.exit)
   if
     r.verdict == "regression"
@@ -2168,6 +2372,16 @@ function M.headline(r)
     )
   elseif r.verdict == "docs-only" or r.verdict == "empty" then
     return ("ci commit %s %s %d files, not run %s"):format(short, v, #(r.changed_files or {}), tail)
+  elseif r.verdict == "clean" and r.before_land then
+    local kept = #(r.kept_steps or {})
+    return ("ci commit %s %s %d steps%s%s %s"):format(
+      short,
+      v,
+      #r.steps_head + kept,
+      kept > 0 and (", %d of them kept"):format(kept) or "",
+      #r.missing_steps > 0 and (", %d not checked here"):format(#r.missing_steps) or "",
+      tail
+    )
   elseif r.verdict == "clean" or r.verdict == "nothing-affected" then
     local n = #(r.steps_head or {})
     return ("ci commit %s %s %s %d steps%s%s %s"):format(
@@ -2691,6 +2905,14 @@ function M.keep_wsl_results(root, state_dir, commits)
         kept = kept + 1
       else
         why = tostring(werr)
+      end
+      if type(r.base) == "string" and exit_of(r.verdict) == M.EXIT_OK then
+        -- the quick steps of a check in WSL2 count for `ci land` too (the hosted CI runs them on Linux)
+        local before_land = require("testing.ci.before_land")
+        local tree = before_land.tree_of(root, r.sha)
+        if tree then
+          before_land.keep(state_dir, tree, r.base, r.steps_head)
+        end
       end
     end
   end

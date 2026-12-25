@@ -70,7 +70,7 @@ M.MAC_WAIT_MIN = require("testing.ci.workflow").MAC_WAIT_MIN
 M.PUBLISH_JOB = "publish ci-verified branch"
 
 M.USAGE = table.concat({
-  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>] [--mac-later] [--mac-wait=<minutes>] [--open-mac [--rerun]]",
+  "usage: testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-check] [--no-luals] [--no-queue] [--queue-wait=<minutes>] [--mac-later] [--mac-wait=<minutes>] [--open-mac [--rerun]]",
   "  <rev>             the commit to land (default HEAD); a <remote>/<branch> that moved meanwhile is",
   "                    rebased onto (in a worktree of its own; a conflict stops it, nothing changes)",
   "  --branch=<name>   the branch that moves to it when the hosted CI is green (default main)",
@@ -98,6 +98,8 @@ M.USAGE = table.concat({
   "                    whose descendant on the branch is green on every system); a macOS job that ran and is red",
   "                    shows as RED. Exit 1 while something is open or red",
   "  --rerun           with --open-mac: start the runs whose macOS job still has no runner again",
+  "  --no-check        push the check branch without the quick steps and LuaLS on the commit first (testing ci commit",
+  "                    --before-land: format, lint, conformance, generated files, steps with before_land = true)",
   "  --no-luals        push the check branch without running the pipeline's LuaLS step on the commit first",
   "                    (it runs when the hosted CI has a luals stage: ci.workflow.luals)",
   "needs ci.workflow.land = true in .testing.lua and the regenerated workflow (docs/WORKFLOW-CI.md)",
@@ -452,12 +454,36 @@ M.deps = {
       end
     end
     if not step then
-      return nil, "the pipeline has no step with the luals preset"
+      if steps.luals and steps.luals.before_land then
+        return nil -- a step of the repository's own: it ran with the quick steps
+      end
+      return nil,
+        "the pipeline has no step with the luals preset; a step of its own runs here with `before_land = true`"
     end
     if vim.fn.executable("lua-language-server") ~= 1 then
       return nil, "lua-language-server is not on PATH"
     end
     return step, nil, cfg.luals.version
+  end,
+  ---The quick steps on the commit, compared with the base (`testing ci commit <sha> --before-land`, without LuaLS: `land`
+  ---runs that itself, after them). The trust gate is that of `luals_run`.
+  ---@param root string
+  ---@param sha string
+  ---@param base string
+  ---@param o { state_dir: string, no_luals: boolean }
+  ---@param say fun(s: string)
+  ---@return table result One entry of `testing-ci-commit/1`.
+  before_land = function(root, sha, base, o, say)
+    local commit = require("testing.ci.commit")
+    local trust = require("testing.trust")
+    local refusal = trust.check(root)
+      or trust.check_commit_file(root, commit.testing_lua_at(root, sha))
+    if refusal then
+      return { sha = sha, verdict = "error", problems = { refusal } }
+    end
+    local args = assert(commit.parse({ sha, "--before-land", "--base=" .. base, "--include-docs" }))
+    args.state_dir, args.no_luals, args.skip_own_luals = o.state_dir, true, o.no_luals
+    return commit.check(root, sha, args, say)
   end,
   ---The version of the lua-language-server on PATH (`3.19.1`), nil when it does not say.
   ---@return string|nil
@@ -967,6 +993,7 @@ end
 ---@field also string[] More workflows (`--also=<name>`) besides `ci.workflow.land.also`.
 ---@field ignore_local boolean Land although a local `ci commit` verdict of a commit is red (`--ignore-local`).
 ---@field no_rebase boolean Stop at a `<remote>/<branch>` that moved instead of rebasing onto it (`--no-rebase`).
+---@field no_check boolean Push the check branch without the quick steps and LuaLS (`--no-check`).
 ---@field no_luals boolean Push the check branch without the local LuaLS check (`--no-luals`).
 ---@field mac_later boolean Land when only the macOS job never got a runner (`--mac-later`; or `ci.workflow.land.mac_later`).
 ---@field mac_wait? integer Minutes the macOS job may wait for a runner (`--mac-wait`; or `ci.workflow.land.mac_wait`).
@@ -1006,6 +1033,7 @@ function M.parse(argv)
     also = {},
     ignore_local = false,
     no_rebase = false,
+    no_check = false,
     no_luals = false,
     no_queue = false,
     mac_later = false,
@@ -1027,6 +1055,8 @@ function M.parse(argv)
       args.ignore_local = true
     elseif key == "no-rebase" and value == nil then
       args.no_rebase = true
+    elseif key == "no-check" and value == nil then
+      args.no_check = true
     elseif key == "no-luals" and value == nil then
       args.no_luals = true
     elseif key == "no-queue" and value == nil then
@@ -1477,12 +1507,78 @@ local function land_once(args, say, state_dir)
   local mac_open
   ---@type table|nil The entry of `mac_open`, written before the push of the branch.
   local mac_entry
+  -- The quick steps before the check branch goes out: 40 of 170 red hosted runs of three days were a wrong format, a
+  -- lint warning or a generated file somebody had not made anew (2026-12-25), all of it told here in seconds. The same
+  -- rule as for LuaLS below: only what the base does not have holds.
+  if not all_green_before and not waits and args.no_check then
+    say(
+      "land: the quick steps and LuaLS are not checked here (--no-check); the hosted CI checks them"
+    )
+  elseif not all_green_before and not waits then
+    local bl = d.before_land(root, sha, tostring(base), {
+      state_dir = state_dir,
+      no_luals = args.no_luals,
+    }, function(s)
+      say("land: " .. s)
+    end)
+    local green = bl.verdict == "clean" or bl.verdict == "known-red" or bl.verdict == "empty"
+    if green then
+      local names = vim.list_extend({}, bl.kept_steps or {})
+      for _, s in ipairs(bl.steps_head or {}) do
+        if s.state ~= "skipped" then
+          names[#names + 1] = s.name
+        end
+      end
+      if #names > 0 then
+        say(
+          ("land: nothing new in %s (%s%s)"):format(
+            short,
+            table.concat(names, ", "),
+            #(bl.known or {}) > 0 and ("; %d finding(s) %s has already"):format(#bl.known, upstream)
+              or ""
+          )
+        )
+      end
+    elseif #(bl.new or {}) > 0 or bl.late then
+      say(
+        bl.late and ("land: %s; nothing pushed"):format(tostring((bl.problems or {})[1]))
+          or ("land: %d new finding(s) in %s that %s does not have; nothing pushed:"):format(
+            #bl.new,
+            short,
+            upstream
+          )
+      )
+      for i = 1, math.min(#(bl.new or {}), 30) do
+        local it = bl.new[i]
+        local at = it.file ~= vim.NIL and it.file or nil
+        if at and it.line ~= vim.NIL and it.line then
+          at = at .. ":" .. it.line
+        end
+        say(("  [%s] %s%s"):format(it.step, at and (at .. ": ") or "", tostring(it.text)))
+      end
+      if #(bl.new or {}) > 30 then
+        say(("  ... and %d more"):format(#bl.new - 30))
+      end
+      say(
+        ("land: fix them and land again (testing ci commit %s --before-land shows them); --no-check lands anyway"):format(
+          short
+        )
+      )
+      return bl.late and M.EXIT_INFRA or M.EXIT_RED
+    else
+      say(
+        ("land: the quick steps gave no verdict here (%s); the hosted CI checks them"):format(
+          tostring((bl.problems or {})[1] or bl.verdict):gsub("\n", " ")
+        )
+      )
+    end
+  end
   -- LuaLS before the check branch goes out: the hosted luals stage of a land once found what no local quick run had
   -- looked at (2026-12-07, two `duplicate-set-field` and a type warning outside the diff), and each round cost ~15 min
   -- of hosted CI. The commit itself, in a worktree of it, the whole workspace. A finding holds the land when the base
   -- (<remote>/<branch>) does not have it already, in whatever file (decided 2026-12-12): a change can make LuaLS
   -- report in a file it does not touch, and a main that is red already must not hold every land.
-  if not all_green_before and not waits and not args.no_luals then
+  if not all_green_before and not waits and not args.no_luals and not args.no_check then
     local step, why, pinned = d.luals_step(root)
     if not step then
       if why then

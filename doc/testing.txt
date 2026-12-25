@@ -393,6 +393,10 @@ Also after a green run: the green tip is rebased and checked anew, at most
 three rounds. Lands of one repository and branch on this machine wait for
 each other in a queue lane of their own (`--no-queue` skips it,
 `--queue-wait={min}` bounds the wait, exit 3).
+Before the push it runs the quick steps on the commit (format, lint,
+conformance, generated files, steps with `before_land = true`): a new finding
+stops it, one that main has already does not (`--no-check` skips that and
+LuaLS). `ci commit {rev} --before-land` runs the same check by hand.
 With a luals stage in the hosted CI it runs the LuaLS step on the commit
 before the push; findings stop it (`--no-luals` skips that).
 `--mac-later` (or `ci.workflow.land = { mac_later = true }`) lands when only the

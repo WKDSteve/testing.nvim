@@ -239,7 +239,7 @@ end
 ---Build a step from a preset (or nil for a repo step) and the step's own keys (already validated).
 ---@param name string
 ---@param preset Testing.Ci.Preset|nil
----@param own { run?: string[], args?: string[], needs?: string[], env?: table<string,string>, timeout_ms: integer, os?: table<string,boolean>, stamp?: boolean, skip_exit?: integer, volatile?: boolean }
+---@param own { run?: string[], args?: string[], needs?: string[], env?: table<string,string>, timeout_ms: integer, os?: table<string,boolean>, stamp?: boolean, skip_exit?: integer, volatile?: boolean, before_land?: boolean }
 ---@return Testing.Ci.Step
 function M.step(name, preset, own)
   ---@type Testing.Ci.Step
@@ -253,6 +253,7 @@ function M.step(name, preset, own)
     stamp = false,
     skip_exit = own.skip_exit,
     volatile = own.volatile,
+    before_land = own.before_land,
     efm = preset and preset.efm or nil,
     version_argv = preset and preset.version_argv or nil,
   }

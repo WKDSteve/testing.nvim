@@ -66,6 +66,7 @@ bundles an engine. Only a check in WSL2 needs it, which mirrors these and no oth
 | `timeout` | ms, `"30s"`, `"2m"`, `"1h"` | Deadline of a process step (default 10 minutes). At the deadline the whole process tree is killed and the step is red. An in-process preset takes none (an error): it cannot be killed, the suite has its own `timeouts`. |
 | `when` | `{ os = { "windows", "linux", "macos" } }` | Only on these systems; elsewhere the step is `skipped` and the run stays complete. |
 | `stamp` | boolean | `suite` only: write the green stamp (`testing stamp`, default `true`) or not. |
+| `before_land` | boolean | `testing ci land` and `ci commit --before-land` run the step on the commit before anything goes to GitHub. For a step of your own that takes seconds (a generated file, a format check); the presets stylua, luacheck, conformance and workflow-in-sync and every step of the profile `fast` need no line. Not allowed on the suite. A testing.nvim from before 2026-12-26 calls the key unknown. Default `false`. |
 | `volatile` | boolean | The step reads state outside the tree (a claims folder, the network, a lock). A red run with such a step is never kept for its tree (`kept: tree … was red`): the next push runs again. Default `false`. |
 | `skip_exit` | integer 1..255 | Process steps only: the exit code with which the step says it **skipped itself** (it could not check here, e.g. a tool it needs is missing). The step is then `skipped` with its last output line as the reason, the run is **partial** (`<step> skipped itself`: no proof, no sentinel) and the exit stays `0`. Any other non-zero exit is red. |
 
@@ -606,6 +607,28 @@ the trust store is trusted for the `.testing.lua` it was trusted with: a commit 
 (exit 2), because that file is what runs in the snapshot; `TESTING_TRUST_ROOTS`, `CI` and `TESTING_TRUST=1` trust the
 root whatever the file says. Refused on the workstation like every run.
 
+### Before the land: `ci commit <sha> --before-land`
+
+The steps that take seconds and turn a hosted run red for nothing: a wrong format, a lint warning, a generated file nobody
+made anew. `testing ci land` runs them before it pushes its check branch; `testing ci commit <sha> --before-land` runs
+the same ones by hand. They are
+
+- every step of the profile `fast`,
+- the presets `stylua`, `luacheck`, `conformance` and `workflow-in-sync`, in whatever profile they stand,
+- every step with `before_land = true`, after the others,
+- and last LuaLS (the step with the `luals` preset), which takes minutes and is only started when the others hold nothing.
+
+Never the suite. They run on a snapshot of the commit, and what is red is compared with the base as in every `ci commit`:
+`REGRESSION before-land` names what is new, `KNOWN-RED before-land` what the base has already. A step the base does not
+have counts as new as a whole. A commit of documentation only is checked too, since it can leave a generated file behind.
+A step whose tool is missing here is named (`<n> not checked here`) and holds nothing. A step or a LuaLS that was ended at
+its time limit has no result: `INFRA`, exit 3, never green.
+
+What a step found is kept per tree and base (`<state dir>/testing/before-land/`), also from a whole or a `--quick`
+`ci commit` that ended without a new finding, so the same tree is not checked twice; `--force` runs the steps again. It
+is no proof of the tree: `ci verify`, `--recall` and the pre-push hook know nothing of it. The steps keep the normal CPU
+priority, since somebody waits for them. Not together with `--quick`, `--profile`, `--wsl`, `--on` or options after `--`.
+
 ## On Linux and in the devcontainer: `testing ci --on`
 
 ```
@@ -703,7 +726,7 @@ stylua, luacheck or node): `testing ci --on=darwin-like --step=suite,conformance
 ## Land through the hosted CI: `testing ci land`
 
 ```
-testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-luals] [--no-queue] [--queue-wait=<minutes>] [--mac-later] [--mac-wait=<minutes>]
+testing ci land [<rev>] [--root=<dir>] [--branch=main] [--remote=origin] [--timeout=<minutes>] [--keep] [--also=<name>] [--ignore-local] [--no-rebase] [--no-check] [--no-luals] [--no-queue] [--queue-wait=<minutes>] [--mac-later] [--mac-wait=<minutes>]
 ```
 
 For a public repository the hosted runners are free and check all three systems; the machine then need not run the
@@ -860,6 +883,12 @@ not "no token": `land` waits and asks again.
   not move`, one line per red commit with the verdict and its file (exit 1). This holds whatever the shell made of the
   exit code of that check (a `| tail` once hid a red quick run, and it landed). Fix it in a commit that checks `clean`,
   or check again (`testing ci commit <sha> --force`: the newest result counts); `--ignore-local` lands anyway.
+- The quick steps before the check branch goes out, the same as `testing ci commit <sha> --before-land` (see "Before the
+  land"): a finding the base does not have holds the land (`land: <n> new finding(s) in <sha> that origin/main does not
+  have; nothing pushed:`, each with step, file and line, exit 1); what the base has already holds nothing. A step that was
+  ended at its time limit has no result: nothing is pushed, exit 3. A check that could not be made at all says so in one
+  line and the hosted CI decides. Not run for a commit that is green on the hosted CI already, nor with `--no-check`
+  (which leaves out LuaLS as well).
 - LuaLS before the check branch goes out: when the hosted CI has a luals stage (`ci.workflow.luals`), the pipeline has
   a step with the `luals` preset and `lua-language-server` is on PATH, `land` runs that step on the commit itself
   (`testing lint <it> --all` in a detached worktree of the commit in the temp directory: the whole workspace; a minute or more locally, several under load; a dependency of the library that worktree does not
@@ -876,7 +905,7 @@ not "no token": `land` waits and asks again.
   against the same base that found nothing new (its LuaLS step before the suite) is taken as it is: `land: LuaLS: ci
   commit found nothing new in this tree against <base> (kept), not run again`. Clean says `land: LuaLS clean on <sha>`; a run without a verdict, a missing tool or a
   pipeline without such a step says so in one line and the hosted CI decides. Not run for a commit that is green on
-  the hosted CI already, nor with `--no-luals`.
+  the hosted CI already, nor with `--no-luals` or `--no-check`.
   The check here is not the hosted one, and each run says where (`land: LuaLS 3.19.1 here, 3.18.2 on the hosted
   luals stage, a worktree instead of its checkout: ...`; `ci commit` says the same): the version on PATH against the
   one `ci.workflow.luals` pins, and always the place. Which type LuaLS infers for a field that several files assign
