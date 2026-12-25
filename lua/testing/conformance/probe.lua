@@ -548,6 +548,7 @@ M.HEALTH_MAX_LINES = 20000
 ---@return any err
 local function with_health_search_in(root, fn)
   local find = vim.api.nvim_get_runtime_file
+  ---@diagnostic disable-next-line: duplicate-set-field
   vim.api.nvim_get_runtime_file = function(name, all)
     if name:sub(1, 7) ~= "lua/**/" then
       return find(name, all)
