@@ -19,7 +19,7 @@
           "at": { "type": "string", "description": "When it ended." },
           "machine": { "type": "string", "description": "Where it ran: an id of the list, `this`, `this-wsl` or `unknown`." },
           "started_from": { "type": "string", "description": "Where its command was given; missing: on the same machine." },
-          "kind": { "type": "string", "description": "suite, ci, ci-commit, ci-commit-quick, land; a reader shows an unknown one as it is. Selections are not listed." },
+          "kind": { "type": "string", "description": "suite, ci, ci-commit, ci-commit-quick, land, sheet (a test sheet, its id is `profile`); a reader shows an unknown one as it is. Selections are not listed." },
           "repo": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,80}$" },
           "sha": { "type": "string" },
           "profile": { "type": "string" },

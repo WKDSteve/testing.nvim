@@ -10,7 +10,7 @@
 --- when that is another one.
 ---
 --- `list` names the runs one by one, oldest first, for the kinds that stand for a whole state (`M.WHOLE`: a suite, a
---- pipeline, a checked commit (quick or full), a landing): `{ "<HH:MM:SS>", duration_ms, verdict, sha, profile }`, the
+--- pipeline, a checked commit (quick or full), a landing) and for a test sheet (its id is the profile): `{ "<HH:MM:SS>", duration_ms, verdict, sha, profile }`, the
 --- sha cut to 12, `""` for what the run did not say. Selections (`suite-partial`) are sums only, of the day and of its
 --- hours: `hours = { ["<HH>"] = { runs, duration_ms } }`.
 ---
@@ -27,7 +27,14 @@ local M = {}
 M.SCHEMA_V = 1
 
 ---The kinds whose runs are kept one by one.
-M.WHOLE = { suite = true, ci = true, ["ci-commit"] = true, ["ci-commit-quick"] = true, land = true }
+M.WHOLE = {
+  suite = true,
+  ci = true,
+  ["ci-commit"] = true,
+  ["ci-commit-quick"] = true,
+  land = true,
+  sheet = true,
+}
 
 ---How many folded files the first line names.
 M.MAX_FOLDS = 16

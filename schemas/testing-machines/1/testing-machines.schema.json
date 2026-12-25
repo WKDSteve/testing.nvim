@@ -81,7 +81,8 @@
             "partial_runs": { "description": "Runs of a selection (suite-partial).", "$ref": "#/$defs/count" },
             "busy_s": { "description": "How long all of them took together, without the wait in the queue.", "$ref": "#/$defs/count" },
             "verdicts": { "$ref": "#/$defs/verdicts" },
-            "landings": { "description": "`testing ci land`: the hosted CI did the work, so it is no run of this machine. Missing: none.", "$ref": "#/$defs/count" }
+            "landings": { "description": "`testing ci land`: the hosted CI did the work, so it is no run of this machine. Missing: none.", "$ref": "#/$defs/count" },
+            "sheets": { "description": "Test sheets that ran (`testing sheets run`), one by one; no `runs`, but part of `busy_s`. Missing: none.", "$ref": "#/$defs/count" }
           }
         },
         "days": {
@@ -96,7 +97,8 @@
               "partial_runs": { "$ref": "#/$defs/count" },
               "busy_s": { "$ref": "#/$defs/count" },
               "verdicts": { "$ref": "#/$defs/verdicts" },
-              "landings": { "$ref": "#/$defs/count" }
+              "landings": { "$ref": "#/$defs/count" },
+              "sheets": { "$ref": "#/$defs/count" }
             }
           }
         },
@@ -113,6 +115,7 @@
               "busy_s": { "$ref": "#/$defs/count" },
               "verdicts": { "$ref": "#/$defs/verdicts" },
               "landings": { "$ref": "#/$defs/count" },
+              "sheets": { "$ref": "#/$defs/count" },
               "last": { "type": "string" }
             }
           }

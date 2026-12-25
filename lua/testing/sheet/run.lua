@@ -298,11 +298,56 @@ function M.write_ir(path, entries, root)
   return nil
 end
 
+---The commit a root stands on, asked once per root and only when a line is written.
+---@return fun(root: string): string|nil
+local function head_of()
+  local known = {}
+  return function(root)
+    if known[root] == nil then
+      local ok, obj = pcall(vim.system, {
+        "git",
+        "-C",
+        root,
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "HEAD^{commit}",
+      }, { text = true })
+      local done = ok and obj:wait(10000) or nil
+      known[root] = done and done.code == 0 and vim.trim(done.stdout or "") or false
+    end
+    return known[root] or nil
+  end
+end
+
+---The line of the metrics for a sheet that ran: its id, never a title, a question or an answer. A skip and a sheet that
+---waits for a person ran nothing.
+---@param metrics Testing.Metrics
+---@param e Testing.SheetReport.Entry
+---@param seconds number All runs of the sheet (`--repeat`).
+---@param sha string|nil
+function M.record_metrics(metrics, e, seconds, sha)
+  local res = e.result
+  if not e.sheet or not res or (res.status ~= "pass" and res.status ~= "fail") then
+    return
+  end
+  local m = require("testing.metrics")
+  m.record(metrics, {
+    kind = "sheet",
+    repo = m.repo_name(e.root),
+    sha = sha,
+    profile = e.sheet.id,
+    -- a child that did not start says nothing about the sheet
+    verdict = res.status == "pass" and "green" or res.unstarted and "infra" or "red",
+    duration_s = seconds,
+  })
+end
+
 ---`testing sheets run`: exit 0 every sheet green (or waiting for a person) and the task written, 1 a sheet is
 ---red or the task could not be written, 2 bad usage, refused (trust, workstation) or no sheet names the task, 3
 ---the engine of tasks.nvim could not be reached.
 ---@param argv string[] The arguments after `run`.
----@param sv { out: fun(s: string), err: fun(s: string) }
+---@param sv { out: fun(s: string), err: fun(s: string), metrics?: Testing.Metrics }
 ---@param deps? Testing.SheetRun.Deps
 ---@return integer
 function M.main(argv, sv, deps)
@@ -611,6 +656,7 @@ function M.main(argv, sv, deps)
   local run = deps.run or require("testing.sheet").run
   local sheet = require("testing.sheet")
   local red, skipped = false, false
+  local head = head_of()
   for _, e in ipairs(mine) do
     if not e.sheet then
       red = true
@@ -631,6 +677,9 @@ function M.main(argv, sv, deps)
       until #runs >= (repeats or 1) or res.status == "fail" or res.status == "skip" or not res.ok
       e.result = res
       e.ended_at = os.time()
+      if sv.metrics then
+        M.record_metrics(sv.metrics, e, (vim.uv.hrtime() - started) / 1e9, head(e.root))
+      end
       if repeats then
         local rows, measures = require("testing.sheet.timing").aggregate(runs)
         e.timing = { runs = #runs, rows = rows, measures = measures }
