@@ -458,7 +458,7 @@ function Handle:check(ctx)
   local settle = ctx.settle_ms or self.cfg.settle_ms
   local started = vim.uv.hrtime()
   local limit = self.endless and M.CHAIN_AGAIN_MS or M.CHAIN_MS
-  local spent, kept = 0
+  local spent, kept = 0, 0
   repeat
     kept = boot.round(math.max(0, math.ceil(settle - spent)))
     spent = (vim.uv.hrtime() - started) / 1e6
