@@ -1423,17 +1423,37 @@ function M.routes()
       args = { { name = "root", type = "DIR", optional = true } },
       run = function(ctx)
         local root = M.resolve_root(ctx.args.root)
-        local s, note = require("testing.cache").editor_stats(root)
-        notify()[note and "warn" or "info"](
-          ("result cache of %s: %d entr%s, %.1f KB (%s)%s"):format(
-            root,
-            s.entries,
-            s.entries == 1 and "y" or "ies",
-            s.bytes / 1024,
-            s.dir,
-            note and "\n" .. note or ""
+        ---The numbers of the editor: all there is for a repository whose `.testing.lua` nobody may execute.
+        ---@param failed string|nil Why the child gave none, when it is not the trust gate.
+        local function own(failed)
+          local s, note = require("testing.cache").editor_stats(root)
+          note = note or failed
+          notify()[note and "warn" or "info"](
+            ("result cache of %s: %d entr%s, %.1f KB (%s)%s"):format(
+              root,
+              s.entries,
+              s.entries == 1 and "y" or "ies",
+              s.bytes / 1024,
+              s.dir,
+              note and "\n" .. note or ""
+            )
           )
+        end
+        -- in the child, which knows the folder as a run does; it only looks, so nobody is asked to trust anything
+        local ok, err = M.start_child(
+          "cache-stats",
+          { root = root, trust_asked = true },
+          function(verdict)
+            if verdict.level == "info" then
+              notify().info(verdict.message)
+            else
+              own(not verdict.refused and verdict.message or nil)
+            end
+          end
         )
+        if not ok then
+          own(("cannot start the test process: %s"):format(tostring(err)))
+        end
       end,
     },
     {

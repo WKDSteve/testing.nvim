@@ -30,6 +30,7 @@ M.NO_RUN_OPTIONS = {
   ["--help"] = true,
   ["-h"] = true,
   ["--cache-clear"] = true,
+  ["--cache-stats"] = true,
   ["--list"] = true,
   ["--dry-run"] = true,
   ["--watch"] = true,

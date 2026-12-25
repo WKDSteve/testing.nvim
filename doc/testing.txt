@@ -248,9 +248,10 @@ from |testing-surface_view|):
         tool skips its check and is named in the message (exit 3, never green).
         On the command line: `testing lint --help`.
 :Testing cache stats | clear [{root}]
-        Size of the result cache of the project, or delete it. `clear` runs in
-        a child like a run, so the repository has to be trusted, and names the
-        folder it emptied.
+        Size of the result cache of the project, or delete it. Both ask a
+        child, which knows the folder as a run does, and name it. `clear` needs
+        a trusted repository; `stats` counts for another one what the editor
+        finds, and says when the runs use another folder.
 :Testing health           Run `:checkhealth testing`.
 :Testing config           Show the effective plugin configuration.
 :Testing doctor [{root}]  Show the project configuration and the dependency
@@ -483,7 +484,7 @@ Selection ~
                      project_key = ... }` in .testing.lua names the project
                      folder after a key instead of the checkout path
                      (docs/CI-CACHE.md).
-  --cached, --no-cache, --cache-refresh, --cache-clear
+  --cached, --no-cache, --cache-refresh, --cache-clear, --cache-stats
                      The result cache: a spec file whose inputs are
                      byte-identical to an earlier green run does not run and is
                      reported as cached. Off unless asked for; --no-cache

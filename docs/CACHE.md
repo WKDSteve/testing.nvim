@@ -21,6 +21,7 @@ Both are opt-in. Neither is ever the default in CI. `--no-cache` and "run everyt
 | `--cache-refresh` | run everything and store the results, never read |
 | `--cache-audit <0..1\|all>` | run that share of the cache hits anyway and compare with the stored result (a difference is `cache.stale_pass`, exit 1); implies `--cached`. See [The cache proves itself](#the-cache-proves-itself-audit-and-key-flip) |
 | `--cache-clear` | delete the cache of this project and exit |
+| `--cache-stats` | print the entries, the size and the folder of the cache of this project and exit |
 | `--changed` | only specs affected by the working tree against `HEAD` (tracked changes and untracked files) |
 | `--since <rev>` | the same against a revision |
 | `--affected [rev]` | the same against `rev` (default `HEAD~1`); a developer tool |

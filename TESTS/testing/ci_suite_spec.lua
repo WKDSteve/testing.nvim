@@ -591,6 +591,7 @@ return function(H)
 
     -- options after -- that run no suite are refused
     eq(run(root, "--", "--cache-clear").code, 2, "-- --cache-clear: exit 2")
+    eq(run(root, "--", "--cache-stats").code, 2, "-- --cache-stats: exit 2")
     eq(run(root, "--", "--help").code, 2, "-- --help: exit 2")
   end
 

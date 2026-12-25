@@ -114,6 +114,7 @@ M.AGENT_BUDGET_MIN = 200
 ---@field cache_dir? string `--cache-dir <dir>`: replaces `stdpath('cache')` as the base of the result cache
 ---@field state_dir? string `--state-dir <dir>`: replaces `stdpath('state')` for the run history (`runs.jsonl`), the timings and the key-flip memory
 ---@field cache_clear boolean `--cache-clear`: delete the cache of this project and exit
+---@field cache_stats boolean `--cache-stats`: print size and folder of the cache of this project and exit
 ---@field affected? boolean|string `--affected` / `--affected=<rev>`: the specs the changes since `<rev>` (default `HEAD~1`) can reach
 ---@field changed boolean `--changed`: the specs the working tree against `HEAD` can reach
 ---@field since? string `--since <rev>`: the specs the working tree against `<rev>` can reach
@@ -745,6 +746,13 @@ local OPTIONS = {
     help = "delete the result cache of this project and exit",
   },
   {
+    name = "cache_stats",
+    long = "cache-stats",
+    kind = "flag",
+    field = "cache_stats",
+    help = "print the entries, the size and the folder of the result cache of this project and exit",
+  },
+  {
     name = "affected",
     long = "affected",
     kind = "optvalue",
@@ -952,10 +960,15 @@ function M.check_combination(args)
     return "--watch selects the changed files itself; it cannot be combined with --cached, --cache-refresh, --changed, --since or --affected"
   end
   if
-    args.cache_clear
+    (args.cache_clear or args.cache_stats)
     and (#selecting > 0 or args.cache or args.cache_refresh or args.cache_audit or args.watch)
   then
-    return "--cache-clear only deletes the cache and exits; it cannot be combined with a run option"
+    return args.cache_clear
+        and "--cache-clear only deletes the cache and exits; it cannot be combined with a run option"
+      or "--cache-stats only looks at the cache and exits; it cannot be combined with a run option"
+  end
+  if args.cache_clear and args.cache_stats then
+    return "--cache-clear deletes the cache, --cache-stats looks at it: they exclude each other"
   end
   return nil
 end
@@ -1048,6 +1061,7 @@ local function new_args()
     budget_update = false,
     budget_allow_new = false,
     cache_clear = false,
+    cache_stats = false,
     update_snapshots = false,
     no_cache = false,
     cache_refresh = false,
@@ -1303,6 +1317,7 @@ M.REPEAT_DROP = {
   cache_refresh = true,
   cache_audit = true,
   cache_clear = true,
+  cache_stats = true,
   affected = true,
   changed = true,
   since = true,
