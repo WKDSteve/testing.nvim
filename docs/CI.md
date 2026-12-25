@@ -1120,7 +1120,8 @@ of your own computer.
   or kept.
 - **Days** are those of the computer that answers (`tz`), points in time are UTC. `since` is the oldest known day: before it
   nothing is known, which does not mean that nothing ran.
-- **Landings** (`testing ci land`) are counted on their own: the hosted CI does the work.
+- **Landings** (`testing ci land`) are counted on their own: the hosted CI does the work. **Test sheets** have a number of
+  their own too (`sheets`) and are listed one by one in `machines runs`.
 - **Not visible** (`gaps`): runs of another account of the machine, runs started inside WSL2, and scripts that do not say what
   they ran. A script says it at its end:
 
@@ -1192,7 +1193,8 @@ never does). Not with `--wsl` or `--repos-root`; not on the workstation.
 
 Whether a cadence saves anything is a question of numbers, not of impressions. Every heavy run of the command line
 appends one JSON line to `metrics.jsonl` (`testing.metrics`): its kind (`suite`, `suite-partial`, `ci`, `ci-commit`,
-`ci-commit-quick`, `land`), repository, commit, machine, system, duration, the wait in the queue (whole milliseconds), the verdict, the
+`ci-commit-quick`, `land`, `sheet`: one line per sheet that ran in `testing sheets run`, with its id as `profile` and no
+text of it), repository, commit, machine, system, duration, the wait in the queue (whole milliseconds), the verdict, the
 duration of each step (`ci`, `ci-commit`) and for a suite the spec files selected, from the cache and run. No secret,
 no environment value, no path. `testing stats` sums them up (docs/CLI.md); `--json` gives `testing-stats/1`. A push needs no line of its own: with
 `--repos-root=<dir>` the stats read each checkout's reflog of `origin/main` (one "update by push" entry per push,
@@ -1211,7 +1213,7 @@ a run in the period: it is the one that skipped it.
 - What stays: before `metrics.1.jsonl` is replaced, its lines are folded into `metrics.days.jsonl` next to it, which is
   never cut: one line per day (UTC), machine (where it was started, and where it ran), repository and kind with the
   number of runs, their time and their verdicts. Whole suites, pipelines, checked commits and landings are also kept one
-  by one (time, duration, verdict, sha, profile), selections (`suite-partial`) only as sums per hour.
+  by one (time, duration, verdict, sha, profile), as are test sheets; selections (`suite-partial`) only as sums per hour.
   `testing stats` does not read it. Lines a later version wrote go along as they are. A broken line of
   `metrics.days.jsonl` stops nothing: it stays, does not count, is named once on stderr, and the file as it was is kept
   as `metrics.days.broken-<id>.jsonl`. A checkout of testing.nvim from before this file existed still drops the old part

@@ -1,0 +1,104 @@
+-- TESTS/testing/sheet_run_metrics_spec.lua -- `testing sheets run` writes one line of the metrics per sheet that ran: its
+-- id, verdict, time, repository and commit, and nothing a sheet says; a skipped sheet and one that waits for a person
+-- ran nothing; without armed metrics nothing is written.
+
+return function(H)
+  local eq, ok = H.eq, H.ok
+  local run = require("testing.sheet.run")
+  local metrics = require("testing.metrics")
+  local base = vim.fs.normalize(vim.fn.tempname()) .. "-sheetmetrics"
+  local repo = base .. "/x.nvim"
+  local function write(path, text)
+    vim.fn.mkdir(vim.fs.dirname(path), "p")
+    local f = assert(io.open(path, "wb"))
+    f:write(text)
+    f:close()
+  end
+  local by_id = {
+    good = { ok = true, status = "pass", failures = {}, snapshots = {} },
+    bad = { ok = false, status = "fail", failures = { "SECRET-FAILURE" }, snapshots = {} },
+    late = {
+      ok = false,
+      status = "fail",
+      unstarted = true,
+      failures = { "SECRET-FAILURE" },
+      snapshots = {},
+    },
+    gone = { ok = true, status = "skip", skipped = "no", failures = {}, snapshots = {} },
+    asks = { ok = true, status = "manual", failures = {}, snapshots = {} },
+  }
+  for id in pairs(by_id) do
+    write(
+      ("%s/TESTS/sheets/%s.sheet.lua"):format(repo, id),
+      ('return { id = "%s", title = "SECRET-TITLE", steps = { { keys = "x" } } }\n'):format(id)
+    )
+  end
+  local function git(...)
+    local done = vim
+      .system({
+        "git",
+        "-c",
+        "user.name=t",
+        "-c",
+        "user.email=t@example.invalid",
+        "-c",
+        "commit.gpgsign=false",
+        "-C",
+        repo,
+        ...,
+      }, { text = true })
+      :wait(20000)
+    return vim.trim(done.stdout or "")
+  end
+  git("init", "-q")
+  git("commit", "-q", "--allow-empty", "--no-verify", "-m", "one")
+  local sha = git("rev-parse", "HEAD")
+  ok(sha:match("^%x+$"), "the repository has a commit: " .. sha)
+
+  local function go(argv, m)
+    local ran = 0
+    local code = run.main(argv, {
+      out = function() end,
+      err = function() end,
+      metrics = m,
+    }, {
+      getenv = function() end,
+      trust_check = function() end,
+      run = function(s)
+        ran = ran + 1
+        return by_id[s.id]
+      end,
+      state_dir = base .. "/state",
+    })
+    return code, ran
+  end
+  local m = { path = base .. "/metrics.jsonl", host = "h" }
+  local code, ran = go({ "--all", "--root", repo }, m)
+  eq({ code, ran }, { 1, 5 }, "five sheets, one is red")
+  local by = {}
+  local lines = metrics.read(m.path)
+  for _, e in ipairs(lines) do
+    by[e.profile] = e
+  end
+  eq(#lines, 3, "a line for each that ran")
+  eq(
+    { by.good.verdict, by.bad.verdict, by.late.verdict },
+    { "green", "red", "infra" },
+    "a child that did not start is no red sheet"
+  )
+  eq(
+    { by.good.kind, by.good.repo, by.good.sha, by.good.host, type(by.good.duration_ms) },
+    { "sheet", "x.nvim", sha, "h", "number" },
+    "the fields"
+  )
+  local f = assert(io.open(m.path, "rb"))
+  local text = f:read("*a")
+  f:close()
+  ok(not text:find("SECRET", 1, true), "no text of a sheet: " .. text)
+
+  go({ "--sheet", "good", "--root", repo, "--repeat", "3" }, m)
+  eq(#metrics.read(m.path), 4, "--repeat is one line")
+  go({ "--all", "--root", repo }, nil)
+  eq(#metrics.read(m.path), 4, "not armed: nothing")
+  vim.fn.delete(base, "rf")
+end

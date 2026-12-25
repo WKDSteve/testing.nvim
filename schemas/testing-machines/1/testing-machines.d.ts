@@ -30,6 +30,8 @@ export interface MachineCounts {
   verdicts: { green: number; red: number; other: number };
   /** Missing: none. */
   landings?: number;
+  /** Test sheets, one by one; missing: none. */
+  sheets?: number;
 }
 
 /** What ran ON the machine in the asked days. */

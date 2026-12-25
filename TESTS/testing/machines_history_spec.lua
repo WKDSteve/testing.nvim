@@ -182,6 +182,33 @@ return function(H)
   end
   eq({ b.former, b.unknown }, { a.former, a.unknown }, "the former of a cut file, and the unknown")
 
+  -- ── test sheets: listed, but no runs ──
+  local sheet_line = line("2026-01-10T05:30:00Z", {
+    kind = "sheet",
+    profile = "x.a-sheet-with-a-long-id-that-is-longer-than-forty",
+    verdict = "red",
+  })
+  for what, m in pairs({
+    open = metrics_of({ line("2026-01-10T01:00:00Z"), sheet_line }),
+    folded = metrics_of({ line("2026-01-10T01:00:00Z") }, { sheet_line }),
+  }) do
+    local h = machine(hist(m, 1).doc, "this").history
+    eq(h.totals, {
+      runs = 1,
+      partial_runs = 0,
+      sheets = 1,
+      busy_s = 120,
+      verdicts = { green = 1, red = 0, other = 0 },
+    }, "a sheet has a number of its own, " .. what)
+    eq(h.started_from, { { machine = "this", runs = 1 } }, "... and is no start of a run, " .. what)
+    local listed = call(m, { "runs", "--json", "--machine=this" }).doc.runs
+    eq(
+      { #listed, listed[1].kind, listed[1].profile },
+      { 2, "sheet", sheet_line.profile },
+      "... it is listed, " .. what
+    )
+  end
+
   -- ── the runs, page by page ──
   local many = {}
   for i = 1, 7 do

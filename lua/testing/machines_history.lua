@@ -192,7 +192,7 @@ function M.items(entries, days, host)
     item.repo = word(line.repo, 80) or "unknown"
     item.verdict = (word(item.verdict, 40) or "unknown"):lower()
     item.sha = word(item.sha, 12)
-    item.profile = word(item.profile, 40)
+    item.profile = word(item.profile, 80)
     item.os = word(line.os, 20)
     item.machine = word(line.machine, 32)
     item.stranger = not host or host == "?" or line.host ~= host or nil
@@ -451,6 +451,11 @@ function M.summary(ran, o)
       return
     end
     s.busy = s.busy + r.ms
+    if r.kind == "sheet" then
+      -- a run of the whole folder is a hundred of them: they do not count as runs
+      s.sheets = (s.sheets or 0) + 1
+      return
+    end
     if r.n then
       s.partial_runs = s.partial_runs + r.n
       return
@@ -469,7 +474,7 @@ function M.summary(ran, o)
       count(totals, r)
       count(days[day], r)
       count(repos[r.repo], r)
-      if not r.n and r.kind ~= "land" then
+      if not r.n and r.kind ~= "land" and r.kind ~= "sheet" then
         local id = r.from or o.id
         from[id] = (from[id] or 0) + 1
       end
@@ -479,6 +484,7 @@ function M.summary(ran, o)
     head.runs, head.partial_runs, head.verdicts = s.runs, s.partial_runs, s.verdicts
     head.busy_s = math.floor(s.busy / 1000 + 0.5)
     head.landings = s.landings
+    head.sheets = s.sheets
     head.last = s.last and iso(s.last) or nil
     return head
   end
@@ -763,6 +769,9 @@ function M.render(doc, days)
       t.busy_s / 3600,
       h.since and (", known since " .. h.since) or ", nothing known"
     )
+    if t.sheets then
+      lines[#lines + 1] = ("  %d test sheets"):format(t.sheets)
+    end
     for i = 1, math.min(5, #h.repos) do
       local r = h.repos[i]
       lines[#lines + 1] = ("  %-28s %d runs, %d selections, %.1f h"):format(
