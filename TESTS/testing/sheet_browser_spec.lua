@@ -231,6 +231,75 @@ return function(H)
       {},
       "... and its profile is gone"
     )
+
+    -- 2c. the address an `open` of a file loads: a query and a fragment stay as written instead of becoming part of
+    -- the file's name (`#` was sent as %23, so the page was not found); a file really named with `#` still loads
+    put(
+      fake .. "/node_modules/playwright-core/index.js",
+      "const fs = require('fs');\n"
+        .. "const page = { goto: async (url) => fs.appendFileSync(process.env.TESTING_SPEC_GOTO, url + '\\n'), close: async () => {} };\n"
+        .. "exports.chromium = { launch: async () => ({ newPage: async () => page, close: async () => {} }) };\n"
+    )
+    vim.fn.mkdir(fake .. "/pages", "p")
+    put(fake .. "/pages/a.html", "<p>a</p>")
+    put(fake .. "/pages/b#c.html", "<p>b</p>")
+    local opens = {
+      "pages/a.html#tab",
+      "pages/a.html?x=1",
+      "pages/a.html?x=1&y=a/b#tab",
+      "pages/b#c.html",
+      "pages/b#c.html#tab",
+      "pages/a.html",
+      fake .. "/pages/a.html#tab",
+      "https://example.test/p?q=1#f",
+      "pages/none.html#tab",
+    }
+    local steps = {}
+    for _, value in ipairs(opens) do
+      steps[#steps + 1] = { open = value }
+    end
+    put(
+      fake .. "/plan-open.json",
+      vim.json.encode({
+        playwright_dir = fake,
+        root = fake,
+        id = "open",
+        sizes = { { cols = 800, rows = 600 } },
+        steps = steps,
+      })
+    )
+    local log = fake .. "/goto.log"
+    local went = vim
+      .system(
+        { "node", runner, fake .. "/plan-open.json" },
+        { text = true, env = { TESTING_SPEC_GOTO = log } }
+      )
+      :wait(30000)
+    ok(
+      went.code == 0 and (went.stdout or ""):find('"failures":[]', 1, true) ~= nil,
+      ("the plan of opens runs (exit %s): %s"):format(tostring(went.code), tostring(went.stdout))
+    )
+    local urls = vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}
+    eq(#urls, #opens, "every open reaches the page")
+    -- the address of the plain file, as node writes it: every other one is this one and what the sheet added
+    local plain = urls[6] or ""
+    ok(
+      plain:find("^file:///") ~= nil and plain:sub(-#"/pages/a.html") == "/pages/a.html",
+      "a file below the root: " .. plain
+    )
+    eq(urls[1], plain .. "#tab", "a fragment stays a fragment")
+    eq(urls[2], plain .. "?x=1", "a query stays a query")
+    eq(urls[3], plain .. "?x=1&y=a/b#tab", "both, as written")
+    local named = plain:gsub("a%.html$", "b%%23c.html")
+    eq(urls[4], named, "a file really named with # is that file")
+    eq(urls[5], named .. "#tab", "... with a fragment of its own")
+    eq(urls[7], plain .. "#tab", "an absolute path takes a fragment too")
+    eq(urls[8], "https://example.test/p?q=1#f", "a URL is left alone")
+    eq(
+      urls[9],
+      (plain:gsub("a%.html$", "none.html#tab")),
+      "a file that is not there ends at the first sign"
+    )
   end
 
   -- 3. a real page, where node, playwright-core and chromium exist --------------------------------------------------

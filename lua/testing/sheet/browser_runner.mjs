@@ -68,11 +68,18 @@ function locate(scope, t) {
   return scope.getByText(t.text, { exact: true });
 }
 
-// A URL keeps its scheme; anything else is a file, relative to the project root.
+// A URL keeps its scheme; anything else is a file, relative to the project root. What follows a `?` or `#` of a file is
+// the query and the fragment of its address (`page.html#tab`, `page.html?x=1`) and is kept as written. The file is the
+// longest part before such a sign that exists, so a file really called `a#b.html` is loaded as before, with a fragment
+// of its own too (`a#b.html#tab`); where none exists, the name ends at the first sign.
 function target(value, root) {
   const isUrl = /^[a-z][a-z0-9+.-]*:/i.test(value) && !/^[a-z]:[\\/]/i.test(value);
   if (isUrl) return value;
-  return pathToFileURL(isAbsolute(value) ? value : resolve(root, value)).href;
+  const file = (path) => (isAbsolute(path) ? path : resolve(root, path));
+  const cuts = [...value.matchAll(/[?#]/g)].map((m) => m.index).filter((at) => at > 0);
+  if (cuts.length === 0 || existsSync(file(value))) return pathToFileURL(file(value)).href;
+  const cut = cuts.findLast((at) => existsSync(file(value.slice(0, at)))) ?? cuts[0];
+  return pathToFileURL(file(value.slice(0, cut))).href + value.slice(cut);
 }
 
 // Polls with `evaluate`, not `waitForFunction`: that one evaluates a string with `eval` inside the page, which the

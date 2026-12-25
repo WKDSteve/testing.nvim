@@ -1694,7 +1694,7 @@ data like the others, but they are a different set; `wait` and `expect` are Java
 
 | Step | Does | Fails when |
 |---|---|---|
-| `open = target` | loads a URL, or a file (relative to the project root) | the page does not load |
+| `open = target` | loads a URL, or a file (relative to the project root); a file may carry a query and a fragment (`page.html?x=1`, `page.html#tab`), which stay as written; a file whose own name holds such a sign is found first | the page does not load |
 | `press = key` | a key by Playwright name (`Tab`, `Shift+Tab`, `Escape`, `Control+k`) | never |
 | `click = target` | clicks the element (a target: below the table) | none matches in 5 s, or more than one matches a `{ role }` or `{ text }` |
 | `tap = target` | taps the element with a finger (Playwright `tap`, the same target search as `click`): `touchstart`/`touchend` and then the click the browser derives from them. Only in a sheet with `touch = true` (below) | none matches in 5 s, more than one matches a `{ role }` or `{ text }`, or the sheet has no `touch = true` (Playwright: the page does not support tap) |
