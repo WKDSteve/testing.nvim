@@ -306,7 +306,12 @@ testing init --workflow=public --fleet --write --sig=<sig>    # also the own dif
   (`git commit -- .github/workflows/ci.yml`: what another session has staged stays out of the commit and staged). It
   holds back a repository whose `ci.yml` or `.testing.lua` has uncommitted changes, or whose HEAD is detached, and
   pushes nothing: push each repository as usual, then watch its CI.
-- **Exit codes.** 0 every repository in sync (or written), 1 a difference is left (own, held, missing), 2 bad usage or no
+- **`linked-tmp.yml`** has a line of its own in the repositories with `ci.workflow.linked_tmp = true`, and only there:
+  compared, signed and written like `ci.yml` in a commit of its own; `--write` also creates it where it is missing. One
+  that is left over after the switch was taken back is named, never deleted. One somebody wrote by hand (without the
+  head of the generator) is named, never replaced, neither by `--sig` nor by `testing init --workflow=public --force`.
+- **Exit codes.** 0 every repository in sync (or written), 1 a difference is left (own, held, missing, left over, not
+  generated), 2 bad usage or no
   repository, 3 a workflow could not be rendered, written or committed.
 - **Which testing.nvim.** The template is the one of the checkout that runs the command. Run it from the `ci-verified`
   state (a worktree of it) when the repositories pin that branch, so they get what their CI checks against.

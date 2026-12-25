@@ -128,5 +128,17 @@ return function(H)
     "a file of the user's is not ours"
   )
 
+  -- a file somebody wrote by hand, with the switch on: kept in every mode, a difference for --check
+  project("files", ON)
+  for _, own in ipairs({ "name: my own\n", "# Nightly run of my own\nname: my own\n" }) do
+    write(path, own)
+    for _, mode in ipairs({ "create", "force", "check" }) do
+      code, out = run(root, mode)
+      eq(code, mode == "check" and 1 or 0, mode .. ": the exit code")
+      has(out, "workflow kept: .github/workflows/linked-tmp.yml was not generated", mode)
+      eq(read(path), own, mode .. ": the file is as it was")
+    end
+  end
+
   vim.fn.delete(tmp, "rf")
 end
