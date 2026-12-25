@@ -1,7 +1,8 @@
 -- TESTS/sheets/commands.sheet.lua -- the `:Testing` points of the bindings runtime checklist of the nvim config
 -- (`Final_Checks/BINDINGS-RUNTIME-CHECKLIST.md`, section `:Testing`) in a real (child) editor against a small fixture
--- project: every subcommand answers, the runs end with their verdict. `:Testing terminal` needs terminal.nvim and a
--- person to look at the terminal (manual below).
+-- project: every subcommand answers, the runs end with their verdict. `:Testing init` and `cache clear` are
+-- `testing.init-and-cache`, `:Testing migrate` is `testing.migrate-parallel`, `:Testing terminal` (it needs terminal.nvim)
+-- is `testing.terminal-run`; how the terminal looks stays for a person (manual below).
 return {
   id = "testing.commands",
   feature = "testing.editor",
@@ -154,6 +155,6 @@ return {
     },
   },
   manual = {
-    ":Testing terminal: the last run is repeated in a terminal.nvim terminal (colours, scrollback), with terminal.nvim installed",
+    ":Testing terminal in the real config: the colours of the run and the scrollback in the terminal",
   },
 }
