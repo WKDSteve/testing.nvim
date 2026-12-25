@@ -172,6 +172,41 @@ run the times vary by several seconds:
 
 `testing doctor <root>` prints the effective values.
 
+## A temp folder behind a link (`--linked-tmp`)
+
+Neovim resolves the folder of a buffer name and of `getcwd()`; a path that was typed, `tempname()` and `$TMPDIR` keep
+their spelling. Code that compares the two is right where the temp folder is a plain folder and wrong where a link leads
+to it (`/tmp` and `/var` on macOS, a project folder on another disk, a Windows junction). `testing run <root>
+--linked-tmp` gives the whole suite such a machine:
+
+```sh
+scripts/test.sh --linked-tmp
+```
+
+The run makes a pair of its own, a real folder and a link to it (`/tmp/tl-XXXXXX/r` and `/l`; on Windows a junction in the
+temp folder), and puts the sandbox of every child below the **link**: `$TMPDIR` (`TEMP`, `TMP`), the XDG folders and
+`tempname()` of a spec are then behind it. The path stays short enough for a Unix socket. At the end, also of a run that
+is stopped (Ctrl-C, SIGTERM), the run removes its own pair, the link first and as a link; two runs at once have two pairs.
+A runner that is killed (SIGKILL) cannot: `/tmp/tl-*` is then yours to delete.
+
+**Every child proves it.** Before the minit and the spec a child looks where its own `tempname()` is and leaves a note;
+that goes for a spec file, a listing, a member of the warm pool and every editor a spec starts through `testing.rpc` or
+`testing.child`, also from inside a child. One child without that proof and the run has **no result**: exit 3, the child
+by its name (`TESTS/a_spec.lua > an RPC editor (testing-child-4711-1)`), no report, no sentinel, nothing in the cache or
+the history. Only a child that was killed before it was up is let off (`--maxfail` stops the others at their start): it
+ran nothing, and the run counts it in its note. A machine that lets nobody make a link ends the run with exit 3 as well:
+nothing runs then.
+
+* A spec file that runs in the runner's own editor (`--isolated none`, `soft`, dialects without a child) needs the
+  runner's own temp folder behind the link. Neovim makes that folder at its start unless `$XDG_RUNTIME_DIR` holds its
+  socket; without it the run ends with exit 3 and says so. `--isolated file` is the other way out.
+* The results are cached under keys of their own. The history (`--lf`), the timings and the last green run stay those of
+  the normal run, and there is no stamp. Not with `--watch`, `--debug` or `--list`.
+* A process a spec starts itself (`vim.system({ "nvim", ... })`) inherits the variables and is not asked for a proof.
+* On Windows Neovim does not resolve the folder of a buffer name: fewer mistakes show there than on Linux and macOS.
+
+It is no part of the pipeline.
+
 ## For the other layers
 
 * One adapter turns the options into the guard layer's configuration:

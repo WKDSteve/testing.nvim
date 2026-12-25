@@ -1010,6 +1010,7 @@ local function start(S, async_cb)
     sandbox = e.sandbox,
     dirs = e.dirs,
     dropped_env = e.dropped_env,
+    label = opts.defer_plugins and "a member of the warm pool" or nil,
   } --[[@as Testing.Child.Plan]]
   if not before_enter then
     -- headless: the editor starts at once, the UI comes with the first `screen()`

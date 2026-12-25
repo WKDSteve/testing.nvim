@@ -66,6 +66,9 @@ function M.refuse(args)
   if #args.paths > 0 then
     return no("a path argument")
   end
+  if args.linked_tmp then
+    return "`stamp` is about the normal run: --linked-tmp gives every spec another temp folder"
+  end
   if args.shuffle then
     return "`stamp` cannot use --shuffle: the seed is part of every key, so a later `verify` could never match"
   end

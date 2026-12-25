@@ -52,6 +52,7 @@
 
 local testing_paths = require("testing.paths")
 local env_mod = require("testing.child.env")
+local linked_tmp = require("testing.child.linked_tmp")
 
 local M = {}
 
@@ -119,6 +120,7 @@ M.HOST_C_COMMAND =
 ---@field dropped_env string[] Names of the parent environment that were not passed on.
 ---@field sandbox string Absolute directory that holds everything of this child.
 ---@field dirs table<string, string> Sandbox sub-directories (`config`, `data`, `state`, `cache`, `run`, `tmp`).
+---@field label? string What the child is, for a message (`M.label_of`).
 ---@field job_file string
 ---@field fragment string
 ---@field job table The job table (what `job_file` will contain).
@@ -204,7 +206,16 @@ function M.environment(spec)
   seq = seq + 1
   local name = spec.name or ("testing-child-%d-%d"):format(vim.fn.getpid(), seq)
   -- a base the caller names is kept; the parent's temp dir may be too long for a socket below it (macOS)
-  local base = spec.base and long_form(spec.base) or M.sandbox_base(long_form(parent_tmp()), name)
+  local base
+  -- `--linked-tmp`: below the link, in the link's spelling (the long form would resolve a junction)
+  local linked = linked_tmp.active()
+  if linked then
+    base = linked_tmp.base(linked, spec.base, parent_tmp(), function(dir)
+      return M.sandbox_base(dir, name)
+    end)
+  else
+    base = spec.base and long_form(spec.base) or M.sandbox_base(long_form(parent_tmp()), name)
+  end
   local sandbox = (base:gsub("\\", "/"):gsub("/+$", "")) .. "/" .. name
   local dirs, sandbox_vars, drop =
     env_mod.sandbox_env(sandbox, { isolate_home = spec.isolate_home == true })
@@ -280,6 +291,9 @@ function M.environment(spec)
   -- values that are not paths (a live sheet's key or URL): `native` would turn `http://host` into `http:\\host`
   for key, value in pairs(spec.raw_env or {}) do
     env[key] = value
+  end
+  if linked then
+    env[linked_tmp.ENV] = linked.dir
   end
   return { env = env, dropped_env = clean.dropped, sandbox = sandbox, dirs = dirs }
 end
@@ -413,6 +427,8 @@ end
 ---@field check_lost? fun(): boolean For the supervisor's round: does somebody else hold the exit back? (see `M.spawn`)
 ---@field lost_ms? number Monotonic ms when `check_lost` found the process gone (the pipes drain from there).
 ---@field handle_lost? boolean Somebody closed the process handle while the process ran.
+---@field owed? string `--linked-tmp`: the id of the proof this child owes (`testing.child.linked_tmp`).
+---@field spoke? boolean RPC mode: the child wrote to its stdout, so it was up.
 ---@field kill_requested_ms? number
 ---@field kill_pending? boolean `kill_tree_async` booked the kill and has not carried it out yet (a waiting kill then still takes the whole tree).
 ---@field first_kill_ms? number Monotonic ms of the FIRST kill request (the pool's upper bound counts from it).
@@ -729,6 +745,21 @@ M.DRAIN_MS = 200
 ---@class Testing.Child.SpawnOpts
 ---@field on_stdout? fun(data: string) RPC mode: stdout is a binary stream handed to this function (called in a libuv callback, fast context: no `vim.api`), stdin is a pipe (`h.stdin`) instead of the null device, and stdout is not buffered.
 
+---How a message names the child of a plan: its spec file, else what it is.
+---@param plan Testing.Child.Plan
+---@return string
+function M.label_of(plan)
+  local job = type(plan.job) == "table" and plan.job or {} --[[@as table]]
+  local rel = type(job.entry) == "table" and job.entry.rel or nil
+  if type(rel) ~= "string" then
+    return ("%s (%s)"):format(
+      plan.label or "an RPC editor",
+      vim.fs.basename(tostring(plan.sandbox))
+    )
+  end
+  return job.kind == "list" and rel .. " (its listing)" or rel
+end
+
 ---Start a prepared child. The child is finished when its PROCESS has exited (plus a short drain of
 ---what is still in the pipes), never when the pipes reach end-of-file (`vim.system` waits for that,
 ---which an orphan can delay for ever).
@@ -754,7 +785,7 @@ function M.spawn(plan, on_exit, popts)
   local out_pipe, err_pipe = uv.new_pipe(false), uv.new_pipe(false)
   local in_pipe = popts.on_stdout and uv.new_pipe(false) or nil
   h.stdin = in_pipe
-  if not out_pipe or not err_pipe or (popts.on_stdout and not in_pipe) then
+  local function close_pipes()
     if in_pipe then
       in_pipe:close()
     end
@@ -764,11 +795,25 @@ function M.spawn(plan, on_exit, popts)
     if err_pipe then
       err_pipe:close()
     end
+  end
+  if not out_pipe or not err_pipe or (popts.on_stdout and not in_pipe) then
+    close_pipes()
     return nil, "cannot create the pipes of the child"
   end
   local env = {}
+  -- `--linked-tmp`: the child owes a proof that its temp folder goes through the link (nil otherwise)
+  local owed, oerr = linked_tmp.expect(plan.env, M.label_of(plan))
+  if oerr then
+    close_pipes()
+    return nil, oerr
+  end
   for name, value in pairs(plan.env) do
-    env[#env + 1] = name .. "=" .. value
+    if not (owed and name == linked_tmp.ENV_CHILD) then
+      env[#env + 1] = name .. "=" .. value
+    end
+  end
+  if owed then
+    env[#env + 1] = linked_tmp.ENV_CHILD .. "=" .. owed
   end
   table.sort(env)
   local args = vim.list_slice(plan.argv, 2)
@@ -836,10 +881,14 @@ function M.spawn(plan, on_exit, popts)
     close(out_pipe)
     close(err_pipe)
     close(in_pipe)
+    if owed then
+      linked_tmp.drop(plan.env, owed)
+    end
     return nil, ("cannot start %s: %s"):format(tostring(plan.argv[1]), tostring(pid))
   end
   h.uv_handle = handle
   h.pid = pid
+  h.owed = owed
   ---A spec that runs in this editor beside the child can close handles that are not its own (`uv.walk` over every
   ---process, to tidy up). The callback above then never comes, and the run waited for a child that had long ended
   ---until its file deadline (nvim-config's sheets_spec.lua: done after 280 s, a timeout after 1800 s, 2026-12-08 to
@@ -890,6 +939,7 @@ function M.spawn(plan, on_exit, popts)
     pipe:read_start(function(_, data)
       if data then
         if stream then
+          h.spoke = true
           stream(data)
         end
         for _, sink in ipairs(sinks) do
@@ -1187,6 +1237,13 @@ local function book(h)
   -- a request that `kill_tree_async` booked but has not carried out yet (`kill_pending`) is still the first one: if the
   -- editor quits now, its callbacks never run, and the waiting kill has to take the tree
   local first = h.kill_requested_ms == nil or h.kill_pending == true
+  if h.owed and h.kill_requested_ms == nil then
+    local st = h.plan.fragment and vim.uv.fs_stat(h.plan.fragment)
+    linked_tmp.killed(h.plan.env, h.owed, {
+      up = h.spoke == true or (st ~= nil and st.size > 0),
+      file = h.plan.fragment ~= nil,
+    })
+  end
   h.kill_requested_ms = h.kill_requested_ms or (vim.uv.hrtime() / 1e6)
   if M.platform.windows and not first then
     root_kill(h)

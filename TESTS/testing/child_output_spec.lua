@@ -150,6 +150,8 @@ io.stderr:write("END-OF-FLOOD\n")
     )
     local plan = child.build({ entry = { rel = "x" }, root = root })
     plan.argv = { vim.v.progpath, "-n", "-i", "NONE", "--headless", "-u", "NONE", "-l", script }
+    -- no child editor of the runner any more: it boots none of its files, so it owes no proof (--linked-tmp)
+    plan.env[require("testing.child.linked_tmp").ENV] = nil
     local pok, perr = child.prepare(plan)
     ok(pok, "the sandbox is prepared: " .. tostring(perr))
     local done = false

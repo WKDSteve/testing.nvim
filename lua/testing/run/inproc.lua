@@ -940,10 +940,12 @@ end
 ---@param root string
 ---@return Testing.Result.PathRoots
 function M.path_roots(root)
+  local linked = require("testing.child.linked_tmp").current
   return {
     repo = root,
     home = vim.uv.os_homedir(),
-    tmp = vim.fs.dirname(vim.fn.tempname()),
+    -- `--linked-tmp`: the sandboxes lie beside the runner's own temp folder, all of them in the pair
+    tmp = linked and linked.dir or vim.fs.dirname(vim.fn.tempname()),
     state = vim.fn.stdpath("state"),
   }
 end

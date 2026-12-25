@@ -51,6 +51,7 @@ local M = {}
 ---@field pool { size: integer, reuse: boolean }
 ---@field determinism boolean
 ---@field isolate_home boolean
+---@field linked_tmp? true `--linked-tmp`: every temp folder of the run is reached through a link (`testing.child.linked_tmp`).
 ---@field trace boolean
 ---@field strict boolean
 ---@field jobs integer
@@ -197,6 +198,8 @@ function M.of(plan)
     pool = { size = math.floor(pool_size), reuse = pool_reuse == true },
     determinism = args.determinism ~= false and cfg.determinism ~= false,
     isolate_home = args.isolate_home == true or cfg.isolate_home == true,
+    -- nil without the switch: the options are part of every cache key, and those must stay what they were
+    linked_tmp = args.linked_tmp == true or nil,
     trace = args.trace ~= false and cfg.trace ~= false,
     strict = args.strict == true,
     jobs = math.floor(jobs),

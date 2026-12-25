@@ -185,8 +185,9 @@ end
 ---hits. Every other variable a child receives stays: it can read it, and its value is part of the key. The sandbox
 ---variables (`XDG_*`, `TEMP`, ...) are the driver's own and not the parent's; with `isolate_home` the home variables
 ---(`testing.child.env.HOME_VARS`) are too, and the mode joins the lines (only then: a run without it keeps its keys).
+---`--linked-tmp` is such a mode as well: the names of its pair change with every run and stay out.
 ---@param environ table<string, string> The environment of this process (`vim.fn.environ()`).
----@param run_opts { env_allow?: string[], determinism?: boolean, isolate_home?: boolean }
+---@param run_opts { env_allow?: string[], determinism?: boolean, isolate_home?: boolean, linked_tmp?: boolean }
 ---@return string[] lines
 function M.child_env_lines(environ, run_opts)
   local env_mod = require("testing.child.env")
@@ -203,6 +204,9 @@ function M.child_env_lines(environ, run_opts)
       end
     end
   end
+  local linked_mod = require("testing.child.linked_tmp")
+  local linked = run_opts.linked_tmp == true or linked_mod.active(environ) ~= nil
+  sane[linked_mod.ENV], sane[linked_mod.ENV_CHILD] = nil, nil
   local names = vim.tbl_keys(sane)
   table.sort(names)
   local lines = {}
@@ -213,6 +217,9 @@ function M.child_env_lines(environ, run_opts)
   lines[#lines + 1] = "#determinism=" .. tostring(deterministic)
   if isolate_home then
     lines[#lines + 1] = "#isolate_home=true"
+  end
+  if linked then
+    lines[#lines + 1] = "#linked_tmp=true"
   end
   return lines
 end

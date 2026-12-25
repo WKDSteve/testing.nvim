@@ -1153,6 +1153,75 @@ local function say_run_notes(ctx)
   return nil
 end
 
+---Most children without a proof (`--linked-tmp`) and red cases a run names that ends for it.
+M.MAX_UNPROVEN = 20
+
+---`--linked-tmp`: the children of the run that did not prove that their temp folder goes through the link, on stderr.
+---Such a run has no result; its red cases are named, because they can be the reason (a child that died at its start).
+---@param plan Testing.Cli.RunPlan
+---@param report table
+---@param err fun(s: string)
+---@return string|nil why Set when a proof is missing.
+local function linked_proof(plan, report, err)
+  local missing, proven, early = plan.linked:missing()
+  if #missing == 0 then
+    err(
+      ("testing: note: --linked-tmp: %d child editor(s), every temp folder through the link%s"):format(
+        proven,
+        early > 0 and (" (%d more killed before they were up)"):format(early) or ""
+      )
+    )
+    return nil
+  end
+  local why = ("--linked-tmp: %d of %d child editor(s) without a proof that the temp folder goes through the link"):format(
+    #missing,
+    #missing + proven
+  )
+  err("testing: " .. why .. "; this run has no result")
+  local function name(list, more)
+    for i = 1, math.min(#list, M.MAX_UNPROVEN) do
+      err("testing:   " .. list[i])
+    end
+    if #list > M.MAX_UNPROVEN then
+      err(("testing:   ... and %d more %s"):format(#list - M.MAX_UNPROVEN, more))
+    end
+  end
+  name(missing, "without a proof")
+  local red = {}
+  for _, c in ipairs(report.result.cases) do
+    if c.status ~= "pass" and c.status ~= "skip" and c.status ~= "xfail" then
+      local message = type(c.error) == "table" and tostring(c.error.message or "") or ""
+      for _, a in ipairs(message == "" and c.assertions or {}) do
+        if a.ok == false then
+          message = tostring(a.msg or "")
+          break
+        end
+      end
+      red[#red + 1] = ("red: %s  %s"):format(tostring(c.id), message:match("^[^\r\n]*"))
+    end
+  end
+  name(red, "red")
+  return why .. " (named on stderr)"
+end
+
+---`--linked-tmp`: the first selected file that would run in this editor although the editor's own temp folder is not
+---behind the link (nil: none, or the editor's is).
+---@param plan Testing.Cli.RunPlan
+---@param run_opts Testing.Run.Options
+---@param files table[]
+---@return string|nil rel
+local function outside_link(plan, run_opts, files)
+  if not plan.linked or plan.linked.own_ok then
+    return nil
+  end
+  for _, f in ipairs(files) do
+    if require("testing.run.options").isolation_of(run_opts, f) == "none" then
+      return f.rel
+    end
+  end
+  return nil
+end
+
 ---The body of `M.execute`, split off so the editor's globals are restored on every exit path.
 ---@param plan Testing.Cli.RunPlan
 ---@param sv Testing.Run.Services
@@ -1474,6 +1543,17 @@ function M.execute_run(plan, sv, run_opts, err, ev)
     end
   end
   common.files = prep.run_files
+  local outside = outside_link(plan, run_opts, prep.run_files)
+  if outside then
+    release()
+    err(
+      ("testing: --linked-tmp: nothing ran: %s runs in the runner's own editor, and %s. Neovim made that folder before the runner could name another one: set XDG_RUNTIME_DIR to an existing folder (it then waits), or give every file a child (--isolated file)"):format(
+        outside,
+        tostring(plan.linked.own_why)
+      )
+    )
+    return M.EXIT_INFRA
+  end
   -- `--time-budget`: the clock runs from here; asked before a file starts, never while one runs
   if args.time_budget then
     local clock = sv.budget_clock or function()
@@ -1561,13 +1641,16 @@ function M.execute_run(plan, sv, run_opts, err, ev)
     end
   end
   hb:start()
-  -- a green file is stored soon after it finished: a run that is ended before its end keeps it
-  local live = cached_mod.live(prep, {
-    cache = sv.cache,
-    cache_dir = sv.cache_dir,
-    root = root,
-    run_id = require("testing.core.result").make_run_id(),
-  })
+  -- a green file is stored soon after it finished: a run that is ended before its end keeps it. Not with
+  -- `--linked-tmp`, where a file counts only once every child of the run has given its proof
+  local live = not plan.linked
+      and cached_mod.live(prep, {
+        cache = sv.cache,
+        cache_dir = sv.cache_dir,
+        root = root,
+        run_id = require("testing.core.result").make_run_id(),
+      })
+    or nil
   if live then
     local prev_case, prev_done = common.on_case, common.on_file_done
     common.on_case = function(case)
@@ -1667,6 +1750,25 @@ function M.execute_run(plan, sv, run_opts, err, ev)
   if not ok then
     err("testing: internal error: " .. tostring(report))
     return M.EXIT_INFRA
+  end
+  if plan.linked then
+    -- before the cache, the report and the history: what such a run says must be neither read nor remembered
+    local unproven = linked_proof(plan, report, err)
+    if unproven then
+      plan.unproven = true
+      new_printer({
+        args = args,
+        sv = sv,
+        root = root,
+        res = report.result,
+        verdict = {},
+        primary = (reporter_plan(args, reporter_name, sv.env)),
+        reports = require("testing.report"),
+        out = out,
+        err = err,
+      }).flush(unproven)
+      return M.EXIT_INFRA
+    end
   end
   if prep.mode ~= "off" then
     local fok, ferr = pcall(
@@ -1807,21 +1909,24 @@ function M.execute_run(plan, sv, run_opts, err, ev)
     err = err,
   })
 
-  -- 7. history, state, run state
-  record_run_state({
-    root = root,
-    sv = sv,
-    err = err,
-    res = res,
-    report = report,
-    selector = selector,
-    lf = lf_by_file,
-    known = known,
-    discovered_at = discovered_at,
-    stat_before = stat_before,
-    verdict = verdict,
-    infra_failed = printer.infra_failed,
-  })
+  -- 7. history, state, run state (what they remember is the normal run: a file that is green or red with
+  -- `--linked-tmp` says nothing about it)
+  if not plan.linked then
+    record_run_state({
+      root = root,
+      sv = sv,
+      err = err,
+      res = res,
+      report = report,
+      selector = selector,
+      lf = lf_by_file,
+      known = known,
+      discovered_at = discovered_at,
+      stat_before = stat_before,
+      verdict = verdict,
+      infra_failed = printer.infra_failed,
+    })
+  end
 
   if printer.infra_failed then
     return M.EXIT_INFRA
