@@ -492,8 +492,10 @@ fake:close()
   name (`vim.system({ "open", "-R", file })`, `jobstart`) finds the stand-in on every system, the `.cmd` on Windows
   too. On Windows every argument is recorded as the program got it (`=`, `,`, `;`, empty ones, blanks and quotes
   included: the stand-in records the raw command line, split by the C runtime's rules), except an argument without
-  blanks that holds `&`, `|`, `<`, `>` or `^` (the batch shell reads it as an operator before the stand-in runs); a
-  line break in an argument breaks the record on every system.
+  blanks that holds `&`, `|`, `<`, `>` or `^` (the batch shell reads it as an operator before the stand-in runs) or
+  any that holds `%NAME%` of a variable that is set; a line break in an argument breaks the record on every system.
+  `fake:with_path(fn)` refuses such a start on Windows with an error; `fake:with_path(fn, true)` does so on every system.
+  A start by another process (a child that finds the stand-in on its `PATH`) is not checked.
 * The guard (`process_net`) must allow the program names: list them in `allow_exec` or tag the case `@spawn`.
 
 ## Limits
