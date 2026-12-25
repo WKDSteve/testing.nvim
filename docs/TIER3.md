@@ -38,10 +38,15 @@ on Windows with `wsl [-d $TESTING_WSL_DISTRO] --exec tmux`, directly on Linux) a
 | `s:screen()` | the grid with its escape sequences (`capture-pane -p -e`) |
 | `s:raw()` | every byte the program wrote (recorded with `pipe-pane` from the first byte): OSC-1337 images, kitty graphics, titles |
 | `s:wait_for(text, ms, "screen"\|"raw")` | polls until the text appears |
-| `s:close()` | ends the tmux server of the session and removes its socket and the recording |
+| `s:close()` | ends the tmux server of the session and the programs in it, removes its socket and the recording |
 
 Every session runs on a tmux server of its own (`tmux -S <private folder>/s`, no configuration file), never on the
 user's, also where `$TMUX` is set. A program in it that calls tmux (fzf-tmux) reaches the same server through `$TMUX`.
+
+A program that is still there 2 s after the end of its server is killed (a Neovim that waits for a key while it quits
+never ends by itself), and so is a session nobody closed: a red spec, a timeout, Ctrl-C or a killed runner leave nothing
+behind. What is killed is found by `TMUX=<socket of the session>` in its environment, never by its name. This holds on
+Linux; on macOS only the server is ended, and on Windows `close()` ends the server in WSL and nothing more.
 
 Every call is an argument vector (`--exec` keeps WSL from re-parsing it through a shell). `pty.available()` answers
 whether tmux is usable; a spec that needs it prints `n/a  <reason>` and returns when it is not (a reported skip).
