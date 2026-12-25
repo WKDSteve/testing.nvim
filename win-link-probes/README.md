@@ -15,8 +15,18 @@ is enough, nothing is installed. No window is needed.
 | `names.lua` (no arguments) | Neovim alone | start here: the `#` lines say what Neovim does with the link |
 | `language.lua` | `esp/scan-folder-boundary` 3702dd2 | the open buffers of the folder are not spell-checked |
 | `mdview.lua` | `esp/linked-folder` b487284 | the tab of the file has no group color |
+| `lsp.lua` | `esp/linked-folder` aa51fca | the diagnostics of a project that is switched off are shown |
+| `open.lua` | `esp/linked-folder` 5caeacc | `:Open viewer` shows the whole path instead of the short one |
+| `gopath.lua` | `main` 42f92f1 | the text on disk is read instead of the unsaved one |
+| `pickers.lua` | `main` a001811 | long `../..` links; a renamed file leaves its buffer at the old name; no rank for a visited file |
+| `lib.lua` | `main` 60aaac2c | a saved module is not loaded again |
+| `tasks.lua` | `esp/linked-badges` f422d19 | the tree shows no task counts |
+| `filetree.lua` (third argument: ui.nvim) | `main` ea93206 | the own tree marks no open file, or no error |
+| `replacer.lua` (third argument: ui.nvim) | `esp/asked-linked-path` 335f268 | a renamed folder leaves its buffers at the old name |
 
-lib.nvim: `main` 60aaac2c.
+lib.nvim: `main` 60aaac2c. ui.nvim: any current `main` (`UI_NVIM_DIR`). `lib.lua` takes only the folder of lib.nvim.
+
+`rules`, `debugging`, `github_stats` and `testing` have no script: nothing was found there.
 
 Each case prints one line, `OK` or `FEHLER`, then the name Neovim reports and the name it is compared with. `n/a` when
 no link can be made or a folder is missing. Exit: 0 all `OK`, 1 a `FEHLER`, 2 a folder is missing.

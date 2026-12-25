@@ -26,6 +26,11 @@ if simulate then
     buf = (buf == nil or buf == 0) and vim.api.nvim_get_current_buf() or buf
     return names[buf] or get_name(buf)
   end
+  local set_name = vim.api.nvim_buf_set_name
+  vim.api.nvim_buf_set_name = function(buf, name)
+    set_name(buf, name)
+    names[buf == 0 and vim.api.nvim_get_current_buf() or buf] = name
+  end
   vim.fn.getcwd = function(...)
     return given_cwd or getcwd(...)
   end
@@ -45,7 +50,10 @@ end
 ---@param name string e.g. "language"
 ---@param more? string[] further plugins, each from its variable (or the third, fourth ... argument)
 function M.load(name, more)
-  local dirs = { { name, _G.arg[1] }, { "lib", _G.arg[2] } }
+  local dirs = { { name, _G.arg[1] } }
+  if name ~= "lib" then
+    dirs[2] = { "lib", _G.arg[2] }
+  end
   for i, other in ipairs(more or {}) do
     dirs[#dirs + 1] = { other, _G.arg[2 + i] }
   end
