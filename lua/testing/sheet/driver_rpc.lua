@@ -486,6 +486,8 @@ end
 ---@field root string The project root (normalized).
 ---@field snapshots string[] Where the messages of the screen steps go.
 ---@field cancelled fun(): boolean
+---@field prepare? fun(): string|nil Saves the clipboard and lists the windows of the machine (`Session:_prepare`), nil
+---when the sheet uses neither. Called when no gate can skip the sheet any more, before anything of it runs.
 ---@field note? fun(text: string) A remark on the sheet that changes no verdict (`Testing.Sheet.Result.notes`).
 
 M.APP_ENV_PREFIX = "TESTING_APP_"
@@ -610,6 +612,12 @@ function M.new(s, opts, ctx)
         }
       end
     end
+    if ctx.prepare and not s.requires then
+      local why = ctx.prepare()
+      if why then
+        return { failure = why }
+      end
+    end
     if s.app and not app then
       local started, aerr, skip =
         require("testing.sheet.app").start(s.app, ctx.root, { cancelled = ctx.cancelled })
@@ -722,6 +730,12 @@ function M.new(s, opts, ctx)
           answer = { skip = req.reason }
           return
         end
+      end
+      -- `requires` is met: now, for `setup` may already write the clipboard or open a window
+      local why = ctx.prepare and ctx.prepare()
+      if why then
+        answer = { failure = why }
+        return
       end
       -- the sheet's `files` and `setup`, as data: before the first step, in each size (a restart does not repeat them)
       if s.files or s.setup then

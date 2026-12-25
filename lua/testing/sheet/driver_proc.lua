@@ -195,6 +195,10 @@ function M.new(s, opts, ctx, how)
       end
       mask = live.masker(live.values(s, getenv))
     end
+    local why = ctx.prepare and ctx.prepare()
+    if why then
+      return { failure = why }
+    end
     local failed = D.open_target(size, tag)
     if failed and failed.failure then
       return { failure = mask(failed.failure), skip = failed.skip }

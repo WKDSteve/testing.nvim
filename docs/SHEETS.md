@@ -1566,7 +1566,14 @@ return {
   clipboard is not built for, the sheet is a reported **skip** before anything starts, never green; a feature sheet
   skipped this way is no failure of the CI's provision.
 * Before the first size the run keeps what the clipboard holds (every format that is data: texts, streams, lists of
-  files) and puts it back when it ends: after a green run, a red one and an abort. A harness that is killed cannot.
+  files) and puts it back when it ends: after a green run, a red one, an abort and the time limit of the case. A
+  harness that is killed cannot: a suite that runs its files in processes of their own kills one 2 s after its limit,
+  so a sheet with these steps gets a limit it does not reach (`-- @timeout case=...` in the spec file).
+* A sheet that `requires` or the gate of a live sheet skips leaves the clipboard alone: it is kept after both, and
+  before `files` and `setup`. In a sheet with `requires`, its minimal init, its `app` and the expressions of `requires`
+  run before that, so they must not write the clipboard. A multi sheet with `requires` opens its rpc targets first.
+* The programs that do this (PowerShell, `wl-copy`, `xclip`) belong to the harness: `guard_allow.spawn` of the project
+  needs no entry for them.
 * The child editor of an rpc or pty sheet with `clipboard = "real"` has no fake clipboard
   ([CHILD.md](CHILD.md#environment-determinism-sandbox)): its `+` and `*` reach the machine's (win32yank on Windows, `wl-copy` or
   `xclip` on Linux).
@@ -1608,7 +1615,8 @@ steps = {
 
 * Which program is the default depends on the machine: `process` names the ones the sheet accepts (process names,
   case and `.exe` do not matter; the Photos app of Windows draws its window in `ApplicationFrameHost`).
-* The windows open when the run begins are taken first and do not count, unless their title changes (a browser that
+* The windows open when the run begins (as for the clipboard: after `requires` and the live gate) are taken first and
+  do not count, unless their title changes (a browser that
   opens a page in a tab of a window it had). `close` closes only a window that came up during the run, one alone (two
   of that title are not guessed between), through UI Automation as its close button does; it never kills.
 * The steps open real programs on the screen of the person at the machine: never on CI (a reported skip, no failure

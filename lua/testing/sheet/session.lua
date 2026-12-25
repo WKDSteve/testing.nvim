@@ -57,8 +57,10 @@ end
 ---@field snapshots string[]
 ---@field notes? string[] What is worth saying about the run without being a failure, each once per sheet.
 ---@field skipped? string
----@field clipboard? Testing.Sheet.Clipboard The real clipboard, saved before the first size, put back by `close`.
----@field windows? Testing.Sheet.Windows The windows of other programs, with those open when the run began.
+---@field clipboard? Testing.Sheet.Clipboard The real clipboard, saved by `prepare`, put back by `close`.
+---@field windows? Testing.Sheet.Windows The windows of other programs, with those open at `prepare`.
+---@field prepared? true
+---@field prepare_error? string Why nothing may run: the clipboard was not saved or the windows were not listed.
 ---@field machine_skip? true The skip is the gate of the clipboard, of the windows or of a phone (not here by design: no CI failure
 ---of a feature sheet).
 ---@field aborted boolean
@@ -111,7 +113,7 @@ function M.open(s, opts)
     self.provided = perf_run.provide_deps(self.root, main, vim.fs.basename(main))
   end
   -- the real clipboard (`testing.sheet.clipboard`): not here (no `clipboard = "real"`, CI, another system) the sheet
-  -- is a reported skip before anything starts; else what it holds now is kept for `close` to put back
+  -- is a reported skip before anything starts. Only gates here: what it holds is saved by `prepare`
   if require("testing.sheet.clipboard").uses(s) then
     local clipboard = require("testing.sheet.clipboard")
     local why, kind = clipboard.gate(s, { getenv = opts.getenv, backend = opts.clipboard_backend })
@@ -120,12 +122,6 @@ function M.open(s, opts)
       return self
     end
     self.clipboard = clipboard.new({ backend = opts.clipboard_backend })
-    local serr = self.clipboard:save()
-    if serr then
-      self.clipboard = nil
-      self.failures[#self.failures + 1] = "the clipboard could not be saved, nothing ran: " .. serr
-      return self
-    end
   end
   -- a phone (`device`): no runner of a workflow has one, so under CI the sheet is a reported skip of the machine
   if s.device and M.under_ci(opts.getenv) then
@@ -133,8 +129,8 @@ function M.open(s, opts)
       "a sheet on a phone (device) does not run under CI: no phone is attached there", true, true
     return self
   end
-  -- the windows of other programs (`testing.sheet.windows`): not here (CI, another system) a reported skip; else the
-  -- windows open now are the ones that do not count
+  -- the windows of other programs (`testing.sheet.windows`): not here (CI, another system) a reported skip; the
+  -- windows open at `prepare` are the ones that do not count
   if require("testing.sheet.windows").uses(s) then
     local windows = require("testing.sheet.windows")
     local why, kind = windows.gate({ getenv = opts.getenv, backend = opts.windows_backend })
@@ -143,11 +139,6 @@ function M.open(s, opts)
       return self
     end
     self.windows = windows.new({ backend = opts.windows_backend })
-    local berr = self.windows:baseline()
-    if berr then
-      self.failures[#self.failures + 1] = "the windows could not be listed, nothing ran: " .. berr
-      return self
-    end
   end
   local ctx = {
     root = self.root,
@@ -155,6 +146,9 @@ function M.open(s, opts)
     cancelled = function()
       return self.aborted
     end,
+    prepare = (self.clipboard or self.windows) and function()
+      return self:_prepare()
+    end or nil,
     -- once per sheet, not once per size. None with `clipboard = "real"`, the only one is about that; asked here because
     -- the sheet of a target (`multi`) does not carry the field.
     note = s.clipboard ~= "real" and function(text)
@@ -199,6 +193,29 @@ function Session:_notify(tag, state, reason)
   end
 end
 
+---Save the clipboard and list the windows, once. A driver calls it (`ctx.prepare`) when the sheet will not be skipped
+---any more, and before anything of the sheet can write the clipboard or open a window.
+---@return string|nil err Nothing may run then.
+function Session:_prepare()
+  if self.prepared then
+    return self.prepare_error
+  end
+  self.prepared = true
+  -- stays when a time limit raises in here
+  self.prepare_error = "the clipboard and the windows were not looked at to the end, nothing ran"
+  local err
+  if self.clipboard then
+    local serr = self.clipboard:save()
+    err = serr and ("the clipboard could not be saved, nothing ran: " .. serr)
+  end
+  if not err and self.windows then
+    local berr = self.windows:baseline()
+    err = berr and ("the windows could not be listed, nothing ran: " .. berr)
+  end
+  self.prepare_error = err
+  return err
+end
+
 ---Start sizes until one has a step to run. Nil when the run has nothing left.
 ---@return Testing.Sheet.NextStep|nil
 function Session:peek()
@@ -229,7 +246,7 @@ function Session:peek()
         self:_notify(self.tag, "failed", late)
       end
     end
-    if self.skipped or self.size_i >= #s.sizes then
+    if self.skipped or self.prepare_error or self.size_i >= #s.sizes then
       return nil
     end
     self.size_i = self.size_i + 1
@@ -237,6 +254,13 @@ function Session:peek()
     self.tag = ("%dx%d"):format(size.cols, size.rows)
     local answer = self.driver.open_size(size)
     self.browser = answer and answer.browser or self.browser
+    if not answer and (self.clipboard or self.windows) and self:_prepare() then
+      -- a driver that did not ask (`ctx.prepare`)
+      self.driver.close_size()
+    end
+    if self.prepare_error then
+      answer = { failure = self.prepare_error }
+    end
     local early = self.driver.prevented and self.driver.prevented()
     if early then
       -- the minimal init, `requires` or `setup` wanted to start an opener: no skip and no pass
@@ -363,12 +387,24 @@ function Session:step(answer)
   return next_step
 end
 
----The target and everything else goes away. Safe to call twice, and after an abort.
+---The target and everything else goes away. Safe to call twice, after an abort and after a time limit.
 function Session:close()
   if self.closed then
     return
   end
+  -- a time limit that has passed (or passes now) raises again at its next check: not in here, or the clipboard of the
+  -- user stays with what the sheet put there
+  local timeout = require("testing.run.timeout")
+  timeout.pause()
   self.closed = true
+  local ok, err = pcall(self._close, self)
+  timeout.resume()
+  if not ok then
+    error(err, 0)
+  end
+end
+
+function Session:_close()
   if self.driver then
     pcall(self.driver.close_size)
     pcall(self.driver.close)

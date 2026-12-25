@@ -2097,10 +2097,16 @@ function M.run(s, opts)
     return require("testing.sheet.browser").run(s, opts)
   end
   local session = require("testing.sheet.session").open(s, opts)
-  while session:peek() do
-    session:step()
-  end
+  local ran, err = pcall(function()
+    while session:peek() do
+      session:step()
+    end
+  end)
+  -- also when the time limit of the case raised out of a step: what the run took from the machine is given back
   session:close()
+  if not ran then
+    error(err, 0)
+  end
   return session:result()
 end
 

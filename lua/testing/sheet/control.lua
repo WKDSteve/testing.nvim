@@ -95,16 +95,7 @@ local function unchunk(body)
   end
 end
 
----Run `fn` outside a guard that is installed (`testing.guard.suspended`), or as it is without one.
----@param fn fun(): any
----@return any
-local function unguarded(fn)
-  local guard = package.loaded["testing.guard"]
-  if type(guard) == "table" and guard.suspended then
-    return guard.suspended(fn)
-  end
-  return fn()
-end
+local unguarded = require("testing.sheet.helper_proc").unguarded
 
 ---One HTTP/1.1 request to 127.0.0.1, the connection closed after it.
 ---@param port integer

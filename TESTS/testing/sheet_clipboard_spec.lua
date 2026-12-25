@@ -309,7 +309,7 @@ return function(H)
   end
   r = run(multi({ { copy = "abc" } }), b)
   has(r.failures[1], "the clipboard could not be saved, nothing ran: locked", "a save that fails")
-  eq(log, {}, "nothing started")
+  eq(log, { "close editor" }, "nothing started")
   vim.fn.delete(root, "rf")
 
   -- 5. the machine's clipboard (Windows and Linux, on purpose only) -----------------------------------------------------

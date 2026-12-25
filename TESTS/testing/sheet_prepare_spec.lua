@@ -1,0 +1,314 @@
+-- TESTS/testing/sheet_prepare_spec.lua -- when a sheet touches the machine (testing.sheet.session `prepare`, `close`):
+-- a sheet that `requires` or its live gate skips saves no clipboard and lists no windows; one that runs saves before its
+-- `setup`; the old content comes back when the time limit of the case ends the run; the helper programs start outside
+-- the guard of the suite and are killed when the wait for them is cut short. Stand-ins only: neither the clipboard nor
+-- a window of the machine is touched, no PowerShell starts.
+-- @cache-allow time processes spawn
+---@diagnostic disable: missing-fields, need-check-nil, duplicate-set-field
+
+return function(H)
+  local eq, ok = H.eq, H.ok
+  local sheet = require("testing.sheet")
+  local session_mod = require("testing.sheet.session")
+  local timeout = require("testing.run.timeout")
+  local root = vim.fs.normalize(vim.fn.tempname()) .. "-prepare"
+  vim.fn.mkdir(root .. "/TESTS", "p")
+  local f = assert(io.open(root .. "/TESTS/minimal_init.lua", "wb"))
+  f:write([[
+vim.o.swapfile = false
+package.preload.prep_demo = function()
+  return { setup = function(o) vim.fn.writefile({}, o.marker) end }
+end
+]])
+  f:close()
+  local marker = root .. "/setup-ran"
+  local function none() end
+
+  local calls
+  ---@param restore_ms? integer How long the clipboard takes to put its content back.
+  local function clip(restore_ms)
+    local B = { state = "mine" }
+    function B.save()
+      calls[#calls + 1] = vim.uv.fs_stat(marker) and "save after setup" or "save"
+      B.kept = B.state
+    end
+    function B.restore()
+      if restore_ms then
+        vim.wait(restore_ms)
+      end
+      calls[#calls + 1] = "restore"
+      B.state = B.kept
+    end
+    function B.set(what)
+      calls[#calls + 1] = "set"
+      B.state = what.text
+    end
+    function B.read()
+      return B.state
+    end
+    return B
+  end
+  local function desk()
+    return {
+      list = function()
+        calls[#calls + 1] = vim.uv.fs_stat(marker) and "list after setup" or "list"
+        return {}
+      end,
+      close = none,
+      stop = none,
+    }
+  end
+  local STEPS = {
+    { copy = "of the sheet" },
+    { window = "x", process = { "p" }, timeout = 1 },
+  }
+  local function valid(fields)
+    local s, err = sheet.validate(vim.tbl_extend("force", {
+      id = "prep.s",
+      title = "the machine",
+      engine = "rpc",
+      clipboard = "real",
+      -- each target of a multi sheet has its own
+      sizes = fields.engine ~= "multi" and { { rows = 12, cols = 50 } } or nil,
+      steps = STEPS,
+    }, fields))
+    return assert(s, err)
+  end
+  local function run(s, more)
+    calls = {}
+    return sheet.run(
+      s,
+      vim.tbl_extend("force", {
+        root = root,
+        ci = true,
+        getenv = none,
+        clipboard_backend = clip(),
+        windows_backend = desk(),
+      }, more or {})
+    )
+  end
+
+  -- 1. a skipped sheet touches nothing ----------------------------------------------------------------------------------
+  local r = run(valid({ requires = { { lua = "false", reason = "not here" } } }))
+  eq(r.status, "skip", "requires is not met: " .. table.concat(r.failures, "; "))
+  eq(r.skipped, "not here", "its reason")
+  eq(calls, {}, "requires is not met: no clipboard, no windows")
+
+  local LIVE = { hosts = { "example.test" }, cost = "nothing" }
+  for _, engine in ipairs({ "rpc", "browser" }) do
+    r = run(valid({
+      engine = engine,
+      live = LIVE,
+      steps = engine == "browser" and { STEPS[1] } or STEPS,
+    }))
+    eq(r.status, "skip", engine .. ": a live sheet without --live")
+    eq(calls, {}, engine .. ": a live sheet without --live: no clipboard, no windows")
+  end
+
+  -- a multi sheet: the target with `requires` opens first, whatever its name
+  local opened = {}
+  local function target(name, answer)
+    return {
+      open_size = function()
+        opened[#opened + 1] = name
+        return answer
+      end,
+      run = function()
+        return {}
+      end,
+      close_size = none,
+      close = none,
+    }
+  end
+  local multi = valid({
+    engine = "multi",
+    requires = { { lua = "false", reason = "not here" } },
+    targets = { a = { engine = "browser" }, b = { engine = "rpc" } },
+  })
+  r = run(multi, { drivers = { a = target("a"), b = target("b", { skip = "not here" }) } })
+  eq({ r.status, opened }, { "skip", { "b" } }, "multi: the target that may skip opens first")
+  eq(calls, {}, "multi: no clipboard, no windows")
+
+  -- 2. a sheet that runs: before its setup ------------------------------------------------------------------------------
+  local setup = { module = "prep_demo", opts = { marker = marker } }
+  for _, c in ipairs({
+    { "without requires", nil },
+    { "with requires met", { { lua = "true", reason = "never" } } },
+  }) do
+    os.remove(marker)
+    r = run(valid({ requires = c[2], setup = setup, steps = { STEPS[1] } }))
+    eq(r.status, "pass", c[1] .. ": " .. table.concat(r.failures, "; "))
+    ok(vim.uv.fs_stat(marker) ~= nil, c[1] .. ": the setup ran")
+    eq(calls, { "save", "set", "restore" }, c[1] .. ": saved before the setup, put back")
+    os.remove(marker)
+    run(valid({ requires = c[2], setup = setup, steps = { STEPS[2] } }))
+    eq(calls[1], "list", c[1] .. ": the windows are listed before the setup")
+  end
+  os.remove(marker)
+
+  -- a clipboard that cannot be saved ends the run at the first size
+  local broken = clip()
+  broken.save = function()
+    calls[#calls + 1] = "save"
+    return "locked"
+  end
+  local two = { { rows = 12, cols = 50 }, { rows = 13, cols = 50 } }
+  r = run(
+    valid({ sizes = two, requires = { { lua = "true", reason = "never" } } }),
+    { clipboard_backend = broken }
+  )
+  eq(r.failures, { "the clipboard could not be saved, nothing ran: locked" }, "said once")
+  eq(calls, { "save" }, "asked once, nothing set, nothing put back")
+
+  -- 3. the time limit of a case -----------------------------------------------------------------------------------------
+  local endless = valid({
+    engine = "multi",
+    targets = { a = { engine = "rpc" } },
+    steps = {
+      { copy = "of the sheet" },
+      { clipboard = "text", match = "^never$", timeout = 20000 },
+    },
+  })
+  for _, limit in ipairs({ "case_ms", "file_ms" }) do
+    calls = {}
+    -- slower than a check of the limit: a deadline that stays armed would end the putting back too
+    local mine = clip(60)
+    local guard = timeout.start({ label = "prep", [limit] = 300 })
+    local done, err = timeout.run_guarded(guard, function()
+      return sheet.run(endless, {
+        root = root,
+        getenv = none,
+        clipboard_backend = mine,
+        drivers = { a = target("a") },
+      })
+    end)
+    ok(
+      not done and timeout.is_timeout(err),
+      limit .. ": the limit still ends the case: " .. tostring(err)
+    )
+    eq(calls, { "save", "set", "restore" }, limit .. ": the clipboard is put back")
+    eq(mine.state, "mine", limit .. ": with what it held")
+  end
+
+  -- a step that raises for another reason: the same
+  calls = {}
+  local mine = clip()
+  mine.read = function()
+    error("boom", 0)
+  end
+  local fine, why = pcall(sheet.run, endless, {
+    root = root,
+    getenv = none,
+    clipboard_backend = mine,
+    drivers = { a = target("a") },
+  })
+  eq({ fine, why }, { false, "boom" }, "the error goes on")
+  eq(mine.state, "mine", "after an error: the old content")
+
+  -- `close` itself, called while a deadline is over
+  calls = {}
+  mine = clip(60)
+  local session = session_mod.open(endless, {
+    root = root,
+    getenv = none,
+    clipboard_backend = mine,
+    drivers = { a = target("a") },
+  })
+  session:step()
+  eq(mine.state, "of the sheet", "the step wrote it")
+  local guard = timeout.start({ label = "prep", file_ms = 1 })
+  timeout.run_guarded(guard, function()
+    pcall(vim.wait, 20)
+    session:close()
+  end)
+  eq(mine.state, "mine", "closed after the deadline: the old content")
+
+  -- 4. the helper programs and the guard of a suite ---------------------------------------------------------------------
+  local real_system = vim.system
+  local started, killed = {}, 0
+  ---@param wait fun(): table
+  local function stub(wait)
+    started, killed = {}, 0
+    vim.system = function(argv, o)
+      started[#started + 1] = argv[1]
+      return {
+        wait = wait,
+        write = function(_, data)
+          if data then
+            o.stdout(nil, "end 0\n")
+          end
+        end,
+        is_closing = function()
+          return false
+        end,
+        kill = function()
+          killed = killed + 1
+        end,
+      }
+    end
+  end
+  local powershell = require("testing.sheet.powershell")
+  local linux = require("testing.sheet.clipboard_linux")
+  local xclip = linux.backend({
+    getenv = function(name)
+      return name == "DISPLAY" and ":0" or nil
+    end,
+    executable = function(name)
+      return name == "xclip"
+    end,
+  })
+  local uses = {
+    {
+      "one call",
+      "powershell.exe",
+      function()
+        return powershell.run("clipboard", {}, "save")
+      end,
+    },
+    {
+      "the server",
+      "powershell.exe",
+      function()
+        return powershell.serve("windows"):ask("list", "look")
+      end,
+    },
+    {
+      "a tool of Linux",
+      "xclip",
+      function()
+        return xclip.read("text")
+      end,
+    },
+  }
+  local guards = require("testing.guard")
+  for _, u in ipairs(uses) do
+    stub(function()
+      return { code = 0, signal = 0, stdout = "", stderr = "" }
+    end)
+    local stubbed = vim.system
+    local h = guards.install({ guards = { process_net = { mode = "error" } } })
+    h:begin_case({ id = "prep", name = "prep" })
+    local blocked = not pcall(vim.system, { "powershell.exe" })
+    local n = #started
+    local went, got = pcall(u[3])
+    h:end_case()
+    h:uninstall()
+    ok(blocked, u[1] .. ": the guard is on, a case may not start it")
+    ok(went and got ~= nil or u[2] == "xclip" and went, u[1] .. ": let through: " .. tostring(got))
+    eq({ n, started[1] }, { 0, u[2] }, u[1] .. ": the helper started")
+    ok(vim.system == stubbed, u[1] .. ": the guard is off again")
+    vim.system = real_system
+  end
+
+  -- a wait that is cut short ends the helper: it would write the clipboard after the old content is back
+  for _, u in ipairs({ uses[1], uses[3] }) do
+    stub(function()
+      error(timeout.MARKER .. " cut short", 0)
+    end)
+    local went, got = pcall(u[3])
+    vim.system = real_system
+    ok(not went and timeout.is_timeout(got), u[1] .. ": the limit goes on: " .. tostring(got))
+    eq(killed, 1, u[1] .. ": the helper is killed")
+  end
+  vim.fn.delete(root, "rf")
+end

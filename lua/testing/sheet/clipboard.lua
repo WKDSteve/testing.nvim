@@ -8,8 +8,8 @@
 ---
 --- It writes the clipboard of the person at the machine, so it runs only where the sheet says so (`clipboard = "real"`)
 --- and never on CI (a shared machine whose runs go in parallel). Anything else is a reported skip, never green. Before
---- the first size the session saves what the clipboard holds, and `close` puts it back, after an abort too (a killed
---- harness cannot).
+--- the first size, but after `requires` and the gate of a live sheet, the session saves what the clipboard holds, and
+--- `close` puts it back, after an abort and a time limit too (a killed harness cannot).
 ---
 --- Windows: one `powershell.exe` per operation, with the constant text of `clipboard.ps1` as its command
 --- (`testing.sheet.powershell`). What varies goes through the environment and through files in a folder of the run.

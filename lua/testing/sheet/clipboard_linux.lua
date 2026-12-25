@@ -77,11 +77,12 @@ local function run_tool(argv, stdin)
   if writes then
     opts.stdout, opts.stderr = false, false
   end
-  local ok, obj = pcall(vim.system, argv, opts)
+  local helper = require("testing.sheet.helper_proc")
+  local ok, obj = helper.start(argv, opts)
   if not ok or not obj then
     return { code = 127, stdout = "", stderr = tostring(obj) }
   end
-  local done = obj:wait(M.CALL_MS)
+  local done = helper.wait(obj, M.CALL_MS)
   if done.signal and done.signal ~= 0 then
     return {
       code = 124,

@@ -95,7 +95,7 @@ function Server:start()
   -- of this process alone: what a killed one still says must not answer a question of the next
   local said = { out = "", err = "" }
   self.said = said
-  local ok, obj = pcall(vim.system, command(text), {
+  local ok, obj = require("testing.sheet.helper_proc").start(command(text), {
     stdin = true,
     stdout = function(_, data)
       said.out = said.out .. (data or "")
@@ -193,12 +193,13 @@ function M.run(name, env, what)
   if not text then
     return nil, serr
   end
-  local ok, obj = pcall(vim.system, command(text), { text = true, env = env })
+  local helper = require("testing.sheet.helper_proc")
+  local ok, obj = helper.start(command(text), { text = true, env = env })
   if not ok then
     return nil, "powershell.exe did not start: " .. tostring(obj)
   end
   ---@cast obj vim.SystemObj
-  local done = obj:wait(M.CALL_MS)
+  local done = helper.wait(obj, M.CALL_MS)
   if done.signal and done.signal ~= 0 then
     return nil,
       ("powershell.exe ended by signal %d (%s took longer than %d ms?)"):format(

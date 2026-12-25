@@ -194,11 +194,30 @@ function M.driver(s, opts, ctx)
     return text
   end
 
-  ---Every target with its own size, in the order of the names; the first skip or failure is the run's.
+  ---The order the targets open in: that of their names. A sheet with the clipboard or the windows of the machine opens
+  ---those with `requires` first: they may skip it before anything is touched, and before the `setup` of another runs.
+  local order = names
+  if ctx.prepare then
+    order = {}
+    for _, first in ipairs({ true, false }) do
+      for _, name in ipairs(names) do
+        if (subs[name].requires ~= nil) == first then
+          order[#order + 1] = name
+        end
+      end
+    end
+  end
+
+  ---Every target with its own size; the first skip or failure is the run's.
   ---@return { failure?: string, skip?: string, unstarted?: boolean }|nil
   function D.open_size()
     vars = {}
-    for _, name in ipairs(names) do
+    for _, name in ipairs(order) do
+      -- a live sheet: the target asks itself, after its gate
+      local why = ctx.prepare and not subs[name].requires and not s.live and ctx.prepare()
+      if why then
+        return { failure = why }
+      end
       local answer = drivers[name].open_size(subs[name].sizes[1])
       if answer and (answer.skip or answer.failure) then
         if answer.failure then
