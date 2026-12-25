@@ -28,10 +28,12 @@
 --- (`testing.ci.land_mark`), which the guard matches with the pushed refs: the variable `TESTING_LAND_PUSH` alone is
 --- refused by the guard.
 ---
---- It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR`, the repository itself when it is a
---- checkout of testing.nvim (a worktree of it checks with its own state, not with the one of the checkout the install
---- ran from), `<repo>/.deps/testing.nvim`, `<repo>/../testing.nvim`, then the checkout the install ran from (install
---- warns when that is a linked worktree: once it is removed, the hook finds no testing.nvim there). A hook that is not ours is never overwritten
+--- It finds testing.nvim without any Neovim configuration: `$TESTING_NVIM_DIR` (an absolute path), else the checkout
+--- the install ran from (install warns when that is a linked worktree: once it is removed, the hook blocks and says
+--- so). That one asks whether the repository is trusted (`testing trust check`), and only then the repository's own
+--- runner takes over: the repository itself when it is a checkout of testing.nvim (a worktree of it checks with its
+--- own state, not with the one of the checkout the install ran from), `<repo>/.deps/testing.nvim`, or
+--- `<repo>/../testing.nvim`. Without trust the installed one goes on. A hook that is not ours is never overwritten
 --- or removed; the hook of `:MyPlugins ci hook` (mark `# MyPlugins ci pre-push hook`) is recognised and replaced. A
 --- foreign hook that leads on to the repository's own `hooks/pre-push` (a global hook, or a Husky hook that runs that
 --- global hook) stays, and ours goes to the end of its chain (`M.resolve`).
@@ -174,6 +176,42 @@ local function safe_word(s)
   return s:match("^[%w%._%-/:]+$") ~= nil and s:find("..", 1, true) == nil
 end
 
+---The part of the hook that chooses the runner. What the repository brings (`$root`, its `.deps`) and what lies beside it
+---is code nobody vouched for until the root is trusted, so the runner the install ran from is asked first
+---(`testing trust check`, the decision of every other command) and does the work when the answer is no. A
+---`$TESTING_NVIM_DIR` with an absolute path is the word of the user and is not asked about; a relative one would name a
+---folder of the repository. Nothing is asked where no other runner is there, or where it is the installed one.
+---@param driver_dir string
+---@return string[]
+local function driver_lines(driver_dir)
+  return {
+    ('installed="%s"'):format(driver_dir),
+    'runner_in() { [ -n "$1" ] && [ -f "$1/scripts/testing.lua" ] && [ -d "$1/lua/testing" ]; }',
+    'root_is_trusted() { nvim -n -i NONE --headless -u NONE -l "$installed/scripts/testing.lua" trust check </dev/null >/dev/null 2>&1; }',
+    'driver=""',
+    'named=""',
+    'case "${TESTING_NVIM_DIR:-}" in',
+    '  /* | [A-Za-z]:[!A-Za-z0-9._]*) if runner_in "$TESTING_NVIM_DIR"; then driver="$TESTING_NVIM_DIR"; fi ;;',
+    '  *) named="${TESTING_NVIM_DIR:-}" ;;',
+    "esac",
+    'if [ -z "$driver" ]; then',
+    '  if ! runner_in "$installed"; then',
+    '    echo "pre-push: testing.nvim was not found where this hook was installed from ($installed): not checking" >&2',
+    '    echo "pre-push: run testing ci hook install again, or set TESTING_NVIM_DIR (git push --no-verify skips the hook)" >&2',
+    "    exit 1",
+    "  fi",
+    '  driver="$installed"',
+    -- "$root" first: a checkout of testing.nvim (a worktree of it too) runs its own driver, not the (older) one of the
+    -- checkout the install ran from; the lua/testing test keeps out other repositories
+    '  for dir in "$named" "$root" "$root/.deps/testing.nvim" "$root/../testing.nvim"; do',
+    '    runner_in "$dir" || continue',
+    '    if ! [ "$dir" -ef "$installed" ] && root_is_trusted; then driver="$dir"; fi',
+    "    break",
+    "  done",
+    "fi",
+  }
+end
+
 ---Text of the hook. No backslashes: it runs in Git Bash and in Linux sh alike.
 ---@param o { run: string, verify?: string, driver_dir: string, auto_trust?: boolean, snapshot?: boolean }
 ---@return string
@@ -245,30 +283,19 @@ function M.text(o)
     "#!/bin/sh",
     M.MARK .. " (git push --no-verify skips it)",
     'root="$(git rev-parse --show-toplevel)" || exit 1',
-    'driver=""',
-    -- "$root" first after the variable: a checkout of testing.nvim (a worktree of it too) runs its own driver, not
-    -- the (older) one of the checkout the install ran from; the lua/testing test keeps out other repositories
-    ('for dir in "${TESTING_NVIM_DIR:-}" "$root" "$root/.deps/testing.nvim" "$root/../testing.nvim" "%s"; do'):format(
-      o.driver_dir
-    ),
-    '  if [ -n "$dir" ] && [ -f "$dir/scripts/testing.lua" ] && [ -d "$dir/lua/testing" ]; then driver="$dir/scripts/testing.lua"; break; fi',
-    "done",
-    'if [ -z "$driver" ]; then',
-    "  echo 'pre-push: testing.nvim was not found ($TESTING_NVIM_DIR, the repository, .deps/testing.nvim, ../testing.nvim): not checking' >&2",
-    "  exit 1",
-    "fi",
     'cd "$root" || exit 1',
     "# git hands a hook the variables of the operation in progress; a spec that runs git must not inherit them",
     "unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY",
     "unset GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_AUTHOR_DATE",
     "unset GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_COMMITTER_DATE",
+    "@DRIVER@",
     -- a push waits for the hook: its runs keep the normal priority (`testing.priority`). Lowered to BelowNormal, the
     -- gate of the tasks-vault got no CPU while busy processes filled every core (150.9 s for a gate of 9.6 s, as long
     -- as the load lasted) and ran into the 600 s limit of its step (2026-11-29)
     "# a push waits for the hook: its runs keep the normal CPU priority",
     -- everything the run prints goes to stderr: a caller that shows only the error stream of `git push` (`tasks push`)
     -- lost the failing step and its reason, and the line below said "above" over nothing
-    'testing_ci() { TESTING_PRIORITY=normal nvim -n -i NONE --headless -u NONE -l "$driver" ci "$@" >&2; }',
+    'testing_ci() { TESTING_PRIORITY=normal nvim -n -i NONE --headless -u NONE -l "$driver/scripts/testing.lua" ci "$@" >&2; }',
     "@READ_REFS@",
     "@RUN@",
     "@TRUST_LAST@",
@@ -276,7 +303,9 @@ function M.text(o)
   }
   local out = {}
   for _, line in ipairs(lines) do
-    if line == "@READ_REFS@" then
+    if line == "@DRIVER@" then
+      vim.list_extend(out, driver_lines(o.driver_dir))
+    elseif line == "@READ_REFS@" then
       vim.list_extend(out, read_refs)
     elseif line == "@RUN@" then
       vim.list_extend(out, run_lines)
@@ -598,12 +627,12 @@ function M.install(root, hooks, args, existing)
     return M.EXIT_INFRA,
       ("testing ci hook: cannot make %s executable: %s"):format(path, tostring(chmod_err))
   end
-  -- the driver baked in is the last place the hook looks: a linked worktree there goes away with its session, and
-  -- then every push from a checkout without testing.nvim of its own blocks with "testing.nvim was not found"
+  -- the driver baked in is the one the hook asks first: a linked worktree there goes away with its session, and then
+  -- every push blocks with "testing.nvim was not found"
   local warn = M.linked_worktree(driver_dir)
       and (
-        "; warning: it falls back to the driver of %s, a linked worktree: once that is removed, a push that finds no "
-        .. "other testing.nvim is blocked; install from the main checkout"
+        "; warning: it starts the driver of %s, a linked worktree: once that is removed, every push is blocked; "
+        .. "install from the main checkout"
       ):format(driver_dir)
     or ""
   return M.EXIT_OK,
@@ -635,8 +664,9 @@ end
 ---@return { run: string, verify?: string, auto_trust: boolean, snapshot: boolean, no_snapshot: boolean, driver_dir?: string }
 function M.options_of(text)
   return {
-    -- the checkout the install ran from, the last place the hook looks: another one is no older hook
-    driver_dir = text:match('"%$root/%.%./testing%.nvim" "([^"]+)"; do'),
+    -- the checkout the install ran from (the last place an older hook looks): another one is no older hook
+    driver_dir = text:match('\ninstalled="([^"]+)"\n')
+      or text:match('"%$root/%.%./testing%.nvim" "([^"]+)"; do'),
     run = text:match("testing_ci %-%-profile=([%w%._%-/:]+) %-%-reuse") or text:match(
       'testing_ci %-%-profile=([%w%._%-/:]+) %-%-snapshot %-%-rev="'
     ) or M.DEFAULT_RUN,

@@ -19,8 +19,12 @@ git config core.hooksPath scripts/hooks
 
 `:Testing init --hooks` never replaces a file that exists (`--force` does not apply to it) and runs again without
 harm. Nothing is written to `.git/hooks`, `.claude/settings.json` or any configuration: the `core.hooksPath` setting and
-the Claude Code registration are yours. The scripts find the runner like `scripts/test.sh` does (`$TESTING_NVIM_DIR`,
-`.deps/testing.nvim`, `../testing.nvim`, `stdpath('data')/lazy/testing.nvim`) and say so, exit 1, when they do not.
+the Claude Code registration are yours. The scripts look for the runner where `scripts/test.sh` does
+(`$TESTING_NVIM_DIR`, `.deps/testing.nvim`, `../testing.nvim`, `stdpath('data')/lazy/testing.nvim`) and say so, exit 1,
+when they find none. One that came with the repository (`.deps`, a relative `$TESTING_NVIM_DIR`, or `..` when that folder
+is part of a repository too) is started only when the repository is trusted: the runner outside of it is asked first and
+does the work otherwise. With nothing but `.deps/testing.nvim`, set `TESTING_NVIM_DIR` to its absolute path. Hook files
+written earlier stay as they are: delete `scripts/hooks/_testing.sh` and run `init --hooks` again to renew it.
 Tested with Git Bash on Windows and with bash on Linux and macOS (the spec runs the hooks where `bash` exists).
 
 **The `update-index` line is not optional if the repository is ever used outside Windows.** `init` makes the hooks
