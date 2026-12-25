@@ -110,6 +110,19 @@ function M.open(s, opts)
   if main then
     self.provided = perf_run.provide_deps(self.root, main, vim.fs.basename(main))
   end
+  -- a live sheet that does not run here (no `--live`, CI, a variable not set) is skipped before the clipboard and the
+  -- windows of the machine are touched; their driver would only ask when the first size opens. A live sheet without
+  -- either is left to its driver.
+  if
+    s.live
+    and (require("testing.sheet.clipboard").uses(s) or require("testing.sheet.windows").uses(s))
+  then
+    local why, kind = require("testing.sheet.live").gate(s, opts, opts.getenv or vim.uv.os_getenv)
+    if why then
+      self.skipped, self.skip_ci = why, kind == "ci" or nil
+      return self
+    end
+  end
   -- the real clipboard (`testing.sheet.clipboard`): not here (no `clipboard = "real"`, CI, another system) the sheet
   -- is a reported skip before anything starts; else what it holds now is kept for `close` to put back
   if require("testing.sheet.clipboard").uses(s) then
