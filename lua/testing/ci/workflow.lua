@@ -78,12 +78,14 @@ M.TOOLS = { nvim = "0.12.2", stylua = "2.5.2", luacheck = "1.2.0" }
 ---How many legs `ci.workflow.extra_nvim` may add.
 M.MAX_EXTRA_NVIM = 3
 
----The sha256 of the release files the hosted legs download (the same as scripts/wsl-tools.sh). luacheck: the Linux binary
+---The sha256 of the release files the hosted legs download (the same as scripts/wsl-tools.sh). stylua: the asset
+---`stylua-linux-x86_64.zip` of JohnnyMorganz/StyLua. luacheck: the Linux binary
 ---of lunarmodules/luacheck v1.2.0, checked on 2026-11-12 against its signature (Caleb Maclennan, 63CC496475267693).
 ---`luals`: per version, the sum of `lua-language-server-<version>-linux-x64.tar.gz` of LuaLS/lua-language-server (the
 ---digest GitHub lists for the release asset; 3.18.2 as terminal.nvim's hand-written job had it). `ci.workflow.luals`
 ---takes only a version listed here: a bump adds its sum, no download goes unpinned.
 M.SHA256 = {
+  stylua = "bcb0d855e91f102f28a370e850f8566b3b44b79e6274d806ea5246837c0fd5ab",
   luacheck = "d68da17fca0697d9e2fb04201f3884abd259fa558b3a449bccaed47f1390defc",
   luals = {
     ["3.18.2"] = "ca71415dd19f19e30aaa35a4915aefca9fdb5fec31b98331cc3d77f778d539c5",
@@ -94,7 +96,6 @@ M.SHA256 = {
 M.ACTIONS = {
   checkout = "fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5",
   setup_vim = "6bdd3f21930f4d3603cae241f2addd0df566dad8 # v1.6.2",
-  stylua = "76fd70c03e6340ceaf673366712db9b20560b402 # v5",
   node = "249970729cb0ef3589644e2896645e5dc5ba9c38 # v6",
   go = "924ae3a1cded613372ab5595356fb5720e22ba16 # v6",
   upload = "cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7",
@@ -1436,6 +1437,7 @@ function M.render_cfg(cfg, deps, opts)
     STYLUA_VERSION = M.TOOLS.stylua,
     LUACHECK_VERSION = M.TOOLS.luacheck,
     LUACHECK_SUM = M.SHA256.luacheck,
+    STYLUA_SUM = M.SHA256.stylua,
     TIMEOUT = tostring(cfg.timeout),
     KINDS = parts.KINDS,
     INTRO = M.wrap(
@@ -1484,7 +1486,6 @@ function M.render_cfg(cfg, deps, opts)
     PUBLISH_HEADER = cfg.publish and parts.PUBLISH_HEADER or "",
     CHECKOUT_ACTION = M.ACTIONS.checkout,
     SETUP_VIM_ACTION = M.ACTIONS.setup_vim,
-    STYLUA_ACTION = M.ACTIONS.stylua,
     UPLOAD_ACTION = M.ACTIONS.upload,
     CHECKOUTS = (table.concat(checkouts):gsub("\n$", "")),
     PACKAGE_STEPS = package_steps(cfg.packages),
