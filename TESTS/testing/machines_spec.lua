@@ -537,6 +537,78 @@ return function(H)
   ok(machines.main({ "--bogus" }, sv) == 2, "main: unknown argument is usage")
   ok(machines.main({ "--timeout=0" }, sv) == 2, "main: timeout out of range")
 
+  -- what of the list could not be read is in the document, without its path
+  local function listed(file)
+    local lines = {}
+    local code = machines.main({ "--json", "--no-probe" }, {
+      out = function(s)
+        lines[#lines + 1] = s
+      end,
+      err = function() end,
+      getenv = function(name)
+        return name == "TESTING_MACHINES_FILE" and file or nil
+      end,
+      metrics = { path = tmp .. "/none.jsonl" },
+    })
+    eq(code, 0, "unread: exit 0")
+    ok(not lines[1]:find(vim.fs.basename(tmp), 1, true), "unread: no path in the document")
+    return vim.json.decode(lines[1])
+  end
+  eq(listed(write("broken.lua", "return {")).unread, { list = true, entries = 0 }, "unread: syntax")
+  eq(
+    listed(write("bare.lua", 'return { id = "box1", host = "h" }')).unread,
+    { list = true, entries = 0 },
+    "unread: an entry without the list around it"
+  )
+  local mixed =
+    listed(write("mixed.lua", 'return { { id = "box1", host = "h" }, { id = "box2" }, 7 }'))
+  eq(mixed.unread, { list = false, entries = 2 }, "unread: the skipped entries are counted")
+  eq(#mixed.machines, 1, "unread: the good entry is there")
+  eq(listed(write("empty.lua", "return {}")).unread, nil, "unread: an empty list is read")
+
+  -- a WSL that hangs: its calls share one time, its places are unknown, the others are there
+  local spawn_before, waits = machines.spawn, {}
+  rawset(machines, "spawn", function()
+    return {
+      wait = function(_, ms)
+        waits[#waits + 1] = ms
+        return { code = 124, stdout = "" }
+      end,
+    }
+  end)
+  local lines = {}
+  local ran, problem = pcall(machines.main, { "--json" }, {
+    out = function(s)
+      lines[#lines + 1] = s
+    end,
+    err = function() end,
+    list = {
+      { id = "w", label = "W", kind = "wsl", capabilities = {}, slots = 1 },
+      { id = "here", label = "H", kind = "local", capabilities = {}, slots = 1 },
+    },
+    answers = {},
+    metrics = { path = tmp .. "/none.jsonl" },
+    wsl_probe = function()
+      return true
+    end,
+    wsl_lane = function(run)
+      if run then
+        run({ "wsl.exe", "--list", "--verbose" })
+        run({ "wsl.exe", "--list", "--running", "--quiet" })
+      end
+      return {}, true
+    end,
+  })
+  rawset(machines, "spawn", spawn_before)
+  ok(ran, "wsl hangs: " .. tostring(problem))
+  local hung = vim.json.decode(lines[1])
+  ok(hung.machines[1].busy == nil, "wsl hangs: its places are unknown, never 0")
+  eq(#hung.machines, 2, "wsl hangs: the others are named")
+  ok(
+    #waits == 2 and waits[1] <= machines.WSL_S * 1000 and waits[2] <= waits[1],
+    "wsl hangs: one time for all calls: " .. vim.inspect(waits)
+  )
+
   -- a mistyped entry is named by its place, not by its value
   for _, wake in ipairs({
     { mac = { "02:00:00:00:00:01", "02-00-00-00-00-77" } },

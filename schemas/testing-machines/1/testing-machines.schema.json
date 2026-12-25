@@ -8,6 +8,15 @@
   "properties": {
     "schema": { "const": "testing-machines/1" },
     "generated": { "type": "string", "description": "UTC, `YYYY-MM-DDTHH:MM:SSZ`." },
+    "unread": {
+      "description": "What of the list of the user could not be read; the reasons are on stderr. Missing: everything was read. An empty `machines` with it does not mean that no machine is set up.",
+      "type": "object",
+      "required": ["list", "entries"],
+      "properties": {
+        "list": { "type": "boolean", "description": "The list as a whole could not be read; `entries` is 0 then." },
+        "entries": { "type": "integer", "minimum": 0, "description": "Entries that were skipped." }
+      }
+    },
     "machines": {
       "type": "array",
       "items": {

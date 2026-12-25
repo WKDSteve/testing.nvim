@@ -64,6 +64,9 @@ M.KINDS = { ssh = true, wsl = true, ["local"] = true }
 ---How long to connect, and how long one machine may take to answer in all, in seconds.
 M.CONNECT_S = 3
 M.TIMEOUT_S = 8
+---How long all `wsl.exe` calls of one `testing machines` may take together: a WSL that hangs adds this much to the
+---`--timeout` of the ssh machines, never more.
+M.WSL_S = 2
 
 M.USAGE = table.concat({
   "usage: testing machines [--json] [--no-probe] [--timeout=<seconds>] [--history[=<days>] [--refresh]]",
@@ -71,7 +74,7 @@ M.USAGE = table.concat({
   "  --json       print testing-machines/1 (id, label, kind, state, capabilities, slots, busy, free, waiting, wake, load,",
   "               current, last, stats)",
   "  --no-probe   ask nobody: every state is unknown",
-  "  --timeout=N  seconds one machine may take to answer (default 8)",
+  "  --timeout=N  seconds one machine may take to answer (default 8); a hanging WSL2 adds up to 2",
   "  --history=N  what ran on each machine in the last N days, today included (default 30)",
   "  --refresh    with --history: read the runs the ssh machines recorded themselves",
   "  runs         the runs one by one, newest first (testing-machine-runs/1)",
@@ -447,10 +450,16 @@ function M.validate(e)
   return m
 end
 
+---What of the list could not be read, as `testing-machines/1` says it: no path and no value of an entry.
+---@class Testing.Machines.Unread
+---@field list boolean The list as a whole could not be read.
+---@field entries integer Entries that were skipped.
+
 ---Read and check the list. A file that is not there is an empty list (no problem); one that does not run is a problem.
 ---@param path string|nil
 ---@return table[] machines
 ---@return string[] problems
+---@return Testing.Machines.Unread|nil unread nil: everything was read.
 function M.load(path)
   local out, problems = {}, {}
   if not path then
@@ -462,13 +471,16 @@ function M.load(path)
   end
   local chunk, err = loadfile(path)
   if not chunk then
-    return out, { ("%s: %s"):format(path, tostring(err)) }
+    return out, { ("%s: %s"):format(path, tostring(err)) }, { list = true, entries = 0 }
   end
   -- no globals: the file describes, it does not run anything
   setfenv(chunk, {})
   local ok, list = pcall(chunk)
-  if not ok or type(list) ~= "table" then
-    return out, { ("%s: it must return a list of machines (%s)"):format(path, tostring(list)) }
+  -- one entry without the braces of the list around it has no place 1: it would be skipped without a word
+  if not ok or type(list) ~= "table" or (list[1] == nil and next(list) ~= nil) then
+    return out,
+      { ("%s: it must return a list of machines (%s)"):format(path, tostring(list)) },
+      { list = true, entries = 0 }
   end
   local seen = {}
   for i, e in ipairs(list) do
@@ -483,7 +495,7 @@ function M.load(path)
       problems[#problems + 1] = ("entry %d: %s"):format(i, problem)
     end
   end
-  return out, problems
+  return out, problems, #problems > 0 and { list = false, entries = #problems } or nil
 end
 
 ---The program that talks ssh: `$TESTING_SSH`, on Windows the one of the system, else `ssh`.
@@ -537,7 +549,7 @@ end
 ---Replaced by a spec: start a program (the `vim.system` of the plugin).
 ---@param argv string[]
 ---@param opts table
----@param on_exit fun(res: vim.SystemCompleted)
+---@param on_exit? fun(res: vim.SystemCompleted)
 ---@return vim.SystemObj
 M.spawn = function(argv, opts, on_exit)
   return vim.system(argv, opts, on_exit)
@@ -586,6 +598,31 @@ function M.ask(list, o)
     end, 25)
   end
   return answers
+end
+
+---The runner of the `wsl.exe` calls (`testing.ci.wsl.lane`): all of them share one time, and a call that did not get
+---its answer in it is noted, since `lane` cannot tell such a call from one that had nothing to say.
+---@param budget_s number
+---@return fun(cmd: string[], stdin?: string): string|nil run
+---@return { late: boolean } state
+function M.wsl_run(budget_s)
+  local deadline = vim.uv.hrtime() + budget_s * 1e9
+  local state = { late = false }
+  return function(cmd, stdin)
+    local left = math.floor((deadline - vim.uv.hrtime()) / 1e6)
+    if left <= 0 then
+      state.late = true
+      return nil
+    end
+    local ok, res = pcall(function()
+      return M.spawn(cmd, { text = true, stdin = stdin }):wait(left)
+    end)
+    if ok and res.code == 124 then
+      state.late = true
+    end
+    return ok and res.code == 0 and res.stdout or nil
+  end,
+    state
 end
 
 ---The magic packet of Wake-on-LAN for a MAC address: six 0xFF bytes, the address sixteen times.
@@ -937,6 +974,9 @@ end
 ---@return string[] lines
 function M.render(doc)
   if #doc.machines == 0 then
+    if doc.unread then
+      return { "machines: the list could not be read (docs/CI.md, Machines)" }
+    end
     return { "machines: none listed (docs/CI.md, Machines)" }
   end
   local lines = {}
@@ -970,6 +1010,11 @@ function M.render(doc)
       parts[#parts + 1] = "[" .. table.concat(m.capabilities, ",") .. "]"
     end
     lines[#lines + 1] = table.concat(parts, "  ")
+  end
+  if doc.unread then
+    lines[#lines + 1] = ("machines: entries of the list that could not be read: %d"):format(
+      doc.unread.entries
+    )
   end
   return lines
 end
@@ -1044,9 +1089,9 @@ function M.main(argv, sv)
     return 2
   end
   local getenv = sv.getenv or os.getenv
-  local list, problems = sv.list, {}
+  local list, problems, unread = sv.list, {}, nil
   if not list then
-    list, problems = M.load(M.list_path(getenv))
+    list, problems, unread = M.load(M.list_path(getenv))
   end
   for _, p in ipairs(problems) do
     sv.err("testing machines: " .. p)
@@ -1108,6 +1153,17 @@ function M.main(argv, sv)
       return ok and has == true
     end
   end
+  -- asked once, however many wsl entries the list has
+  local wsl_places, wsl_asked = nil, false
+  local function ask_wsl()
+    if not wsl_asked then
+      wsl_asked = true
+      local run, state = M.wsl_run(math.min(M.WSL_S, timeout_s or M.TIMEOUT_S))
+      local lane, known = sv.wsl_lane(run)
+      wsl_places = require("testing.machines_places").wsl(lane, known and not state.late)
+    end
+    return wsl_places
+  end
   local doc = M.document(list, {
     answers = answers,
     entries = entries,
@@ -1115,10 +1171,9 @@ function M.main(argv, sv)
     probe = probe,
     wsl_probe = wsl_probe,
     own = probe and require("testing.machines_places").own(sv.queue) or nil,
-    wsl_places = sv.wsl_lane and function()
-      return require("testing.machines_places").wsl(sv.wsl_lane())
-    end or nil,
+    wsl_places = sv.wsl_lane and ask_wsl or nil,
   })
+  doc.unread = unread
   if got and days then
     history.extend(doc, list, got, { now = now, days = days })
   end
