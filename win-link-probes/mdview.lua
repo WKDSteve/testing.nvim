@@ -4,7 +4,7 @@
 --   nvim --clean -l win-link-probes/mdview.lua <mdview.nvim> <lib.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("mdview", { branch = "esp/link-named-buffers", sha = "fcdf285" })
+P.load("mdview", { branch = "esp/link-named-buffers-2", sha = "6aba0b5" })
 
 P.run(function(real, link)
   P.write(real .. "/one/a.md")

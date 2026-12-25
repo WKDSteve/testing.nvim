@@ -14,7 +14,7 @@ is enough, nothing is installed. No window is needed.
 | --- | --- | --- |
 | `names.lua` (no arguments) | Neovim alone | start here: the `#` lines say what Neovim does with the link |
 | `language.lua` | **`esp/link-named-buffers` 49f637d** | the open buffers of the folder are not spell-checked |
-| `mdview.lua` | **`esp/link-named-buffers` fcdf285** | the tab of the file has no group color |
+| `mdview.lua` | **`esp/link-named-buffers-2` 6aba0b5** | the tab of the file has no group color |
 | `lsp.lua` | **`esp/link-named-buffers` 35ba6c4** | the diagnostics of a project that is switched off are shown |
 | `open.lua` | **`esp/link-named-buffers` 5bcbae4** | `:Open viewer` shows the whole path instead of the short one |
 | `gopath.lua` | **`esp/link-named-buffers` 1253d4a** | the text on disk is read instead of the unsaved one |
