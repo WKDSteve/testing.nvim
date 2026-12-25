@@ -368,9 +368,10 @@ The state guard and the soft isolation both ignore the editor's own lazily creat
 (`nvim.*`, for example `nvim.diagnostic.buf_wipeout`): the runtime module that made one keeps its id,
 so deleting it breaks that module for the rest of the process. They also ignore the one-shot idle
 hook of the runtime's matchparen, a `once` autocmd on `SafeState` that removes itself at the next
-idle moment: without a group up to Neovim 0.12, in the group `matchparen` from 0.13. There it is
-recognised by its callback (`lua/nvim/matchparen.lua`), so an autocmd a spec puts into that group
-is still a finding.
+idle moment: without a group up to Neovim 0.12, in the group `matchparen` from 0.13. It is
+recognised by its command (`call s:Highlight_Matching_Pair()`) or, from 0.13, by its callback
+(`lua/nvim/matchparen.lua`), so a `SafeState` autocmd a spec makes without a group or puts into
+that group is still a finding.
 
 ## Notes for integrators
 

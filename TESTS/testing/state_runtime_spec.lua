@@ -117,11 +117,13 @@ return function(H)
 
   -- ===================================================================
   -- the editor's own groups and idle hook are not the spec's
+  -- what matchparen registers up to Neovim 0.12, without a group (the real one runs further down)
+  local HOOK = "call s:Highlight_Matching_Pair()"
   do
     local group = vim.api.nvim_create_augroup("nvim.zz_runtime_group", { clear = true })
     local before = snapshot.capture()
     vim.api.nvim_create_autocmd("BufEnter", { group = group, callback = function() end })
-    vim.api.nvim_create_autocmd("SafeState", { once = true, callback = function() end })
+    vim.api.nvim_create_autocmd("SafeState", { once = true, command = HOOK })
     local plain = vim.api.nvim_create_augroup("zz_spec_group", { clear = true })
     vim.api.nvim_create_autocmd("BufEnter", { group = plain, callback = function() end })
     local entries = of_kind(snapshot.diff(before, snapshot.capture(), {}), "autocmd")
@@ -140,7 +142,7 @@ return function(H)
     h:begin_case({ id = "s::groups", file = "s.lua" })
     local g2 = vim.api.nvim_create_augroup("nvim.zz_runtime_group2", { clear = true })
     vim.api.nvim_create_autocmd("BufEnter", { group = g2, callback = function() end })
-    vim.api.nvim_create_autocmd("SafeState", { once = true, callback = function() end })
+    vim.api.nvim_create_autocmd("SafeState", { once = true, command = HOOK })
     local res = h:end_case()
     for _, f in ipairs(res.findings) do
       ok(
@@ -252,6 +254,40 @@ return function(H)
       "SafeState: a hook in a group of the spec is a finding"
     )
     pcall(vim.api.nvim_del_augroup_by_name, "zz_spec_idle")
+
+    -- without a group only the command of matchparen up to 0.12 is the runtime's
+    ---@param opts table
+    ---@return fun(): integer
+    local function ungrouped(opts)
+      return function()
+        return vim.api.nvim_create_autocmd("SafeState", opts)
+      end
+    end
+    eq(
+      found_by(ungrouped({ once = true, command = HOOK })),
+      NONE,
+      "matchparen up to 0.12: the runtime's idle hook is no finding"
+    )
+    for what, opts in pairs({
+      ["a Lua callback"] = { once = true, callback = function() end },
+      ["a callback of the runtime's file"] = { once = true, callback = runtime_cb },
+      ["another command"] = { once = true, command = "let g:zz_idle = 1" },
+      ["another pattern"] = { once = true, pattern = "*.zz", command = HOOK },
+      ["a hook that stays"] = { command = HOOK },
+    }) do
+      eq(found_by(ungrouped(opts)), ONE, "SafeState without a group: " .. what .. " is a finding")
+    end
+    do
+      local before = snapshot.capture()
+      local id =
+        vim.api.nvim_create_autocmd("SafeState", { once = true, callback = function() end })
+      snapshot.restore(of_kind(snapshot.diff(before, snapshot.capture(), {}), "autocmd"))
+      local there = vim.tbl_filter(function(a)
+        return a.id == id
+      end, vim.api.nvim_get_autocmds({ event = "SafeState" }))
+      eq(#there, 0, "SafeState without a group: the soft restore removes a spec's hook")
+      pcall(vim.api.nvim_del_autocmd, id)
+    end
 
     -- the matchparen of the Neovim that runs this spec: a buffer enters a window
     local loaded = vim.g.loaded_matchparen
