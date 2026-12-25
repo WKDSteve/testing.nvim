@@ -355,9 +355,12 @@ return function(H)
         done = true
       end,
     })
-    vim.wait(2000, function()
-      return done
-    end, 10)
+    ok(
+      vim.wait(2000, function()
+        return done
+      end, 10),
+      "quiet: the run ended"
+    )
     eq(vim.fn.getqflist({ size = 1 }).size, 0, "quiet: no quickfix list")
     eq(#notes, 0, "quiet: no message")
 
@@ -375,9 +378,12 @@ return function(H)
           over = true
         end,
       })
-      vim.wait(2000, function()
-        return over
-      end, 10)
+      ok(
+        vim.wait(2000, function()
+          return over
+        end, 10),
+        "quiet: the run with exit " .. code .. " ended"
+      )
     end
     notes = {}
     quiet_run(2, "")
