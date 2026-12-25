@@ -187,6 +187,12 @@ A prompt (hit-enter, more, `confirm()`) holds every call back until it is answer
 the prompt's, and `from_ui = true` says where it came from. In a prompt `screen()` waits (at most 2 s) for a picture
 that shows it: a callback that redraws during a `confirm()` sends one without the line of the choices first.
 
+From Neovim 0.13 a hit-enter prompt holds nothing back: the editor runs the call there and answers. With `watch_prompts`
+the call fails all the same, with the same message: in front of each call the mode is asked by a request the editor
+answers in the same place (sent together, no round trip more), and a call that caused the prompt is found while it
+waits. A prompt counts when it is found twice in a row. The call itself has run then; up to 0.12 it runs once the prompt
+is answered.
+
 ## Screen snapshots (`testing.screen`)
 
 The assertion half of the klicker: a screen is compared with a reviewed text file, like a Playwright

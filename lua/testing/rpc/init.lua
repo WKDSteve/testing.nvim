@@ -102,6 +102,27 @@ end
 ---Calls the editor answers at once, also in a prompt: no prompt watch for them.
 local FAST = { nvim_get_mode = true, nvim_input = true, nvim_input_mouse = true }
 
+---The request that asks the mode without being fast: the editor answers it where it would answer any other call, so in a
+---hit-enter that waits it says `r` (0.13+, `M.waiting_prompt`).
+M.MODE_CODE = "return vim.api.nvim_get_mode().mode"
+---How many times in a row a hit-enter that lets calls through (0.13+) has to be found before a call fails on it.
+M.PROMPT_FINDS = 2
+
+---Does the editor of `S` process requests while a hit-enter prompt waits (Neovim 0.13 and later)? Known once the boot
+---request was answered; false before.
+---@param S Testing.Rpc.State
+---@return boolean
+local function hit_enter_events(S)
+  if S.hit_enter_events == nil then
+    local major, minor = tostring(S.boot and S.boot.nvim):match("^(%d+)%.(%d+)")
+    if not major then
+      return false
+    end
+    S.hit_enter_events = tonumber(major) > 0 or tonumber(minor) >= 13
+  end
+  return S.hit_enter_events
+end
+
 ---The error of a call that waits behind a prompt: `testing.rpc: the child shows a <name> prompt (mode <m>): ...`.
 ---@param mode string The mode of `nvim_get_mode` (a key of `M.PROMPTS`).
 ---@param method string
@@ -479,37 +500,77 @@ local function denil(v)
   return v
 end
 
----One RPC call.
+---One RPC call. With `watch_prompts` it fails with the prompt's message when a prompt of the child holds it back. A
+---hit-enter of Neovim 0.13+ holds nothing back, so there the mode is asked in front of the call, by a request the editor
+---answers in the same place, and a call that ran in the prompt fails too (up to 0.12 it runs once the prompt is answered).
 ---@param S Testing.Rpc.State
 ---@param method string
 ---@param args any[]
 ---@param timeout_ms? integer
+---@param plain? boolean Do not look for a hit-enter that lets calls through: the call is part of that look.
 ---@return any
-local function call(S, method, args, timeout_ms)
+local function call(S, method, args, timeout_ms, plain)
   if not running(S) then
     error(death_message(S, method), 0)
   end
   local tc = S.trace:start(method, args)
+  -- the prompt watch: a call the editor holds back while a prompt is up would only end at its timeout. Beside it
+  -- `nvim_get_mode` is asked, one at a time (the editor answers it in a prompt, else when it waits for input).
+  local watch = S.opts.watch_prompts and not FAST[method]
+  local events = watch and not plain and hit_enter_events(S)
+  -- written with the call, so it costs no round trip
+  local before = events and S.wire:request("nvim_exec_lua", { M.MODE_CODE, {} }) or nil
   local id, werr = S.wire:request(method, args)
   if not id then
+    if before then
+      S.wire:forget(before)
+    end
     S.trace:finish(tc, "error", werr)
     error(("testing.rpc: %s"):format(werr), 0)
   end
   local timeout = timeout_ms or S.opts.call_timeout_ms or M.CALL_TIMEOUT_MS
   local proc, wire = S.proc, S.wire
-  -- the prompt watch: a call the editor holds back while a prompt is up would only end at its timeout. Beside it
-  -- `nvim_get_mode` is asked, one at a time (the editor answers it in a prompt, else when it waits for input).
-  local watch = S.opts.watch_prompts and not FAST[method]
   local probe, probed, prompt = nil, uv.hrtime(), nil
+  local function ask()
+    probed = uv.hrtime()
+    probe = wire:request("nvim_get_mode", {})
+  end
+  -- 0.13+: a mode `r` without `blocking` is confirmed by a second request (`M.waiting_prompt`); `finds` counts the
+  -- confirmed ones in a row, `inside` says that the call itself was answered in the prompt (its answer has to wait)
+  local seen, confirm, finds, inside = nil, nil, 0, false
+  ---@return boolean decided
+  local function found()
+    finds = finds + 1
+    if finds >= M.PROMPT_FINDS then
+      prompt = "r"
+      return true
+    end
+    ask()
+    return false
+  end
   vim.wait(timeout, function()
+    if proc.exited or wire.broken ~= nil then
+      return true
+    end
+    local first = before and wire:take(before)
+    if first then
+      before = nil
+      if first.ok and first.result == "r" then
+        inside = true
+        if found() then
+          return true
+        end
+      end
+    end
     local slot = wire.pending[id]
-    if slot == nil or slot.done or proc.exited or wire.broken ~= nil then
+    if (slot == nil or slot.done) and not inside then
       return true
     end
     if not watch then
       return false
     end
     local answer = probe and wire:take(probe)
+    local confirmed = confirm and wire:take(confirm)
     if answer then
       probe = nil
       local mode = answer.ok and M.prompt_mode(answer.result) or nil
@@ -517,14 +578,31 @@ local function call(S, method, args, timeout_ms)
         prompt = mode
         return true
       end
-    elseif not probe and uv.hrtime() - probed >= M.PROMPT_PROBE_MS * 1e6 then
-      probed = uv.hrtime()
-      probe = wire:request("nvim_get_mode", {})
+      if events and answer.ok and type(answer.result) == "table" and answer.result.mode == "r" then
+        seen = answer.result
+        confirm = wire:request("nvim_exec_lua", { M.MODE_CODE, {} })
+      else
+        finds, inside = 0, false
+      end
+    elseif confirmed then
+      confirm = nil
+      local mode = M.waiting_prompt(seen, true, function()
+        return confirmed.ok and confirmed.result
+      end)
+      if not mode then
+        finds, inside = 0, false
+      elseif found() then
+        return true
+      end
+    elseif not probe and not confirm and uv.hrtime() - probed >= M.PROMPT_PROBE_MS * 1e6 then
+      ask()
     end
     return false
   end, 1)
-  if probe then
-    wire:forget(probe)
+  for _, own in ipairs({ before or false, probe or false, confirm or false }) do
+    if own then
+      wire:forget(own)
+    end
   end
   if prompt then
     -- the call stays queued in the child and runs once the prompt is answered; its answer is dropped
@@ -1466,15 +1544,9 @@ local function build_child(S, opts)
     if type(answer) ~= "table" or answer.mode ~= "r" or answer.blocking == true then
       return M.prompt_mode(answer)
     end
-    -- Neovim 0.13+: a hit-enter that waits says `blocking` false too (`M.waiting_prompt`); `nvim_get_api_info` is fast
-    if S.hit_enter_events == nil then
-      local info = S.api_info or call(S, "nvim_get_api_info", {})
-      S.api_info = info
-      local v = type(info) == "table" and type(info[2]) == "table" and info[2].version or {}
-      S.hit_enter_events = (tonumber(v.major) or 0) > 0 or (tonumber(v.minor) or 0) >= 13
-    end
-    return M.waiting_prompt(answer, S.hit_enter_events, function()
-      return call(S, "nvim_exec_lua", { "return vim.api.nvim_get_mode().mode", {} })
+    -- Neovim 0.13+: a hit-enter that waits says `blocking` false too (`M.waiting_prompt`)
+    return M.waiting_prompt(answer, hit_enter_events(S), function()
+      return call(S, "nvim_exec_lua", { M.MODE_CODE, {} }, nil, true)
     end)
   end
 
