@@ -454,13 +454,13 @@ end
 ---@param sv { out: fun(s: string), err: fun(s: string) }
 ---@return integer
 local function revoke(args, sv)
-  local entry, problem = store.find(M.deps.home(), args.entry)
-  if not entry then
-    sv.err("train revoke: " .. tostring(problem))
+  local found, nothing = store.find(M.deps.home(), args.entry)
+  if not found then
+    sv.err("train revoke: " .. tostring(nothing))
     return M.EXIT_REFUSED
   end
   -- the answer is read back under the lock of the write: a push that is noted there before it began is seen
-  entry, problem = store.mark(entry.dir, entry.slip.id, mark_of(args, "revoke", entry))
+  local entry, problem = store.mark(found.dir, found.slip.id, mark_of(args, "revoke", found))
   if not entry then
     sv.err("train revoke: " .. tostring(problem))
     return M.EXIT_INFRA
