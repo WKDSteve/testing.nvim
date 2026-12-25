@@ -25,8 +25,8 @@
 --- `%LOCALAPPDATA%\testing\metrics.jsonl` on Windows, `$XDG_DATA_HOME/testing/metrics.jsonl` or
 --- `~/.local/share/testing/metrics.jsonl` elsewhere. Only the command-line entry arms it (`services.metrics`), so a spec
 --- or an editor calling `cli.main` writes nothing; `TESTING_METRICS=off` turns it off, and a CI service (`CI` set) does
---- not record (its machine is gone after the job). The file is cut at `MAX_BYTES`: the older half moves to
---- `metrics.1.jsonl` (replacing an older one).
+--- not record (its machine is gone after the job). The file is cut at `MAX_BYTES`: it moves to `metrics.1.jsonl`, and
+--- what was there is folded into `metrics.days.jsonl` first, which stays (`testing.metrics_days`).
 
 local testing_paths = require("testing.paths")
 local M = {}
@@ -36,6 +36,8 @@ M.OFF_ENV = "TESTING_METRICS"
 M.FILE_ENV = "TESTING_METRICS_FILE"
 ---When the file is moved aside.
 M.MAX_BYTES = 8 * 1024 * 1024
+---When the lock of a cut is a crashed run's: reading and folding 8 MB takes seconds on a busy machine.
+M.CUT_STALE_MS = 120000
 
 ---@class Testing.Metrics
 ---@field path string
@@ -161,6 +163,27 @@ function M.repo_name(root)
   return vim.fs.basename(main)
 end
 
+---Move a full file aside. The file it replaces is folded into the days before it goes; when that fails nothing is
+---moved, and the file grows until it works. One run at a time: two that both saw a full file would replace the part the
+---first one had just moved.
+---@param path string
+local function cut(path)
+  local function full()
+    local st = vim.uv.fs_stat(path)
+    return st ~= nil and st.size > M.MAX_BYTES
+  end
+  if not full() then
+    return
+  end
+  local older = (path:gsub("%.jsonl$", "")) .. ".1.jsonl"
+  require("testing.statelock").with(path, function()
+    if full() and require("testing.metrics_days").fold(path, older) then
+      os.remove(older)
+      os.rename(path, older)
+    end
+  end, { stale_ms = M.CUT_STALE_MS })
+end
+
 ---Append one run. Never raises and never fails the run: a line that cannot be written is lost.
 ---@param m Testing.Metrics|nil nil: not armed (a library call), nothing happens.
 ---@param entry table `kind`, `repo`, `duration_s`, `verdict` and what else there is (see the module's description).
@@ -188,17 +211,31 @@ function M.record(m, entry)
       end
       line.steps = steps
     end
-    local st = vim.uv.fs_stat(m.path)
-    if st and st.size > M.MAX_BYTES then
-      os.remove(m.path:gsub("%.jsonl$", "") .. ".1.jsonl")
-      os.rename(m.path, m.path:gsub("%.jsonl$", "") .. ".1.jsonl")
-    end
+    -- a cut that fails costs no line
+    pcall(cut, m.path)
     local wrote, err = require("lib.nvim.fs.write.append")(m.path, vim.json.encode(line) .. "\n")
     if not wrote then
       error(err)
     end
   end)
   return ok
+end
+
+---The runs of a text; broken lines are skipped and counted.
+---@param text string
+---@return table[] entries
+---@return integer broken
+function M.parse(text)
+  local out, broken = {}, 0
+  for line in text:gmatch("[^\n]+") do
+    local ok, doc = pcall(vim.json.decode, line)
+    if ok and type(doc) == "table" and doc.v == M.SCHEMA_V and type(doc.kind) == "string" then
+      out[#out + 1] = doc
+    else
+      broken = broken + 1
+    end
+  end
+  return out, broken
 end
 
 ---The lines of a metrics file (and its moved-aside part), oldest first; broken lines are skipped and counted.
@@ -210,17 +247,10 @@ function M.read(path)
   for _, p in ipairs({ (path:gsub("%.jsonl$", "")) .. ".1.jsonl", path }) do
     local f = io.open(p, "rb")
     if f then
-      for line in f:lines() do
-        if line ~= "" then
-          local ok, doc = pcall(vim.json.decode, line)
-          if ok and type(doc) == "table" and doc.v == M.SCHEMA_V and type(doc.kind) == "string" then
-            out[#out + 1] = doc
-          else
-            broken = broken + 1
-          end
-        end
-      end
+      local entries, bad = M.parse(f:read("*a") or "")
       f:close()
+      vim.list_extend(out, entries)
+      broken = broken + bad
     end
   end
   return out, broken
