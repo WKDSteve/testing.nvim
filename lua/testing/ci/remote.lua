@@ -1550,7 +1550,15 @@ function M.collect(repos, opts)
           rec.note = url_res.code == 0 and "origin is not on GitHub" or "no origin remote"
         else
           local sha = head_res.code == 0 and (head_res.stdout or ""):match("^(%x+)") or nil
-          if not sha or #sha < 40 then
+          if head_res.code ~= 0 and head_res.code ~= 128 then
+            -- git did not start or ran out of time: that says nothing about the commit (128 does)
+            rec.overall = "unknown"
+            rec.error = ("git log failed (exit %s): %s"):format(
+              tostring(head_res.code),
+              text(vim.trim(head_res.stderr or ""), 240) or ""
+            )
+            rec.note = rec.error
+          elseif not sha or #sha < 40 then
             rec.overall = "unknown"
             rec.error = opts.sha and ("commit %s is not known in this checkout"):format(opts.sha)
               or ("no origin/%s (not fetched?)"):format(s.cfg.branch)

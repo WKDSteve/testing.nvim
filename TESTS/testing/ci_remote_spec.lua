@@ -530,7 +530,7 @@ return function(H)
     local out, err = {}, {}
     local real = remote.deps
     remote.deps = {
-      git = git,
+      git = opts.git or git,
       transport = opts.transport or transport,
       now = opts.now or function()
         return NOW
@@ -1694,6 +1694,24 @@ return function(H)
     eq(unknown.out, "", "--sha: an unknown commit prints no document")
     has(unknown.err, "is not known in this checkout", "--sha: the stderr says why")
     eq(#requests, 0, "--sha: an unknown commit asks GitHub nothing")
+
+    -- a git that ran out of time says nothing about the commit: no usage error, the document says unknown
+    local slow = run({ "--json", "--sha=" .. ("7"):rep(8), dirs.older }, {
+      git = function(dir, args)
+        if args[1] ~= "log" then
+          return git(dir, args)
+        end
+        return {
+          wait = function()
+            return { code = 124, signal = 0, stdout = "", stderr = "timed out" }
+          end,
+        }
+      end,
+    })
+    local slow_doc = vim.json.decode(slow.out ~= "" and slow.out or "{}")
+    eq(slow_doc.repos and slow_doc.repos[1].overall, "unknown", "--sha: git ran out of time")
+    has(slow_doc.repos and slow_doc.repos[1].error, "exit 124", "... and it says so")
+    ok(slow.code ~= remote.EXIT_USAGE, "... which is no wrong question: " .. slow.err)
 
     -- the argument itself
     for _, bad in ipairs({ "--sha=xyz1234", "--sha=abc12", "--sha=" .. ("a"):rep(41) }) do
