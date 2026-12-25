@@ -313,7 +313,7 @@ local function head_of()
         "--quiet",
         "HEAD^{commit}",
       }, { text = true })
-      local done = ok and obj:wait(10000) or nil
+      local done = ok and obj and obj:wait(10000) or nil
       known[root] = done and done.code == 0 and vim.trim(done.stdout or "") or false
     end
     return known[root] or nil
