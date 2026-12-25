@@ -241,37 +241,44 @@ local function run_sheet(o, root, s, rel, tree)
       return unpack(r, 1, table.maxn(r))
     end
   end
-  while true do
-    local nxt = session:peek()
-    if not nxt then
-      break
+  local mark1
+  local ran, err = pcall(function()
+    while true do
+      local nxt = session:peek()
+      if not nxt then
+        break
+      end
+      local t0 = now_us()
+      local st = session:step()
+      local t1 = now_us()
+      if not st then
+        break
+      end
+      res.steps[#res.steps + 1] = {
+        n = st.n,
+        size = st.size,
+        action = st.action,
+        note = st.note,
+        t0 = t0,
+        t1 = t1,
+        ms = math.floor((t1 - t0) / 1000),
+        status = st.status,
+      }
     end
-    local t0 = now_us()
-    local st = session:step()
-    local t1 = now_us()
-    if not st then
-      break
+    -- one more sample before the child goes: what still runs when the last step is done
+    local before = tree:count()
+    if not tree.error and not tree.done then
+      vim.wait(o.settle_ms or 3000, function()
+        return tree:count() > before
+      end, 50)
     end
-    res.steps[#res.steps + 1] = {
-      n = st.n,
-      size = st.size,
-      action = st.action,
-      note = st.note,
-      t0 = t0,
-      t1 = t1,
-      ms = math.floor((t1 - t0) / 1000),
-      status = st.status,
-    }
-  end
-  -- one more sample before the child goes: what still runs when the last step is done
-  local before = tree:count()
-  if not tree.error and not tree.done then
-    vim.wait(o.settle_ms or 3000, function()
-      return tree:count() > before
-    end, 50)
-  end
-  local mark1 = tree:count()
+    mark1 = tree:count()
+  end)
+  -- also when a step raised: what the run took from the machine (the real clipboard) is given back
   session:close()
+  if not ran then
+    error(require("testing.sheet.clipboard").with_error(err, session.clipboard_error), 0)
+  end
   local samples = tree:between(mark0, mark1)
   -- what this sheet saw is taken: the samples before go, so a long run never fills the bound of the tree
   tree:forget(mark1)

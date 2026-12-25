@@ -120,7 +120,10 @@ end
 }]])
   sf:close()
   local clipboard = require("testing.sheet.clipboard")
-  local gate, backend = clipboard.gate, clipboard.backend
+  local gate, backend, keep_home = clipboard.gate, clipboard.backend, clipboard.keep_home
+  clipboard.keep_home = function()
+    return root .. "/kept"
+  end
   clipboard.gate = none
   clipboard.backend = function()
     return clip()
@@ -156,7 +159,7 @@ end
     sheet.run(assert(sheet.load(path)), { root = root, live = true, getenv = none })
     eq(calls, { "save", "set", "restore" }, "... which reaches it when the sheet runs")
   end)
-  clipboard.gate, clipboard.backend = gate, backend
+  clipboard.gate, clipboard.backend, clipboard.keep_home = gate, backend, keep_home
   ok(fine_ways, "both ways ran: " .. tostring(ways_err))
 
   -- a multi sheet: the target with `requires` opens first, whatever its name
@@ -297,6 +300,147 @@ end
   eq({ fine, why }, { false, "boom" }, "the error goes on")
   eq(mine.state, "mine", "after an error: the old content")
 
+  -- `testing perf` opens its sessions itself: the same
+  vim.fn.mkdir(root .. "/perf/TESTS/sheets", "p")
+  local pf = assert(io.open(root .. "/perf/TESTS/sheets/p.sheet.lua", "wb"))
+  pf:write('return { id = "prep.perf", title = "t", steps = { { lua = "return 1" } } }')
+  pf:close()
+  ---@param restore? fun(): string|nil
+  ---@return boolean fine, string why
+  local function perf_raises(restore)
+    calls = {}
+    mine = clip()
+    mine.read = function()
+      error("boom", 0)
+    end
+    mine.restore = restore
+        and function()
+          calls[#calls + 1] = "restore"
+          return restore()
+        end
+      or mine.restore
+    local done, err = pcall(require("testing.perf.run").run_root, root .. "/perf", {
+      dir = root .. "/perfdir",
+      settle_ms = 0,
+      lib_root = root .. "/nolib",
+      tree = {
+        count = function()
+          return 0
+        end,
+        done = true,
+      },
+      session = {
+        open = function()
+          return session_mod.open(endless, {
+            root = root,
+            getenv = none,
+            clipboard_backend = mine,
+            drivers = { a = target("a") },
+          })
+        end,
+      },
+    })
+    return done, tostring(err)
+  end
+  local perf_fine, said = perf_raises()
+  eq({ perf_fine, said }, { false, "boom" }, "perf: the error goes on")
+  eq({ calls, mine.state }, { { "save", "set", "restore" }, "mine" }, "perf: the old content")
+
+  -- the clipboard does not take it back: tried twice, the content stays, and the error of the run says where
+  local function locked()
+    return "locked"
+  end
+  local function kept_in(text)
+    return tostring(text):match("what it held lies in (.-) %(deleted after 7 days%)")
+  end
+  perf_fine, said = perf_raises(locked)
+  eq(calls, { "save", "set", "restore", "restore" }, "tried twice")
+  ok(
+    not perf_fine and vim.startswith(said, "boom\n"),
+    "perf: the first line is the error: " .. said
+  )
+  ok(vim.fn.isdirectory(kept_in(said) or "") == 1, "perf: the folder is there: " .. said)
+  mine = clip()
+  mine.restore = locked
+  mine.read = function()
+    error("boom", 0)
+  end
+  fine, why = pcall(sheet.run, endless, {
+    root = root,
+    getenv = none,
+    clipboard_backend = mine,
+    drivers = { a = target("a") },
+  })
+  ok(
+    not fine and vim.fn.isdirectory(kept_in(why) or "") == 1,
+    "sheet.run: the same: " .. tostring(why)
+  )
+
+  -- the folder itself
+  local keep = root .. "/kept-by-user"
+  local tries, seen = 0, ""
+  local function saved(restore)
+    local c = clipboard.new({
+      keep_in = keep,
+      backend = {
+        save = function(dir)
+          seen = dir
+          vim.fn.writefile({ "mine" }, dir .. "/text")
+        end,
+        restore = function()
+          tries = tries + 1
+          return restore()
+        end,
+      },
+    })
+    tries = 0
+    eq(c:save(), nil, "kept")
+    return c:restore()
+  end
+  eq({ saved(none), vim.fn.isdirectory(seen) }, { nil, 0 }, "back: the folder is deleted")
+  local half = clipboard.new({
+    keep_in = keep,
+    backend = {
+      save = function(dir)
+        seen = dir
+        error("limit", 0)
+      end,
+    },
+  })
+  eq({ pcall(half.save, half) }, { false, "limit" }, "a limit in the middle of the saving goes on")
+  eq({ vim.fn.isdirectory(seen), half:restore() }, { 0, nil }, "... and leaves nothing")
+  local first = true
+  local back = saved(function()
+    if first then
+      first = false
+      return "locked"
+    end
+  end)
+  eq({ back, tries, vim.fn.isdirectory(seen) }, { nil, 2, 0 }, "the second try puts it back")
+  back = saved(function()
+    error("gone", 0)
+  end)
+  eq({ tries, kept_in(back) }, { 2, seen }, "a backend that raises: the same")
+  eq(vim.fn.readfile(seen .. "/text"), { "mine" }, "... with the content")
+  local left = seen
+  local old = ("%s/clip-%d-1-1"):format(keep, os.time() - 8 * 86400)
+  vim.fn.mkdir(old, "p")
+  vim.fn.mkdir(keep .. "/of-somebody", "p")
+  saved(none)
+  eq({
+    vim.fn.isdirectory(left),
+    vim.fn.isdirectory(old),
+    vim.fn.isdirectory(keep .. "/of-somebody"),
+  }, { 1, 0, 1 }, "after 7 days it is deleted, and nothing else")
+  local vars = { XDG_STATE_HOME = vim.fn.tempname() .. "/state", TEMP = vim.uv.os_tmpdir() }
+  eq(
+    clipboard.keep_home(function(name)
+      return vars[name]
+    end, "/home/x"),
+    "/home/x/.local/state/testing/clipboard-kept",
+    "a throwaway state folder is not the place"
+  )
+
   -- `close` itself, called while a deadline is over
   calls = {}
   mine = clip(60)
@@ -372,7 +516,8 @@ end
       end,
     },
   }
-  local guards = require("testing.guard")
+  -- (a fixture has a module of this name too)
+  local guards = require("testing.guard") --[[@as table]]
   for _, u in ipairs(uses) do
     stub(function()
       return { code = 0, signal = 0, stdout = "", stderr = "" }

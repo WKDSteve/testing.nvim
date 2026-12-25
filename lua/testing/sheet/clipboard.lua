@@ -9,7 +9,8 @@
 --- It writes the clipboard of the person at the machine, so it runs only where the sheet says so (`clipboard = "real"`)
 --- and never on CI (a shared machine whose runs go in parallel). Anything else is a reported skip, never green. Before
 --- the first size, but after `requires` and the gate of a live sheet, the session saves what the clipboard holds, and
---- `close` puts it back, after an abort and a time limit too (a killed harness cannot).
+--- `close` puts it back, after an abort and a time limit too (a killed harness cannot). What was saved lies outside the
+--- temp folder of this process (`M.keep_home`) and is deleted only when it is back: else the message names the folder.
 ---
 --- Windows: one `powershell.exe` per operation, with the constant text of `clipboard.ps1` as its command
 --- (`testing.sheet.powershell`). What varies goes through the environment and through files in a folder of the run.
@@ -24,6 +25,8 @@ M.DEFAULT_WAIT_MS = 5000
 ---The part of a time limit that is kept for putting the clipboard back (ms): one start of PowerShell took 3 s on a busy
 ---machine, and a run in a process of its own is killed 2 s after its limit.
 M.RESTORE_MS = 8000
+---How long a saved clipboard that never came back stays on the disk (days): it may hold a password.
+M.KEEP_DAYS = 7
 
 ---@class Testing.Sheet.ClipboardBackend
 ---@field save fun(dir: string): string|nil Everything the clipboard holds into `dir`; an error or nil.
@@ -201,34 +204,84 @@ function M.backend()
   return M.windows_backend()
 end
 
+---Where the saved clipboards lie: in the state folder of the user, also while a suite runs with a throwaway one. Not
+---below `tempname()`, which Neovim empties when it ends.
+---@param getenv? fun(name: string): string|nil
+---@param home? string
+---@return string
+function M.keep_home(getenv, home)
+  return require("testing.queue").state_home(getenv, home) .. "/testing/clipboard-kept"
+end
+
+---The error of a run that raised, with why the clipboard is not back: nobody sees the result of such a run.
+---@param err any
+---@param why string|nil `clipboard_error` of the session.
+---@return any
+function M.with_error(err, why)
+  return why and (tostring(err) .. "\n" .. why) or err
+end
+
 ---@class Testing.Sheet.Clipboard
 ---@field backend Testing.Sheet.ClipboardBackend
+---@field keep_in string The folder the saved clipboard gets a folder of its own in.
 ---@field dir string|nil Where the saved clipboard lies until `restore`.
 local Clip = {}
 Clip.__index = Clip
 
----@param opts? { backend?: Testing.Sheet.ClipboardBackend }
+---@param opts? { backend?: Testing.Sheet.ClipboardBackend, keep_in?: string } A stand-in keeps in the temp folder.
 ---@return Testing.Sheet.Clipboard
 function M.new(opts)
   opts = opts or {}
-  return setmetatable({ backend = opts.backend or M.backend() }, Clip)
+  return setmetatable({
+    backend = opts.backend or M.backend(),
+    keep_in = opts.keep_in or (opts.backend and vim.fn.tempname() .. "-clip-kept" or M.keep_home()),
+  }, Clip)
+end
+
+---Delete what earlier runs left in `home` more than `KEEP_DAYS` ago.
+---@param home string
+local function forget_old(home)
+  if not vim.uv.fs_stat(home) then
+    return
+  end
+  for name, kind in vim.fs.dir(home) do
+    local at = kind == "directory" and tonumber(name:match("^clip%-(%d+)%-%d+%-%d+$"))
+    if at and os.time() - at > M.KEEP_DAYS * 86400 then
+      vim.fn.delete(home .. "/" .. name, "rf")
+    end
+  end
 end
 
 ---Keep what the clipboard holds now.
 ---@return string|nil err
 function Clip:save()
-  local dir = vim.fn.tempname() .. "-clip-saved"
-  vim.fn.mkdir(dir, "p")
-  local err = self.backend.save(dir)
-  if err then
+  forget_old(self.keep_in)
+  local dir = ("%s/clip-%d-%d-%d"):format(
+    self.keep_in,
+    os.time(),
+    vim.uv.os_getpid(),
+    vim.uv.hrtime() % 1e9
+  )
+  -- for this user alone
+  local made, merr = pcall(vim.fn.mkdir, dir, "p", tonumber("700", 8))
+  if not made then
+    return tostring(merr)
+  end
+  local ran, err = pcall(self.backend.save, dir)
+  if not ran or err then
+    -- the clipboard still holds it all: half of it is worth nothing
     vim.fn.delete(dir, "rf")
+    if not ran then
+      error(err, 0)
+    end
     return err
   end
   self.dir = dir
   return nil
 end
 
----Put back what `save` kept; a second call does nothing.
+---Put back what `save` kept; a second call does nothing. It tries twice (another program may hold the clipboard for a
+---moment); when both fail, the folder stays, and the error names it.
 ---@return string|nil err
 function Clip:restore()
   local dir = self.dir
@@ -236,9 +289,16 @@ function Clip:restore()
     return nil
   end
   self.dir = nil
-  local err = self.backend.restore(dir)
-  vim.fn.delete(dir, "rf")
-  return err
+  local why
+  for _ = 1, 2 do
+    local ran, err = pcall(self.backend.restore, dir)
+    if ran and not err then
+      vim.fn.delete(dir, "rf")
+      return nil
+    end
+    why = tostring(err)
+  end
+  return ("%s; what it held lies in %s (deleted after %d days)"):format(why, dir, M.KEEP_DAYS)
 end
 
 ---What a read gives for `match`: the text, the fragment of the HTML, the size of the image.

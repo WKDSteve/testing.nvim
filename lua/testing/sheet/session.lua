@@ -61,6 +61,7 @@ end
 ---@field windows? Testing.Sheet.Windows The windows of other programs, with those open at `prepare`.
 ---@field prepared? true
 ---@field release_limits? fun() Gives back what `prepare` kept of the time limits for `close`.
+---@field clipboard_error? string Why the clipboard does not hold again what it held, and where that lies.
 ---@field prepare_error? string Why nothing may run: the clipboard was not saved or the windows were not listed.
 ---@field machine_skip? true The skip is the gate of the clipboard, of the windows or of a phone (not here by design: no CI failure
 ---of a feature sheet).
@@ -419,7 +420,8 @@ function Session:_close()
     local ok, rerr = pcall(self.clipboard.restore, self.clipboard)
     self.clipboard = nil
     if not ok or rerr then
-      self.failures[#self.failures + 1] = "the clipboard could not be put back: " .. tostring(rerr)
+      self.clipboard_error = "the clipboard could not be put back: " .. tostring(rerr)
+      self.failures[#self.failures + 1] = self.clipboard_error
     end
   end
   if self.release_limits then

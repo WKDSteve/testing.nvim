@@ -1570,6 +1570,9 @@ return {
   harness that is killed cannot. A suite that runs its files in processes of their own kills one 2 s after its limit:
   so while a sheet holds the clipboard, the limits of the case and the file come 8 s earlier (at most half of the time
   that is left), and that time is for putting it back.
+* What it kept lies in a folder of its own below `<state folder>/testing/clipboard-kept` (`$XDG_STATE_HOME`, else
+  `~/.local/state`) and is deleted once it is back. When putting it back fails twice, or the harness is killed, the
+  folder stays; the failure names it. A sheet that keeps the clipboard later deletes such folders after 7 days.
 * A sheet that `requires` or the gate of a live sheet skips leaves the clipboard alone: it is kept after both, and
   before `files` and `setup`. In a sheet with `requires`, its minimal init, its `app` and the expressions of `requires`
   run before that, so they must not write the clipboard. A multi sheet with `requires` opens its rpc targets first.

@@ -2105,7 +2105,7 @@ function M.run(s, opts)
   -- also when the time limit of the case raised out of a step: what the run took from the machine is given back
   session:close()
   if not ran then
-    error(err, 0)
+    error(require("testing.sheet.clipboard").with_error(err, session.clipboard_error), 0)
   end
   return session:result()
 end
