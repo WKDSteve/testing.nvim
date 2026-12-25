@@ -48,13 +48,16 @@ return function(H)
   )
   eq({ slip.risk, slip.note }, { "low", "two lines" }, "its risk, and a line that goes on")
   eq(slip.tested, "Linux 0.12.2, 12:30:45", "a version and a time are no address")
+  for _, fine in ipairs({ "log 2026-12-25-10-30-45", "0.12.2.1", "std::decay", "a::b", "e2e::x9" }) do
+    eq(store.private(fine), nil, fine .. " is no address")
+  end
 
   local function risk_of(repo, risk)
     local s = store.parse_slip(("repo: %s\ncommit: %s\nrisk: %s"):format(repo, SHA, risk))
     return s and s.risk
   end
   eq(risk_of("x.nvim", ""), "high", "without a risk it is high")
-  for _, repo in ipairs({ "lib.nvim", "appkit", "testing.nvim" }) do
+  for _, repo in ipairs({ "lib.nvim", "appkit", "testing.nvim", "Appkit", "LIB.nvim" }) do
     eq(risk_of(repo, "niedrig"), "high", repo .. " is always high")
   end
 
@@ -76,6 +79,9 @@ return function(H)
   for what, text in pairs({
     ["an IP address"] = "ran on 192.0.2.10",
     ["an IP address v6"] = "ran on 2001:db8:0:0:1",
+    ["an IP address v6, short"] = "ran on 2001:db8::1",
+    ["a path of an account"] = "log in C:\\Users\\somebody\\x.log",
+    ["a home"] = "log in /home/somebody/x.log",
     ["a MAC address"] = "02:00:00:00:00:01",
     ["a Tailnet name"] = "box.tail1234.ts.net",
     ["an e-mail address"] = "ask a@example.com",
@@ -105,7 +111,8 @@ return function(H)
   local function entry(risk, marks)
     local s = {
       v = 1,
-      id = "x.nvim-" .. SHA:sub(1, 12),
+      id = "x.nvim-" .. SHA:sub(1, 12) .. "-012345",
+      lane = "0123456789",
       repo = "x.nvim",
       branch = "main",
       commit = SHA,
@@ -270,17 +277,13 @@ return function(H)
       stdin = ("repo: x.nvim\ncommit: %s\n%s"):format(sha, more or "")
       return call(session, vim.list_extend({ "add", "--slip=-", "--root=" .. root }, extra or {}))
     end
-    local id = "x.nvim-" .. second:sub(1, 12)
-    local list = store.dir(
-      home,
-      "x.nvim",
-      (
-        (require("testing.ci.land_queue").lane_name(root, "origin", "main", real)):gsub(
-          "^land%-",
-          ""
-        )
-      )
-    )
+    local function lane_of(branch)
+      local lane = require("testing.ci.land_queue").lane_name(root, "origin", branch, real)
+      return (lane:gsub("^land%-", ""))
+    end
+    local lane = lane_of("main")
+    local id = ("x.nvim-%s-%s"):format(second:sub(1, 12), lane:sub(1, 6))
+    local list = store.dir(home, "x.nvim", lane)
 
     -- ── add ──
     local code, said = call(A, { "status" })
@@ -304,6 +307,11 @@ return function(H)
     code, said = add(B, second, "risk: low")
     eq(code, train.EXIT_REFUSED, "the same commit again: " .. said)
     eq(table.concat(vim.fn.readfile(file), "\n"), text, "... and the slip is as it was")
+
+    stdin = "repo: X.Nvim\ncommit: " .. second
+    code, said = call(B, { "add", "--slip=-", "--root=" .. root })
+    eq(code, train.EXIT_REFUSED, "the same commit, the repository spelled another way: " .. said)
+    has(said, id .. " is on the list already", "... is the same entry")
 
     -- ── approve ──
     code, said = call(A, { "approve", id, "--root=" .. root })
@@ -377,7 +385,7 @@ return function(H)
     has(said, "it does not land", "... is clear")
     e = doc().entries[1]
     eq({ e.state, e.reason, #e.approvals }, { "revoked", "not yet", 0 }, "revoked, with the reason")
-    local id3 = "x.nvim-" .. third:sub(1, 12)
+    local id3 = ("x.nvim-%s-%s"):format(third:sub(1, 12), lane:sub(1, 6))
     local run = list .. "/" .. id3 .. ".run.json"
     vim.fn.writefile({ ('{"v":1,"state":"pushing","pid":%d}'):format(vim.uv.os_getpid()) }, run)
     code, said = call(C, { "revoke", id3 })
@@ -390,7 +398,40 @@ return function(H)
     eq(doc().entries[2].state, "revoked", "the revocation of a late moment stands")
 
     -- ── files that cannot be read ──
-    eq(call(B, { "approve", id, "--root=" .. root }), 0, "approved again after a revocation")
+    code, said = call(B, { "approve", id, "--root=" .. root })
+    eq(code, 0, "approved again after a revocation")
+    has(said, "this lifts the revocation by session cccccccc", "... and says whose it lifts")
+    has(said, ": not yet", "... with its reason")
+    -- a revocation that comes while the approval still signs: the approval does not lift it
+    local no_key = train.no_key
+    train.no_key = function(dir)
+      eq(call(C, { "revoke", id, "--reason=stop" }), 0, "revoked in between")
+      who = B
+      return no_key(dir)
+    end
+    code, said = call(B, { "approve", id, "--root=" .. root })
+    train.no_key = no_key
+    ok(code ~= 0, "an approval that did not see the revocation is refused: " .. said)
+    has(said, "revoked meanwhile, nothing approved", "... and says so")
+    eq(doc().entries[1].state, "revoked", "... the revocation stands")
+    eq(call(B, { "approve", id, "--root=" .. root }), 0, "the next one has seen it")
+
+    -- one commit for two targets: two entries, and each can be named
+    code, said = add(A, second, "risk: normal\nbase: " .. first, { "--branch=next" })
+    eq(code, 0, "the same commit for another branch: " .. said)
+    local id_next = ("x.nvim-%s-%s"):format(second:sub(1, 12), lane_of("next"):sub(1, 6))
+    ok(id_next ~= id, "it has an id of its own")
+    code, said = call(C, { "revoke", second })
+    eq(code, train.EXIT_REFUSED, "the commit names both")
+    has(said, id_next .. " (next)", "... and the answer their ids")
+    eq(call(C, { "revoke", id_next }), 0, "revoked by its id")
+    local states = {}
+    for _, one in ipairs(doc().entries) do
+      states[one.id] = one.state
+    end
+    eq({ states[id], states[id_next] }, { "approved", "revoked" }, "... and only that one")
+    ok(schema.validate(rules, (doc())), "both ids keep the schema")
+    vim.fn.delete(store.dir(home, "x.nvim", lane_of("next")), "rf")
     eq(doc().entries[1].state, "approved", "... and that counts")
     local approval = list .. "/" .. id .. ".approval.json"
     local good = vim.fn.readfile(approval)
@@ -416,6 +457,10 @@ return function(H)
     eq(doc().entries[1].state, "approved", "the good file again")
     vim.fn.writefile({ "{" }, list .. "/" .. id .. ".run.json")
     eq(doc().entries[1].state, "waiting", "a broken progress is no approval either")
+    code, said = call(C, { "revoke", id })
+    eq(code, train.EXIT_INFRA, "a revocation beside a broken progress: " .. said)
+    has(said, "whether its push runs is not known", "... promises nothing")
+    vim.fn.writefile(good, approval)
     os.remove(list .. "/" .. id .. ".run.json")
     -- a slip somebody edited by hand: named, and it ends no command
     local whole = table.concat(vim.fn.readfile(file), "\n")
@@ -455,6 +500,9 @@ return function(H)
     vim.fn.writefile({ "{" }, file)
     d, dcode = doc()
     eq({ #d.entries, #d.problems, dcode }, { 1, 1, train.EXIT_INFRA }, "a broken slip is told")
+    code, said = call(C, { "revoke", id })
+    eq(code, train.EXIT_REFUSED, "a broken slip: nothing to revoke")
+    has(said, "the slip cannot be read", "... and it is not called missing")
 
     eq(g("for-each-ref") .. g("status", "--porcelain"), before, "no branch and no file is changed")
     ok(#calls > 0, "the git of the spec was the one asked")

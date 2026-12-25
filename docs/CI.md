@@ -970,8 +970,11 @@ note:       what a person has to know
 ```
 
 Only `repo` and `commit` have to be there. A slip without a risk is high, and `lib.nvim`, `appkit` and `testing.nvim`
-always are. A slip with an IP or MAC address, an e-mail address, a Tailnet name or a link is refused, because the list is
+always are. A slip with an IP or MAC address, an e-mail address, a Tailnet name, a link or a path with an account name is refused, because the list is
 printed and read by other programs.
+
+An entry is called `<repo>-<12 digits of the commit>-<6 digits for the remote and the target>`, so one commit can wait for
+two branches; `approve` and `revoke` take that id, or the first digits of the commit when only one entry has them.
 
 `approve` counts for the one full SHA of the entry; a new commit is a new entry without an approval. How many it needs
 depends on the risk:
@@ -992,7 +995,9 @@ A session says itself who it is (`$CLAUDE_CODE_SESSION_ID`; without it, it is `t
 mistake, not against intent.**
 
 `revoke` takes all approvals of an entry back, and needs no key. When a push of the entry runs already, or it has landed,
-it says `too late` (exit 1).
+it says `too late` (exit 1). When the progress of a landing cannot be read, it says that nobody knows (exit 3); the
+revocation stands. An approval after a revocation lifts it, and says whose it was; at risk low that can be the author's
+own, whoever revoked. An approval that did not see the revocation, because it came in between, is refused.
 
 `status` shows what waits and for what; `--json` prints `testing-land-train/1`
 ([schema](../schemas/testing-land-train/1/testing-land-train.schema.json)). Names of sessions are in it, their ids are

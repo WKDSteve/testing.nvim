@@ -32,8 +32,14 @@ M.RISKS = {
   hoch = "high",
   high = "high",
 }
----Repositories others build on: always `high`, whatever the slip says.
+---Repositories others build on: always `high`, whatever the slip says. In lower case, as `M.is_foundation` asks.
 M.FOUNDATIONS = { ["lib.nvim"] = true, ["appkit"] = true, ["testing.nvim"] = true }
+---@param repo string In any spelling.
+---@return boolean
+function M.is_foundation(repo)
+  return M.FOUNDATIONS[repo:lower()] == true
+end
+
 ---Longest text of one field of a slip.
 M.MAX_TEXT = 600
 ---What a session is called that has no id: a command typed in a terminal.
@@ -41,8 +47,9 @@ M.TERMINAL = "terminal"
 
 ---@class Testing.Train.Slip
 ---@field v integer
----@field id string `<repo>-<first 12 digits of the commit>`
----@field repo string
+---@field id string `<repo>-<first 12 digits of the commit>-<first 6 of the lane>`
+---@field lane string 10 hex digits for the remote and the target branch (`testing.ci.land_queue`, `lane_name`).
+---@field repo string As the checkout is called, in lower case.
 ---@field branch string The target.
 ---@field commit string
 ---@field base string
@@ -93,15 +100,33 @@ local FIELDS = {
 function M.private(text)
   local lower = text:lower()
   for a, b, c, d in lower:gmatch("%f[%d](%d+)%.(%d+)%.(%d+)%.(%d+)%f[^%d]") do
-    if tonumber(a) < 256 and tonumber(b) < 256 and tonumber(c) < 256 and tonumber(d) < 256 then
+    -- (no machine has an address that begins with 0; a version does)
+    if
+      tonumber(a) > 0
+      and tonumber(a) < 256
+      and tonumber(b) < 256
+      and tonumber(c) < 256
+      and tonumber(d) < 256
+    then
       return "an IP address"
     end
   end
-  if lower:find("%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x") then
+  -- (whole words: the end of `2026-12-25-10-30-45` is none)
+  if lower:find("%f[%w]%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x[:-]%x%x%f[%W]") then
     return "a MAC address"
   end
-  if lower:find("%x+:%x*:%x*:%x*:%x*") or lower:find("fe80::") then
-    return "an IP address"
+  for word in lower:gmatch("[%w_:]+") do
+    -- `a::b` is a name in C++ and Rust: a digit, too
+    if
+      word:find("^[%x:]+$")
+      and word:find("%d")
+      and (word:find("::", 1, true) or word:find("%x+:%x+:%x+:%x+:%x+"))
+    then
+      return "an IP address"
+    end
+  end
+  if lower:find("[/\\]users[/\\]+[^%s/\\]") or lower:find("/home/[^%s/]") then
+    return "a path with the name of an account"
   end
   if lower:find("%.ts%.net") then
     return "a Tailnet name"
@@ -184,7 +209,7 @@ function M.parse_slip(text)
   if risk ~= "" and not M.RISKS[risk:lower()] then
     return nil, ("risk: niedrig, normal or hoch, not %s"):format(risk:sub(1, 40))
   end
-  slip.risk = M.FOUNDATIONS[slip.repo] and "high" or M.RISKS[risk:lower()] or "high"
+  slip.risk = M.is_foundation(slip.repo) and "high" or M.RISKS[risk:lower()] or "high"
   for _, key in ipairs({ "task", "tested", "not_tested", "reviewed", "note" }) do
     local v = raw[key]
     if v and v ~= "" then
@@ -225,10 +250,11 @@ function M.dir(home, repo, hash)
   return ("%s/%s-%s"):format(home, plain(repo), plain(hash))
 end
 
----@param slip { repo: string, commit: string }
+---One commit can wait for two targets, and be in two repositories of one name: the lane tells them apart.
+---@param slip { repo: string, commit: string, lane: string }
 ---@return string
 function M.id(slip)
-  return ("%s-%s"):format(slip.repo, slip.commit:sub(1, 12))
+  return ("%s-%s-%s"):format(slip.repo, slip.commit:sub(1, 12), slip.lane:sub(1, 6))
 end
 
 ---@param path string
@@ -312,6 +338,9 @@ local function is_slip(doc)
     and type(doc.repo) == "string"
     and is_repo(doc.repo)
     and type(doc.branch) == "string"
+    and type(doc.lane) == "string"
+    and doc.lane:match("^%x+$") ~= nil
+    and #doc.lane == 10
     and full_sha(doc.commit) ~= nil
     and full_sha(doc.base) ~= nil
     and (doc.risk == "low" or doc.risk == "normal" or doc.risk == "high")
@@ -366,7 +395,8 @@ function M.load(dir, id)
   if not slip then
     return nil, ("%s: the slip %s"):format(id, problem or "is not there")
   end
-  if not is_slip(slip) or slip.id ~= id then
+  -- (a slip that was copied into the folder of another target is none of that one)
+  if not is_slip(slip) or slip.id ~= id or dir:sub(-10) ~= slip.lane then
     return nil, ("%s: the slip is not one"):format(id)
   end
   local entry = { dir = dir, slip = slip, marks = {} }
@@ -404,14 +434,25 @@ function M.add(dir, slip)
   return ok, err
 end
 
----Add an approval or a revocation. Read and written under one lock; an approval on top of a file that cannot be read is
+---The revocations of an entry, in their order.
+---@param entry Testing.Train.Entry
+---@return Testing.Train.Mark[]
+local function revocations(entry)
+  return vim.tbl_filter(function(m)
+    return m.kind == "revoke"
+  end, entry.marks)
+end
+
+---Add an approval or a revocation. An approval lifts a revocation, so it only counts for the revocations its giver saw
+---(`seen`): one that came since the entry was read stands, and the approval is refused. Read and written under one lock; an approval on top of a file that cannot be read is
 ---refused, a revocation replaces it (then the entry is revoked, and that is what was asked for).
 ---@param dir string
 ---@param id string
 ---@param mark Testing.Train.Mark
+---@param seen Testing.Train.Entry The entry as it was read before the decision.
 ---@return Testing.Train.Entry|nil entry As it is now.
 ---@return string|nil problem
-function M.mark(dir, id, mark)
+function M.mark(dir, id, mark, seen)
   local ran, entry, err = M.locked(dir, function()
     local e, problem = M.load(dir, id)
     if not e then
@@ -419,6 +460,9 @@ function M.mark(dir, id, mark)
     end
     if mark.kind == "approve" and e.broken then
       return nil, ("%s: %s, nothing approved"):format(id, e.broken)
+    end
+    if mark.kind == "approve" and not vim.deep_equal(revocations(e), revocations(seen)) then
+      return nil, ("%s was revoked meanwhile, nothing approved"):format(id)
     end
     e.marks[#e.marks + 1] = mark
     local ok, werr =
@@ -477,7 +521,8 @@ end
 function M.find(home, word)
   local hits = {}
   local low = word:lower()
-  for _, e in ipairs((M.all(home))) do
+  local all, problems = M.all(home)
+  for _, e in ipairs(all) do
     if
       e.slip.id == word or (low:match("^%x+$") and #low >= 7 and vim.startswith(e.slip.commit, low))
     then
@@ -487,9 +532,26 @@ function M.find(home, word)
   if #hits == 1 then
     return hits[1]
   end
+  if #hits == 0 then
+    -- one that is there and cannot be read is not "not there"
+    for _, p in ipairs(problems) do
+      if p:lower():find(low, 1, true) then
+        return nil, p
+      end
+    end
+    return nil, ("%s is not on the list"):format(word)
+  end
   return nil,
-    #hits == 0 and ("%s is not on the list"):format(word)
-      or ("%s names %d entries, use the id"):format(word, #hits)
+    ("%s names %d entries, use the id: %s"):format(
+      word,
+      #hits,
+      table.concat(
+        vim.tbl_map(function(e)
+          return ("%s (%s)"):format(e.slip.id, e.slip.branch)
+        end, hits),
+        ", "
+      )
+    )
 end
 
 -- ------------------------------------------------------------------------------------------------ what follows
