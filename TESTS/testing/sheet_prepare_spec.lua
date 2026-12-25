@@ -105,6 +105,60 @@ end
     eq(calls, {}, engine .. ": a live sheet without --live: no clipboard, no windows")
   end
 
+  -- both ways a sheet of a repo runs: its case in the suite (`sheet.check`: `sheet.run` and a line about a skip) and
+  -- `testing sheets run --all`. They take the backends of the machine, which are replaced here
+  vim.fn.mkdir(root .. "/TESTS/sheets", "p")
+  local path = root .. "/TESTS/sheets/live.sheet.lua"
+  local sf = assert(io.open(path, "wb"))
+  sf:write([[return {
+  id = "prep.live",
+  title = "a live sheet with the real clipboard",
+  engine = "rpc",
+  clipboard = "real",
+  live = { hosts = { "example.test" }, cost = "nothing" },
+  steps = { { copy = "of the sheet" } },
+}]])
+  sf:close()
+  local clipboard = require("testing.sheet.clipboard")
+  local gate, backend = clipboard.gate, clipboard.backend
+  clipboard.gate = none
+  clipboard.backend = function()
+    return clip()
+  end
+  local lines = {}
+  local function sheets_run(...)
+    calls, lines = {}, {}
+    local function line(l)
+      lines[#lines + 1] = l
+    end
+    return require("testing.sheet.run").main(
+      { "--all", "--root", root, ... },
+      { out = line, err = line },
+      { getenv = none, trust_check = none, state_dir = root .. "/state" }
+    )
+  end
+  local fine_ways, ways_err = pcall(function()
+    local code = sheets_run()
+    local said = table.concat(lines, "\n")
+    eq(code, 0, "sheets run --all: " .. said)
+    ok(said:find("prep.live: skip", 1, true) ~= nil, "sheets run --all: a skip: " .. said)
+    eq(calls, {}, "sheets run --all without --live: no clipboard")
+    sheets_run("--live")
+    eq(
+      calls,
+      { "save", "set", "restore" },
+      "sheets run --all --live uses it: " .. table.concat(lines, "\n")
+    )
+    calls = {}
+    sheet.run(assert(sheet.load(path)), { root = root })
+    eq(calls, {}, "the case of the suite: no clipboard")
+    calls = {}
+    sheet.run(assert(sheet.load(path)), { root = root, live = true, getenv = none })
+    eq(calls, { "save", "set", "restore" }, "... which reaches it when the sheet runs")
+  end)
+  clipboard.gate, clipboard.backend = gate, backend
+  ok(fine_ways, "both ways ran: " .. tostring(ways_err))
+
   -- a multi sheet: the target with `requires` opens first, whatever its name
   local opened = {}
   local function target(name, answer)
