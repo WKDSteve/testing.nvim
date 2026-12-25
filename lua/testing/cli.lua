@@ -214,10 +214,10 @@ local function doctor(plan, loaded, say)
 end
 
 ---The services with `wsl_lane`, how the checks in WSL2 are asked for (Windows only; a spec hands in its own).
----@param sv Testing.Cli.Services
+---@param sv table
 ---@return table
 local function with_wsl_lane(sv)
-  local services = vim.tbl_extend("keep", {}, sv --[[@as table]])
+  local services = vim.tbl_extend("keep", {}, sv)
   if services.wsl_lane == nil and require("testing.platform").is_windows() then
     services.wsl_lane = require("testing.ci.wsl").lane
   end

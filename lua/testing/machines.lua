@@ -868,9 +868,18 @@ function M.history(entries, m, now)
   return last, { runs_7d = runs, busy_s_7d = math.floor(busy + 0.5), green_7d = green }
 end
 
+---@class Testing.Machines.DocumentOpts
+---@field answers? table<string, table>
+---@field entries? table[]
+---@field now? integer
+---@field probe? boolean
+---@field wsl_probe? fun(): boolean
+---@field own? Testing.Machines.Places
+---@field wsl_places? fun(): Testing.Machines.Places|nil
+
 ---The document `testing-machines/1`.
 ---@param list table[]
----@param o { answers?: table<string, table>, entries?: table[], now?: integer, probe?: boolean, wsl_probe?: fun(): boolean, own?: Testing.Machines.Places, wsl_places?: fun(): Testing.Machines.Places|nil }
+---@param o Testing.Machines.DocumentOpts
 ---@return table doc
 function M.document(list, o)
   local places = require("testing.machines_places")
