@@ -55,6 +55,7 @@ end
 ---@field provided? string[] the `$<NAME>_DIR` this session set for a worktree (`testing.perf.run.provide_deps`)
 ---@field failures string[]
 ---@field snapshots string[]
+---@field notes? string[] What is worth saying about the run without being a failure, each once per sheet.
 ---@field skipped? string
 ---@field clipboard? Testing.Sheet.Clipboard The real clipboard, saved before the first size, put back by `close`.
 ---@field windows? Testing.Sheet.Windows The windows of other programs, with those open when the run began.
