@@ -39,6 +39,7 @@ return function(H)
   end
 
   local function run(sources)
+    ---@diagnostic disable-next-line: missing-fields
     return assert(rule.rules[1].run({
       sources = function(dir)
         return sources[dir] or {}

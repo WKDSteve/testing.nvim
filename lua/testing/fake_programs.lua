@@ -281,7 +281,7 @@ function M.cmd_problem(args)
     if vim.env[name] ~= nil then
       return ("cmd.exe puts the value of %%%s%% into: %s"):format(name, line)
     end
-    from = e -- the closing `%` may open the next name
+    from = e --[[@as integer]] -- the closing `%` may open the next name
   end
 end
 
