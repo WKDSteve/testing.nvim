@@ -996,11 +996,26 @@ return function(H)
       eq(#compared, 0, "signed: ... and GitHub is not asked")
 
       reset()
-      code = check(env({ GITHUB_SHA = SHA4, GITHUB_EVENT_NAME = "pull_request" }))
+      -- every commit is signed by a registered key: the signatures would release it, were they looked at
+      compare = ahead({ commit(SHA4, p4, signed4) })
+      code, text = check(env({ GITHUB_SHA = SHA4, GITHUB_EVENT_NAME = "pull_request" }))
       eq(code, 1, "signed: a pull request is refused, signed or not")
-      code = check(env({ GITHUB_SHA = SHA4, GITHUB_ACTOR = "mallory" }))
+      eq(#compared, 0, "signed: ... before any signature is looked at")
+      has(text, guard.WHY_MARK .. "pull_request", "signed: ... and the word is pull_request")
+      lacks(text, "not released by signature", "signed: ... nothing is said of signatures")
+      code, text = check(env({ GITHUB_SHA = SHA4, GITHUB_ACTOR = "mallory" }))
       eq(code, 1, "signed: so is a foreign actor")
       eq(#compared, 0, "signed: ... before any signature is looked at")
+      has(text, guard.WHY_MARK .. "actor", "signed: ... and the word is actor")
+      lacks(text, "not released by signature", "signed: ... nothing is said of signatures")
+      code, text = check(env({ GITHUB_SHA = SHA4, GITHUB_TRIGGERING_ACTOR = "mallory" }))
+      eq(code, 1, "signed: and a re-run by a foreign actor")
+      eq(#compared, 0, "signed: ... before any signature is looked at")
+      has(text, guard.WHY_MARK .. "actor", "signed: ... and the word is actor")
+      -- the same commit pushed by the owner: now the signatures are looked at, and release it
+      code = check()
+      eq(code, 0, "signed: the owner's push of that commit runs")
+      eq(#compared, 1, "signed: ... after the signatures were looked at")
 
       -- the review aid before a release: each commit with its signer and what it touches
       reset()
