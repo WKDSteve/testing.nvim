@@ -452,7 +452,7 @@ local function check_extensions(health)
       "This is a defect of testing.nvim",
     })
   else
-    local ok_stats, stats = pcall(cache.stats, { root = root })
+    local ok_stats, stats, note = pcall(cache.editor_stats, root)
     if ok_stats then
       local writable, checked = writable_dir(stats.dir)
       if writable then
@@ -464,6 +464,9 @@ local function check_extensions(health)
             stats.bytes / 1024
           )
         )
+        if note then
+          health.info("result cache: " .. note)
+        end
       else
         health.warn(
           ("result cache: %s cannot be written (%s is not writable); `--cached` runs everything and stores nothing"):format(

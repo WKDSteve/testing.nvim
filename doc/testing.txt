@@ -248,7 +248,9 @@ from |testing-surface_view|):
         tool skips its check and is named in the message (exit 3, never green).
         On the command line: `testing lint --help`.
 :Testing cache stats | clear [{root}]
-        Size of the result cache of the project, or delete it.
+        Size of the result cache of the project, or delete it. `clear` runs in
+        a child like a run, so the repository has to be trusted, and names the
+        folder it emptied.
 :Testing health           Run `:checkhealth testing`.
 :Testing config           Show the effective plugin configuration.
 :Testing doctor [{root}]  Show the project configuration and the dependency

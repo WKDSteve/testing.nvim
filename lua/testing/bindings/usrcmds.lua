@@ -1423,14 +1423,15 @@ function M.routes()
       args = { { name = "root", type = "DIR", optional = true } },
       run = function(ctx)
         local root = M.resolve_root(ctx.args.root)
-        local s = require("testing.cache").stats({ root = root })
-        notify().info(
-          ("result cache of %s: %d entr%s, %.1f KB (%s)"):format(
+        local s, note = require("testing.cache").editor_stats(root)
+        notify()[note and "warn" or "info"](
+          ("result cache of %s: %d entr%s, %.1f KB (%s)%s"):format(
             root,
             s.entries,
             s.entries == 1 and "y" or "ies",
             s.bytes / 1024,
-            s.dir
+            s.dir,
+            note and "\n" .. note or ""
           )
         )
       end,
@@ -1441,10 +1442,18 @@ function M.routes()
       args = { { name = "root", type = "DIR", optional = true } },
       run = function(ctx)
         local root = M.resolve_root(ctx.args.root)
-        local n = require("testing.cache").clear({ root = root })
-        notify().info(
-          ("result cache of %s cleared: %d entr%s removed"):format(root, n, n == 1 and "y" or "ies")
-        )
+        -- in the child, as a run: only what executes `.testing.lua` knows the folder, and the trust gate is there
+        local ok, err = M.start_child("cache-clear", { root = root }, function(verdict)
+          if verdict.level == "info" then
+            local cache = require("testing.cache")
+            cache.forget({ root = root })
+            cache.forget({ dir = verdict.cache_dir })
+          end
+          require("testing.bindings.child").show(verdict, "testing cache clear")
+        end)
+        if not ok then
+          notify().error(("cannot start the test process: %s"):format(tostring(err)))
+        end
       end,
     },
     {

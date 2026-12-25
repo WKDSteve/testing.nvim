@@ -1989,13 +1989,11 @@ function M.flush()
   return all_ok, first_err
 end
 
----Delete every entry of the project's cache (`--cache-clear`). Per-process state is reset in place.
+---Forget what this process remembers of a project's cache after it was emptied, here (`M.clear`) or by another process
+---(`:Testing cache clear`). Nothing on disk is touched.
 ---@param opts? { root?: string, cache_dir?: string, dir?: string }
----@return integer removed
-function M.clear(opts)
-  local dir = dir_of(opts)
-  local n = store.clear(dir)
-  local h = hashers[dir]
+function M.forget(opts)
+  local h = hashers[dir_of(opts)]
   if h then
     h:clear()
   end
@@ -2003,6 +2001,15 @@ function M.clear(opts)
   memo.runner_why = nil
   memo.nvim = nil
   memo.version = nil
+end
+
+---Delete every entry of the project's cache (`--cache-clear`). Per-process state is reset in place.
+---@param opts? { root?: string, cache_dir?: string, dir?: string }
+---@return integer removed
+function M.clear(opts)
+  local dir = dir_of(opts)
+  local n = store.clear(dir)
+  M.forget({ dir = dir })
   return n
 end
 
@@ -2039,6 +2046,27 @@ function M.stats(opts)
     hashed = h and h.hashed or 0,
     reused = h and h.reused or 0,
   }
+end
+
+---The statistics an editor can give for a project (`:Testing cache stats`, `:checkhealth testing`): below
+---`TESTING_CACHE_HOME`, as a run does it. The folder of a project that names it itself (`cache.project_key`) is known
+---only to who executes `.testing.lua`, which an editor does not do unasked: the note says so, from the text of the file.
+---@param root string
+---@return Testing.Cache.Stats
+---@return string|nil note Why the folder counted may not be the one the runs of the project use.
+function M.editor_stats(root)
+  local home = vim.uv.os_getenv("TESTING_CACHE_HOME")
+  local s = M.stats({
+    root = root,
+    cache_dir = home and home ~= "" and testing_paths.root(home, { cwd = root }) or nil,
+  })
+  for line in ((require("lib.nvim.fs.read")(root .. "/.testing.lua")) or ""):gmatch("[^\r\n]+") do
+    if line:gsub("%-%-.*$", ""):find("project_key", 1, true) then
+      return s,
+        "the .testing.lua of the project names a cache folder itself (cache.project_key): its runs do not use this one"
+    end
+  end
+  return s
 end
 
 ---@class Testing.Cache.WrapInfo
