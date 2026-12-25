@@ -493,6 +493,17 @@ end
       eq(old.status, "skip", "a driver of level 3: a skip")
       has(old.skipped, "(level 3, needs 4)", "... says why")
     end
+
+    -- no step of its own names the level: the entry of the app does
+    local plain = { { wait = "a" } }
+    local old = sheet.run(desktop("tray", plain), opts(3))
+    eq(old.status, "skip", "an app without a window on a driver of level 3: a skip")
+    has(old.skipped, "does not know an app without a window (level 3, needs 4)", "... says why")
+    eq(
+      sheet.run(desktop("tray", plain), opts(4)).status,
+      "pass",
+      "... and it runs on one of level 4"
+    )
   end
 
   -- 3. no driver, a second instance -----------------------------------------------------------------------------------

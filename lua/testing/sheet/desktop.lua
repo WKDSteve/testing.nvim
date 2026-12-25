@@ -19,7 +19,7 @@ M.LEVEL = 1
 
 ---The steps that need a newer driver than `M.LEVEL`, with the level that knows them: a sheet with such a step is a
 ---reported skip on an older driver. Not a reason to raise `M.LEVEL`, which would warn about every other sheet too. 2:
----`press` (appkit@5c6a2ff). 4: `tray`, `notice`, and an app without a window (`window = false` in its entry).
+---`press` (appkit@5c6a2ff). 4: `tray`, `notice`.
 ---@type table<string, integer>
 M.STEP_LEVELS = { press = 2, tray = 4, notice = 4 }
 
@@ -28,6 +28,10 @@ M.STEP_LEVELS = { press = 2, tray = 4, notice = 4 }
 ---would be a green step that looked at nothing.
 ---@type table<string, integer>
 M.WANT_LEVELS = { focus = 3, ["state=expanded"] = 3, ["state=collapsed"] = 3 }
+
+---The level that knows an app without a window (`window = false` in its entry): an older driver waits for the window
+---that never comes, a red sheet that says nothing about the app.
+M.NO_WINDOW_LEVEL = 4
 
 ---What a driver can: its `level`, 0 for one from before the command `version`; nil and why when it gave no answer.
 ---@param argv string[]
@@ -68,13 +72,18 @@ function M.stale(argv, label)
   ):format(label or argv[1], level, M.LEVEL)
 end
 
----Why a sheet cannot run with this driver: it has a step the driver is too old for. Nil when it can, and for a driver
----that does not answer (the run says why). The driver is asked only when the sheet has such a step.
+---Why a sheet cannot run with this driver: it has a step, or an app without a window, the driver is too old for. Nil
+---when it can, and for a driver that does not answer (the run says why). The driver is asked only when the sheet has
+---one of these.
 ---@param s Testing.Sheet
 ---@param argv string[]
+---@param windowless? boolean The app of the sheet shows no window.
 ---@return string|nil
-function M.lacks(s, argv)
+function M.lacks(s, argv, windowless)
   local action, need
+  if windowless then
+    action, need = "an app without a window", M.NO_WINDOW_LEVEL
+  end
   for _, step in ipairs(s.steps or {}) do
     for a, level in pairs(M.STEP_LEVELS) do
       if step[a] ~= nil and level > (need or 0) then
@@ -150,7 +159,9 @@ function M.driver(s, opts, ctx)
       return { exe }, nil
     end,
     lacks = function(argv)
-      return M.lacks(s, argv)
+      local apps = s.app and require("testing.sheet.app").config(ctx.root).apps
+      local spec = type(apps) == "table" and apps[s.app]
+      return M.lacks(s, argv, type(spec) == "table" and spec.window == false)
     end,
     options = function(app)
       return {

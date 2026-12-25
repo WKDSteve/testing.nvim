@@ -1364,6 +1364,7 @@ return {
 * `tray` and `notice` need a driver of level 4 and the taskbar of Windows 11 (22H2 on); with an older driver the sheet
   is a reported skip. An app that shows no window has `window = false` in its entry
   ([Apps](#apps-sheetsapps)): the driver then takes the process as it is, and a step on its window fails.
+  Such an app needs level 4 too, whatever its steps are.
 * `tray` names a part of the tooltip, since the shell does not say which program an icon belongs to: take a part no
   other program has. The menu has to be the app's own process's and one of the system (`TrackPopupMenu`, which Tauri's
   tray uses too); a menu the app draws itself is not seen, an entry of a submenu is not reached. To look behind the
