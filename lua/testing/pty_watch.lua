@@ -111,14 +111,14 @@ function M.start(socket, dir)
   local self = setmetatable({ pipe = pipe, out = out, ended = false }, Watch)
   local proc
   local function spawn()
-    ---@diagnostic disable-next-line: missing-fields -- uid/gid/verbatim are optional in libuv
+    local options = {
+      args = { "-c", M.SCRIPT, "testing-pty-watch", socket, dir, tostring(M.GRACE_S) },
+      cwd = "/", -- this editor's own directory may be deleted before the script ends
+      stdio = { pipe, out, nil },
+      detached = true,
+    }
     return (
-      uv.spawn("sh", {
-        args = { "-c", M.SCRIPT, "testing-pty-watch", socket, dir, tostring(M.GRACE_S) },
-        cwd = "/", -- this editor's own directory may be deleted before the script ends
-        stdio = { pipe, out, nil },
-        detached = true,
-      }, function()
+      uv.spawn("sh", options, function()
         if proc and not proc:is_closing() then
           proc:close()
         end
