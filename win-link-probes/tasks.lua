@@ -4,7 +4,7 @@
 --   nvim --clean -l win-link-probes/tasks.lua <tasks.nvim> <lib.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("tasks", { branch = "esp/link-named-buffers", sha = "1b0a202" })
+P.load("tasks", { branch = "esp/link-named-buffers", sha = "1d45c47" })
 
 P.run(function(real, link)
   local index = require("tasks_nvim.index")

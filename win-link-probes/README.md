@@ -20,7 +20,7 @@ is enough, nothing is installed. No window is needed.
 | `gopath.lua` | **`esp/link-named-buffers` 1253d4a** | the text on disk is read instead of the unsaved one |
 | `pickers.lua` | **`esp/link-named-buffers` 1868152** | long `../..` links; a renamed file leaves its buffer at the old name; no rank for a visited file |
 | `lib.lua` | **`esp/lib-entry-key` c187267a** | a saved module is not loaded again |
-| `tasks.lua` | **`esp/link-named-buffers` 1b0a202** | the tree shows no task counts |
+| `tasks.lua` | **`esp/link-named-buffers` 1d45c47** | the tree shows no task counts |
 | `filetree.lua` (third argument: ui.nvim) | **`esp/link-named-buffers` 7971277** | the own tree marks no open file, or no error |
 | `replacer.lua` (third argument: ui.nvim) | **`esp/link-named-buffers` 1412078** | a renamed folder leaves its buffers at the old name |
 
