@@ -1,7 +1,9 @@
 -- TESTS/testing/hook_runner_spec.lua -- whose testing.nvim a push starts (`testing ci hook install`) and a commit
 -- (`testing init --hooks`): one that came with the repository, or lies beside it, only when the repository is trusted.
 -- The installed one is asked and does the work otherwise, with the words and the exit code it always had. Real pushes
--- to a bare repository beside the checkout; the foreign runners only leave a mark. Starts git, bash and nvim.
+-- to a bare repository beside the checkout; the foreign runners only leave a mark. Starts git, bash and nvim: a push
+-- is up to 20 processes, so every push here is one that only a push can answer. The repositories are copies of one, the
+-- places a runner can lie in share a checkout, and what arrived is read from the files of the bare repository.
 -- @cache-allow spawn
 
 ---@diagnostic disable: need-check-nil
@@ -15,6 +17,9 @@ return function(H)
   end
   local hook = require("testing.ci.hook")
   local deps = require("testing.deps")
+  local repos = dofile(
+    vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))) .. "/repo_support.lua"
+  )
   local self_dir = deps.self_dir()
   local lib = assert(deps.resolve("lib.nvim", self_dir)).dir
 
@@ -42,11 +47,17 @@ return function(H)
     return text
   end
 
-  put(base .. "/gitconfig", "[user]\n\tname = t\n\temail = t@example.invalid\n")
+  -- no housekeeping of git behind a commit or a push: a process each
+  put(
+    base .. "/gitconfig",
+    "[user]\n\tname = t\n\temail = t@example.invalid\n[maintenance]\n\tauto = false\n"
+      .. "[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n"
+  )
   -- the state is the one the store of `testing trust` lives in; no variable of this machine trusts anything
   local ENV = {
     GIT_CONFIG_GLOBAL = base .. "/gitconfig",
     GIT_CONFIG_NOSYSTEM = "1",
+    GIT_DEFAULT_REF_FORMAT = "files", -- `push` below reads a ref from its file
     XDG_STATE_HOME = base .. "/state",
     XDG_DATA_HOME = base .. "/data",
     XDG_CACHE_HOME = base .. "/cache",
@@ -102,23 +113,30 @@ return function(H)
     put(dir .. "/lua/testing/init.lua", "")
   end
 
+  ---The checkout every other one is a copy of, and its bare remote.
+  local template
   ---@param name string Of the folder the checkout and its bare remote are in.
   ---@return string root
   local function repository(name)
+    if not template then
+      template = base .. "/template"
+      local root = template .. "/plug in"
+      put(root .. "/.testing.lua", "return { plugin = 'plug', ci = { steps = {} } }\n")
+      put(root .. "/.gitignore", "/.deps/\n/scripts/\n/lua/\n/tools/\n")
+      git(root, "init", "-q", "-b", "main")
+      git(root, "add", "-A")
+      git(root, "commit", "-q", "-m", "one")
+      git(root, "init", "-q", "--bare", template .. "/remote.git")
+    end
+    repos.copy(template, base .. "/" .. name)
     local root = base .. "/" .. name .. "/plug in"
-    put(root .. "/.testing.lua", "return { plugin = 'plug', ci = { steps = {} } }\n")
-    put(root .. "/.gitignore", "/.deps/\n/scripts/\n/lua/\n/tools/\n")
-    git(root, "init", "-q", "-b", "main")
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", "one")
-    git(root, "init", "-q", "--bare", root .. "/../remote.git")
-    git(root, "remote", "add", "origin", root .. "/../remote.git")
+    repos.set(root .. "/.git", 'remote "origin"', "url", base .. "/" .. name .. "/remote.git")
     return root
   end
   ---@param root string
   ---@param text string
   local function set_hook(root, text)
-    local path = hook.hooks_dir(root) .. "/pre-push"
+    local path = root .. "/.git/hooks/pre-push"
     put(path, text)
     vim.uv.fs_chmod(path, 493)
   end
@@ -128,11 +146,13 @@ return function(H)
   local function push(root, env)
     os.remove(marks)
     local r = run(root, { "git", "push", "-q", "origin", "HEAD:refs/heads/work" }, env)
-    local there = run(root, { "git", "ls-remote", "origin", "refs/heads/work" }).out
-    if there ~= "" then
-      git(root, "push", "-q", "--no-verify", "origin", ":refs/heads/work")
+    -- the ref as the remote keeps it; gone again for the next push
+    local ref = vim.fs.dirname(root) .. "/remote.git/refs/heads/work"
+    local there = vim.uv.fs_stat(ref) ~= nil
+    if there then
+      assert(os.remove(ref))
     end
-    return { code = r.code, out = r.out, arrived = there ~= "", ran = take_marks() }
+    return { code = r.code, out = r.out, arrived = there, ran = take_marks() }
   end
 
   local current = hook.text({ run = "fast", driver_dir = self_dir, snapshot = true })
@@ -148,33 +168,55 @@ return function(H)
       { "named", "/tools/testing.nvim", { TESTING_NVIM_DIR = "tools/testing.nvim" } },
       { "drive", "/C:tools", { TESTING_NVIM_DIR = "C:tools" }, posix = true },
     }
-    for _, p in ipairs(places) do
-      local name, below, env = p[1], p[2], p[3]
-      if not (p.posix and require("testing.platform").is_windows()) then
-        local root = repository(name)
-        set_hook(root, current)
-        local before = push(root, env)
-        ok(before.code ~= 0 and not before.arrived, name .. ": not trusted, the push is blocked")
-        has(before.out, "is not trusted", name .. ": testing.nvim says why")
-        has(before.out, "could not run (exit 2", name .. ": and the hook what kind of no it is")
-
-        foreign_runner(root .. below, name)
-        local after = push(root, env)
-        eq(after, before, name .. ": the runner of the repository changes nothing and does not run")
-
-        set_hook(root, old)
-        local earlier = push(root, env)
-        has(earlier.ran, name, name .. ": a hook of an earlier install goes on as it did")
-        eq(hook.state_of(root, old), "outdated", name .. ": `ci hook status` calls that one old")
-        eq(hook.options_of(old).driver_dir, self_dir, name .. ": and reads its options")
-
-        set_hook(root, current)
-        eq(hook.state_of(root, current), "current", name .. ": the new one is up to date")
-        trust(root)
-        local trusted = push(root, env)
-        has(trusted.ran, name, name .. ": trusted, the runner of the repository does the work")
-        eq({ trusted.code, trusted.arrived }, { 0, true }, name .. ": " .. trusted.out)
+    if require("testing.platform").is_windows() then
+      places = vim.tbl_filter(function(p)
+        return not p.posix
+      end, places)
+    end
+    -- one checkout for all of them, with the runner in one place at a time
+    local shared = repository("places")
+    ---@param p table
+    ---@param text string The hook.
+    ---@return { code: integer, out: string, arrived: boolean, ran: string }
+    local function push_with_runner(p, text)
+      foreign_runner(shared .. p[2], p[1])
+      set_hook(shared, text)
+      local r = push(shared, p[3])
+      for _, dir in ipairs({ "/scripts", "/lua" }) do
+        assert(vim.fn.delete(shared .. p[2] .. dir, "rf") == 0, p[1] .. ": the runner stays")
       end
+      return r
+    end
+
+    -- without a runner in the repository, once for each value of $TESTING_NVIM_DIR
+    local without = {}
+    for _, p in ipairs(places) do
+      local name, env = p[1], p[3]
+      local value = env.TESTING_NVIM_DIR or ""
+      if not without[value] then
+        set_hook(shared, current)
+        without[value] = push(shared, env)
+      end
+      local before = without[value]
+      ok(before.code ~= 0 and not before.arrived, name .. ": not trusted, the push is blocked")
+      has(before.out, "is not trusted", name .. ": testing.nvim says why")
+      has(before.out, "could not run (exit 2", name .. ": and the hook what kind of no it is")
+
+      local after = push_with_runner(p, current)
+      eq(after, before, name .. ": the runner of the repository changes nothing and does not run")
+
+      local earlier = push_with_runner(p, old)
+      has(earlier.ran, name, name .. ": a hook of an earlier install goes on as it did")
+      eq(hook.state_of(shared, old), "outdated", name .. ": `ci hook status` calls that one old")
+      eq(hook.options_of(old).driver_dir, self_dir, name .. ": and reads its options")
+      eq(hook.state_of(shared, current), "current", name .. ": the new one is up to date")
+    end
+    trust(shared)
+    for _, p in ipairs(places) do
+      local name = p[1]
+      local trusted = push_with_runner(p, current)
+      has(trusted.ran, name, name .. ": trusted, the runner of the repository does the work")
+      eq({ trusted.code, trusted.arrived }, { 0, true }, name .. ": " .. trusted.out)
     end
 
     -- a linked worktree of a trusted checkout of testing.nvim starts its own runner, not the one of the checkout
