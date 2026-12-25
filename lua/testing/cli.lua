@@ -817,8 +817,11 @@ local function execute(argv, sv)
   end
   -- `testing export --out <dir>`: the export folder of testing-export/1 (manifest last), runs nothing
   -- (docs/OUTPUT-FORMATS.md)
+  -- `--mirror=<clone>`: the same folder in a mirror repository, committed and pushed
   if argv[1] == "export" then
-    return require("testing.export.folder").main(vim.list_slice(argv, 2), sv)
+    local rest = vim.list_slice(argv, 2)
+    local mirror = require("testing.export.mirror")
+    return (mirror.wanted(rest) and mirror or require("testing.export.folder")).main(rest, sv)
   end
   -- `testing history`: what ran when with which result, and what can be said about it (never part of a verdict)
   if argv[1] == "history" then

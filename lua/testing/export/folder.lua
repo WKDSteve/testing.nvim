@@ -63,6 +63,7 @@ M.USAGE = table.concat({
   "  --state-dir=<dir>   the state directory (default: stdpath('state'))",
   "  --vault=<dir>       the task vault asked once which tasks name the findings (default: $TASKS_VAULT)",
   "  only public and internal repositories (areas.json of this device) are exported; runs nothing",
+  "  --mirror=<clone> in place of --out: the folder of this machine in a mirror repository, committed and pushed",
   "  exit: 0 written, 2 usage or the folder refused, 3 not built or not written",
 }, "\n")
 

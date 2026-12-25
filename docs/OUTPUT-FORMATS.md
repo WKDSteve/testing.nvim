@@ -680,6 +680,40 @@ repository that is public on GitHub is still fine as `internal`. A `"default"` k
 anything. Run `testing export --out <scratch> --repos-root=<dir>` again: `unclassified 0` means every repository found
 has a class.
 
+### A mirror repository (`testing export --mirror`)
+
+```sh
+git -C <clone> config testing.exportMachine laptop      # once per machine
+nvim -n -i NONE --headless -u NONE -l scripts/testing.lua export --mirror=<clone> --repos-root=<dir> [--remote] ...
+```
+
+For a reader without a hub (testing mobile): a git repository of its own with one folder per machine, each an export
+folder as `--out` writes it, with the same documents, data classes, leak check and workstation rule (`local_read: false`
+there). The command writes `<clone>/<machine>/`, commits it when something changed (`export: <machine>`) and pushes. Use
+a private repository. When `gh` says that the mirror is public, the command warns before it writes; when that cannot be
+found out without a prompt (no `gh`, no login, a remote that is not on GitHub), a note says so. It pushes either way.
+
+- **The name** of a machine is chosen: `testing.exportMachine` in the configuration of the clone, which no commit
+  carries, or `--machine=<name>`. It is a-z, 0-9 and `-`, at most 32 characters. Without a name nothing is written; the
+  host name, or a name that holds it, is refused. Every machine needs a name of its own.
+- **Only its own folder.** Committed are the manifest, the files it lists and the removal of those it no longer lists. A
+  clone with other uncommitted changes is refused, and so is a push when an unpushed commit changes a path outside the
+  folder.
+- **Only a mirror.** The clone is refused (and the push, when only the remote shows it) unless the repository holds
+  nothing but folders of machines, each with a `testing-export.json`, and README, LICENSE, `.gitattributes` or
+  `.gitignore`: a mistyped path does not put the export into a code repository.
+- **Several machines** push to the same branch. A commit is rebased on what the others pushed, and a push that lost the
+  race is sent again, up to five times; never a force push. A rebase with a conflict means that two machines use one
+  name: it is taken back and nothing is pushed.
+- **The bytes stay.** The clone's own `info/attributes` gets `/<machine>/** -text`, so `core.autocrlf` does not change
+  the files whose sums the manifest lists.
+- **The history keeps what left.** A repository that is no longer released leaves the folder, not the history of the
+  mirror; a note says so. When a repository became private, create the mirror anew.
+
+Exit `0` written and pushed (or nothing new), `2` usage, no name or the clone refused (nothing written), `3` not built,
+not committed or not pushed. A commit that could not be pushed stays and goes out with the next run. Nothing calls this
+command by itself.
+
 ### Redaction and paths
 
 `last.json` keeps messages as the code under test wrote them, with absolute paths. Every free text of a document

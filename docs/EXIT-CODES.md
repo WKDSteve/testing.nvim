@@ -109,6 +109,9 @@ export folder; it is no verdict either.
 | `2` | Bad usage, nothing written: an unknown option, no `--out`, a directory that is not there, no repository found, `NVIM_MACHINE_ROLE` neither `workstation` nor `default`; or the folder is refused (not empty and without `testing-export.json`, a `testing-export.json` that is no manifest or names a file of another shape, `repos` a link, a `fleet.json` in the way that the manifest does not list (a `repos/*.json` in the way only leaves its own repository out, exit `0` with a warning), a `.tmp-<pid>-<hex>` that holds anything a write never creates there or is no plain directory, or that belongs to a write that is still running). |
 | `3` | The documents could not be built (a leak, larger than 8 MiB) or the folder could not be written (also: the file of a repository no longer exported could not be moved aside, the leftover `.tmp-<id>` of an earlier write could not be removed). The folder is as it was: the old manifest stays valid and matches its files (only when even that fails is `.tmp-<id>` kept, and the message says so; the next write removes it). |
 
+`testing export --mirror=<clone>` has the same codes: `2` also without a name for the machine or for a clone that is
+refused, `3` also when the folder was written but not committed or not pushed (the next run sends it).
+
 `testing ci --repos... --export=<dir>` ([CI.md](CI.md#several-repositories)) keeps the codes of the fleet run and adds
 two: a folder the export would refuse is `2` before anything runs (the same checks as `testing export`, a file in the
 way included), an export that could not be written makes the run `3` (no sentinel); a folder that changed during the
