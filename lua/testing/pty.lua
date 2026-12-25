@@ -10,7 +10,8 @@
 --- Every session has a tmux server of its own, on a socket in a fresh private folder and without a configuration file:
 --- the user's server, its sessions and `~/.tmux.conf` are never touched, also where `$TMUX` is set. A program in the
 --- session that calls tmux itself (fzf-tmux) finds this server through the `$TMUX` tmux gives it. `close()` ends the
---- server; one still open when this editor leaves is ended then.
+--- server and the programs in it; one still open when this editor ends, however it does, is ended then
+--- (`testing.pty_watch`; through WSL only the server, and only when this editor leaves in order).
 ---
 --- Every call is an argument vector, never a shell string. On Windows tmux runs in WSL (`wsl [-d <distro>] --exec
 --- tmux ...`, the distro from `$TESTING_WSL_DISTRO` or `opts.distro`); on Linux it runs directly. The process
@@ -74,6 +75,7 @@ end
 ---@field dir string Private folder of the socket, on the host of tmux.
 ---@field socket string
 ---@field closed boolean
+---@field watch? Testing.PtyWatch Not through WSL.
 ---@field raw_path string File of the recording, on the host of tmux.
 ---@field _opts Testing.Pty.Opts
 local Session = {}
@@ -175,6 +177,9 @@ function M.open(command, opts)
     or (dir .. "/raw")
   open_sessions[self.name] = self
   watch_leave()
+  if #host(opts) == 0 and not opts.run then
+    self.watch = require("testing.pty_watch").start(self.socket, self.dir)
+  end
   local quoted = {}
   for _, word in ipairs(command) do
     quoted[#quoted + 1] = "'" .. word:gsub("'", "'" .. string.char(92) .. "''") .. "'"
@@ -263,6 +268,9 @@ function Session:close()
   open_sessions[self.name] = nil
   watch_leave()
   tmux(self, { "kill-server" })
+  if self.watch then
+    self.watch:stop()
+  end
   local argv = host(self._opts)
   if #argv == 0 then
     -- the recording is a file of this machine, in this editor's temp folder: removed without a process (a spec's
