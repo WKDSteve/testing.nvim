@@ -724,6 +724,7 @@ function M.main(argv, sv)
       no_local = workstation == true,
       -- only the released repositories are asked (`testing.export`); a failure is `remote.error`, never an exit code
       remote = ask_remote == true,
+      find_tasks = require("testing.export.findings").finder(sv.export_vault),
       warn = function(msg)
         sv.err("testing ci: export: warning: " .. msg)
       end,

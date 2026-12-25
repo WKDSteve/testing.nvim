@@ -1,0 +1,20 @@
+{
+  "area": "beta.nvim",
+  "class": "internal",
+  "excerpt": "",
+  "fp": "5af8e067a812c2de",
+  "kind": "ci-run",
+  "repo": "beta.nvim",
+  "repro": "testing ci --step=suite",
+  "rule": null,
+  "run": {
+    "id": "2026-10-31T11:40:00Z",
+    "os": null,
+    "source": "local",
+    "url": null
+  },
+  "schema": "testing-finding/1",
+  "sha": "cccccccccccccccccccccccccccccccccccccccc",
+  "title": "pipeline red at suite",
+  "where": null
+}

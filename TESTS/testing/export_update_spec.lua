@@ -82,12 +82,13 @@ return function(H)
   eq(vim.uv.fs_stat(out), nil, "first: no folder")
   write()
   local first = files()
-  eq(vim.tbl_count(first), 4, "first: the fleet and three repositories")
+  local whole_files = 5 + fixture.BETA_FINDINGS
+  eq(vim.tbl_count(first), whole_files, "first: the fleet, the links, three repositories, findings")
 
   -- nothing changed: not one byte is touched, and no temporary folder is complained about
   local res = write({ only = fx.alpha })
   eq(whole, 0, "unchanged: no whole export")
-  eq({ res.written, res.unchanged }, { 0, 5 }, "unchanged: nothing is written")
+  eq({ res.written, res.unchanged }, { 0, whole_files + 1 }, "unchanged: nothing is written")
   eq(res.warnings, {}, "unchanged: no warning")
 
   -- alpha and beta ran; the export of alpha takes only alpha
@@ -280,7 +281,12 @@ return function(H)
   )
   local was = doc("fleet.json")
   res = write({ only = fx.vault }) -- also by a run that changes nothing else
-  eq({ whole, res.removed }, { 0, 1 }, "private now: removed, without a whole export")
+  -- (its document and its findings; its pipeline is green by now: one finding less than the fixture has)
+  eq(
+    { whole, res.removed },
+    { 0, fixture.BETA_FINDINGS },
+    "private now: removed, without a whole export"
+  )
   eq(vim.uv.fs_stat(out .. "/" .. entry(fx.beta)), nil, "private now: its document is gone")
   local now = doc("fleet.json")
   eq({ #now.repos, time_of(fx.beta) }, { 2, "no row" }, "private now: and its row")

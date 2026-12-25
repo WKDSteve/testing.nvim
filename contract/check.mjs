@@ -73,8 +73,21 @@ report(
 );
 // by kind: fleet, manifest, and each repo document by its directory name
 const docs = {};
+const validFindingFile = new Ajv2020({ strict: true, allErrors: true }).compile(
+  JSON.parse(
+    fs.readFileSync(path.join(repo, "schemas/testing-finding/1/testing-finding.schema.json"), "utf8"),
+  ),
+);
 for (const file of goldens) {
   const doc = JSON.parse(fs.readFileSync(path.join(goldenDir, file), "utf8"));
+  if (file.startsWith("findings/")) {
+    // a finding is a document of its own contract, not of testing-export/1
+    report(
+      validFindingFile(doc) && file === `findings/${doc.fp}.json`,
+      `golden ${file} (testing-finding/1)`,
+    );
+    continue;
+  }
   const name =
     doc.kind === "repo" ? `repo:${doc.repo && doc.repo.name}` : doc.kind;
   docs[name] = doc;
@@ -91,7 +104,7 @@ for (const file of goldens) {
         ),
   );
 }
-for (const need of ["fleet", "manifest", "repo:beta.nvim"]) {
+for (const need of ["fleet", "manifest", "links", "repo:beta.nvim"]) {
   report(need in docs, `golden document ${need} present`);
 }
 // `testing call hello` (what a hub asks first): its own golden folder, since the export folder holds an export only

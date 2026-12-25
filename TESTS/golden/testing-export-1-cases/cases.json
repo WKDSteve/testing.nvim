@@ -2,13 +2,14 @@
   "capabilities": [
     "ci_commit",
     "data_classes",
+    "findings",
     "fleet",
     "fleet_metrics",
     "manifest",
     "metrics",
     "repo"
   ],
-  "digest": "sha256:5e3c39732d5a9fa4",
+  "digest": "sha256:87af44b5af36ce3f",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",

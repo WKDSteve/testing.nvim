@@ -489,6 +489,66 @@ function M.build(base)
   }
 end
 
+---How many findings beta has: two red cases, a flaky one, a red pipeline. An export folder with beta holds a file for
+---each, and `links.json`.
+M.BETA_FINDINGS = 4
+
+---Whether a file of an export folder keeps its contract: a finding `testing-finding/1`, any other `testing-export/1`.
+---@param path string Relative to the folder.
+---@param doc string|table
+---@return boolean ok
+---@return string[] problems
+function M.validate(path, doc)
+  local export = require("testing.export")
+  if not require("testing.export.findings").fp_of(path) then
+    return export.validate(doc)
+  end
+  local schema = require("testing.export.schema")
+  local rules =
+    schema.load(export.PLUGIN_ROOT .. "/schemas/testing-finding/1/testing-finding.schema.json")
+  return schema.validate(
+    rules,
+    vim.json.decode(type(doc) == "string" and doc or export.encode(doc))
+  )
+end
+
+---The finding of beta the fixture's vault knows: its red case "reads a file".
+---@return string fp
+function M.known_fp()
+  return require("testing.finding").fingerprint(
+    "case",
+    "beta.nvim",
+    "TESTS/x_spec.lua::parser::reads a file"
+  )
+end
+
+---The fixture's task vault (`tasks call find`), never a real one: the red case of beta has a task in an area that is
+---released, a finished one, and one in an area nobody released.
+---@param refs string[]
+---@return table
+function M.find_tasks(refs)
+  local matches = {}
+  for _, ref in ipairs(refs) do
+    if ref == "testing-finding:" .. M.known_fp() then
+      local function task(id, status, location)
+        matches[#matches + 1] = {
+          ref = ref,
+          id = id,
+          area = id:match("^[^/]+"),
+          status = status,
+          location = location,
+          kind = "task",
+          title = "a title that never leaves",
+        }
+      end
+      task("beta.nvim/the-parser-opens-the-file", "doing", "open")
+      task("beta.nvim/an-older-one", "done", "done")
+      task("customer-area/secret-slug", "open", "open")
+    end
+  end
+  return { kind = "tasks.find", matches = matches }
+end
+
 ---The GitHub answers of the CI adapter (`testing.ci.remote`), by API path.
 local R = "/repos/fixture-owner/"
 local function run_(id, status, conclusion)
@@ -639,6 +699,7 @@ end
 ---@return Testing.Export.Opts
 function M.opts(fx, extra)
   return vim.tbl_extend("force", {
+    find_tasks = M.find_tasks,
     repos_roots = { fx.root },
     state_dir = fx.state,
     metrics_file = fx.metrics,

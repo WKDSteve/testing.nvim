@@ -122,6 +122,8 @@ end)
 -- the export folder the hubs read, after `ci commit` (no --quick) and `ci land` (testing.export.auto: only with
 -- TESTING_EXPORT_DIR, never under CI); armed here only
 local export_after = require("testing.export.auto").from_env(os.getenv)
+-- the vault an export asks which tasks name its findings (testing.export.findings); armed here only, like the export
+local export_vault = require("testing.export.findings").vault_from_env(os.getenv)
 local ok_run, code = pcall(cli.main, arg or {}, {
   env = env,
   script = this,
@@ -133,6 +135,7 @@ local ok_run, code = pcall(cli.main, arg or {}, {
   queue = queue,
   metrics = metrics,
   export_after = export_after,
+  export_vault = export_vault,
 })
 if not ok_run then
   die("testing: internal error: " .. tostring(code))

@@ -85,8 +85,8 @@ return function(H)
     end
     eq(
       #first.files,
-      4,
-      "fleet.json and one repos/<key>.json per repository (the vault is left out)"
+      5 + fixture.BETA_FINDINGS,
+      "fleet.json, one repos/<key>.json per repository (the vault is left out), beta's findings, links.json"
     )
   end
 
@@ -187,7 +187,7 @@ return function(H)
     )
     eq(m1.rev, m0.rev, "its rev too")
     ok(
-      later.files[1].text ~= first.files[1].text,
+      by_path(later)["fleet.json"].text ~= by_path(first)["fleet.json"].text,
       "without the folder the files differ (generated_at)"
     )
     -- the later export knows the folder of the first one: every file, the manifest too, keeps its bytes
@@ -215,7 +215,14 @@ return function(H)
     restore()
     ok(changed, "the changed export")
     for path, doc in pairs(changed.docs) do
-      if path:match("^repos/alpha") or path == "fleet.json" or path == export.MANIFEST then
+      if path:match("^findings/") then
+        eq(doc.generated_at, nil, path .. ": a finding has no time of its own")
+      elseif
+        path:match("^repos/alpha")
+        or path == "links.json"
+        or path == "fleet.json"
+        or path == export.MANIFEST
+      then
         eq(doc.generated_at, "2026-11-02T08:00:00Z", path .. ": changed, the new time")
       else
         eq(doc.generated_at, fixture.NOW_ISO, path .. ": unchanged, the time of the folder")
@@ -277,11 +284,11 @@ return function(H)
   -- ── every document against the JSON Schema; the local form too ──
   do
     for path, doc in pairs(first.docs) do
-      local valid, problems = export.validate(doc)
+      local valid, problems = fixture.validate(path, doc)
       ok(valid, path .. " is valid: " .. table.concat(problems or {}, "; "))
     end
     for path, f in pairs(by_path(first)) do
-      local valid, problems = export.validate(f.text)
+      local valid, problems = fixture.validate(path, f.text)
       ok(valid, path .. " (the file text) is valid: " .. table.concat(problems or {}, "; "))
     end
     local restore = fixture.install()

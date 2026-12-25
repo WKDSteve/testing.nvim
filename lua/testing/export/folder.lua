@@ -4,7 +4,7 @@
 ---@description
 --- ```
 --- testing export --out <dir> [<repo>...] [--repos-root=<dir>] [--include=<names>] [--exclude=<names>]
----                [--remote] [--state-dir=<dir>]
+---                [--remote] [--state-dir=<dir>] [--vault=<dir>]
 --- ```
 ---
 --- The folder (docs/OUTPUT-FORMATS.md, "The export folder"):
@@ -12,6 +12,8 @@
 ---   testing-export.json   the manifest: files[{ path, sha256, bytes }], digest, capabilities
 ---   fleet.json            kind fleet, export form (no absolute path, no root)
 ---   repos/<key>.json      kind repo, one per exported repository
+---   findings/<fp>.json    `testing-finding/1`, the findings the repositories name (`testing.export.findings`)
+---   links.json            kind links, the tasks that name these findings
 ---
 --- Only repositories whose data class is `public` or `internal` are exported (`testing.export.release`,
 --- fail-closed: `private` and `unclassified` are counted in the fleet's `excluded_by`, never named).
@@ -23,15 +25,16 @@
 --- right before the manifest (put back when that fails, so the old manifest still owns them): none stays next to a
 --- manifest that no longer lists it. Nothing is ever deleted that the folder's manifest does not own: a folder that
 --- is not empty and has no manifest is refused, and so is a manifest that names a file of another shape, or a
---- `fleet.json` that the manifest does not list. A `repos/<key>.json` the manifest does not list (someone else's, or
---- the rest of an aborted export) is left alone: it blocks only its own entry (the repository of that key is left out
---- and counted in `excluded_by.selection`), and one warning names every such file at once.
+--- `fleet.json` or `links.json` that the manifest does not list. A `repos/<key>.json` the manifest does not list
+--- (someone else's, or the rest of an aborted export) is left alone: it blocks only its own entry (the repository of that key is left out
+--- and counted in `excluded_by.selection`), and one warning names every such file at once. A `findings/<fp>.json` in the
+--- way leaves out that finding (counted in `findings.omitted` of its repository).
 ---
 --- A `.tmp-<id>/` that an earlier write left behind (a crash, or one it could not remove) may hold the documents of a
 --- repository that is no longer released, and the folder may be committed as it is: the next write removes it first,
---- entry by entry and only the entries a write creates there (`new/`, `old/`, below each `fleet.json`, the manifest,
---- `repos/<key>.json`). A `.tmp-*` that holds anything else, or is no plain directory, refuses the folder (exit 2,
---- nothing removed). A folder without a manifest that holds nothing but such leftovers counts as empty.
+--- entry by entry and only the entries a write creates there (`new/`, `old/`, below each `fleet.json`, `links.json`, the
+--- manifest, `repos/<key>.json`, `findings/<fp>.json`). A `.tmp-*` that holds anything else, or is no plain directory,
+--- refuses the folder (exit 2, nothing removed). A folder without a manifest that holds nothing but such leftovers counts as empty.
 ---
 --- The texts of the folder as it is are handed to `testing.export.export` as `previous`: a second export of an
 --- unchanged state writes the same bytes (no git diff in a results repository).
@@ -44,19 +47,21 @@
 --- nor `default`), 3 the documents could not be built (a leak, too large) or the folder could not be written.
 
 local testing_paths = require("testing.paths")
+local findings_of = require("testing.export.findings")
 local M = {}
 
 M.EXIT_OK, M.EXIT_USAGE, M.EXIT_INFRA = 0, 2, 3
 
 M.USAGE = table.concat({
   "usage: testing export --out <dir> [<repo>...] [--repos-root=<dir>] [--include=<names>] [--exclude=<names>]",
-  "                      [--remote] [--state-dir=<dir>]",
+  "                      [--remote] [--state-dir=<dir>] [--vault=<dir>]",
   "  --out <dir>         the export folder (empty, or one this command wrote: it has testing-export.json)",
   "  --repos-root=<dir>  the repositories below <dir> (workflows or a .testing.lua; no vault; repeatable)",
   "  --include=<names>   also these directory names below --repos-root (besides lib.nvim)",
   "  --exclude=<names>   leave these directory names out",
   "  --remote            ask the CI adapter (GitHub); without it ci_remote is null",
   "  --state-dir=<dir>   the state directory (default: stdpath('state'))",
+  "  --vault=<dir>       the task vault asked once which tasks name the findings (default: $TASKS_VAULT)",
   "  only public and internal repositories (areas.json of this device) are exported; runs nothing",
   "  exit: 0 written, 2 usage or the folder refused, 3 not built or not written",
 }, "\n")
@@ -66,8 +71,17 @@ M.USAGE = table.concat({
 ---@return boolean
 function M.owned_path(path)
   return type(path) == "string"
-    and (path == "fleet.json" or path:match("^repos/[%w_.%-]+%.json$") ~= nil)
+    and (
+      path == "fleet.json"
+      or path == findings_of.LINKS
+      or path:match("^repos/[%w_.%-]+%.json$") ~= nil
+      or findings_of.fp_of(path) ~= nil
+    )
 end
+
+---The folders inside an export folder.
+---@type table<string, true>
+M.FOLDERS = { repos = true, [findings_of.DIR] = true }
 
 ---The seams of a write: its file operations, the id of its temporary folder, the environment.
 ---@class Testing.Export.Folder.Deps
@@ -227,7 +241,7 @@ local function busy(out, name, pid)
 end
 
 ---What a write creates inside its temporary folder, by depth: `new/` and `old/`, below each the files of the folder
----(`fleet.json`, the manifest, `repos/`), below `repos/` only `<key>.json`.
+---(`fleet.json`, `links.json`, the manifest, `repos/`, `findings/`), below these two only `<key>.json` and `<fp>.json`.
 ---@param parts string[] The path below `.tmp-<id>`, split at `/`.
 ---@param kind string The type of the entry (`vim.uv.fs_lstat`).
 ---@return boolean
@@ -237,12 +251,15 @@ local function tmp_entry(parts, kind)
     return (name == "new" or name == "old") and kind == "directory"
   end
   if depth == 2 then
-    if name == "repos" then
+    if M.FOLDERS[name] then
       return kind == "directory"
     end
-    return (name == "fleet.json" or name == require("testing.export").MANIFEST) and kind == "file"
+    return (M.owned_path(name) or name == require("testing.export").MANIFEST) and kind == "file"
   end
-  return depth == 3 and parts[2] == "repos" and M.owned_path("repos/" .. name) and kind == "file"
+  return depth == 3
+    and M.FOLDERS[parts[2]] == true
+    and M.owned_path(parts[2] .. "/" .. name)
+    and kind == "file"
 end
 
 ---Every entry of a leftover temporary folder, the deepest first (the order of removal), or the first one that a write
@@ -484,22 +501,25 @@ function M.inspect(out)
     end
     owned[path] = true
   end
-  local repos = vim.uv.fs_lstat(dir .. "/repos")
-  if repos and repos.type ~= "directory" then
-    return nil, ("%s/repos is not a plain directory (a link?): refused"):format(out)
-  end
   -- a file of a shape this command writes that the manifest does not list is someone else's (or one a former write
   -- could not clean up, an aborted fleet export of another engine): never touched. It blocks only its own entry (the
-  -- repository of that key is left out, `M.blocked_keys`), never the export of the others; only a `fleet.json` the
-  -- manifest does not own refuses the folder (the fleet is every entry), and the message names every such file
-  local candidates = { "fleet.json" }
-  local handle = repos and vim.uv.fs_scandir(dir .. "/repos")
-  while handle do
-    local name = vim.uv.fs_scandir_next(handle)
-    if not name then
-      break
+  -- repository of that key is left out, `M.blocked_keys`; the finding of that `fp`, `M.blocked_findings`), never the
+  -- export of the others; only a `fleet.json` or `links.json` the manifest does not own refuses the folder (every export
+  -- writes them), and the message names every such file
+  local candidates = { "fleet.json", findings_of.LINKS }
+  for sub in pairs(M.FOLDERS) do
+    local st_sub = vim.uv.fs_lstat(dir .. "/" .. sub)
+    if st_sub and st_sub.type ~= "directory" then
+      return nil, ("%s/%s is not a plain directory (a link?): refused"):format(out, sub)
     end
-    candidates[#candidates + 1] = "repos/" .. name
+    local handle = st_sub and vim.uv.fs_scandir(dir .. "/" .. sub)
+    while handle do
+      local name = vim.uv.fs_scandir_next(handle)
+      if not name then
+        break
+      end
+      candidates[#candidates + 1] = sub .. "/" .. name
+    end
   end
   table.sort(candidates)
   local strays = {}
@@ -508,8 +528,11 @@ function M.inspect(out)
       strays[#strays + 1] = path
     end
   end
-  if strays[1] == "fleet.json" then
-    return nil, M.stray_message(out, strays, "refused")
+  for _, path in ipairs(strays) do
+    -- a file every export writes: there is no entry to leave out
+    if path == "fleet.json" or path == findings_of.LINKS then
+      return nil, M.stray_message(out, strays, "refused")
+    end
   end
   return {
     dir = dir,
@@ -554,6 +577,20 @@ function M.blocked_keys(strays)
     end
   end
   return keys
+end
+
+---The findings a stray blocks (`findings/<fp>.json` in the way), by `fp`: each is left out and counted.
+---@param strays string[]
+---@return table<string, true>
+function M.blocked_findings(strays)
+  local fps = {}
+  for _, path in ipairs(strays) do
+    local fp = findings_of.fp_of(path)
+    if fp then
+      fps[fp] = true
+    end
+  end
+  return fps
 end
 
 ---@param path string
@@ -648,6 +685,7 @@ function write_unlocked(out, opts)
   local blocked = {}
   local o = vim.tbl_extend("force", {}, opts, {
     blocked = M.blocked_keys(strays),
+    blocked_findings = M.blocked_findings(strays),
     on_blocked = function(key)
       blocked[#blocked + 1] = key
     end,
@@ -751,7 +789,10 @@ function write_unlocked(out, opts)
 
   -- 2. file by file into place, the manifest last; what was replaced is kept until the manifest is in place
   local placed, unchanged = {}, 0
-  local made_repos = vim.fn.isdirectory(dir .. "/repos") ~= 1
+  local made = {}
+  for sub in pairs(M.FOLDERS) do
+    made[sub] = vim.fn.isdirectory(dir .. "/" .. sub) ~= 1
+  end
   local function rollback()
     local bad = {}
     for i = #placed, 1, -1 do
@@ -768,8 +809,10 @@ function write_unlocked(out, opts)
         end
       end
     end
-    if made_repos then
-      vim.uv.fs_rmdir(dir .. "/repos")
+    for sub, new_one in pairs(made) do
+      if new_one then
+        vim.uv.fs_rmdir(dir .. "/" .. sub)
+      end
     end
     return bad
   end
@@ -912,6 +955,7 @@ end
 ---@field exclude string[]
 ---@field remote boolean
 ---@field state_dir? string
+---@field vault? string
 ---@field help boolean
 
 local VALUED = {
@@ -920,6 +964,7 @@ local VALUED = {
   include = true,
   exclude = true,
   ["state-dir"] = true,
+  vault = true,
 }
 
 ---@param argv string[] The arguments after `export`.
@@ -955,6 +1000,8 @@ function M.parse(argv)
         args.repos_roots[#args.repos_roots + 1] = value
       elseif key == "state-dir" then
         args.state_dir = value
+      elseif key == "vault" then
+        args.vault = value
       else
         for _, name in ipairs(vim.split(value, ",", { plain = true, trimempty = true })) do
           if not require("testing.deps").is_valid_name(name) then
@@ -978,8 +1025,9 @@ end
 
 ---`testing export ...`.
 ---@param argv string[] The arguments after `export`.
----@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, only?: string } `only`: the repository that
----ran (`testing.export.auto`): only its entry is made anew.
+---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, only?: string, export_vault?: string }
+---`only`: the repository that ran (`testing.export.auto`): only its entry is made anew. `export_vault`: the task vault
+---the command-line entry found in the environment (`--vault` goes before it).
 ---@return integer exit_code
 function M.main(argv, sv)
   local args, problem = M.parse(argv)
@@ -1014,6 +1062,8 @@ function M.main(argv, sv)
     remote = args.remote,
     no_local = workstation,
     only = sv.only,
+    -- which tasks name the findings: one question to the vault, never after a run of one repository
+    find_tasks = not sv.only and findings_of.finder(args.vault or sv.export_vault) or nil,
     -- one repository: comparing the clones of the whole fleet (git, without a limit) is not worth it
     clones = sv.only ~= nil or nil,
     -- a shallow clone (its key differs from a full clone's): on stderr, never in a document
