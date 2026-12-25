@@ -126,12 +126,25 @@ function M.start(root)
       end
     end
   end
+  -- Neovim resolves the folder in the name of a buffer: below a linked root it is spelled another way. Not looked at for
+  -- a share, and only the folder of the file: a link in the project is written through it.
+  local real_root = root:sub(1, 2) ~= "//" and vim.uv.fs_realpath(root) or nil
+  local real_base = real_root and testing_paths.norm(real_root):gsub("/+$", "") .. "/" or nil
+  ---@param file string
+  ---@return boolean
+  local function below_real(file)
+    if not real_base or file:sub(1, 2) == "//" or file:find("^%a[%w+.-]+://") then
+      return false
+    end
+    local dir = vim.uv.fs_realpath(vim.fs.dirname(file))
+    return dir ~= nil and (testing_paths.norm(dir) .. "/"):sub(1, #real_base) == real_base
+  end
   vim.api.nvim_create_autocmd("BufWritePost", {
     group = e.augroup,
     desc = "testing.nvim: a written file below a watched project runs its specs",
     callback = function(args)
       local file = testing_paths.norm(vim.api.nvim_buf_get_name(args.buf))
-      if file:sub(1, #root + 1) == root .. "/" then
+      if file:sub(1, #root + 1) == root .. "/" or below_real(file) then
         e.debounced.call()
       end
     end,
