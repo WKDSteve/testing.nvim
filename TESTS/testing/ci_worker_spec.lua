@@ -194,15 +194,32 @@ return function(H)
     "run: no registry: " .. tostring(problem)
   )
 
+  ---`fn()` with a `machines.reach` that asks a woken machine once more at once, not after seconds.
+  ---@param fn fun(): ...
+  ---@return ...
+  local function no_nap(fn)
+    local reach = machines.reach
+    rawset(machines, "reach", function(machine, o)
+      machine = vim.deepcopy(machine)
+      if machine.wake then
+        machine.wake.wait_s = 0
+      end
+      return reach(machine, vim.tbl_extend("force", o, { sleep_ms = 10 }))
+    end)
+    local res = vim.F.pack_len(pcall(fn))
+    rawset(machines, "reach", reach)
+    assert(res[1], res[2])
+    return unpack(res, 2, res.n)
+  end
+
   -- not reachable, asleep and it wakes nothing: the wake packets go, then a plain message, never a verdict
   answer.up = false
-  m.wake.wait_s = 1
-  local real_wait = vim.wait
-  doc, problem = go(m, dirs, nil, {})
+  doc, problem = no_nap(function()
+    return go(m, dirs, nil, {})
+  end)
   ok(doc == nil and problem:find("unreachable", 1, true), "run: unreachable: " .. tostring(problem))
   ok(vim.tbl_contains(calls, "wake"), "run: the sleeper is woken")
   ok(not vim.tbl_contains(calls, "run"), "run: nothing runs on a machine that does not answer")
-  vim.wait = real_wait
 
   -- no wake entry: no packet
   local plain = assert(machines.validate({ id = "box3", host = "h", allow = "all" }))
@@ -478,7 +495,9 @@ return function(H)
     end,
   })
   lines = {}
-  code = commit.main_on({}, vim.tbl_extend("force", base, { on = "auto" }), nap_sv)
+  code = no_nap(function()
+    return commit.main_on({}, vim.tbl_extend("force", base, { on = "auto" }), nap_sv)
+  end)
   ok(
     code == nil,
     "main_on: auto with a sleeper that does not wake goes on without --on: " .. tostring(code)
