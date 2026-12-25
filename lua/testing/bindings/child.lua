@@ -26,7 +26,11 @@ M.TIMEOUT_MS = 900000
 
 ---Subcommands of the driver that this module starts.
 ---@type string[]
-M.SUBCOMMANDS = { "run", "list", "doctor", "conformance", "surface", "budget" }
+M.SUBCOMMANDS = { "run", "list", "doctor", "conformance", "surface", "budget", "cache-clear" }
+
+---Subcommands that are an option of `run` for the driver.
+---@type table<string, string>
+local RUN_OPTION = { ["cache-clear"] = "--cache-clear" }
 
 ---Subcommands whose exit code 1 is a finding of the report (a gate or a threshold that was not met), not a
 ---failure to run: the report is shown and the level is a warning.
@@ -60,7 +64,7 @@ local function add_flag(argv, name, values)
 end
 
 ---The argument list of the child process (nothing is started).
----@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"
+---@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"
 ---@param opts Testing.Child.Opts
 ---@return string[] argv
 ---@return string|nil err
@@ -81,8 +85,9 @@ function M.build_argv(sub, opts)
     "NONE",
     "-l",
     M.driver(),
-    sub,
+    RUN_OPTION[sub] and "run" or sub,
     opts.root,
+    RUN_OPTION[sub],
   }
   -- "only this time" (testing.bindings.trust_prompt): this run is trusted, nothing is stored
   if require("testing.bindings.trust_prompt").take_once(opts.root) then
@@ -231,7 +236,7 @@ local function head(text, n)
 end
 
 ---Turn the finished child into what the user is shown. Pure apart from reading the IR file.
----@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"
+---@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"
 ---@param res { code: integer, signal?: integer, stdout?: string, stderr?: string }
 ---@param opts Testing.Child.Opts
 ---@return Testing.Child.Verdict
@@ -244,6 +249,36 @@ function M.interpret(sub, res, opts)
       message = ("the test process was killed by signal %d (limit %d s); no verdict"):format(
         res.signal,
         math.floor(M.TIMEOUT_MS / 1000)
+      ),
+      items = {},
+    }
+  end
+
+  if sub == "cache-clear" then
+    -- the child knows the folder: it read `cache.project_key` and `TESTING_CACHE_HOME` as a run does
+    local n, dir = (res.stdout or ""):match("cache cleared: (%d+) entr%a+ removed %(([^\r\n]*)%)")
+    if code == 0 and n then
+      return {
+        level = "info",
+        message = ("result cache of %s cleared: %d entr%s removed (%s)"):format(
+          opts.root,
+          n,
+          n == "1" and "y" or "ies",
+          dir
+        ),
+        items = {},
+        cache_dir = dir,
+      }
+    end
+    local refused = require("testing.bindings.trust_prompt").refused(code, res.stderr)
+    return {
+      level = "error",
+      message = ("result cache of %s not cleared%s\n%s"):format(
+        opts.root,
+        refused
+            and ": the repository is not trusted, so its .testing.lua, which can name the folder, was not executed"
+          or (" (exit %d)"):format(code),
+        stderr
       ),
       items = {},
     }
@@ -362,7 +397,7 @@ end
 ---Start the child. The callback runs on the main loop with the verdict, exactly once, when the
 ---process has ended. When the process cannot be started, nothing is called back: the function
 ---returns `false` and the reason instead.
----@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"
+---@param sub "run"|"list"|"doctor"|"conformance"|"surface"|"budget"|"cache-clear"
 ---@param opts Testing.Child.Opts
 ---@param on_done? fun(verdict: Testing.Child.Verdict)
 ---@return boolean started
