@@ -7,7 +7,8 @@
 --- Field types (`M.TYPES`): `string`, `name` (letters, digits, `_`, `-`: a part of a file name), `keys` (Neovim's
 --- `nvim_input` notation in an rpc sheet, a key chord such as `Control+k` in a page), `selector` (CSS), `element` (an
 --- accessible name in a desktop sheet), `lua` (an expression or a chunk in the child editor), `js` (an expression in
---- the page), `want` (a desktop `wait`/`expect`: an accessible name, or `{ name|contains, state, value, text, window }`),
+--- the page), `want` (a desktop `wait`/`expect`: an accessible name, or `{ name|contains, state, focus, value, text,
+--- window }`),
 --- `call_target` (a function of the project: `{ require = module, fn = name }`), `json` and `json_list` (JSON values),
 --- `ms` (whole milliseconds), `integer`, `number`, `boolean`, `enum` (one of `values`), `true` (only `true`),
 --- `selector_or_false`, `table` (a structure of its own, described in `summary`).
@@ -51,7 +52,7 @@ M.TYPES = {
   js = { lua = "string", summary = "a JavaScript expression in the page" },
   want = {
     lua = "string|table",
-    summary = "an accessible name, or { name|contains, state, value, text, window }",
+    summary = "an accessible name, or { name|contains, state, focus, value, text, window }",
   },
   ms = { lua = "number", summary = "whole milliseconds" },
   integer = { lua = "number", summary = "a whole number" },
