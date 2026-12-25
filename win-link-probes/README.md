@@ -15,20 +15,19 @@ is enough, nothing is installed. No window is needed.
 | `names.lua` (no arguments) | Neovim alone | start here: the `#` lines say what Neovim does with the link |
 | `language.lua` | **`esp/link-named-buffers` 49f637d** | the open buffers of the folder are not spell-checked |
 | `mdview.lua` | **`esp/link-named-buffers` fcdf285** | the tab of the file has no group color |
-| `lsp.lua` | **`esp/linked-folder` aa51fca** | the diagnostics of a project that is switched off are shown |
-| `open.lua` | **`esp/linked-folder` 5caeacc** | `:Open viewer` shows the whole path instead of the short one |
-| `gopath.lua` | `main` 42f92f1 | the text on disk is read instead of the unsaved one |
-| `pickers.lua` | `main` a001811 | long `../..` links; a renamed file leaves its buffer at the old name; no rank for a visited file |
-| `lib.lua` | `main` 60aaac2c | a saved module is not loaded again |
-| `tasks.lua` | `main` b65a72b | the tree shows no task counts |
-| `filetree.lua` (third argument: ui.nvim) | `main` ea93206 | the own tree marks no open file, or no error |
-| `replacer.lua` (third argument: ui.nvim) | **`esp/asked-linked-path` 335f268** | a renamed folder leaves its buffers at the old name |
+| `lsp.lua` | **`esp/link-named-buffers` 35ba6c4** | the diagnostics of a project that is switched off are shown |
+| `open.lua` | **`esp/link-named-buffers` 5bcbae4** | `:Open viewer` shows the whole path instead of the short one |
+| `gopath.lua` | **`esp/link-named-buffers` 1253d4a** | the text on disk is read instead of the unsaved one |
+| `pickers.lua` | **`esp/link-named-buffers` 1868152** | long `../..` links; a renamed file leaves its buffer at the old name; no rank for a visited file |
+| `lib.lua` | **`esp/lib-entry-key` c187267a** | a saved module is not loaded again |
+| `tasks.lua` | **`esp/link-named-buffers` 1b0a202** | the tree shows no task counts |
+| `filetree.lua` (third argument: ui.nvim) | **`esp/link-named-buffers` 7971277** | the own tree marks no open file, or no error |
+| `replacer.lua` (third argument: ui.nvim) | **`esp/link-named-buffers` 1412078** | a renamed folder leaves its buffers at the old name |
 
 **Bold: not `main`, but this branch at this commit.** With another commit the script prints a `#    WARNING` line and goes on.
-`language` and `mdview` have the fix there: every line should be `OK`. Without it, `main` 89b3acf and
-`esp/linked-folder` b487284, the file opened through the link is a `FEHLER`.
+Each of them has the fix: every line should be `OK`.
 
-lib.nvim: `main` 60aaac2c. ui.nvim: any current `main` (`UI_NVIM_DIR`). `lib.lua` takes only the folder of lib.nvim.
+lib.nvim: **`esp/lib-entry-key` c187267a** for all of them, the fixes need its `lib.nvim.fs.entry_key`. ui.nvim: any current `main` (`UI_NVIM_DIR`). `lib.lua` takes only the folder of lib.nvim.
 
 `rules`, `debugging`, `github_stats` and `testing` have no script: nothing was found there.
 

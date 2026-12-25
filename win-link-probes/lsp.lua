@@ -4,7 +4,7 @@
 --   nvim --clean -l win-link-probes/lsp.lua <lsp.nvim> <lib.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("lsp", { branch = "esp/linked-folder", sha = "aa51fca" })
+P.load("lsp", { branch = "esp/link-named-buffers", sha = "35ba6c4" })
 
 P.run(function(real, link)
   P.write(real .. "/a.md")

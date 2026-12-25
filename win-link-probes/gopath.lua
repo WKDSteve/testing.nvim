@@ -3,7 +3,7 @@
 --   nvim --clean -l win-link-probes/gopath.lua <gopath.nvim> <lib.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("gopath", { branch = "main", sha = "42f92f1" })
+P.load("gopath", { branch = "esp/link-named-buffers", sha = "1253d4a" })
 
 P.run(function(real, link)
   P.write(real .. "/a.md", { "on disk" })

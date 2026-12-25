@@ -3,7 +3,7 @@
 --   nvim --clean -l win-link-probes/lib.lua <lib.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("lib", { branch = "main", sha = "60aaac2c" })
+P.load("lib", { branch = "esp/lib-entry-key", sha = "c187267a" })
 
 P.run(function(real, link)
   P.write(real .. "/winlink.lua", { "return 1" })

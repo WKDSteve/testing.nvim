@@ -5,7 +5,7 @@
 --   nvim --clean -l win-link-probes/pickers.lua <pickers.nvim> <lib.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("pickers", { branch = "main", sha = "a001811" })
+P.load("pickers", { branch = "esp/link-named-buffers", sha = "1868152" })
 
 P.run(function(real, link, root)
   local COMBOS = { { real, link }, { link, link }, { real, real }, { link, real } }

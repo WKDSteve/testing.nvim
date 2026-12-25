@@ -53,7 +53,7 @@ end
 function M.load(name, want, more)
   local dirs = { { name, _G.arg[1], want } }
   if name ~= "lib" then
-    dirs[2] = { "lib", _G.arg[2], { branch = "main", sha = "60aaac2c" } }
+    dirs[2] = { "lib", _G.arg[2], { branch = "esp/lib-entry-key", sha = "c187267a" } }
   end
   for i, other in ipairs(more or {}) do
     dirs[#dirs + 1] = { other, _G.arg[2 + i] }
