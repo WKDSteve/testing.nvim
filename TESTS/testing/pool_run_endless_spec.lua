@@ -46,10 +46,11 @@ end]==],
     end
   end
 
-  -- work in slices: 50 callbacks of 10 ms, each schedules the next; the case after it finds the work done
+  -- work in slices: 25 callbacks of 10 ms, each schedules the next; the case after it finds the work done. Longer than the
+  -- 200 ms of a drain, and far below the 2 s a chain gets, on a machine where a sleep takes several times as long, too
   local chain = {
     ["TESTS/chain_spec.lua"] = [==[describe("chain", function()
-  local left = 50
+  local left = 25
   local function slice()
     vim.uv.sleep(10)
     left = left - 1
@@ -59,7 +60,7 @@ end]==],
   end
   it("starts", function()
     vim.schedule(slice)
-    assert.are.equal(50, left)
+    assert.are.equal(25, left)
   end)
   it("is over", function() assert.are.equal(0, left) end)
 end)]==],
@@ -87,7 +88,7 @@ end)]==],
     eq(
       statuses(rep),
       { "TESTS/chain_spec.lua:pass", "TESTS/chain_spec.lua:pass" },
-      how .. ": a chain of 500 ms is over before the next case"
+      how .. ": a chain of 250 ms is over before the next case"
     )
   end
   -- (eleven long waits would take 22 s)
