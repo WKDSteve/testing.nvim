@@ -80,6 +80,7 @@ M.HELLO_CAPABILITIES = {
   "manifest",
   "metrics",
   "params",
+  "remote_sha",
   "remote_token",
   "repo",
   "spec_files",
@@ -226,6 +227,8 @@ end
 M.NO_ANSWER = "git did not answer within its limit (a loaded machine?)"
 ---The kind of the reason `M.update` gives when the folder has to be exported as a whole.
 M.WHOLE = "whole"
+---The kind of the reason `M.repo` gives when the checkout does not know the commit of `opts.remote_sha`.
+M.UNKNOWN_COMMIT = "unknown_commit"
 ---How long `git status` of a repository may take in `prefetch` (it reads the whole tree; the other questions: 10 s).
 M.STATUS_TIMEOUT_MS = 20000
 ---How long the export after a run of one repository (`M.update`) asks git for the pushes of the fleet, all of them
@@ -1521,6 +1524,8 @@ end
 ---@field remote? boolean Ask the CI adapter (default false).
 ---@field github_token? string The token the adapter takes before its own sources (a hub's, on stdin).
 ---@field remote_max_age? integer Seconds the adapter's stored answers are good for, without a request.
+---@field remote_sha? string `M.repo` only, with `remote`: the commit `ci_remote` is about, instead of the head of
+---`origin/<branch>`. Everything else of the document stays that of the checkout.
 ---@field previous? fun(path: string): string|nil `export` only: the text of a file of the export folder as it is now
 ---(nil: none). A document whose digest did not change keeps that file's `generated_at` and `engine`, so an
 ---unchanged state is the same bytes (no git diff in a results repository).
@@ -1787,11 +1792,12 @@ local function ask_remote(dirs, opts)
     list[i] = { dir = dir, from_root = false }
   end
   local base = opts.state_dir or vim.fn.stdpath("state")
-  local ok, records, info = pcall(
-    M.deps.remote,
-    list,
-    { state_dir = base, token = opts.github_token, max_age = opts.remote_max_age }
-  )
+  local ok, records, info = pcall(M.deps.remote, list, {
+    state_dir = base,
+    token = opts.github_token,
+    max_age = opts.remote_max_age,
+    sha = opts.remote_sha,
+  })
   -- the token the adapter used is a secret of this document from here on, whatever its source (`gh auth token`
   -- is no environment variable `M.secrets` could find): every text built later is redacted against it
   if ok and type(info) == "table" then
@@ -2325,6 +2331,11 @@ function M.repo(dir, opts)
       warn_shallow(released, opts)
     end
     local remote, remote_info = ask_remote({ dir }, opts)
+    if opts.remote_sha and remote and remote[dir] and remote[dir].unknown_commit then
+      return nil,
+        ("commit %s is not known in this checkout"):format(opts.remote_sha),
+        M.UNKNOWN_COMMIT
+    end
     local row, src = row_of(
       dir,
       { form = form, state_dir = opts.state_dir, remote = remote, no_local = opts.no_local }
