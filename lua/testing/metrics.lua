@@ -182,8 +182,13 @@ local function cut(path, say)
     if not full() then
       return
     end
-    local folded, _, note = require("testing.metrics_days").fold(path, older)
-    if folded then
+    local ran, folded, err, note = pcall(require("testing.metrics_days").fold, path, older)
+    if not ran then
+      folded, err = false, folded
+    end
+    if not folded then
+      note = ("metrics: %s is full and was not cut: %s"):format(path, tostring(err))
+    else
       os.remove(older)
       os.rename(path, older)
     end

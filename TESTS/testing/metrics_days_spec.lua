@@ -123,6 +123,26 @@ return function(H)
       "the line is written"
     )
     eq(#(metrics.read(dir .. "/m.jsonl")), 3, "nothing is lost when the fold fails")
+    local said = {}
+    local fold = days.fold
+    for i, broken in ipairs({
+      fold,
+      function()
+        error("raised")
+      end,
+    }) do
+      rawset(days, "fold", broken)
+      metrics.record({
+        path = dir .. "/m.jsonl",
+        host = "h1",
+        say = function(s)
+          said[i] = s
+        end,
+      }, { kind = "ci", repo = "a" })
+    end
+    rawset(days, "fold", fold)
+    ok((said[1] or ""):find("was not cut", 1, true) ~= nil, "a cut that fails is told")
+    ok((said[2] or ""):find("raised", 1, true) ~= nil, "... also one that raises")
   end
 
   -- broken lines of the days stop no cut: they stay, are told once, and the file as it was is kept; a run that a later
@@ -148,6 +168,8 @@ return function(H)
       day({ verdicts = { green = "x" } }),
       day({ verdicts = { green = vim.NIL } }),
       day({ kind = "suite-partial", hours = { ["10"] = { "x", 1 } } }),
+      (day({}):gsub('"runs":1', '"runs":1e999')),
+      (day({ verdicts = vim.empty_dict() }):gsub("}$", ',"own":NaN}')),
       "no line",
     }
     local good = day({ list = { { "09:00:00", 1, "green", "", "" } } })
@@ -168,10 +190,12 @@ return function(H)
       h:close()
       return s
     end
-    write(p, { run("2026-01-07T10:00:00Z", "ci"), v2, "{broken" })
+    local endless =
+      run("2026-01-07T11:00:00Z", "ci"):gsub('"duration_ms":1000', '"duration_ms":1e999')
+    write(p, { run("2026-01-07T10:00:00Z", "ci"), endless, v2, "{broken" })
     for i = 1, 3 do
       metrics.record(arm, { kind = "ci", repo = "a", verdict = "green" })
-      eq(#(metrics.read(p)) <= 2, true, "the file is cut, run " .. i)
+      ok(#(metrics.read(p)) <= 3, "the file is cut, run " .. i)
     end
     local now = all()
     for _, l in ipairs(bad) do
@@ -180,11 +204,15 @@ return function(H)
     local grown = vim.tbl_filter(function(d)
       return d.day == "2026-01-07"
     end, days.read(p))
-    eq({ #grown, grown[1].runs }, { 1, 2 }, "the readable day grows, the broken ones do not count")
+    eq(
+      { #grown, grown[1] and grown[1].runs, grown[1] and grown[1].duration_ms },
+      { 1, 3, 1001 },
+      "the readable day grows, the broken ones do not count"
+    )
     eq(select(2, now:gsub(vim.pesc(v2), "")), 1, "the run of a later version is kept, once")
     ok(not now:find("{broken", 1, true), "what is no line goes")
     eq(#told, 1, "told once")
-    ok(told[1]:find("6 line(s)", 1, true), "... with the number: " .. told[1])
+    ok(told[1]:find("8 line(s)", 1, true), "... with the number: " .. told[1])
     local copy = told[1]:match("a copy of the file: (.-)%)$")
     local h = assert(io.open(copy, "rb"))
     eq(h:read("*a"), before, "the copy is the file as it was")
