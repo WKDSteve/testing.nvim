@@ -689,6 +689,9 @@ local function notices(result, o)
       items = names,
     }
   end
+  for _, note in ipairs(util.said_notes(result)) do
+    out[#out + 1] = { kind = "note", count = 1, text = note, items = {} }
+  end
   local files = util.no_case_files(result)
   if #files > 0 then
     local text, names = list(files, 5)

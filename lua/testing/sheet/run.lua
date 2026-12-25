@@ -77,6 +77,7 @@ function M.result_doc(o, entries, red, results, exit, problem)
       status = e.case and e.case.status or "fail",
       unstarted = e.case and e.case.unstarted or nil,
       browser = e.result and e.result.browser or nil,
+      notes = e.result and e.result.notes or nil,
       -- `--repeat`: how often it ran, and per step and measure the readings with median and spread
       runs = t and t.runs or nil,
       timings = t and t.rows or nil,
@@ -269,6 +270,13 @@ function M.write_ir(path, entries, root)
       if status == "skip" then
         case.notes[1] = message
       end
+    end
+    for _, note in ipairs(e.result and e.result.notes or {}) do
+      case.notes[#case.notes + 1] = ("%ssheet %s: %s"):format(
+        require("testing.policy").NOTE,
+        e.sheet.id,
+        note
+      )
     end
     R.add_case(result, case)
   end
@@ -664,6 +672,9 @@ function M.main(argv, sv, deps)
         ((status == "fail" or status == "skip") and (": " .. tostring(e.case.message)) or "")
           .. (res.browser and (" [Chromium %s]"):format(line(res.browser)) or "")
       ))
+      for _, note in ipairs(res.notes or {}) do
+        sv.out(("sheet %s: note: %s"):format(e.sheet.id, note))
+      end
       if e.timing then
         if #runs < repeats then
           sv.out(("sheet %s: stopped after run %d of %d"):format(e.sheet.id, #runs, repeats))

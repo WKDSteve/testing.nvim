@@ -57,6 +57,8 @@ M.USER_BOOT_TIMEOUT_MS = 60000
 -- feed answers only once the typeahead is empty, so keys that run a command that computes (`:checkhealth`) wait for
 -- it. 21 sheets in 10 repositories ran `:checkhealth` as keys into the default 10 s under load (2026-11-29).
 M.KEYS_TIMEOUT_MS = 60000
+---How long the child may take to say what its `g:clipboard` is when its size ends (ms).
+M.CLIPBOARD_READ_MS = 2000
 
 -- What answers a prompt, by its name (`testing.rpc.PROMPTS`).
 M.ANSWERS = {
@@ -484,6 +486,7 @@ end
 ---@field root string The project root (normalized).
 ---@field snapshots string[] Where the messages of the screen steps go.
 ---@field cancelled fun(): boolean
+---@field note? fun(text: string) A remark on the sheet that changes no verdict (`Testing.Sheet.Result.notes`).
 
 M.APP_ENV_PREFIX = "TESTING_APP_"
 
@@ -750,6 +753,27 @@ function M.new(s, opts, ctx)
     return answer
   end
 
+  ---Say it when the init or a step chose a clipboard outside the child and the sheet does not ask for the real one.
+  local function note_clipboard()
+    if not ctx.note then
+      return
+    end
+    local clipboard = require("testing.child.clipboard")
+    -- a child that does not answer now says nothing here: its step did
+    local limit = child.call_timeout_ms
+    child.call_timeout_ms = math.min(limit or M.CLIPBOARD_READ_MS, M.CLIPBOARD_READ_MS)
+    local read, value = pcall(child.lua, clipboard.READ)
+    child.call_timeout_ms = limit
+    local name = read and clipboard.outside(value)
+    if name then
+      ctx.note(
+        ('g:clipboard is %q, set by the sheet or its init: + and * leave the child; say clipboard = "real" if that is meant'):format(
+          (name:gsub("%c", " "))
+        )
+      )
+    end
+  end
+
   ---@param step Testing.Sheet.Step
   ---@return { reason?: string, raised?: string, screen?: string[], shot?: string, skip?: string, measure?: Testing.Sheet.Measure }
   function D.run(step)
@@ -840,6 +864,8 @@ function M.new(s, opts, ctx)
 
   function D.close_size()
     if child then
+      -- here and not after the start: what a step set is seen too
+      note_clipboard()
       pcall(child.kill)
       child = nil
     end

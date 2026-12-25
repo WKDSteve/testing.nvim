@@ -744,6 +744,7 @@ Exit 1 is a red sheet and a task that could not be written alike, and the lines 
 | `task` | the task of `--task`; `null` for `--all` and `--sheet` |
 | `sheets` | each sheet of the run with its `status`: `pass` (also one that waits for a person), `fail` (also one that does not load, named by its file), `skip` |
 | `sheets[].browser` | only of a sheet with `chromium`: the version it ran in |
+| `sheets[].notes` | only when there are any: remarks that change no verdict (a clipboard outside the child, [The real clipboard](#the-real-clipboard-copy-clipboard)) |
 | `red` | a sheet is red; under `--strict` a skipped one too (not one skipped by a gate CI closes on purpose) |
 | `tasks` | with `--tasks`: each task with its `outcome` (`changed`, `unchanged`, `would_change`: the block stands; `failed`, `missing`, `truncated`: it does not) and, when it does not, the `message` |
 | `written` | every block stands; `false`: one does not, or tasks.nvim could not be reached (`problem`, exit 3); `null`: nothing was to be written (no `--tasks`) |
@@ -1539,6 +1540,9 @@ return {
 * The child editor of an rpc or pty sheet with `clipboard = "real"` has no fake clipboard
   ([CHILD.md](CHILD.md#environment-determinism-sandbox)): its `+` and `*` reach the machine's (win32yank on Windows, `wl-copy` or
   `xclip` on Linux).
+* A sheet without `clipboard = "real"` whose init or step sets `g:clipboard` to a provider of Neovim's own (`"xclip"`,
+  `"osc52"`) or to a table that runs a known clipboard program gets a **note** in the run and in its JSON, once, and
+  keeps its status: its `+` and `*` leave the child. A table with functions or a program of the project gets none.
 * A browser sheet with these steps runs step by step through the driver, not as one plan, and with a window:
   headless Chromium keeps a clipboard of its own (measured: `navigator.clipboard.write` of a headless page never
   reached the machine's, the same page in a window did).

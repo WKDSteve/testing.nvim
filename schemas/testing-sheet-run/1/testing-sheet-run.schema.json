@@ -22,6 +22,7 @@
       "properties": {
         "id": { "description": "The id of the sheet; of a sheet that does not load, its file below the root.", "type": "string", "minLength": 1 },
         "status": { "description": "skip: it could not run here (no browser, a live sheet without --live); a sheet that waits for a person's judgement is pass.", "enum": ["pass", "fail", "skip"] },
+        "notes": { "description": "Remarks that change no verdict: its g:clipboard leaves the child. Absent without one.", "type": "array", "items": { "type": "string" } },
         "unstarted": { "description": "Only on a failed sheet, and only true: every failure is a child that did not start in time (a busy machine, a low CPU priority). The sheet is red, but its steps did not run: no finding of the sheet. Absent otherwise.", "const": true },
         "runs": { "description": "Only with `--repeat N`: how often the sheet ran (fewer than N when a run was red or skipped; that run counts).", "type": "integer", "minimum": 1 },
         "timings": { "description": "Only with `--repeat N`: one row per step that ran, in the order they first ran, and one more per browser `wait` (`kind = after`): the time from the start of the step that acted (`after_n`) to the moment its condition held. Milliseconds, measured next to the target.", "type": "array", "items": { "$ref": "#/$defs/timing" } },

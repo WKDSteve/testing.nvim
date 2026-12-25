@@ -56,6 +56,52 @@ function M.provider()
   return { name = M.NAME, copy = copy, paste = paste, cache_enabled = 0 }
 end
 
+---What `g:clipboard` of a child names, for `M.outside`: a text, the programs of a table that runs commands, or nil. Only
+---the variable is read; the provider reads it at the first use of `+` or `*`, not now.
+M.READ = [[
+local c = vim.g.clipboard
+if type(c) ~= "table" then
+  return type(c) == "string" and c or nil
+end
+local words = {}
+for _, op in ipairs({ "copy", "paste" }) do
+  for _, reg in ipairs({ "+", "*" }) do
+    local cmd = type(c[op]) == "table" and c[op][reg] or nil
+    if type(cmd) == "table" then
+      cmd = cmd[1]
+    end
+    words[#words + 1] = type(cmd) == "string" and cmd:match("%S+") or nil
+  end
+end
+return words
+]]
+
+---Programs of a clipboard besides those of `testing.guard.state`.
+local MORE = { "waycopy", "waypaste", "wayclip", "putclip", "getclip", "clip", "tmux" }
+
+---The provider outside the child that its `g:clipboard` names, nil for the fake and for a stand-in of the project. A
+---text is always one of Neovim's own; a table is one when it runs a known clipboard program (functions and other
+---programs are most likely a recorder of the sheet).
+---@param read any What `M.READ` returned.
+---@return string|nil
+function M.outside(read)
+  if type(read) == "string" then
+    return read ~= "" and read or nil
+  end
+  local known = require("testing.guard.state").CLIPBOARD_PROVIDERS
+  for _, word in ipairs(type(read) == "table" and read or {}) do
+    local name = tostring(word):gsub("\\", "/"):match("[^/]*$"):lower()
+    if
+      known[name]
+      or known[name .. ".exe"]
+      or vim.tbl_contains(MORE, (name:gsub("%.exe$", "")))
+    then
+      return name
+    end
+  end
+  return nil
+end
+
 ---Install the provider in this editor, when it is a throwaway one and nobody decided before.
 ---@param opts? { throwaway?: boolean } `throwaway`: the caller knows that this editor is one, a UI is no sign of the user.
 ---@return boolean installed
