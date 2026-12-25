@@ -337,6 +337,9 @@ return function(H)
     ok(ok_call, "the fleet with a refused run is written: " .. tostring(doc))
     local remote = by_name(doc)
     eq(remote["beta.nvim"].guard, "refused", "the refused run says so")
+    -- the fixture has no log of the job: why is unknown, never a guess
+    eq(remote["beta.nvim"].guard_why, "unknown", "... and why is unknown without a log")
+    eq(remote["alpha.nvim"].guard_why, nil, "a green run carries no reason")
     eq(
       remote["beta.nvim"].state,
       "failure",
@@ -358,6 +361,29 @@ return function(H)
       end
     end
     ok(not export.validate(vim.json.encode(other)), "a word other than refused is refused")
+    -- the words of the reason: the guard's own, `other` and `unknown`; one set in the guard, the export and the schema
+    local words = vim.tbl_keys(require("testing.ci.runner_guard").WHY)
+    vim.list_extend(words, { "other", "unknown" })
+    table.sort(words)
+    local known = vim.tbl_keys(export.GUARD_WHY)
+    table.sort(known)
+    eq(known, words, "the export knows the words of the guard, other and unknown")
+    for _, w in ipairs(words) do
+      local with = vim.json.decode(vim.json.encode(doc))
+      for _, row in ipairs(with.repos) do
+        if row.name == "beta.nvim" then
+          row.ci_remote.guard_why = w
+        end
+      end
+      ok(export.validate(vim.json.encode(with)), "the schema takes the reason " .. w)
+    end
+    local free = vim.json.decode(vim.json.encode(doc))
+    for _, row in ipairs(free.repos) do
+      if row.name == "beta.nvim" then
+        row.ci_remote.guard_why = "commit 1234 is not signed"
+      end
+    end
+    ok(not export.validate(vim.json.encode(free)), "a reason that is a text of a log is refused")
   end
 
   -- ── documents that break the contract are refused: the schema is not "accepts everything" ──

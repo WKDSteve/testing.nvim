@@ -87,6 +87,31 @@ return function(H)
     local run, why = guard.decide(facts())
     eq(run, false, "decide: a public repository with an unreviewed commit is refused")
     has(why, "not reviewed", "decide: ... and says why")
+    -- the same in one word of the fixed set, for the line a program reads in the job's log
+    local function word(over)
+      local _, _, w = guard.decide(facts(over))
+      return w
+    end
+    eq(word(), "unreviewed", "decide: the word of an unreviewed commit")
+    eq(word({ event = "pull_request" }), "pull_request", "decide: the word of a pull request")
+    eq(
+      word({ event = "pull_request_target" }),
+      "pull_request",
+      "decide: ... and of its target form"
+    )
+    eq(word({ event = "issue_comment" }), "event", "decide: the word of an event not taken")
+    eq(word({ actor = "mallory" }), "actor", "decide: the word of a foreign actor")
+    eq(word({ triggering_actor = "mallory" }), "actor", "decide: ... and of a foreign re-run")
+    eq(word({ sha = "" }), "no_facts", "decide: the word of a hook without facts")
+    for _, over in ipairs({
+      {},
+      { event = "pull_request" },
+      { event = "issue_comment" },
+      { actor = "mallory" },
+      { sha = "" },
+    }) do
+      ok(guard.WHY[word(over)], "decide: every word of a refusal is one of WHY")
+    end
 
     run = guard.decide(facts({ entry = { mode = "auto", shas = { { sha = SHA, at = 1 } } } }))
     eq(run, true, "decide: a reviewed commit runs")
@@ -288,6 +313,7 @@ return function(H)
     local code, text = run_check(env(), false)
     eq(code, 1, "check: an unreviewed commit of a public repository refuses the job")
     has(text, "JOB REFUSED", "check: ... loudly")
+    has(text, guard.WHY_MARK .. "unreviewed", "check: ... and in one word for a program")
     has(
       text,
       "review and release it: testing ci release WKDSteve/tasks.nvim " .. SHA,
@@ -879,6 +905,11 @@ return function(H)
         "query failed: restart the job"
       )
       ok(not text:find("ci release WKDSteve", 1, true), "query failed: no release offered")
+      has(text, guard.WHY_MARK .. "no_answer", "query failed: the word says GitHub did not answer")
+      ok(
+        not text:find(guard.WHY_MARK .. "unreviewed", 1, true),
+        "query failed: ... and not that a release is missing"
+      )
       reset()
       compare = function()
         return nil, "error connecting to api.github.com"

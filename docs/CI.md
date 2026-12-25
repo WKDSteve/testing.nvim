@@ -1681,6 +1681,17 @@ note and `trust_command` give the ready `testing ci trust <owner/repo> <sha>` wi
 `gh run rerun <id> -R <owner/repo> --failed` that re-runs the refused jobs (the re-run has a concurrency group of its
 own, a newer push does not cancel it: [WORKFLOW-CI.md](WORKFLOW-CI.md)).
 
+**Why it was refused: `guard_why`.** Beside `guard` stands one word for the reason. The hook writes it into the job's
+log (`runner-guard: refused-because: <word>`), and `testing ci remote` reads it there: the log of the first refused
+job, once, read-only (the API's redirect to the log is followed without the token), and stored with the jobs of the
+run. `unreviewed`: the commit is not released, a release helps. `no_answer`: GitHub did not answer the guard's
+question about the signatures; the re-run alone is enough, and the note says so. `pull_request`, `event`, `actor`: a
+pull request, an event the runner does not take, an actor who is not the maintainer; no release changes that.
+`no_facts`: the hook got no `GITHUB_*` to decide on. `other`: a refusal without a word of its own. `unknown`: the log
+could not be read, or names no word (a hook older than this line); nothing is guessed from the rest of the log, and a
+log that could not be read is asked for again the next time. With `--max-age` no log is requested: a reason that was
+not stored yet is `unknown`.
+
 **Waiting: `--wait[=<duration>]`.** After a push the runs are still queued or running; `testing ci remote --wait` asks
 again every 30 seconds until no run of the head commits is going any more (a run whose status is not `completed`:
 `queued`, `running`, `waiting_runner`), then prints the table (or `--json`) and exits as without `--wait`. Every round
