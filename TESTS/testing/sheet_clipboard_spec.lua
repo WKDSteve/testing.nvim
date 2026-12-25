@@ -302,6 +302,16 @@ return function(H)
   eq(r.skip_ci, true, "a gate CI closes on purpose: --strict does not count it")
   eq(b.calls, {}, "the clipboard was not touched on CI")
 
+  -- a live sheet without `--live`: skipped before the clipboard is touched
+  b = stand_in_clipboard(MINE)
+  local live = multi({ { copy = "abc" } })
+  live.live = { hosts = { "example.com" }, cost = "none" }
+  r = run(live, b)
+  eq(r.status, "skip", "a live sheet without --live: a skip")
+  has(r.skipped, "--live", "named")
+  eq(b.calls, {}, "the clipboard was not touched without --live")
+  eq(log, {}, "nothing started")
+
   -- a clipboard that cannot be saved: nothing runs
   b = stand_in_clipboard(MINE)
   b.save = function()
