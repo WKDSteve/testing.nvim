@@ -2,6 +2,7 @@
   "capabilities": [
     "ci_commit",
     "data_classes",
+    "findings",
     "fleet",
     "fleet_metrics",
     "manifest",
@@ -12,7 +13,7 @@
     "checked": true,
     "problem": null
   },
-  "digest": "sha256:d419a92da1dcccff",
+  "digest": "sha256:cb3e0c63bc0ca3e4",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",

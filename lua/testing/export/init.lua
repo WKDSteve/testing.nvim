@@ -52,8 +52,16 @@ M.ENGINE_VERSION = "0.1.0-dev"
 
 ---What this engine writes; sorted.
 ---@type string[]
-M.CAPABILITIES =
-  { "ci_commit", "data_classes", "fleet", "fleet_metrics", "manifest", "metrics", "repo" }
+M.CAPABILITIES = {
+  "ci_commit",
+  "data_classes",
+  "findings",
+  "fleet",
+  "fleet_metrics",
+  "manifest",
+  "metrics",
+  "repo",
+}
 
 ---What `testing call hello` says this engine answers: the capabilities of its documents, the findings
 ---(`testing-finding/1`), the files of `TESTS/cases` not committed yet (`cases`), `hello` itself and the request on
@@ -92,7 +100,7 @@ M.GUARD_WHY = {
 
 ---The kinds a reader of this version knows.
 ---@type table<string, true>
-M.KINDS = { fleet = true, repo = true, manifest = true, hello = true }
+M.KINDS = { fleet = true, repo = true, manifest = true, hello = true, links = true }
 
 ---A document is never bigger (`payload_too_large`).
 M.MAX_DOC_BYTES = 8 * 1024 * 1024
@@ -144,6 +152,7 @@ local plugin_root = vim.fs.dirname(
 M.PLUGIN_ROOT = plugin_root
 
 local json = require("lib.nvim.json.canonical")
+local findings_of = require("testing.export.findings")
 
 ---@type Lib.Contract.Doc|nil
 local builder_cache
@@ -1166,6 +1175,23 @@ function M.findings(key, findings)
   return seal(doc, lines)
 end
 
+---The document `links.json` of an export folder: which tasks name its findings (`testing.export.findings.links`).
+---@param found { answer: string, links: table[] }
+---@return table
+local function links_doc(found)
+  local doc = head("links", "export")
+  doc.answer = found.answer
+  doc.links = found.links
+  local lines = { found.answer }
+  for _, e in ipairs(found.links) do
+    lines[#lines + 1] = ("%s %d"):format(e.fp, e.private)
+    for _, t in ipairs(e.tasks) do
+      lines[#lines + 1] = ("%s %s %s"):format(t.id, t.status, t.location)
+    end
+  end
+  return seal(doc, lines)
+end
+
 ---The state of each file below `base` in a map of `lib.nvim.git.parse_status` (taken with `--no-renames`), against
 ---the last commit: `new` (not in it: untracked, or added to the index), `deleted` (gone from the worktree or the
 ---index), `modified` (anything else that differs, a conflict too). A file added and then deleted again is in neither
@@ -1505,6 +1531,10 @@ end
 ---@field blocked? table<string, true> `testing.export.folder` only: the keys of the repositories whose file in the
 ---export folder is someone else's (in the way, not listed in its manifest): left out of the fleet and counted in
 ---`excluded_by.selection`.
+---@field blocked_findings? table<string, true> `testing.export.folder` only: the findings whose file in the folder is
+---someone else's (by `fp`): left out and counted in `findings.omitted`.
+---@field find_tasks? fun(refs: string[]): table|nil, string|nil, string|nil The question to the task vault (`tasks call
+---find`), asked at most once per export (`testing.export.findings`); nil: no vault. A spec never names a real one.
 ---@field on_blocked? fun(key: string) Told about each repository `blocked` left out.
 ---@field warn? fun(msg: string) The export form only: told about what does not go into a document but the user should
 ---know (a shallow clone, whose key differs from that of a full clone). The commands print it on stderr.
@@ -1589,6 +1619,13 @@ local function earlier(opts)
     if not text or sum ~= listed[path] then
       return nil
     end
+    if findings_of.fp_of(path) then
+      local okj, found = pcall(vim.json.decode, text)
+      if not okj or type(found) ~= "table" or found.schema ~= require("testing.finding").SCHEMA then
+        return nil
+      end
+      return { path = path, text = text, sha256 = sum, bytes = #text }, found
+    end
     local doc = M.read(text)
     if
       not doc
@@ -1622,6 +1659,7 @@ end
 ---@field row table
 ---@field file Testing.Export.File
 ---@field doc table
+---@field findings table<string, { file: Testing.Export.File, doc: table }> Its findings, by path.
 
 ---@param old Testing.Export.Earlier|nil
 ---@param dir string
@@ -1635,7 +1673,16 @@ local function earlier_entry(old, dir)
   if not file or not doc or doc.kind ~= "repo" then
     return nil
   end
-  return { row = row, file = file, doc = doc }
+  local found = {}
+  for _, fp in ipairs(type(doc.findings) == "table" and doc.findings.fps or {}) do
+    local path = findings_of.path(tostring(fp))
+    local ffile, fdoc = old.file(path)
+    if not ffile then
+      return nil
+    end
+    found[path] = { file = ffile, doc = fdoc }
+  end
+  return { row = row, file = file, doc = doc, findings = found }
 end
 
 ---@param opts Testing.Export.Opts
@@ -2067,8 +2114,10 @@ end
 ---@param src Testing.Export.Sources
 ---@param opts Testing.Export.Opts
 ---@param remote_info table
+---@param found? { docs: table[], omitted: integer }|false The findings beside it in an export folder (false: unknown);
+---nil: the document stands alone and says nothing about them.
 ---@return table
-local function build_repo(dir, row, src, opts, remote_info)
+local function build_repo(dir, row, src, opts, remote_info, found)
   local form = opts.form or "export"
   local doc = head("repo", form, dir)
   doc.repo = row
@@ -2093,7 +2142,40 @@ local function build_repo(dir, row, src, opts, remote_info)
   doc.history = history
   local metrics, metrics_line = metrics_of(dir, opts)
   doc.metrics = metrics
-  return seal(doc, { src.rev, history_line, metrics_line })
+  local lines = { src.rev, history_line, metrics_line }
+  if found ~= nil then
+    doc.findings = NIL
+    lines[#lines + 1] = "findings:-"
+    if found then
+      local fps = {}
+      for i, f in ipairs(found.docs) do
+        fps[i] = f.fp
+      end
+      doc.findings = { fps = fps, omitted = found.omitted }
+      lines[#lines] = ("findings:%d:%s"):format(found.omitted, table.concat(fps, ","))
+    end
+  end
+  return seal(doc, lines)
+end
+
+---The document of a repository in an export folder and the documents of its findings, put into `docs`; the paths of the
+---findings are new, never kept.
+---@param docs table<string, table>
+---@param dir string
+---@param row table
+---@param src Testing.Export.Sources
+---@param o Testing.Export.Opts
+---@param remote_info table
+---@return table doc
+local function add_repo(docs, dir, row, src, o, remote_info)
+  -- the workstation: no local result was read, so nothing is known about its findings
+  local found = o.no_local ~= true and findings_of.of(dir, o) or false
+  local doc = build_repo(dir, row, src, o, remote_info, found)
+  docs["repos/" .. row.key .. ".json"] = doc
+  for _, f in ipairs(found and found.docs or {}) do
+    docs[findings_of.path(f.fp)] = f
+  end
+  return doc
 end
 
 ---Run `fn` with the secrets of the environment read once; an error becomes `nil, message`.
@@ -2319,6 +2401,22 @@ end
 ---@field manifest Testing.Export.File `testing-export.json`, to be written LAST.
 ---@field docs table<string, table> The documents by path (the manifest too).
 
+---The digest of a document of the folder: its own, or for a finding (which has none) that of its canonical bytes.
+---@param path string
+---@param doc table
+---@return string|nil digest
+---@return string|nil err
+local function digest_of(path, doc)
+  if not findings_of.fp_of(path) then
+    return doc.digest
+  end
+  local text, err = M.encode(doc)
+  if not text then
+    return nil, err
+  end
+  return "sha256:" .. vim.fn.sha256(text):sub(1, 16)
+end
+
 ---The files of an export folder from its documents, the manifest over them.
 ---@param docs table<string, table> By path.
 ---@param kept table<string, Testing.Export.File> The documents that stay byte for byte as they are.
@@ -2339,10 +2437,14 @@ local function bundle_of(docs, kept, o)
       end
       file = { path = path, text = text, sha256 = vim.fn.sha256(text), bytes = #text }
     end
+    local digest, derr = digest_of(path, docs[path])
+    if not digest then
+      return nil, ("%s: %s"):format(path, tostring(derr))
+    end
     files[#files + 1] = file
     entries[#entries + 1] = { path = path, sha256 = file.sha256, bytes = file.bytes }
-    contents[#contents + 1] = { path = path, digest = docs[path].digest }
-    lines[#lines + 1] = path .. "\t" .. docs[path].digest
+    contents[#contents + 1] = { path = path, digest = digest }
+    lines[#lines + 1] = path .. "\t" .. digest
   end
   -- rev and digest of the manifest follow the CONTENT of its files (path and digest of each document), never their
   -- bytes: the bytes hold generated_at and engine, so an unchanged state keeps its manifest digest at any time
@@ -2370,7 +2472,49 @@ local function bundle_of(docs, kept, o)
   }
 end
 
----Everything an export folder holds, in the export form: `fleet.json`, `repos/<key>.json` per repository and the
+---The files of an export folder with the links over its findings: a finding no repository of the folder names leaves (its
+---repository left, or the finding is gone), then `links.json` is made and the rest is `bundle_of`.
+---@param docs table<string, table>
+---@param kept table<string, Testing.Export.File>
+---@param o Testing.Export.Opts
+---@param roots string[]
+---@param old Testing.Export.Earlier|nil
+---@return Testing.Export.Bundle|nil bundle
+---@return string|nil err
+local function finish(docs, kept, o, roots, old)
+  local named = {}
+  for path, doc in pairs(docs) do
+    if path:sub(1, 6) == "repos/" and type(doc.findings) == "table" then
+      for _, fp in ipairs(doc.findings.fps) do
+        named[findings_of.path(fp)] = true
+      end
+    end
+  end
+  local found = {}
+  for _, path in ipairs(vim.tbl_keys(docs)) do
+    if findings_of.fp_of(path) then
+      if named[path] then
+        found[#found + 1] = docs[path]
+      else
+        docs[path], kept[path] = nil, nil
+      end
+    end
+  end
+  local before
+  if old then
+    before = select(2, old.file(findings_of.LINKS))
+  end
+  local links = links_doc(findings_of.links(found, before, o))
+  local problem = refuse_leaks(links, roots, o.state_dir)
+  if problem then
+    return nil, problem
+  end
+  docs[findings_of.LINKS], kept[findings_of.LINKS] = links, nil
+  return bundle_of(docs, kept, o)
+end
+
+---Everything an export folder holds, in the export form: `fleet.json`, `repos/<key>.json` per repository, the findings
+---of each (`findings/<fp>.json`), the tasks that name them (`links.json`) and the
 ---manifest. Nothing is written; `testing export --out` writes the files and the manifest last. Every document passed
 ---the leak detector.
 ---@param opts Testing.Export.Opts `form` is always "export".
@@ -2387,7 +2531,8 @@ function M.export(opts)
     local released, classed = M.release(dirs, o.classes)
     prefetch_real(released)
     local left, as_before
-    released, left, as_before = drop_unreadable(released, o, earlier(o))
+    local old = earlier(o)
+    released, left, as_before = drop_unreadable(released, o, old)
     info = with_left(info, left)
     warn_shallow(
       vim.tbl_filter(function(dir)
@@ -2406,16 +2551,18 @@ function M.export(opts)
       local path = "repos/" .. key .. ".json"
       if entry.kept then
         docs[path], kept[path] = entry.kept.doc, entry.kept.file
+        for fpath, f in pairs(entry.kept.findings) do
+          docs[fpath], kept[fpath] = f.doc, f.file
+        end
       else
-        local doc = build_repo(entry.dir, entry.row, entry.src, o, remote_info)
+        local doc = add_repo(docs, entry.dir, entry.row, entry.src, o, remote_info)
         problem = refuse_leaks(doc, { entry.dir }, o.state_dir)
         if problem then
           return nil, problem
         end
-        docs[path] = doc
       end
     end
-    return bundle_of(docs, kept, o)
+    return finish(docs, kept, o, dirs, old)
   end)
 end
 ---The export folder after a run of one repository (`opts.only`): its row and its document are made anew, every other
@@ -2533,7 +2680,7 @@ function M.update(opts)
           return nil, problem
         end
       end
-      return bundle_of(docs, kept, o)
+      return finish(docs, kept, o, dirs, old)
     end
     ---The repository that ran does not fit: a repository that is no longer released still leaves.
     ---@param why string
@@ -2600,19 +2747,26 @@ function M.update(opts)
       return as_it_is()
     end
     row.ci_remote = before.row.ci_remote
-    local doc = build_repo(dir, row, src, o, before.doc.remote)
+    -- its findings are made anew; one it no longer names leaves in `finish`
+    for path in pairs(before.findings) do
+      docs[path], kept[path] = nil, nil
+    end
+    local fresh = {}
+    local doc = add_repo(fresh, dir, row, src, o, before.doc.remote)
+    for path, d in pairs(fresh) do
+      docs[path], kept[path] = d, nil
+    end
     for i, r in ipairs(fleet.repos) do
       if r.key == row.key then
         fleet.repos[i] = row
       end
     end
-    docs[before.file.path], kept[before.file.path] = doc, nil
     local lines = vim.list_extend({ src.rev }, gone)
     local problem = put_fleet(lines) or refuse_leaks(doc, { dir }, o.state_dir)
     if problem then
       return nil, problem
     end
-    return bundle_of(docs, kept, o)
+    return finish(docs, kept, o, dirs, old)
   end)
 end
 

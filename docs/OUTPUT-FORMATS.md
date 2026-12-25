@@ -477,7 +477,36 @@ sum, so it never sees half an export. The folder:
   testing-export.json        kind manifest
   fleet.json                 kind fleet (export form)
   repos/<key>.json           kind repo, one per repository of the fleet
+  findings/<fp>.json         testing-finding/1, one per finding the repositories name
+  links.json                 kind links, the tasks that name these findings
 ```
+
+### The findings and `links.json` (capability `findings`)
+
+The red and flaky cases and the red pipeline of each exported repository are files of their own, documents of
+`testing-finding/1` (see *The finding* below). The `repos/<key>.json` they belong to names them:
+`findings: { fps: [<fp>...], omitted }`, or `null` when they are unknown (no local result was read, the workstation).
+An engine without the capability leaves the field out, and `testing call repo` does too: there are no files beside it.
+
+- Only a repository that is exported has findings here. A `private` or `unclassified` one gives no file and no entry in
+  the manifest, and its files leave with it, also after a run of another repository.
+- The text is redacted as every document of the export. A finding that still holds a path of this machine is left out.
+- At most 50 findings and 64 KiB per repository: the red pipeline first, then the red cases, then the flaky ones. What
+  is not in the folder is counted in `omitted`.
+
+`links.json` is the way back: `links[{ fp, tasks[{ id, status, location }], private }]`, sorted by `fp`. `location` is
+`open` or `done`. A task is named only when its area is `public` or `internal` in the `areas.json` of this device; the
+others are the number `private`. No title is exported. **A finding without an entry was never asked about, which is not
+the same as a finding without a task** (that one has an entry with an empty `tasks`).
+
+The task vault (`--vault=<dir>`, else `$TASKS_VAULT`) is asked once per export, for at most 50 findings, with a limit of
+15 s; under a CI service and in the processes of a suite only `--vault` names one. The export after a run of one repository asks nothing and keeps the
+links there are. `answer` says what became of the question at the last whole export: `vault` (answered), `not_asked`
+(there was no whole export with a finding yet), `nothing` (no finding), `no_vault`, `timeout`, `failed`. A vault that
+does not answer changes nothing else: the export is written and the links of the export before stay.
+
+An engine before this capability refuses such a folder (exit `2`, "names a file this command never writes"): a checkout
+that writes the same folder has to be updated.
 
 ### `hello` and the request on stdin (a hub)
 
@@ -535,7 +564,7 @@ this field leaves it out. `hello` names it as the capability `cases`. Golden:
 
 ```sh
 nvim -n -i NONE --headless -u NONE -l scripts/testing.lua export --out <dir> [<repo>...] [--repos-root=<dir>]
-     [--include=<names>] [--exclude=<names>] [--remote] [--state-dir=<dir>]
+     [--include=<names>] [--exclude=<names>] [--remote] [--state-dir=<dir>] [--vault=<dir>]
 nvim -n -i NONE --headless -u NONE -l scripts/testing.lua ci --repos-root=<dir> ... --export=<dir>
      [--export-remote=always|never|ask]
 ```
@@ -588,8 +617,8 @@ Atomic, and nothing of someone else is touched:
   (a warning per removed folder: it may be the one a failed write named as the place of the old files). Only a
   name of the shape a write makes is a leftover (`.tmp-<pid>-<hex>`; a `.tmp-review/` of yours is never touched,
   and without a manifest it makes the folder one that is not empty). Only a plain directory whose entries are all
-  of the shapes a write creates there is removed (`new/` and `old/`, below each `fleet.json`,
-  `testing-export.json`, `repos/` and `repos/<key>.json`), entry by entry; one that cannot be removed fails the
+  of the shapes a write creates there is removed (`new/` and `old/`, below each `fleet.json`, `links.json`,
+  `testing-export.json`, `repos/<key>.json` and `findings/<fp>.json`), entry by entry; one that cannot be removed fails the
   export (exit `3`, nothing written). A `.tmp-<pid>-<hex>` that holds anything else (another file, another
   directory, a link) or is no plain directory (a file, a link) refuses the folder (exit `2`, the message names the
   entry, nothing is removed: remove it by hand). A folder without a manifest that holds nothing but such leftovers
@@ -603,19 +632,19 @@ Atomic, and nothing of someone else is touched:
   to `<dir>/.tmp-<id>/old/` right before the manifest goes in, and are gone with it. When one cannot be moved (a
   reader holds it on Windows), everything is put back and the export fails (exit `3`, the old manifest still owns
   it and the next export tries again): a file of a repository never stays next to a manifest that no longer lists
-  it. Only files the old manifest listed, and only of the shapes this command writes (`fleet.json`,
-  `repos/<key>.json`), are ever replaced or removed.
+  it. Only files the old manifest listed, and only of the shapes this command writes (`fleet.json`, `links.json`,
+  `repos/<key>.json`, `findings/<fp>.json`), are ever replaced or removed.
 - Refused with exit `2`, before anything is written: a folder that is not empty and has no `testing-export.json`
   (an empty or missing folder is fine: export into a subfolder of a results repository), a `testing-export.json`
-  that is no manifest of this contract, a manifest that names another file (`../x`), a `repos` that is a link, a
-  `fleet.json` that the manifest does not list (in the way: it is the whole fleet), a `.tmp-*` that is no leftover
+  that is no manifest of this contract, a manifest that names another file (`../x`), a `repos` or `findings` that is a link, a
+  `fleet.json` or `links.json` that the manifest does not list (in the way: every export writes them), a `.tmp-*` that is no leftover
   of a write (above).
 - A `repos/<key>.json` that the manifest does not list (someone else's, or the rest of an aborted export of another
   engine) is never touched and **blocks only its own entry**: the repository of that key is left out of this export
   (counted in `excluded_by.selection`), every other one is written (exit `0`). One warning on stderr names every such
   file at once (remove them by hand if they are no one's) and the repositories left out; `testing ci --export` and
   the export after `ci commit`/`ci land` (`TESTING_EXPORT_DIR`) say it too. A reader ignores a file the manifest does
-  not list. (Until 2026-12, one such file refused the whole folder, and each refusal named only the first of them.)
+  not list. A `findings/<fp>.json` in the way leaves out only that finding (counted in `omitted`). (Until 2026-12, one such file refused the whole folder, and each refusal named only the first of them.)
 - The folder's current texts are passed as `previous`: a second export of an unchanged state writes the same bytes
   and the same `digest` (nothing is moved; no git diff), whenever and on whichever system it runs.
 

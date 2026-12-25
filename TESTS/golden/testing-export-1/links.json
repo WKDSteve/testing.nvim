@@ -1,0 +1,58 @@
+{
+  "answer": "vault",
+  "capabilities": [
+    "ci_commit",
+    "data_classes",
+    "findings",
+    "fleet",
+    "fleet_metrics",
+    "manifest",
+    "metrics",
+    "repo"
+  ],
+  "digest": "sha256:87030944801ad0a5",
+  "engine": {
+    "git": "fixture",
+    "nvim": "0.0.0",
+    "version": "0.1.0-dev"
+  },
+  "form": "export",
+  "generated_at": "2026-10-31T12:00:00Z",
+  "kind": "links",
+  "links": [
+    {
+      "fp": "0131da64ae656bac",
+      "private": 1,
+      "tasks": [
+        {
+          "id": "beta.nvim/an-older-one",
+          "location": "done",
+          "status": "done"
+        },
+        {
+          "id": "beta.nvim/the-parser-opens-the-file",
+          "location": "open",
+          "status": "doing"
+        }
+      ]
+    },
+    {
+      "fp": "27deb46fabd9b7a5",
+      "private": 0,
+      "tasks": []
+    },
+    {
+      "fp": "5af8e067a812c2de",
+      "private": 0,
+      "tasks": []
+    },
+    {
+      "fp": "b063cb0083d490c6",
+      "private": 0,
+      "tasks": []
+    }
+  ],
+  "plugin": "testing.nvim",
+  "rev": "rev:c4c0e7",
+  "schema": "testing-export/1"
+}

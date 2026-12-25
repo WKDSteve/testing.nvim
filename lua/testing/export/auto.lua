@@ -93,6 +93,7 @@ local function write(auto, root, run_state, sv, whole)
     end,
     env = sv.env,
     only = not whole and root or nil,
+    export_vault = sv.export_vault,
     -- the state the run was given: `scripts/test.sh` points `stdpath("state")` at a throwaway folder and names the real
     -- one with `--state-dir` on the command line (never in `sv`); read without it, the export holds no runs, no cases
     state_dir = run_state or sv.state_dir,

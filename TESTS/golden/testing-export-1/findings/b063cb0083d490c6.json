@@ -1,0 +1,23 @@
+{
+  "area": "beta.nvim",
+  "class": "internal",
+  "excerpt": "the case ran longer than 5000 ms",
+  "fp": "b063cb0083d490c6",
+  "kind": "case",
+  "repo": "beta.nvim",
+  "repro": "testing . --file TESTS/x_spec.lua",
+  "rule": null,
+  "run": {
+    "id": "2026-10-31T11:30:00Z-bbbb",
+    "os": null,
+    "source": "local",
+    "url": null
+  },
+  "schema": "testing-finding/1",
+  "sha": null,
+  "title": "timeout: times out",
+  "where": {
+    "file": "TESTS/x_spec.lua",
+    "line": 30
+  }
+}

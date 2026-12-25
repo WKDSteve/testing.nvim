@@ -9,7 +9,8 @@
     { "$ref": "#/$defs/manifest" },
     { "$ref": "#/$defs/hello" },
     { "$ref": "#/$defs/findings_doc" },
-    { "$ref": "#/$defs/cases_doc" }
+    { "$ref": "#/$defs/cases_doc" },
+    { "$ref": "#/$defs/links_doc" }
   ],
   "$defs": {
     "schema": { "const": "testing-export/1" },
@@ -655,6 +656,10 @@
           "description": "What the heavy runs of this repository cost on this machine (capability metrics; an engine without it leaves the field out). null: no run recorded for it, or the local results were not read (the workstation).",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/metrics" }]
         },
+        "findings": {
+          "description": "The findings of this repository in the export folder (capability findings): each `fp` is a file `findings/<fp>.json` (testing-finding/1). Only in an export folder; an engine without it leaves the field out. null: unknown (the local results were not read, the workstation).",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/findings_here" }]
+        },
         "notes": {
           "description": "Why a source of the state could not be used (redacted).",
           "type": "array",
@@ -679,7 +684,7 @@
         "path": {
           "description": "Relative to the export folder, forward slashes.",
           "type": "string",
-          "pattern": "^(fleet|repos/[A-Za-z0-9_.-]+)\\.json$"
+          "pattern": "^(fleet|links|repos/[A-Za-z0-9_.-]+|findings/[0-9a-f]{16})\\.json$"
         },
         "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
         "bytes": { "$ref": "#/$defs/count" }
@@ -720,6 +725,78 @@
           "items": { "type": "integer", "minimum": 1 }
         },
         "capabilities": { "$ref": "#/$defs/capabilities" }
+      },
+      "additionalProperties": false
+    },
+    "fp": {
+      "description": "The fingerprint of a finding: the same for the same failure, whatever the commit or the line.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "findings_here": {
+      "type": "object",
+      "required": ["fps", "omitted"],
+      "properties": {
+        "fps": {
+          "description": "The findings that are in the folder, sorted.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/fp" }
+        },
+        "omitted": {
+          "description": "Findings that are not in the folder: more than the limit (50 findings or 64 KiB per repository), one that still held a path of this machine, or one whose file was in the way.",
+          "$ref": "#/$defs/count"
+        }
+      },
+      "additionalProperties": false
+    },
+    "links_doc": {
+      "description": "The tasks that name the findings of an export folder (`links.json`). The vault is the source: this is what it said at the last whole export.",
+      "type": "object",
+      "required": ["schema", "plugin", "kind", "form", "generated_at", "engine", "rev", "digest", "capabilities", "answer", "links"],
+      "properties": {
+        "schema": { "$ref": "#/$defs/schema" },
+        "plugin": { "$ref": "#/$defs/plugin" },
+        "kind": { "const": "links" },
+        "form": { "const": "export" },
+        "generated_at": { "$ref": "#/$defs/time" },
+        "engine": { "$ref": "#/$defs/engine" },
+        "rev": { "$ref": "#/$defs/rev" },
+        "digest": { "$ref": "#/$defs/digest" },
+        "capabilities": { "$ref": "#/$defs/capabilities" },
+        "answer": {
+          "description": "What became of the question at the last whole export. vault: the vault answered; not_asked: there was no such export with a finding yet; nothing: there is no finding; no_vault: no vault is named; timeout, failed: it did not answer. In every case but vault the entries are those of the export before.",
+          "enum": ["vault", "not_asked", "nothing", "no_vault", "timeout", "failed"]
+        },
+        "links": {
+          "description": "One entry per finding the vault was asked about, sorted by `fp`. A finding of the folder without an entry was never asked about: unknown, not without a task.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["fp", "tasks", "private"],
+            "properties": {
+              "fp": { "$ref": "#/$defs/fp" },
+              "tasks": {
+                "description": "The tasks in areas that are public or internal on the device that exported, sorted by `id`.",
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["id", "status", "location"],
+                  "properties": {
+                    "id": { "description": "`<area>/<slug>`", "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
+                    "status": { "description": "The status in the vault (open, doing, done, ...); unknown when it is no word.", "type": "string", "pattern": "^[a-z_-]+$" },
+                    "location": { "enum": ["open", "done"] }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "private": {
+                "description": "How many more tasks name it, in areas that are not released: never named.",
+                "$ref": "#/$defs/count"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
       },
       "additionalProperties": false
     },

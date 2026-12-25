@@ -16,6 +16,9 @@ return function(H)
     vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2))) .. "/export_fixture.lua"
   )
 
+  -- the files of a whole export: manifest, fleet, links, three repositories, the findings of beta
+  local WHOLE = 6 + fixture.BETA_FINDINGS
+
   local bases = {}
   local function build(tag, base)
     base = base or fixture.base(tag)
@@ -120,15 +123,22 @@ return function(H)
     has(r.out, "export: 3 repositories", "the summary line")
     has(r.out, "left out 1 (selection 1, private 0, unclassified 0)", "the vault, counted")
     local files = listing(out)
-    eq(#files, 5, "manifest, fleet and three repositories: " .. table.concat(files, ", "))
-    eq(files[1], "fleet.json", "fleet.json")
-    ok(files[2]:match("^repos/alpha%.nvim%-%x+%.json$"), "repos/<key>.json of alpha")
-    eq(files[5], export.MANIFEST, "the manifest")
+    eq(
+      #files,
+      WHOLE,
+      "manifest, fleet, links, three repositories, beta's findings: " .. table.concat(files, ", ")
+    )
+    local n = fixture.BETA_FINDINGS
+    ok(files[n]:match("^findings/%x+%.json$"), "findings/<fp>.json")
+    eq(files[n + 1], "fleet.json", "fleet.json")
+    eq(files[n + 2], "links.json", "links.json")
+    ok(files[n + 3]:match("^repos/alpha%.nvim%-%x+%.json$"), "repos/<key>.json of alpha")
+    eq(files[WHOLE], export.MANIFEST, "the manifest")
     local good, m = check(out)
     ok(good, "every file matches the manifest: " .. tostring(good or m))
-    eq(#m.files, 4, "the manifest lists the four documents, not itself")
+    eq(#m.files, WHOLE - 1, "the manifest lists every document, not itself")
     for _, f in ipairs(files) do
-      local valid, problems = export.validate(fixture.read(out .. "/" .. f))
+      local valid, problems = fixture.validate(f, fixture.read(out .. "/" .. f))
       ok(valid, f .. " is valid: " .. table.concat(problems or {}, "; "))
     end
     ok(no_tmp(out), "no .tmp-* left")
@@ -153,7 +163,11 @@ return function(H)
       end,
     })
     eq(r.code, 0, "second export: exit 0: " .. r.err)
-    has(r.out, "(0 written, 5 unchanged, 0 removed)", "nothing written the second time")
+    has(
+      r.out,
+      ("(0 written, %d unchanged, 0 removed)"):format(WHOLE),
+      "nothing written the second time"
+    )
     local after = listing(out)
     local names = vim.tbl_keys(before)
     table.sort(names)
@@ -231,7 +245,7 @@ return function(H)
     local after, m = check(out)
     ok(after, "the new folder is true to its manifest")
     ok(fixture.read(out .. "/" .. export.MANIFEST) ~= old_manifest, "the new manifest")
-    eq(#m.files, 4, "four documents")
+    eq(#m.files, WHOLE - 1, "every document")
   end
 
   -- ── the data classes, fail-closed: only public and internal; the rest counted by reason, never named ──
@@ -241,7 +255,7 @@ return function(H)
     -- everything released first, a file of someone else next to it
     local res = write(fx2, out2)
     ok(res, "all three released")
-    eq(#listing(out2), 5, "three repositories")
+    eq(#listing(out2), WHOLE, "three repositories")
     fixture.write(out2 .. "/README.md", "the results repository\n")
     fixture.write(out2 .. "/repos/notes.txt", "mine\n")
     -- then beta private and gamma without any entry
@@ -251,12 +265,12 @@ return function(H)
     )
     res = write(fx2, out2)
     ok(res, "written again")
-    eq(res.removed, 2, "the files of beta and gamma are removed")
+    eq(res.removed, 2 + fixture.BETA_FINDINGS, "the files of beta and gamma are removed")
     local files = listing(out2)
     eq(
       #files,
-      5,
-      "alpha, fleet, manifest, and the two foreign files: " .. table.concat(files, ", ")
+      6,
+      "alpha, fleet, links, manifest, and the two foreign files: " .. table.concat(files, ", ")
     )
     eq(fixture.read(out2 .. "/README.md"), "the results repository\n", "a foreign file is kept")
     eq(fixture.read(out2 .. "/repos/notes.txt"), "mine\n", "a foreign file in repos/ is kept")
@@ -285,10 +299,10 @@ return function(H)
     eq(fleet.classes.problem, export.NO_AREAS, "the fleet says why")
     local listed_ok, mm = check(out2)
     ok(listed_ok, "without areas.json: true to its manifest")
-    eq(#mm.files, 1, "only fleet.json is listed")
+    eq(#mm.files, 2, "only fleet.json and links.json are listed")
     eq(
       listing(out2),
-      { "README.md", "fleet.json", "repos/notes.txt", export.MANIFEST },
+      { "README.md", "fleet.json", "links.json", "repos/notes.txt", export.MANIFEST },
       "no repo file left, the foreign files kept"
     )
     -- the CLI tells the person on stderr, and still exits 0
@@ -526,7 +540,7 @@ return function(H)
       return hits
     end
     local files = listing(outh)
-    eq(#files, 5, "the folder below $HOME")
+    eq(#files, WHOLE, "the folder below $HOME")
     for _, f in ipairs(files) do
       local hits = grep(fixture.read(outh .. "/" .. f))
       eq(hits, {}, f .. ": nothing of this machine")
@@ -657,7 +671,7 @@ return function(H)
     eq(r.code, 0, "ci --export: exit 0: " .. r.err)
     has(r.out, "export: 3 repositories", "ci --export: the summary")
     ok(check(out5), "ci --export: the folder is true to its manifest")
-    eq(#listing(out5), 5, "ci --export: three repositories")
+    eq(#listing(out5), WHOLE, "ci --export: three repositories")
     ok(#seen == 3, "ci --export: the three runs happened")
     -- a shallow clone among the repositories: ci --export warns on stderr, as testing export does
     local saved_shallow = export.deps.shallow
@@ -918,7 +932,7 @@ return function(H)
     -- the next export, nothing held: the file is gone, nothing else of it is left
     res = write(fx6, out6)
     ok(res, "the next export")
-    eq(res.removed, 1, "... removes beta's file")
+    eq(res.removed, 1 + fixture.BETA_FINDINGS, "... removes beta's file and its findings")
     eq(fixture.read(beta_file), nil, "... beta's file is gone")
     ok(no_tmp(out6), "... no temporary folder")
     for _, f in ipairs(listing(out6)) do

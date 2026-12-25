@@ -2,6 +2,7 @@
   "capabilities": [
     "ci_commit",
     "data_classes",
+    "findings",
     "fleet",
     "fleet_metrics",
     "manifest",
@@ -11,11 +12,15 @@
   "cases": [],
   "cases_omitted": 0,
   "cases_red": 0,
-  "digest": "sha256:7feb38342fd6c50a",
+  "digest": "sha256:2935858014a7b128",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
     "version": "0.1.0-dev"
+  },
+  "findings": {
+    "fps": [],
+    "omitted": 0
   },
   "form": "export",
   "generated_at": "2026-10-31T12:00:00Z",
@@ -150,6 +155,6 @@
     },
     "name": "alpha.nvim"
   },
-  "rev": "rev:c04cea",
+  "rev": "rev:fd4a6d",
   "schema": "testing-export/1"
 }
