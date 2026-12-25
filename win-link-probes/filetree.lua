@@ -5,7 +5,7 @@
 --   nvim --clean -l win-link-probes/filetree.lua <filetree.nvim> <lib.nvim> <ui.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("filetree", { "ui" })
+P.load("filetree", { branch = "main", sha = "ea93206" }, { "ui" })
 
 P.run(function(real, link)
   local norm = require("filetree.native.fs.list").norm

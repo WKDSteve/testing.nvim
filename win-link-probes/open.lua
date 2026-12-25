@@ -3,7 +3,7 @@
 --   nvim --clean -l win-link-probes/open.lua <open.nvim> <lib.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("open")
+P.load("open", { branch = "esp/linked-folder", sha = "5caeacc" })
 
 P.run(function(real, link)
   P.write(real .. "/sub/a.md")

@@ -4,7 +4,7 @@
 --   nvim --clean -l win-link-probes/language.lua <language.nvim> <lib.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("language")
+P.load("language", { branch = "esp/link-named-buffers", sha = "054ad0a" })
 
 P.run(function(real, link)
   P.write(real .. "/a.md", { "zzqxa" })

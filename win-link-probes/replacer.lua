@@ -3,7 +3,7 @@
 --   nvim --clean -l win-link-probes/replacer.lua <replacer.nvim> <lib.nvim> <ui.nvim>
 
 local P = dofile(vim.fs.dirname(debug.getinfo(1, "S").source:sub(2)) .. "/common.lua")
-P.load("replacer", { "ui" })
+P.load("replacer", { branch = "esp/asked-linked-path", sha = "335f268" }, { "ui" })
 
 P.run(function(real, link)
   local fnames = require("replacer.fnames")

@@ -17,7 +17,7 @@ end
 M.slashes = slashes
 
 -- WINLINK_SIMULATE=1, for a system that resolves the link itself: a buffer and the working directory report the name they
--- were given, as Windows is said to do. Shows that a probe can fail at all; no measurement.
+-- were given, as Windows does. Shows that a probe can fail at all; no measurement.
 local simulate = vim.env.WINLINK_SIMULATE == "1"
 if simulate then
   local names, given_cwd = {}, nil
@@ -48,11 +48,12 @@ end
 ---Put lib.nvim and the plugin on the runtime path: `nvim --clean -l <probe> <plugin folder> <lib.nvim folder>`, or the
 ---variables `<NAME>_NVIM_DIR` and `LIB_NVIM_DIR`.
 ---@param name string e.g. "language"
+---@param want { branch: string, sha: string } what the probe was written for; another commit gets a line, no more
 ---@param more? string[] further plugins, each from its variable (or the third, fourth ... argument)
-function M.load(name, more)
-  local dirs = { { name, _G.arg[1] } }
+function M.load(name, want, more)
+  local dirs = { { name, _G.arg[1], want } }
   if name ~= "lib" then
-    dirs[2] = { "lib", _G.arg[2] }
+    dirs[2] = { "lib", _G.arg[2], { branch = "main", sha = "60aaac2c" } }
   end
   for i, other in ipairs(more or {}) do
     dirs[#dirs + 1] = { other, _G.arg[2 + i] }
@@ -75,6 +76,16 @@ function M.load(name, more)
         sha.code == 0 and vim.trim(sha.stdout) or "an unknown commit"
       )
     )
+    local meant = d[3]
+    if meant and not vim.startswith(sha.stdout or "", meant.sha) then
+      print(
+        ("#    WARNING: this is not the commit to measure, %s.nvim %s %s"):format(
+          d[1],
+          meant.branch,
+          meant.sha
+        )
+      )
+    end
   end
   if simulate then
     print("#    WINLINK_SIMULATE: names are made up, this is no measurement")
