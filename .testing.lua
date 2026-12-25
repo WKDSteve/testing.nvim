@@ -28,6 +28,7 @@ return {
   -- decision of `scripts/test.sh` (`TESTING_TRUST=1`); on CI the built-in `CI` does the same (docs/CONFIG.md).
   -- FILETREE_NVIM_DIR, UI_NVIM_DIR: where the tree drive spec finds filetree.nvim and what it needs.
   -- DOCMAP_NVIM_DIR: where targets_spec finds docmap.nvim in a checkout that has none beside it (a worktree).
+  -- TERMINAL_NVIM_DIR: where the sheet testing.terminal-run finds terminal.nvim, the same way.
   -- TESTING_PROC_WATCH: app-proc-watch for the real part of sheet_procs_spec (a note where it is not named).
   -- TESTING_NOWIN_POSITIVE=1: the positive case of fleet_no_window_spec (a window for a second) off CI too.
   -- TESTING_REAL_CLIPBOARD=1: the real part of sheet_clipboard_spec (the machine's clipboard, saved and put back).
@@ -38,6 +39,7 @@ return {
     "FILETREE_NVIM_DIR",
     "DOCMAP_NVIM_DIR",
     "UI_NVIM_DIR",
+    "TERMINAL_NVIM_DIR",
     "TESTING_PROC_WATCH",
     "TESTING_NOWIN_POSITIVE",
     "TESTING_REAL_CLIPBOARD",

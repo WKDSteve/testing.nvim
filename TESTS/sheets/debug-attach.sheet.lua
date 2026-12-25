@@ -1,6 +1,7 @@
 -- TESTS/sheets/debug-attach.sheet.lua -- `:Testing debug` in a real editor with the real nvim-dap and osv: a
 -- breakpoint set with dap.nvim in a spec stops the debugged run there, the session names the line, and after
--- `continue` the run ends and the session closes.
+-- `continue` the run ends and the session closes, without a word about a broken connection. What it says on a machine
+-- without the two is `testing.debug-missing`.
 --
 -- What debug_spec proves without dap.nvim (the runner waits, a DAP client of its own hits the breakpoint) is here the
 -- editor's half: the child that `:Testing debug` starts, the attach on the port line, the breakpoints dap.nvim sends.
@@ -76,6 +77,12 @@ return {
         vim.cmd.edit(vim.fn.fnameescape(vim.fs.normalize(vim.g.testing_files .. "/TESTS/x_spec.lua")))
         vim.api.nvim_win_set_cursor(0, { 3, 0 })
         require("dap").set_breakpoint()
+        -- the debugged side says goodbye before it goes: without that word its connection just breaks, which Windows
+        -- reports as ECONNRESET and Linux not at all
+        _G.goodbye = 0
+        require("dap").listeners.after.event_terminated["testing-sheet"] = function()
+          _G.goodbye = _G.goodbye + 1
+        end
       ]],
     },
     {
@@ -115,6 +122,23 @@ return {
       wait = SESSION .. " == nil",
       timeout = 60000,
       note = "the run ends, the session closes",
+    },
+    {
+      wait = [[table.concat(_G.said, "\n"):find("all green: 1 passed", 1, true) ~= nil]],
+      timeout = 60000,
+      note = "its verdict is told like that of any run",
+    },
+    { expect = "_G.goodbye >= 1", note = "the run told the debugger that it is over" },
+    { steady = 500, timeout = 10000 },
+    {
+      expect = [[(function()
+        local all = table.concat(_G.said, " | ") .. vim.fn.execute("messages")
+        if #_G.bad > 0 or all:find("ECONNRESET", 1, true) then
+          error((all:gsub("\n", " / ")), 0)
+        end
+        return next(require("dap").sessions()) == nil
+      end)()]],
+      note = "no broken connection (ECONNRESET) and no session left behind",
     },
   },
   manual = {
