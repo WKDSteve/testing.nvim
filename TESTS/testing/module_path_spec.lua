@@ -10,7 +10,8 @@ return function(H)
   local ok, eq = H.ok, H.eq
   local paths = require("testing.paths")
   local repo = require("testing.deps").self_dir()
-  local base = paths.norm(vim.uv.fs_realpath(vim.fs.dirname(vim.fn.tempname()))) .. "/module-path"
+  local base = paths.norm(assert(vim.uv.fs_realpath(vim.fs.dirname(vim.fn.tempname()))))
+    .. "/module-path"
   local marks = base .. "/marks"
 
   ---@param path string
@@ -56,6 +57,7 @@ return function(H)
         from and to and to < loads,
         name .. ": the search paths are cleared before the first require"
       )
+      from, to = assert(from), assert(to)
       block = block or text:sub(from, to)
       eq(text:sub(from, to), block, name .. ": the same lines as in the others")
     end
@@ -136,7 +138,7 @@ return function(H)
     local path = package.path
     eq(package.cpath, path == wanted.path and wanted.cpath or "/x/?.so", "both or none")
     package.path, package.cpath = old_path, old_cpath
-    vim.api.nvim_set_current_dir(cwd)
+    vim.api.nvim_set_current_dir(assert(cwd))
     assert(done, err)
     return path
   end

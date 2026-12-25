@@ -17,6 +17,7 @@ function M.with(minor, body)
   local wire_mod, rpc = require("testing.rpc.wire"), require("testing.rpc")
   local state = { mode = "n", queued = 0 } ---@type Testing.Fixture.Answers013
   local new = wire_mod.new
+  ---@diagnostic disable-next-line: duplicate-set-field
   wire_mod.new = function(o)
     local w = new(o)
     local base = getmetatable(w).__index

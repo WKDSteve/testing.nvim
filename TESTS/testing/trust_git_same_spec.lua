@@ -181,11 +181,13 @@ return function(H)
         end
         for _, r in ipairs(roots) do
           local what = ("%s, %s, %s"):format(m[1], by, r[1])
+          ---@diagnostic disable-next-line: duplicate-set-field
           safe.argv = function(args)
             return vim.list_extend({ "git" }, args)
           end
           local before = trust.decide(r[2], ctx)
           asked = 0
+          ---@diagnostic disable-next-line: duplicate-set-field
           safe.argv = function(...)
             asked = asked + 1
             given = argv(...)

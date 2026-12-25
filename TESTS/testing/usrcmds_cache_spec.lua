@@ -162,6 +162,7 @@ describe("the result cache from the editor", function()
     local ok, err = pcall(function()
       route("clear")({ args = { root = root }, flags = {} })
       assert.are.same({}, forgot)
+      ---@cast on_done -nil
       on_done({ level = "error", message = "no", items = {} })
       assert.are.same({}, forgot)
       on_done({ level = "info", message = "yes", items = {}, cache_dir = "/c/x" })

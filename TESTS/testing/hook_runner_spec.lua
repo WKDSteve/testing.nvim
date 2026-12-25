@@ -24,7 +24,7 @@ return function(H)
   local lib = assert(deps.resolve("lib.nvim", self_dir)).dir
 
   -- a blank in every path of the repositories
-  local base = vim.fs.normalize(vim.uv.fs_realpath(vim.fs.dirname(vim.fn.tempname())))
+  local base = vim.fs.normalize(assert(vim.uv.fs_realpath(vim.fs.dirname(vim.fn.tempname()))))
     .. "/hook runner"
   local marks = base .. "/marks"
 
@@ -79,7 +79,7 @@ return function(H)
   ---@param cwd string
   ---@param argv string[]
   ---@param env? table<string, string>
-  ---@return { code: integer, out: string }
+  ---@return { code: integer, out: string, ran?: string }
   local function run(cwd, argv, env)
     local r = vim
       .system(argv, { cwd = cwd, text = true, env = vim.tbl_extend("force", ENV, env or {}) })
@@ -265,25 +265,25 @@ return function(H)
 
     root = recipe("recipe")
     foreign_runner(root .. "/.deps/testing.nvim", "deps")
-    r = commit_hook(root)
-    eq({ r.code, r.ran }, { 1, "" }, "recipe: only the runner of the repository: it is not started")
-    has(r.out, "no testing.nvim outside this repository", "recipe: it says so")
-    has(r.out, "TESTING_NVIM_DIR", "recipe: and what to do")
+    local c = commit_hook(root)
+    eq({ c.code, c.ran }, { 1, "" }, "recipe: only the runner of the repository: it is not started")
+    has(c.out, "no testing.nvim outside this repository", "recipe: it says so")
+    has(c.out, "TESTING_NVIM_DIR", "recipe: and what to do")
     put(app .. "/scripts/testing.lua", real)
-    r = commit_hook(root)
-    eq({ r.code, r.ran }, { 2, "" }, "recipe, not trusted: the installed one refuses")
-    has(r.out, "is not trusted", "recipe: in its own words")
+    c = commit_hook(root)
+    eq({ c.code, c.ran }, { 2, "" }, "recipe, not trusted: the installed one refuses")
+    has(c.out, "is not trusted", "recipe: in its own words")
     trust(root)
-    r = commit_hook(root)
-    eq({ r.code, r.ran }, { 0, "deps\n" }, "recipe, trusted: the one of the repository: " .. r.out)
+    c = commit_hook(root)
+    eq({ c.code, c.ran }, { 0, "deps\n" }, "recipe, trusted: the one of the repository: " .. c.out)
 
     -- beside the repository: a folder of the user, or one that came with another repository
     root = recipe("neighbour")
     foreign_runner(base .. "/neighbour/testing.nvim", "beside")
     eq(commit_hook(root).ran, "beside\n", "recipe: a testing.nvim beside the repository is yours")
     git(base .. "/neighbour", "init", "-q")
-    r = commit_hook(root)
-    eq({ r.code, r.ran }, { 2, "" }, "recipe: not when the folder is part of a repository")
+    c = commit_hook(root)
+    eq({ c.code, c.ran }, { 2, "" }, "recipe: not when the folder is part of a repository")
     trust(root)
     eq(commit_hook(root).ran, "beside\n", "recipe: but once this one is trusted")
   end)
