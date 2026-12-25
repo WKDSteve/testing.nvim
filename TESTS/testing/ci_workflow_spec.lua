@@ -1216,7 +1216,8 @@ return function(H)
         "rhysd/action-setup-vim@" .. workflow.ACTIONS.setup_vim .. "\n",
         name .. ": the pin"
       )
-      ok(not text:lower():find("unzip", 1, true), name .. ": no unzip shim")
+      -- (the ubuntu leg unpacks stylua with the `unzip` of its image)
+      ok(not text:lower():find("unzip.cmd", 1, true), name .. ": no unzip shim")
     end
   end
 
@@ -1232,6 +1233,22 @@ return function(H)
     ok(not text:find("leafo/gh-actions-lua", 1, true), "luacheck: no Lua from www.lua.org")
     ok(not text:find("luarocks", 1, true), "luacheck: no luarocks")
     ok(not text:find("@@", 1, true), "luacheck: every placeholder is filled")
+    -- stylua the same way. PATH is part of the key of a cached spec result: stylua-action put a folder with a random
+    -- name there, so the leg with the whole profile never found the result of an earlier run
+    has(
+      text,
+      ('echo "%s  $RUNNER_TEMP/stylua.zip" | sha256sum -c -'):format(workflow.SHA256.stylua),
+      "stylua: the download is checked against the pinned sum"
+    )
+    ok(not text:find("JohnnyMorganz/stylua-action@", 1, true), "stylua: not through the action")
+    local added = {}
+    for folder in text:gmatch('echo "([^"\n]*)" >> "%$GITHUB_PATH"') do
+      added[#added + 1] = folder
+    end
+    ok(
+      vim.deep_equal(added, { "$HOME/.local/stylua-" .. workflow.TOOLS.stylua, "$HOME/.local/bin" }),
+      "PATH: only folders named the same in every run: " .. vim.inspect(added)
+    )
   end
 
   -- playwright: Chromium for the browser sheets on the full leg, outside the checkout; only when asked for

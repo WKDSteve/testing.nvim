@@ -37,13 +37,18 @@ jobs:
         with:
           neovim: true
           version: v@@NVIM_VERSION@@
-      # The action installs stylua on PATH; `--version` only proves it is there, the check itself is the pipeline's.
-      - uses: JohnnyMorganz/stylua-action@@@STYLUA_ACTION|raw@@
-        if: matrix.hosted && matrix.steps == ''
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          version: v@@STYLUA_VERSION@@
-          args: --version
+      # stylua as its release binary, the sha256 pinned (the file scripts/wsl-tools.sh of testing.nvim installs), in a
+      # folder that is the same in every run: PATH is part of the key of a cached spec result, and stylua-action adds a
+      # folder with a random name to it, so no result of an earlier run was ever found on this leg.
+      - if: matrix.hosted && matrix.steps == ''
+        shell: bash
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/stylua.zip" "https://github.com/JohnnyMorganz/StyLua/releases/download/v@@STYLUA_VERSION@@/stylua-linux-x86_64.zip"
+          echo "@@STYLUA_SUM@@  $RUNNER_TEMP/stylua.zip" | sha256sum -c -
+          mkdir -p "$HOME/.local/stylua-@@STYLUA_VERSION@@"
+          unzip -q -o "$RUNNER_TEMP/stylua.zip" -d "$HOME/.local/stylua-@@STYLUA_VERSION@@"
+          chmod 755 "$HOME/.local/stylua-@@STYLUA_VERSION@@/stylua"
+          echo "$HOME/.local/stylua-@@STYLUA_VERSION@@" >> "$GITHUB_PATH"
       # luacheck as the release binary of lunarmodules, its sha256 pinned (checked against the maintainer's signature;
       # the file scripts/wsl-tools.sh of testing.nvim installs): no Lua from www.lua.org, whose download timed out.
       # `std = "luajit"` in .luacheckrc decides what is checked against.

@@ -184,9 +184,12 @@ testing init --workflow=public --check    # compare byte for byte, print a diff,
   would refuse the move from a shallow checkout anyway. The jobs are named `testing ci (<system>)`, so
   `testing ci remote` puts each leg in its column and the publish job in none.
 - **Tools.** The hosted legs install the versions of the self-hosted runner: nvim through `rhysd/action-setup-vim`, stylua
-  through its action, and luacheck as the release binary of `lunarmodules/luacheck` whose sha256 is pinned in
-  `testing.ci.workflow.SHA256` (checked against the maintainer's signature, the same file `scripts/wsl-tools.sh`
-  installs): no Lua and no luarocks from www.lua.org, whose download timed out. A new luacheck is a new pin there.
+  and luacheck as the release binaries of `JohnnyMorganz/StyLua` and `lunarmodules/luacheck` whose sha256 are pinned in
+  `testing.ci.workflow.SHA256` (luacheck checked against the maintainer's signature; the same files
+  `scripts/wsl-tools.sh` installs): no Lua and no luarocks from www.lua.org, whose download timed out. A new version is
+  a new pin there. A tool goes into a folder with the same name in every run: `PATH` is part of the key of a cached
+  spec result ([CI-CACHE.md](CI-CACHE.md)), and until 2026-12 `stylua-action` put a folder with a random name there, so the
+  leg with the whole profile never reused a result.
 - **TMPDIR on macOS.** Every macOS leg sets `TMPDIR=/tmp` (one step before the pipeline, in every layout). The runner's
   own TMPDIR lies under `/var/folders/.../T/`, and a Unix socket below the sandbox of a child editor (its RPC server, a
   pipe of fzf-lua) is then longer than `sun_path` (104 bytes) and fails with `ENOTSOCK`. An `env.TMPDIR` of
