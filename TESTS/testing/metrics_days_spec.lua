@@ -219,6 +219,31 @@ return function(H)
     h:close()
   end
 
+  -- the copy of the broken lines is made before the days are written: when that write fails, both are told, for the
+  -- next run finds the copy there and says nothing of them
+  do
+    local p = tmp .. "/busy.jsonl"
+    write(p, { run("2026-01-06T00:00:00Z", "ci"), run("2026-01-06T00:00:01Z", "ci") })
+    write(tmp .. "/busy.1.jsonl", { run("2026-01-05T00:00:00Z", "ci") })
+    write(days.path_of(p), { "{no day" })
+    local told, atomic = {}, "lib.nvim.fs.write.atomic"
+    local write_atomic = require(atomic)
+    package.loaded[atomic] = function()
+      return false, "disk busy"
+    end
+    metrics.record({
+      path = p,
+      host = "h1",
+      say = function(s)
+        told[#told + 1] = s
+      end,
+    }, { kind = "ci", repo = "a" })
+    package.loaded[atomic] = write_atomic
+    local heard = table.concat(told, "\n")
+    ok(heard:find("disk busy", 1, true) ~= nil, "why it was not cut: " .. heard)
+    ok(heard:find("1 line(s)", 1, true) ~= nil, "... and the broken line: " .. heard)
+  end
+
   -- two runs saw the full file: the second one finds it cut under the lock, and leaves the part alone
   do
     local p = tmp .. "/two.jsonl"

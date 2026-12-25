@@ -113,6 +113,15 @@ return function(H)
   doc = stats.aggregate(both)
   eq({ doc.runs, doc.minutes, doc.sheets.n }, { 1, 1, 4 }, "next to a run")
   eq(stats.aggregate({ suite }).sheets, nil, "without sheets there is no such field")
+  -- a number JSON cannot write ends no document
+  for _, kind in ipairs({ "suite", "sheet" }) do
+    local e = vim.json.decode(
+      ('{"ts":"2026-01-07T10:00:00Z","repo":"a","kind":"%s","verdict":"green","duration_ms":1e999,"files":{"selected":1e999,"cached":1e999,"ran":NaN}}'):format(
+        kind
+      )
+    )
+    ok(pcall(vim.json.encode, stats.aggregate({ e })), "stats of a line with 1e999: " .. kind)
+  end
   local part = stats.export_part(both, "x.nvim")
   eq(
     part and { part.runs, #part.kinds, part.last },

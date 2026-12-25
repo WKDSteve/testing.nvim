@@ -117,17 +117,25 @@ function M.ms(s)
   return math.floor(s * 1000 + 0.5)
 end
 
----The seconds of a line: `duration_ms` (written since 2026-11-09 evening), else the older `duration_s`.
+---Is it a number JSON can write? `1e999` and `NaN` are read as numbers and end the encoder.
+---@param v any
+---@return boolean
+function M.is_number(v)
+  return type(v) == "number" and v == v and math.abs(v) < math.huge
+end
+
+---The seconds of a line: `duration_ms` (written since 2026-11-09 evening), else the older `duration_s`. A number that
+---is none (`M.is_number`) counts 0, so no reader's sum or document breaks on it.
 ---@param e table
 ---@param field "duration"|"wait"|"lock_wait"
 ---@return number
 function M.seconds_of(e, field)
   local ms = e[field .. "_ms"]
-  if type(ms) == "number" then
+  if M.is_number(ms) then
     return ms / 1000
   end
   local s = e[field .. "_s"]
-  return type(s) == "number" and s or 0
+  return M.is_number(s) and s or 0
 end
 
 ---The name of a repository as a line carries it: the directory name of its main checkout. A linked worktree
@@ -187,7 +195,9 @@ local function cut(path, say)
       folded, err = false, tostring(folded)
     end
     if not folded then
-      note = ("metrics: %s is full and was not cut: %s"):format(path, tostring(err))
+      -- broken lines are told once, when their copy is made: that is now, also when the write after it failed
+      local why = ("metrics: %s is full and was not cut: %s"):format(path, tostring(err))
+      note = note and (note .. "\n" .. why) or why
     else
       os.remove(older)
       os.rename(path, older)

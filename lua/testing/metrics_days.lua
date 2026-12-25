@@ -22,6 +22,8 @@
 ---
 --- No run is in two places: a line is either still in `metrics.jsonl` / `metrics.1.jsonl` or folded.
 
+local metrics = require("testing.metrics")
+
 local M = {}
 
 M.SCHEMA_V = 1
@@ -73,13 +75,6 @@ local function text_of(v, default)
   return type(v) == "string" and v or default
 end
 
----Is it a number JSON can write? `1e999` and `NaN` are read as numbers and end the encoder.
----@param v any
----@return boolean
-local function is_number(v)
-  return type(v) == "number" and v == v and math.abs(v) < math.huge
-end
-
 ---@param v any
 ---@param kinds string[]
 ---@return boolean
@@ -88,7 +83,7 @@ local function is_tuple(v, kinds)
     return false
   end
   for i, kind in ipairs(kinds) do
-    if type(v[i]) ~= kind or kind == "number" and not is_number(v[i]) then
+    if type(v[i]) ~= kind or kind == "number" and not metrics.is_number(v[i]) then
       return false
     end
   end
@@ -113,8 +108,8 @@ function M.is_day(doc)
   end
   if
     not (doc.machine == nil or type(doc.machine) == "string")
-    or not is_number(doc.runs)
-    or not is_number(doc.duration_ms)
+    or not metrics.is_number(doc.runs)
+    or not metrics.is_number(doc.duration_ms)
     or type(doc.verdicts) ~= "table"
     or not (doc.list == nil or type(doc.list) == "table" and vim.islist(doc.list))
     or not (doc.hours == nil or type(doc.hours) == "table")
@@ -122,7 +117,7 @@ function M.is_day(doc)
     return false
   end
   for verdict, n in pairs(doc.verdicts) do
-    if type(verdict) ~= "string" or not is_number(n) then
+    if type(verdict) ~= "string" or not metrics.is_number(n) then
       return false
     end
   end
@@ -215,7 +210,6 @@ end
 ---@param entries table[] Lines of the metrics file.
 ---@return Testing.Metrics.Day[] days The same list, sorted.
 function M.add(days, entries)
-  local metrics = require("testing.metrics")
   local by, grown = {}, {}
   for _, d in ipairs(days) do
     by[key_of(d)] = d
@@ -241,7 +235,7 @@ function M.add(days, entries)
       days[#days + 1] = d
     end
     local ms = metrics.ms(metrics.seconds_of(e, "duration"))
-    ms = is_number(ms) and ms or 0
+    ms = metrics.is_number(ms) and ms or 0
     local verdict = text_of(e.verdict, "?")
     d.runs = d.runs + 1
     d.duration_ms = d.duration_ms + ms
@@ -295,7 +289,7 @@ function M.fold(path, old)
   if vim.tbl_contains(folds, id) then
     return true
   end
-  M.add(days, (require("testing.metrics").parse(text)))
+  M.add(days, (metrics.parse(text)))
   -- a run that a later version wrote goes along as it is; only what is no line at all is lost
   for line in text:gmatch("[^\r\n]+") do
     local ok, doc = pcall(vim.json.decode, line)

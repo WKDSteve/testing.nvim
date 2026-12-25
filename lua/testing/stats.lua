@@ -21,6 +21,13 @@
 
 local M = {}
 
+---A number of files of a line; what is no number JSON can write (`1e999`) counts 0.
+---@param v any
+---@return number
+local function files_n(v)
+  return require("testing.metrics").is_number(v) and v or 0
+end
+
 M.SCHEMA = "testing-stats/1"
 
 M.USAGE = table.concat({
@@ -119,9 +126,9 @@ function M.aggregate(entries, opts)
       rr.runs, rr.seconds = rr.runs + 1, rr.seconds + d
       repos[repo] = rr
       if (e.kind == "suite" or e.kind == "suite-partial") and type(e.files) == "table" then
-        cache.selected = cache.selected + (tonumber(e.files.selected) or 0)
-        cache.cached = cache.cached + (tonumber(e.files.cached) or 0)
-        cache.ran = cache.ran + (tonumber(e.files.ran) or 0)
+        cache.selected = cache.selected + files_n(e.files.selected)
+        cache.cached = cache.cached + files_n(e.files.cached)
+        cache.ran = cache.ran + files_n(e.files.ran)
       end
     end
   end
