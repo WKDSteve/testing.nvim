@@ -136,7 +136,8 @@ The Playwright "networkidle" for Neovim. It polls a probe in the child every few
 returns `true` after **two consecutive quiet probes**. A probe is quiet when:
 
 1. no typed key waits (`getchar(1) == 0`),
-2. no mode waits for the user (`nvim_get_mode().blocking`),
+2. no mode waits for the user (`nvim_get_mode().blocking`; a waiting hit-enter prompt of Neovim 0.13 and later, which
+   says `blocking` false, through `prompt()`),
 3. no callback scheduled with `vim.schedule` is pending (counted through a wrapper of `vim.schedule`
    installed at start),
 4. no more libuv handles per type (timers, jobs, pipes, fs watchers, ...) are active than at the
@@ -145,6 +146,11 @@ returns `true` after **two consecutive quiet probes**. A probe is quiet when:
 
 Otherwise it returns `false, "not idle after N ms: handles (timer=1)"` (`raise = true` raises that). A pending
 `vim.schedule` is named by where it was scheduled: `scheduled 1; scheduled_by (vim/treesitter/languagetree.lua:600=1)`.
+
+A hit-enter prompt is never idle. With `watch_prompts` settle raises its message at once. Without it, Neovim up to
+0.12 holds the probe back until its timeout; from 0.13 the editor answers in the prompt, and settle returns
+`false, "not idle after N ms: hit-enter prompt (mode r)"`. There a prompt counts when two probes in a row find it, so
+one the keys only pass changes nothing.
 
 Treesitter parses in steps of 3 ms and schedules the next one, so a long buffer with a highlighter kept `settle` at
 `scheduled 1` on a loaded machine although the plugin was done. The child therefore parses synchronously

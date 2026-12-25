@@ -1328,6 +1328,10 @@ local function build_child(S, opts)
   ---scheduled with `vim.schedule` is pending and no more libuv handles (timers, jobs, pipes, fs
   ---watchers) are active than at the baseline, in two probes in a row. See
   ---`testing.child.rpc_boot` `settle_state` for the heuristic and what it cannot know.
+  ---
+  ---A hit-enter prompt holds the probe back, so with `watch_prompts` settle raises the prompt's message. Neovim 0.13+
+  ---answers the probe in the prompt: there the same is raised once two probes in a row found it (`child.prompt()`), and
+  ---without `watch_prompts` the prompt is what was still busy when the time is up.
   ---@param timeout_ms? integer Default 1000.
   ---@param settle_opts? { interval_ms?: integer, rounds?: integer, raise?: boolean }
   ---@return boolean settled
@@ -1339,11 +1343,25 @@ local function build_child(S, opts)
     local rounds = settle_opts.rounds or 2
     local t_end = uv.hrtime() / 1e6 + limit
     local quiet, last = 0, nil
+    local probe = { "return " .. BOOT .. ".settle_state()", {} }
+    local prompted = 0 -- probes in a row that found a waiting prompt
     while true do
       local remaining = math.max(100, t_end - uv.hrtime() / 1e6)
-      local busy =
-        call(S, "nvim_exec_lua", { "return " .. BOOT .. ".settle_state()", {} }, remaining + 1000)
-      if type(busy) == "table" and next(busy) == nil then
+      local busy = call(S, "nvim_exec_lua", probe, remaining + 1000)
+      local prompt = nil
+      if type(busy) == "table" and busy.prompt then
+        busy.prompt, prompt = nil, child.prompt()
+      end
+      prompted = prompt and prompted + 1 or 0
+      if prompt and prompted >= 2 then
+        if opts.watch_prompts then
+          error(M.prompt_message(prompt, "nvim_exec_lua", probe), 0)
+        end
+        busy[("%s prompt (mode %s)"):format(M.PROMPTS[prompt], prompt)] = true
+      end
+      if prompt and prompted < 2 then
+        quiet = 0 -- one probe alone may have met keys that pass a prompt: the next one decides
+      elseif type(busy) == "table" and next(busy) == nil then
         quiet = quiet + 1
       elseif type(busy) == "table" then
         quiet, last = 0, busy
@@ -1353,7 +1371,7 @@ local function build_child(S, opts)
       if quiet >= rounds then
         return true, nil
       end
-      if uv.hrtime() / 1e6 >= t_end then
+      if prompted ~= 1 and uv.hrtime() / 1e6 >= t_end then
         local parts = {}
         for key, value in pairs(last or {}) do
           if type(value) == "table" then

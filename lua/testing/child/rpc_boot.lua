@@ -263,7 +263,7 @@ end
 ---(`testing.rpc` `settle`) polls it until it is quiet twice in a row.
 ---
 ---HEURISTIC AND ITS LIMITS. "Quiet" means: no typed key waiting (`getchar(1)`), no mode that
----waits for the user (`nvim_get_mode().blocking`), no scheduled callback that has not run (counted
+---waits for the user (`nvim_get_mode().blocking`; a mode `r` without it is `prompt`, for the parent to judge), no scheduled callback that has not run (counted
 ---through the wrapped `vim.schedule`), and no more active libuv handles per type than at the
 ---baseline (timers started by `vim.defer_fn`/`vim.uv`, jobs, pipes, fs watchers). It does NOT know:
 ---a callback scheduled through a reference to `vim.schedule` taken before `install`; work a plugin
@@ -280,6 +280,10 @@ function M.settle_state()
   local mode = vim.api.nvim_get_mode()
   if mode.blocking then
     busy.blocking = mode.mode
+  elseif mode.mode == "r" then
+    -- Neovim 0.13+ answers requests in a waiting hit-enter and reports `blocking` false there, as for one the editor only
+    -- passes: the parent tells them apart (`child.prompt()`)
+    busy.prompt = mode.mode
   end
   if state.pending > 0 then
     busy.scheduled = state.pending
