@@ -516,6 +516,9 @@ function M.lint_run(ctx)
 end
 
 ---Replaced by a spec: how `recent_commits` starts git (`vim.system` with a callback, never waited for).
+---The signature is written out: left to inference, LuaLS can take the type from a spec's stand-in instead (it
+---depends on the order it reads files in) and then reports the third argument of a call as one too many.
+---@type fun(cmd: string[], opts?: table, on_exit?: fun(res: vim.SystemCompleted)): any
 M.recent_system = vim.system
 
 ---Seconds an answer of `recent_commits` is kept before git is asked again.
