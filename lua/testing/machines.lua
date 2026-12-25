@@ -401,7 +401,9 @@ function M.validate(e)
       end
       m.path[#m.path + 1] = dir
     end
-    if e.lock ~= nil and not is_rel_path(e.lock) then
+    -- one folder that begins with a dot is fine here: the default is in `.cache`
+    local lock = type(e.lock) == "string" and e.lock:gsub("^%.([%w_])", "%1") or nil
+    if e.lock ~= nil and not is_rel_path(lock) then
       return nil, ("%s: lock is a path below the home of the account"):format(id)
     end
     m.lock = e.lock or ".cache/testing-remote/lock"

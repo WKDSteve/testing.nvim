@@ -58,6 +58,25 @@ return function(H)
   ok(machines.validate({ id = "Box", host = "h" }) == nil, "id: upper case refused")
   ok(machines.validate({ id = "x1", host = "h", wake = { mac = "zz" } }) == nil, "mac refused")
   ok(machines.validate({ id = "x1", host = "h", slots = 0 }) == nil, "slots 0 refused")
+  -- the lock of the example in docs/CI.md is the default, written out
+  local plain = assert(machines.validate({ id = "x1", host = "h" }))
+  local said = machines.validate({ id = "x1", host = "h", lock = plain.lock })
+  eq(said and said.lock, plain.lock, "lock: the default may be written out")
+  for _, lock in ipairs({
+    ".",
+    "..",
+    "./x",
+    "../x",
+    ".cache/../x",
+    "/x",
+    "-x",
+    ".-x",
+    "a;b",
+    "a b",
+    5,
+  }) do
+    ok(machines.validate({ id = "x1", host = "h", lock = lock }) == nil, "lock refused: " .. lock)
+  end
   -- the places would share one mirror: two runs at once destroy each other, so more than one is refused for now
   local why_slots = select(2, machines.validate({ id = "x1", host = "h", slots = 2 }))
   ok(
