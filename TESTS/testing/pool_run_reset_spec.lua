@@ -80,15 +80,21 @@ end]==],
 
   -- ===================================================================
   -- 3c/3d. a slow runner after a soft timeout, made deterministic: the looping file, once its own guard ended
-  --     it, takes `pre` ms to answer (C time, no hook can cut it) and leaves a callback that keeps the reset
-  --     busy for `fin` ms (a `SafeState` autocmd: a scheduled callback would run while the member still
-  --     works on its answer). Answered in time, `finish` gets `grace` of its own (the member goes on, although
-  --     pre + fin is more than `grace`); a member whose reset overruns that is still thrown away.
+  --     it, takes `pre` ms to answer (C time, no hook can cut it) and keeps `finish` busy for `fin` ms, in the first
+  --     thing `finish` calls. Not a `SafeState` autocmd: a `finish` request that is there before the member is back
+  --     in its main loop runs first, and nothing is slow (found on Neovim 0.11, 2 of 15 times: the member rightly
+  --     went on). Answered in time, `finish` gets `grace` of its own (the member goes on, although pre + fin is more
+  --     than `grace`); a member whose reset overruns that is still thrown away.
   local function slow_after_timeout(pre, fin, grace)
     local files = {
       ["TESTS/b_spec.lua"] = ([==[return function(H)
-  -- SafeState: the member is back in its main loop, after its answer to `run` and before `finish`
-  vim.api.nvim_create_autocmd("SafeState", { once = true, callback = function() vim.uv.sleep(%d) end })
+  local boot = require("testing.child.rpc_boot")
+  local settle_state = boot.settle_state
+  boot.settle_state = function()
+    boot.settle_state = settle_state
+    vim.uv.sleep(%d)
+    return settle_state()
+  end
   local _, err = pcall(function() while true do end end)
   vim.uv.sleep(%d)
   error(err, 0)
