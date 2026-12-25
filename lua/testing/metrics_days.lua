@@ -4,14 +4,17 @@
 --- `testing.metrics` keeps two files of 8 MB. Before the older one is replaced its lines are folded into
 --- `metrics.days.jsonl` next to it, which is never cut:
 ---
----   { v = 1, day, host, os, machine?, repo, kind, runs, duration_ms, verdicts = { [verdict] = n }, list? }
+---   { v = 1, day, host, os, machine?, repo, kind, runs, duration_ms, verdicts = { [verdict] = n }, list?, hours? }
 ---
 --- `host` is the machine that started the runs, `machine` the one of the user's list they ran on (`ci commit --on=<id>`)
 --- when that is another one.
 ---
 --- `list` names the runs one by one, oldest first, for the kinds that stand for a whole state (`M.WHOLE`: a suite, a
---- pipeline, a checked commit (quick or full), a landing): `{ "<HH:MM:SS>", duration_ms, verdict, sha, profile }`, the sha cut to 12,
---- `""` for what the run did not say. Selections (`suite-partial`) are a sum only. A day is a day in UTC.
+--- pipeline, a checked commit (quick or full), a landing): `{ "<HH:MM:SS>", duration_ms, verdict, sha, profile }`, the
+--- sha cut to 12, `""` for what the run did not say. Selections (`suite-partial`) are sums only, of the day and of its
+--- hours: `hours = { ["<HH>"] = { runs, duration_ms } }`.
+---
+--- Days and hours are UTC. A reader that shows days of another time zone moves the runs of `list` and the `hours`.
 ---
 --- The first line, `{ v = 1, folds = { "<id>", ... } }`, names the files folded last: a run that was killed between the
 --- fold and the delete of the old file does not count it twice. The file is replaced in one step. A line this version
@@ -41,6 +44,7 @@ M.MAX_FOLDS = 16
 ---@field duration_ms integer
 ---@field verdicts table<string, integer>
 ---@field list? any[][] `{ time, duration_ms, verdict, sha, profile }`
+---@field hours? table<string, integer[]> `{ runs, duration_ms }` per hour, for the kinds without a `list`.
 
 ---The file that belongs to a metrics file.
 ---@param path string `.../metrics.jsonl`
@@ -78,6 +82,7 @@ local function is_day(doc)
     and type(doc.duration_ms) == "number"
     and type(doc.verdicts) == "table"
     and (doc.list == nil or type(doc.list) == "table")
+    and (doc.hours == nil or type(doc.hours) == "table")
 end
 
 ---@param path string
@@ -161,6 +166,11 @@ function M.add(days, entries)
       d.list[#d.list + 1] =
         { time or "", ms, verdict, text_of(e.sha, ""):sub(1, 12), text_of(e.profile, "") }
       grown[d] = true
+    else
+      d.hours = d.hours or {}
+      local hour = time and time:sub(1, 2) or "?"
+      local sum = d.hours[hour] or { 0, 0 }
+      d.hours[hour] = { sum[1] + 1, sum[2] + ms }
     end
   end
   for d in pairs(grown) do

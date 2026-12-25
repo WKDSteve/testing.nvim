@@ -1168,7 +1168,7 @@ a run in the period: it is the one that skipped it.
 - What stays: before `metrics.1.jsonl` is replaced, its lines are folded into `metrics.days.jsonl` next to it, which is
   never cut: one line per day (UTC), machine (where it was started, and where it ran), repository and kind with the
   number of runs, their time and their verdicts. Whole suites, pipelines, checked commits and landings are also kept one
-  by one (time, duration, verdict, sha, profile), selections (`suite-partial`) only as the sum.
+  by one (time, duration, verdict, sha, profile), selections (`suite-partial`) only as sums per hour.
   `testing stats` does not read it.
 - Which repository: the directory name of the checkout; a run in a linked worktree (`git worktree add ../repo-topic`)
   counts for its main checkout (`metrics.repo_name` reads the worktree's `.git` file), not under the folder's name.
