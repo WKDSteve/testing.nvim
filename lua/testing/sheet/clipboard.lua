@@ -244,7 +244,7 @@ local function forget_old(home)
   if not vim.uv.fs_stat(home) then
     return
   end
-  for name, kind in vim.fs.dir(home) do
+  for name, kind in require("testing.paths").dir(home) do
     local at = kind == "directory" and tonumber(name:match("^clip%-(%d+)%-%d+%-%d+$"))
     if at and os.time() - at > M.KEEP_DAYS * 86400 then
       vim.fn.delete(home .. "/" .. name, "rf")
