@@ -7,6 +7,11 @@
 -- `answers` whose `find` stands in the arguments. A call without one ends with exit 22 and says so, it is never handed
 -- on to the real program. Every call is logged with its arguments (`calls()`), and every push the bare repository got
 -- (`pushes()`). The list of reviewed commits and the state folder are in the same temp folder. Not a sheet, not a spec.
+--
+-- On Windows a stand-in is a `.cmd`, and cmd.exe cuts an address at its `&` before the `.cmd` runs. So an address must not
+-- go through one: `testing_argv()` starts `scripts/testing.lua` below a driver that answers in the child, in Lua (the
+-- `deps.transport` of `testing.ci.remote`), from the same answers and into the same log.
+-- `calls()` fails, on every system, when a program was started with arguments a `.cmd` would not get as given.
 return function()
   local base = vim.fs.normalize(vim.fn.tempname()) .. "-github"
   local G = { base = base, root = base .. "/proj", bare = base .. "/hosted/owner/proj.git" }
@@ -21,32 +26,58 @@ return function()
     vim.fn.writefile(type(lines) == "table" and lines or { lines }, path)
   end
 
+  -- the look-up behind the stand-ins and the driver: logs the call, returns the answer or nil and what is missing
+  write(bin .. "/lookup.lua", {
+    "return function(here, prog, args, via)",
+    "  local line = table.concat(args, ' ')",
+    "  local log = assert(io.open(here .. '/calls.log', 'ab'))",
+    "  log:write(vim.json.encode({ prog = prog, argv = args, via = via }) .. '\\n')",
+    "  log:close()",
+    "  local fd = assert(io.open(here .. '/answers.json', 'rb'))",
+    "  local answers = vim.json.decode(fd:read('*a'))",
+    "  fd:close()",
+    "  local pushes = io.open(here .. '/../pushes.log', 'rb')",
+    "  local pushed = pushes and pushes:read('*a') or ''",
+    "  if pushes then pushes:close() end",
+    "  for _, a in ipairs(answers) do",
+    "    if a.prog == prog and line:find(a.find, 1, true) and (not a.after or pushed:find(a.after, 1, true)) then",
+    "      return a.out",
+    "    end",
+    "  end",
+    "  return nil, 'stand-in: no answer for ' .. prog .. ' ' .. line",
+    "end",
+  })
   -- the program behind both stand-ins
   write(bin .. "/answer.lua", {
     "local here = vim.fs.dirname(vim.fs.normalize(arg[0]))",
     "local prog, args = arg[1], {}",
     "for i = 2, #arg do args[#args + 1] = arg[i] end",
-    "local line = table.concat(args, ' ')",
-    "local log = assert(io.open(here .. '/calls.log', 'ab'))",
-    "log:write(vim.json.encode({ prog = prog, argv = args }) .. '\\n')",
-    "log:close()",
-    "local fd = assert(io.open(here .. '/answers.json', 'rb'))",
-    "local answers = vim.json.decode(fd:read('*a'))",
-    "fd:close()",
-    "local pushes = io.open(here .. '/../pushes.log', 'rb')",
-    "local pushed = pushes and pushes:read('*a') or ''",
-    "if pushes then pushes:close() end",
-    "for _, a in ipairs(answers) do",
-    "  if a.prog == prog and line:find(a.find, 1, true) and (not a.after or pushed:find(a.after, 1, true)) then",
-    "    if prog == 'curl' then",
-    "      io.stdout:write('HTTP/1.1 200 OK\\r\\ncontent-type: application/json\\r\\n\\r\\n')",
-    "    end",
-    "    io.stdout:write(a.out)",
-    "    os.exit(0)",
-    "  end",
+    "local out, why = dofile(here .. '/lookup.lua')(here, prog, args, 'program')",
+    "if not out then",
+    "  io.stderr:write(why .. '\\n')",
+    "  os.exit(22)",
     "end",
-    "io.stderr:write('stand-in: no answer for ' .. prog .. ' ' .. line .. '\\n')",
-    "os.exit(22)",
+    "if prog == 'curl' then",
+    "  io.stdout:write('HTTP/1.1 200 OK\\r\\ncontent-type: application/json\\r\\n\\r\\n')",
+    "end",
+    "io.stdout:write(out)",
+    "os.exit(0)",
+  })
+  -- the entry of testing.nvim with the transport of the stand-in: the paths as the entry sets them, then the entry
+  local repo = vim.fs.normalize(vim.fn.getcwd())
+  write(bin .. "/driver.lua", {
+    ("local here, repo = %q, %q"):format(bin, repo),
+    "vim.opt.rtp:prepend(package.config:sub(1, 1) == '\\\\' and repo or (repo:gsub('%$', '\\\\$')))",
+    "local lib = assert(require('testing.deps').resolve('lib.nvim', repo))",
+    "vim.opt.rtp:append(require('testing.paths').rtp(lib.dir))",
+    "local lookup = dofile(here .. '/lookup.lua')",
+    "local function transport(url, _, done)",
+    "  local out, why = lookup(here, 'curl', { url }, 'lua')",
+    "  if not out then return done(false, why) end",
+    "  done(true, { status = 200, status_text = 'OK', headers = { ['content-type'] = 'application/json' }, body = out })",
+    "end",
+    "require('testing.ci.remote').deps.transport = transport",
+    "dofile(repo .. '/scripts/testing.lua')",
   })
   for _, prog in ipairs({ "gh", "curl" }) do
     if windows then
@@ -81,6 +112,23 @@ return function()
     return vim.fs.normalize(vim.fn.exepath(prog)):find(bin, 1, true) == 1
   end
 
+  ---The command that runs `testing <args>` as a child whose GitHub answers come from the stand-in.
+  ---@param args string[]
+  ---@return string[]
+  function G.testing_argv(args)
+    return vim.list_extend({
+      vim.v.progpath,
+      "-n",
+      "-i",
+      "NONE",
+      "--headless",
+      "-u",
+      "NONE",
+      "-l",
+      bin .. "/driver.lua",
+    }, args)
+  end
+
   ---The answers from now on: a list of `{ prog, find, out, after? }` (a table as `out` is sent as JSON; `after`: this
   ---answer only once the remote got a push that names it, as a run is there only after its push).
   function G.answer(list)
@@ -91,12 +139,18 @@ return function()
   end
   G.answer({})
 
-  ---The arguments of every call of `prog` so far, one line per call.
+  ---The arguments of every call of `prog` so far, one line per call. An error when a program (not the driver) was
+  ---started with arguments cmd.exe would change: on Windows the stand-in answers something else then, or nothing.
   function G.calls(prog)
     local out = {}
+    local cmd_problem = require("testing.fake_programs").cmd_problem
     local path = bin .. "/calls.log"
     for _, l in ipairs(vim.uv.fs_stat(path) and vim.fn.readfile(path) or {}) do
       local call = vim.json.decode(l)
+      local why = call.via == "program" and cmd_problem(call.argv)
+      if why then
+        error(("the stand-in for %s is not safe on Windows: %s"):format(call.prog, why), 0)
+      end
       if call.prog == prog then
         out[#out + 1] = table.concat(call.argv, " ")
       end
