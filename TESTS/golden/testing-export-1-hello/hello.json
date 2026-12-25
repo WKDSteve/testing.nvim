@@ -10,6 +10,7 @@
     "manifest",
     "metrics",
     "params",
+    "remote_sha",
     "remote_token",
     "repo",
     "steps",

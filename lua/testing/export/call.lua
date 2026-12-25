@@ -72,6 +72,7 @@ M.PARAMS = {
   remote = { type = "boolean", methods = { fleet = true, repo = true } },
   github_token = { type = "string", methods = { fleet = true, repo = true } },
   remote_max_age = { type = "number", methods = { fleet = true, repo = true } },
+  sha = { type = "string", methods = { repo = true } },
   repo = {
     type = "string",
     methods = { repo = true, finding = true, cases = true, targets = true },
@@ -115,10 +116,12 @@ M.USAGE = table.concat({
   "                      state_dir, areas (the areas.json of the data classes), export, remote, include, exclude",
   "                      (fleet), repo (a key of fleet below $TESTING_REPOS_ROOT; repo, finding, cases), fp (finding),",
   "                      metrics (the metrics.jsonl of the heavy runs; fleet, repo);",
-  "                      with remote also github_token (on stdin only) and remote_max_age (whole seconds)",
+  "                      with remote also github_token (on stdin only), remote_max_age (whole seconds) and",
+  "                      sha (repo: ci_remote is about this commit, 7 to 40 hex digits, not the head of origin)",
   "  $TESTING_REPOS_ROOT the repositories root of fleet when it is given none",
   "  stdout: one line of canonical JSON; runs nothing (--remote: the adapter's ETag cache)",
-  "  exit: 0 printed, 2 usage or a repository not released (repo --export), 3 the document could not be built",
+  "  exit: 0 printed, 2 usage, a repository not released (repo --export) or a commit the checkout does not know,",
+  "        3 the document could not be built",
 }, "\n")
 
 ---@class Testing.Export.Call.Args
@@ -131,6 +134,7 @@ M.USAGE = table.concat({
 ---@field remote boolean
 ---@field github_token? string `params.github_token`: the token of the caller, on stdin only.
 ---@field remote_max_age? integer `params.remote_max_age`: seconds the adapter's stored answers are good for.
+---@field sha? string `params.sha`: the commit `ci_remote` is about, instead of the head of `origin/<branch>`.
 ---@field state_dir? string
 ---@field fp? string
 ---@field help boolean
@@ -360,12 +364,17 @@ function M.apply_params(args, text)
           ("remote_max_age must be whole seconds from 1 to %d"):format(M.REMOTE_MAX_AGE_MAX)
       end
       args.remote_max_age = v
+    elseif k == "sha" then
+      if #v < 7 or #v > 40 or not v:match("^%x+$") then
+        return nil, "sha needs 7 to 40 hex digits"
+      end
+      args.sha = v:lower()
     else
       args[k] = v
     end
   end
-  if (args.github_token or args.remote_max_age) and not args.remote then
-    return nil, "github_token and remote_max_age belong to remote = true"
+  if (args.github_token or args.remote_max_age or args.sha) and not args.remote then
+    return nil, "github_token, remote_max_age and sha belong to remote = true"
   end
   -- the findings always ask the data classes; fleet and repo only in the export form
   if args.areas and not args.export and args.method ~= "finding" then
@@ -628,6 +637,7 @@ function M.main(argv, sv)
     remote = args.remote,
     github_token = args.github_token,
     remote_max_age = args.remote_max_age,
+    remote_sha = args.sha,
     -- the metrics of the caller (`params.metrics`, fleet and repo); nil: the file the environment names
     metrics_file = args.metrics,
     -- the data classes of the caller's `areas.json` (`params.areas`); nil: this device's own file
@@ -672,7 +682,8 @@ function M.main(argv, sv)
   end
   if not doc then
     sv.err("testing call: " .. tostring(err))
-    return kind == export.REFUSED and M.EXIT_USAGE or M.EXIT_INFRA
+    local asked_wrong = kind == export.REFUSED or kind == export.UNKNOWN_COMMIT
+    return asked_wrong and M.EXIT_USAGE or M.EXIT_INFRA
   end
   local text, eerr = export.encode(doc)
   if not text then

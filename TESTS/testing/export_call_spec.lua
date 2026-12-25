@@ -706,6 +706,60 @@ return function(H)
     eq(handed and handed.max_age, 60, "and the max age")
     eq(with_token.out[1]:find(TOKEN, 1, true), nil, "the document does not hold it")
     eq(with_token.err:find(TOKEN, 1, true), nil, "stderr does not hold it")
+
+    -- `sha`: `ci_remote` of `repo` is about that commit
+    for _, bad in ipairs({
+      { "repo", { repo = alpha, sha = "abcdef1" }, "a sha without remote" },
+      { "repo", { repo = alpha, remote = true, sha = "abcdef" }, "a sha too short" },
+      { "repo", { repo = alpha, remote = true, sha = ("a"):rep(41) }, "a sha too long" },
+      { "repo", { repo = alpha, remote = true, sha = "--wait7" }, "a sha that is no hex" },
+      { "repo", { repo = alpha, remote = true, sha = 1234567 }, "a sha that is no text" },
+      { "fleet", { remote = true, sha = "abcdef1" }, "sha is no parameter of fleet" },
+    }) do
+      local b = hub(bad[1], vim.json.encode(bad[2]))
+      eq(b.code, 2, bad[3] .. ": exit 2")
+      eq(#b.out, 0, bad[3] .. ": nothing on stdout")
+    end
+    ok(vim.tbl_contains(h.doc.capabilities, "remote_sha"), "hello names remote_sha")
+    local LONG = "abcdef1" .. ("0"):rep(33)
+    ---Ask `repo` about a commit, the adapter answering with `rec` (its `dir` filled in).
+    local function of_commit(rec)
+      local got
+      local answer = call(
+        { "repo", "--params=-" },
+        {
+          after = function()
+            export.deps.remote = function(list, opts)
+              got = opts
+              rec.dir = list[1].dir
+              return { rec }, {}
+            end
+          end,
+        },
+        nil,
+        {
+          env = { TESTING_REPOS_ROOT = fx.root },
+          stdin = function()
+            return vim.json.encode({
+              repo = alpha,
+              remote = true,
+              sha = "ABCDEF1",
+              state_dir = fx.state,
+            })
+          end,
+        }
+      )
+      return answer, got
+    end
+    local known, got = of_commit({ overall = "no_run", sha = LONG })
+    eq(known.code, 0, "a commit the checkout knows: exit 0: " .. known.err)
+    eq(got and got.sha, "abcdef1", "the adapter is asked about the commit, in lower case")
+    eq(known.doc.repo.ci_remote.sha, LONG, "ci_remote names the long id")
+    eq(known.doc.repo.ci_remote.state, "no_run", "and the state of its run")
+    local stranger = of_commit({ overall = "unknown", unknown_commit = true })
+    eq(stranger.code, 2, "a commit the checkout does not know: exit 2")
+    eq(#stranger.out, 0, "and no document")
+    has(stranger.err, "abcdef1 is not known in this checkout", "stderr says why")
   end
 
   vim.fn.delete(base, "rf")
