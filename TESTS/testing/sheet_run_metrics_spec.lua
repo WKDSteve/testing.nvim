@@ -98,6 +98,28 @@ return function(H)
 
   go({ "--sheet", "good", "--root", repo, "--repeat", "3" }, m)
   eq(#metrics.read(m.path), 4, "--repeat is one line")
+
+  -- in `testing stats` and in the export: no runs
+  local stats = require("testing.stats")
+  local doc = stats.aggregate((metrics.read(m.path)))
+  eq({ doc.runs, doc.minutes, doc.kinds, doc.days, doc.repos }, { 0, 0, {}, {}, {} }, "no runs")
+  eq({ doc.sheets.n, doc.sheets.verdicts.red }, { 4, 1 }, "a number of their own")
+  local said = table.concat(stats.lines(doc), "\n")
+  ok(said:find("test sheets: 4, ", 1, true) ~= nil, "... also without a run: " .. said)
+  eq((stats.export_part((metrics.read(m.path)), "x.nvim")), nil, "the export has no run of them")
+  local suite = { v = 1, ts = "2026-01-01T00:00:00Z", kind = "suite", repo = "x.nvim" }
+  suite.duration_ms, suite.verdict = 60000, "green"
+  local both = vim.list_extend({ suite }, (metrics.read(m.path)))
+  doc = stats.aggregate(both)
+  eq({ doc.runs, doc.minutes, doc.sheets.n }, { 1, 1, 4 }, "next to a run")
+  eq(stats.aggregate({ suite }).sheets, nil, "without sheets there is no such field")
+  local part = stats.export_part(both, "x.nvim")
+  eq(
+    part and { part.runs, #part.kinds, part.last },
+    { 1, 1, "2026-01-01T00:00:00Z" },
+    "the export names the run alone"
+  )
+
   go({ "--all", "--root", repo }, nil)
   eq(#metrics.read(m.path), 4, "not armed: nothing")
   vim.fn.delete(base, "rf")

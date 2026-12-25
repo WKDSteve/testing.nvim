@@ -1214,7 +1214,8 @@ a run in the period: it is the one that skipped it.
   never cut: one line per day (UTC), machine (where it was started, and where it ran), repository and kind with the
   number of runs, their time and their verdicts. Whole suites, pipelines, checked commits and landings are also kept one
   by one (time, duration, verdict, sha, profile), as are test sheets; selections (`suite-partial`) only as sums per hour.
-  `testing stats` does not read it. Lines a later version wrote go along as they are. A broken line of
+  `testing stats` does not read it; test sheets it sums up apart (`sheets`), never among the runs, and the export leaves
+  them out. Lines a later version wrote go along as they are. A broken line of
   `metrics.days.jsonl` stops nothing: it stays, does not count, is named once on stderr, and the file as it was is kept
   as `metrics.days.broken-<id>.jsonl`. A checkout of testing.nvim from before this file existed still drops the old part
   without folding it: keep those that write to the same metrics file up to date.

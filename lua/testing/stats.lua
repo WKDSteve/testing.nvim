@@ -15,6 +15,7 @@
 --- "update by push" entry per push (a `testing ci land` too), so runs per push need no record of their own.
 --- `--pushes` checks each of those pushes against the rule of one full run per push: was the state it pushed (its
 --- tree, so a rebase with the same tree counts) run fully before (`M.FULL`), and lists the pushes without one.
+--- Test sheets (kind `sheet`) are summed up apart (`sheets`) and count in none of these.
 --- `--json` prints the document `testing-stats/1` (what the history page of testing-desktop reads). It only reads:
 --- allowed on the workstation too.
 
@@ -64,10 +65,18 @@ function M.aggregate(entries, opts)
   local first, last
   local n = 0
   local cache = { selected = 0, cached = 0, ran = 0 }
+  local sheets
   for _, e in ipairs(entries) do
     local day = type(e.ts) == "string" and e.ts:sub(1, 10) or "?"
     local wanted = (not opts.since or day >= opts.since) and (not opts.repo or e.repo == opts.repo)
-    if wanted then
+    if wanted and e.kind == "sheet" then
+      -- one line per test sheet: a run of the whole folder is a hundred of them, so they are no runs
+      sheets = sheets or { n = 0, seconds = 0, verdicts = {} }
+      sheets.n = sheets.n + 1
+      sheets.seconds = sheets.seconds + require("testing.metrics").seconds_of(e, "duration")
+      local v = tostring(e.verdict or "?")
+      sheets.verdicts[v] = (sheets.verdicts[v] or 0) + 1
+    elseif wanted then
       n = n + 1
       first = (not first or e.ts < first) and e.ts or first
       last = (not last or e.ts > last) and e.ts or last
@@ -149,6 +158,8 @@ function M.aggregate(entries, opts)
     }
   end
   doc.minutes = round1(total / 60)
+  doc.sheets = sheets
+    and { n = sheets.n, minutes = round1(sheets.seconds / 60), verdicts = sheets.verdicts }
   for day, dd in pairs(days) do
     doc.days[day] = { runs = dd.runs, minutes = round1(dd.seconds / 60) }
   end
@@ -532,6 +543,8 @@ function M.export_part(entries, name, pushes)
   for _, e in ipairs(entries) do
     if
       (type(name) == "table" and name[e.repo] == true or e.repo == name)
+      -- test sheets are no runs (`M.aggregate`); the document does not name them
+      and e.kind ~= "sheet"
       and type(e.ts) == "string"
       and e.ts:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%dZ$")
     then
@@ -661,10 +674,26 @@ function M.lines(doc)
   local function add(s)
     out[#out + 1] = s
   end
+  local function add_sheets()
+    if doc.sheets then
+      local v = {}
+      for _, verdict in ipairs(sorted_keys(doc.sheets.verdicts)) do
+        v[#v + 1] = ("%s %d"):format(verdict, doc.sheets.verdicts[verdict])
+      end
+      add(
+        ("test sheets: %d, %.1f minute(s), not among the runs (%s)"):format(
+          doc.sheets.n,
+          doc.sheets.minutes,
+          table.concat(v, ", ")
+        )
+      )
+    end
+  end
   if doc.runs == 0 then
     add(
       "testing stats: no run recorded" .. (doc.since ~= vim.NIL and (" since " .. doc.since) or "")
     )
+    add_sheets()
     return out
   end
   add(
@@ -716,6 +745,7 @@ function M.lines(doc)
       )
     end
   end
+  add_sheets()
   if doc.cache.selected > 0 then
     add("")
     add(
