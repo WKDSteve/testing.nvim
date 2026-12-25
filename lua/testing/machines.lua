@@ -28,7 +28,8 @@
 ---
 --- `testing machines --json` prints the document `testing-machines/1` (`schemas/testing-machines/1/testing-machines.schema.json`): per
 --- machine `id`, `label`, `kind`, `state` (`online`, `asleep`, `offline`, `unknown`), `checked`, `capabilities`, `slots`,
---- `wake`, and, where known, `load`, `current`, `last` (the last checks) and `stats` (the last seven days), the last two
+--- `wake`, and, where known, `busy`, `free` and `waiting` (`testing.machines_places`), `load`, `current`, `last` (the
+--- last checks) and `stats` (the last seven days), the last two
 --- from the metrics file (`testing.metrics`, field `machine`). No address, user or MAC address is ever printed. The machines are asked
 --- side by side with a short time limit (3 s to connect, 8 s in all, `--timeout`), so a slow one does not hold the
 --- others up. A machine that does not answer is `asleep` when the list says it can be woken and `offline` otherwise; reading
@@ -67,7 +68,8 @@ M.TIMEOUT_S = 8
 M.USAGE = table.concat({
   "usage: testing machines [--json] [--no-probe] [--timeout=<seconds>] [--history[=<days>] [--refresh]]",
   "       testing machines runs [--json] --machine=<id>|--repo=<name> [--day=<YYYY-MM-DD>] [--limit=50] [--cursor=<next>]",
-  "  --json       print testing-machines/1 (id, label, kind, state, capabilities, slots, wake, load, current, last, stats)",
+  "  --json       print testing-machines/1 (id, label, kind, state, capabilities, slots, busy, free, waiting, wake, load,",
+  "               current, last, stats)",
   "  --no-probe   ask nobody: every state is unknown",
   "  --timeout=N  seconds one machine may take to answer (default 8)",
   "  --history=N  what ran on each machine in the last N days, today included (default 30)",
@@ -108,6 +110,7 @@ end
 ---It asks the lock read-only (`flock -n` on a place and out again): a run of someone else than `ci commit`, which writes
 ---no `current.json`, still makes the machine busy. And the other way round: `current.json` is told only while the lock is
 ---held, since a run that died hard (power, SIGKILL) leaves its file behind and the machine would be busy for ever.
+---`places <n>` says how many places are taken; without `flock` the line is missing: not known.
 ---@param m? table A checked machine; without one the probe does not look at a lock.
 ---@param proc? string The folder of the processes, for a spec (default `/proc`).
 ---@return string
@@ -121,14 +124,16 @@ function M.probe_script(m, proc)
   local current = 'cat "$HOME/.cache/testing-remote/current.json" 2>/dev/null'
   if m and m.lock then
     vim.list_extend(lines, {
-      ('L="$HOME/%s"; i=1'):format(m.lock),
+      ('L="$HOME/%s"; i=1; u=0'):format(m.lock),
       ("while [ $i -le %d ]; do"):format(m.slots or 1),
       '  f="$L"; [ $i -gt 1 ] && f="$L.$i"',
-      '  if [ -e "$f" ] && command -v flock >/dev/null 2>&1 && ! flock -n "$f" true </dev/null 2>/dev/null; then echo "lock busy"; '
+      '  if [ -e "$f" ] && command -v flock >/dev/null 2>&1 && ! flock -n "$f" true </dev/null 2>/dev/null; then u=$((u + 1)); if [ $u -eq 1 ]; then echo "lock busy"; '
         .. current
-        .. "; break; fi",
+        -- its last line may have no end: what is said next stands on a line of its own
+        .. "; echo; fi; fi",
       "  i=$((i + 1))",
       "done",
+      'if command -v flock >/dev/null 2>&1; then echo "places $u"; fi',
     })
   else
     lines[#lines + 1] = current
@@ -763,8 +768,9 @@ end
 ---@param stdout string
 ---@return table|nil load
 ---@return table|nil current
+---@return integer|nil taken How many places are taken; nil: the machine does not say.
 function M.parse_answer(stdout)
-  local load, current, busy, chat
+  local load, current, busy, chat, taken
   for line in (stdout or ""):gmatch("[^\r\n]+") do
     local l, n, kb = line:match("^load (%S+) (%d+) (%d+)$")
     if l then
@@ -777,6 +783,8 @@ function M.parse_answer(stdout)
       end
     elseif line == "lock busy" then
       busy = true
+    elseif line:match("^places %d%d?$") then
+      taken = tonumber(line:match("%d+"))
     elseif line:match("^chat %d+$") then
       chat = tonumber(line:match("%d+"))
     elseif line:sub(1, 1) == "{" then
@@ -800,7 +808,7 @@ function M.parse_answer(stdout)
       since = os.date("!%Y-%m-%dT%H:%M:%SZ", chat) --[[@as string]],
     }
   end
-  return load, current
+  return load, current, taken
 end
 
 ---The verdicts that count as green, as `ci commit` writes them into the metrics file (lower case; the report prints them
@@ -862,9 +870,10 @@ end
 
 ---The document `testing-machines/1`.
 ---@param list table[]
----@param o { answers?: table<string, table>, entries?: table[], now?: integer, probe?: boolean, wsl_probe?: fun(): boolean }
+---@param o { answers?: table<string, table>, entries?: table[], now?: integer, probe?: boolean, wsl_probe?: fun(): boolean, own?: Testing.Machines.Places, wsl_places?: fun(): Testing.Machines.Places|nil }
 ---@return table doc
 function M.document(list, o)
+  local places = require("testing.machines_places")
   local now = o.now or os.time()
   local stamp = os.date("!%Y-%m-%dT%H:%M:%SZ", now)
   local doc = { schema = M.SCHEMA, generated = stamp, machines = {} }
@@ -885,15 +894,21 @@ function M.document(list, o)
       out.checked = stamp
       if m.kind == "local" then
         out.state = "online"
+        places.put(out, o.own)
       elseif m.kind == "wsl" then
         out.state = (o.wsl_probe and o.wsl_probe()) and "online" or "offline"
+        if out.state == "online" and o.wsl_places then
+          places.put(out, o.wsl_places())
+        end
       else
         local a = (o.answers or {})[m.id]
         if not a or a.spawn_error or a.denied then
           out.state = "unknown"
         elseif a.code == 0 then
           out.state = "online"
-          out.load, out.current = M.parse_answer(a.stdout)
+          local taken
+          out.load, out.current, taken = M.parse_answer(a.stdout)
+          places.put(out, taken and { busy = taken } or nil)
         else
           out.state = m.wake and "asleep" or "offline"
         end
@@ -924,6 +939,12 @@ function M.render(doc)
         parts[#parts + 1] = ("%d MB free"):format(m.load.mem_free_mb)
       end
     end
+    if m.free then
+      parts[#parts + 1] = ("%d of %d free"):format(m.free, m.slots)
+    end
+    if m.waiting and m.waiting > 0 then
+      parts[#parts + 1] = ("%d waiting"):format(m.waiting)
+    end
     if m.current then
       parts[#parts + 1] = m.current.what == "chat"
           and ("chat open since %s"):format(m.current.since or "?")
@@ -945,7 +966,8 @@ function M.render(doc)
 end
 
 ---@param argv string[]
----@param sv table `out`, `err`, `getenv`, `now`, `metrics` (path holder), `list` (a spec's list), `answers`.
+---@param sv table `out`, `err`, `getenv`, `now`, `metrics` (path holder), `list` (a spec's list), `answers`,
+--- `queue` (the heavy runs of this machine), `wsl_lane` (the checks in WSL2).
 ---@return integer code
 function M.main(argv, sv)
   local history = require("testing.machines_history")
@@ -1083,6 +1105,10 @@ function M.main(argv, sv)
     now = now,
     probe = probe,
     wsl_probe = wsl_probe,
+    own = probe and require("testing.machines_places").own(sv.queue) or nil,
+    wsl_places = sv.wsl_lane and function()
+      return require("testing.machines_places").wsl(sv.wsl_lane())
+    end or nil,
   })
   if got and days then
     history.extend(doc, list, got, { now = now, days = days })

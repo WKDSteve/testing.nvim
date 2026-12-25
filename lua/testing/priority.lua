@@ -42,6 +42,7 @@ local DISPATCHED = {
   "lint",
   "machines",
   "perf",
+  "queue",
   "record",
   "sheets",
   "stamp",

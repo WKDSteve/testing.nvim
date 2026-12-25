@@ -213,6 +213,17 @@ local function doctor(plan, loaded, say)
   return code
 end
 
+---The services with `wsl_lane`, how the checks in WSL2 are asked for (Windows only; a spec hands in its own).
+---@param sv Testing.Cli.Services
+---@return table
+local function with_wsl_lane(sv)
+  local services = vim.tbl_extend("keep", {}, sv --[[@as table]])
+  if services.wsl_lane == nil and require("testing.platform").is_windows() then
+    services.wsl_lane = require("testing.ci.wsl").lane
+  end
+  return services
+end
+
 ---`testing conformance ...` and `testing surface ...`: the suite and the surface report have their own
 ---arguments (`--gate`, `--from`, ...) and exit codes. `conformance` prints through the sinks and returns the
 ---code; `surface` returns the code and the text (stderr for a usage error).
@@ -749,7 +760,7 @@ local function execute(argv, sv)
   end
   -- `testing machines`: the machines a check can run on and what they do (testing.machines)
   if argv[1] == "machines" then
-    return require("testing.machines").main(vim.list_slice(argv, 2), sv --[[@as table]])
+    return require("testing.machines").main(vim.list_slice(argv, 2), with_wsl_lane(sv))
   end
   -- `testing record`: a run of the user's own script as a line of the metrics (testing.record)
   if argv[1] == "record" then
@@ -757,11 +768,7 @@ local function execute(argv, sv)
   end
   -- `testing queue`: the heavy runs of this machine, running and waiting (testing.queue_cmd)
   if argv[1] == "queue" then
-    local services = vim.tbl_extend("keep", {}, sv --[[@as table]])
-    if services.wsl_lane == nil and require("testing.platform").is_windows() then
-      services.wsl_lane = require("testing.ci.wsl").lane
-    end
-    return require("testing.queue_cmd").main(vim.list_slice(argv, 2), services)
+    return require("testing.queue_cmd").main(vim.list_slice(argv, 2), with_wsl_lane(sv))
   end
   if argv[1] == "sheets" then
     return require("testing.sheet.report").main(vim.list_slice(argv, 2), sv)

@@ -1067,7 +1067,15 @@ workstation in the home network, a laptop; they are workers, nobody works on the
 [--no-probe] [--timeout=<s>]` shows which are there, what they do and what they did lately; `--json` prints
 `testing-machines/1` ([schema](../schemas/testing-machines/1/testing-machines.schema.json)): per machine `id`, `label`,
 `kind` (`local`, `wsl`, `ssh`), `state` (`online`, `asleep`, `offline`, `unknown`), `capabilities`, `slots`, `wake`, and
-where known `load`, `current`, `last` and `stats` (seven days). Never an address, an account or a MAC address.
+where known `busy`, `free` and `waiting`, `load`, `current`, `last` and `stats` (seven days). Never an address, an account
+or a MAC address.
+
+`busy` and `free` are the taken and the free places of `slots`. On an SSH machine the locks of the places say it (it needs
+`flock` there). On this machine it is the queue of heavy runs, the same as `testing queue`, with the
+slots of that queue, and `waiting` says how many runs wait for a place; `current` is the heavy run, or without one what
+runs in the lanes beside it (`ci commit --quick`), which takes no place. WSL2 has one place of its own: its checks do not
+stand in the queue of Windows. What is not known (no answer, `--no-probe`, `TESTING_QUEUE=off`) is missing, never 0. An
+open Claude chat takes no place.
 
 The list is your own file outside the app folders: `$TESTING_MACHINES_FILE`, else `$XDG_CONFIG_HOME/testing/machines.lua`,
 else `~/.config/testing/machines.lua` (`%USERPROFILE%` on Windows). It returns a list and runs without any global:

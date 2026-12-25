@@ -11,6 +11,11 @@ export interface Machine {
   checked?: string;
   capabilities: string[];
   slots: number;
+  /** Taken and free places. Missing: not known, never 0. */
+  busy?: number;
+  free?: number;
+  /** Runs that wait for a place: only of the machine that answers and its WSL2. */
+  waiting?: number;
   wake: boolean;
   load?: { cpu_percent?: number; mem_free_mb?: number };
   current?: { what: string; repo?: string; sha?: string; since?: string };

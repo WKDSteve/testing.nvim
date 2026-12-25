@@ -362,6 +362,7 @@ end
 ---the time they began to wait. Asked of WSL only when a distribution runs already: a question must not start one.
 ---@param run? fun(cmd: string[], stdin?: string): string|nil Replaced by a spec: the stdout of a command, nil when it failed.
 ---@return Testing.Queue.Entry[]
+---@return boolean known Whether WSL answered; false: the empty list says nothing.
 function M.lane(run)
   run = run
     or function(cmd, stdin)
@@ -378,14 +379,14 @@ function M.lane(run)
   end
   local default = plain(run({ "wsl.exe", "--list", "--verbose" })):match("\n?%s*%*%s+([^%s]+)")
   if not default then
-    return {}
+    return {}, false
   end
   local alive = false
   for name in plain(run({ "wsl.exe", "--list", "--running", "--quiet" })):gmatch("[^\n]+") do
     alive = alive or vim.trim(name) == default
   end
   if not alive then
-    return {}
+    return {}, true
   end
   local text = run({ "wsl.exe", "-e", "bash", "-s" }, table.concat({
     'cd "$HOME/' .. M.MIRROR .. '" 2>/dev/null || exit 0',
@@ -412,7 +413,7 @@ function M.lane(run)
     end
     return a.since == b.since and a.pid < b.pid or a.since < b.since
   end)
-  return out
+  return out, text ~= nil
 end
 
 ---A command run under the lock: marked as the run's (`TESTING_WSL_RUN`) and without fd 9 (see `M.lock_lines`).

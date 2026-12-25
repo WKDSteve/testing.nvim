@@ -20,7 +20,10 @@
           "state": { "enum": ["online", "asleep", "offline", "unknown"], "description": "`asleep` only for a machine that can be woken and does not answer; reading never wakes one." },
           "checked": { "type": "string", "description": "When the state was asked; missing with --no-probe." },
           "capabilities": { "type": "array", "items": { "type": "string" } },
-          "slots": { "type": "integer", "minimum": 1 },
+          "slots": { "type": "integer", "minimum": 1, "description": "Heavy runs at once. Of the machine that answers: the slots of its queue." },
+          "busy": { "type": "integer", "minimum": 0, "description": "How many of `slots` are taken. Missing: not known (the machine does not answer, --no-probe, no `flock` there), never 0." },
+          "free": { "type": "integer", "minimum": 0, "description": "`slots` without `busy`; missing together with it." },
+          "waiting": { "type": "integer", "minimum": 0, "description": "Runs that wait for a place: only of the machine that answers and its WSL2." },
           "wake": { "type": "boolean" },
           "load": {
             "type": "object",
