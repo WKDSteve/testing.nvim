@@ -126,6 +126,7 @@ return function(H)
   git({ "config", "log.showSignature", "true" })
 
   local safe = require("testing.git_safe")
+  local callers = require("testing.callers")
   local inventory = require("testing.inventory")
   local trust = require("testing.trust")
 
@@ -143,6 +144,18 @@ return function(H)
           root,
           { "ls-files", "-z", "--cached", "--others", "--exclude-standard" }
         )
+      end,
+    },
+    {
+      "callers: the sources",
+      function()
+        return callers.sources({ root })
+      end,
+    },
+    {
+      "callers: what went away",
+      function()
+        return callers.removed(root, "HEAD~1")
       end,
     },
   }
@@ -164,6 +177,7 @@ return function(H)
       ok(#ran() > 0, c[1] .. ": plain git starts a program of the repository")
     end
     safe.argv = argv
+    ok(#answers["callers: what went away"] == 1, "the function that went away is found")
 
     for _, c in ipairs(calls) do
       git({
