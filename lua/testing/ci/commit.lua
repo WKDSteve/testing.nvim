@@ -2023,6 +2023,7 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
       local there = vim.tbl_filter(function(name)
         return not base_pipeline or base_pipeline.steps[name] ~= nil
       end, red)
+      ---@type table|nil
       local base_doc = { steps = {} }
       if #there > 0 then
         local base_code
