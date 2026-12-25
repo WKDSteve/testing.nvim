@@ -1167,6 +1167,14 @@ local function start(S, async_cb)
   if ok then
     ok, res = pcall(call, S, "nvim_exec_lua", boot_args, boot_ms)
   end
+  if ok then
+    S.boot = res
+    -- Neovim 0.13+ answers the boot request in a hit-enter the startup raised, where up to 0.12 it waits and fails. The
+    -- version is known only now, so the mode is asked once more: a watched call finds the prompt by itself
+    if opts.watch_prompts and hit_enter_events(S) then
+      ok, res = pcall(call, S, "nvim_exec_lua", { M.MODE_CODE, {} }, boot_ms)
+    end
+  end
   if not ok then
     local why = M.boot_failure(S, res)
     kill_process(S, "kill")
@@ -1174,7 +1182,6 @@ local function start(S, async_cb)
     unregister(S)
     return false, why
   end
-  S.boot = res
   return true, nil
 end
 

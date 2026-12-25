@@ -193,6 +193,10 @@ answers in the same place (sent together, no round trip more), and a call that c
 waits. A prompt counts when it is found twice in a row. The call itself has run then; up to 0.12 it runs once the prompt
 is answered.
 
+The start is checked the same way: `spawn` asks once more right after the boot request was answered, and a prompt open
+then fails the start as up to 0.12. One that comes up later (a timer, a scheduled message) fails the next call instead,
+as a prompt of that call. `spawn_async` does not look for a prompt, on any version.
+
 ## Screen snapshots (`testing.screen`)
 
 The assertion half of the klicker: a screen is compared with a reviewed text file, like a Playwright
