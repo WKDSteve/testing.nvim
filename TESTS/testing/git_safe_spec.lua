@@ -130,6 +130,7 @@ return function(H)
   local inventory = require("testing.inventory")
   local stats = require("testing.stats")
   local trust = require("testing.trust")
+  local lint = require("testing.lint")
 
   local calls = {
     {
@@ -176,6 +177,12 @@ return function(H)
         return list
       end,
     },
+    {
+      "lint --changed",
+      function()
+        return (lint.scope_files(root, { scope = "changed" }))
+      end,
+    },
   }
 
   local plain = function(args)
@@ -211,9 +218,12 @@ return function(H)
       ran()
       eq(c[2](), answers[c[1]], c[1] .. ": the answer of plain git")
       eq(ran(), {}, c[1] .. ": no program of the repository ran")
-      touch()
-      eq(c[2](), answers[c[1]], c[1] .. ": the same with files whose time changed")
-      eq(ran(), {}, c[1] .. ": and nothing ran")
+      -- a file whose time changed is compared without the filter, so it may be listed
+      if c[1] ~= "lint --changed" then
+        touch()
+        eq(c[2](), answers[c[1]], c[1] .. ": the same with files whose time changed")
+        eq(ran(), {}, c[1] .. ": and nothing ran")
+      end
     end
 
     -- a lib.nvim without the list: the fixed switches (a filter is not among them)

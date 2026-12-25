@@ -26,11 +26,22 @@ M.MAX_REF = 200
 ---@field stdout string
 ---@field stderr string
 
+---The command line for a repository nobody was asked to trust.
+---@param argv string[] `git` and its arguments.
+---@param cwd string
+---@param untrusted? boolean
+---@return string[]
+local function guarded(argv, cwd, untrusted)
+  return untrusted and require("testing.git_safe").argv(vim.list_slice(argv, 2), cwd) or argv
+end
+
 ---Run a git command; no shell is involved.
 ---@param argv string[]
 ---@param cwd string
+---@param untrusted? boolean No setting of the repository may start a program (`testing.git_safe`).
 ---@return Testing.Affected.GitResult
-function M.default_run(argv, cwd)
+function M.default_run(argv, cwd, untrusted)
+  argv = guarded(argv, cwd, untrusted)
   local ok, res = pcall(function()
     return vim
       .system(argv, {
@@ -52,12 +63,13 @@ end
 ---with code 127, never an error.
 ---@param argvs string[][]
 ---@param cwd string
+---@param untrusted? boolean As for `default_run`.
 ---@return Testing.Affected.GitResult[]
-function M.run_parallel(argvs, cwd)
+function M.run_parallel(argvs, cwd, untrusted)
   local procs, results = {}, {}
   for i, argv in ipairs(argvs) do
     local ok, proc = pcall(function()
-      return vim.system(argv, {
+      return vim.system(guarded(argv, cwd, untrusted), {
         cwd = cwd,
         text = true,
         timeout = M.TIMEOUT_MS,
@@ -146,6 +158,7 @@ end
 ---@field mode "changed"|"since"|"affected"
 ---@field since? string Revision for `since` (required) and `affected` (default `HEAD~1`).
 ---@field run? fun(argv: string[], cwd: string): Testing.Affected.GitResult
+---@field untrusted? boolean Asked without the workspace trust: git starts no program the repository names.
 ---@field ignored_dirs? string[] Directories (relative) in which an IGNORED file newer than the base revision counts as changed (generated modules, built data): `lua` and the spec roots.
 ---@field mtime? fun(rel: string): integer|nil Modification time of a file below the root (specs).
 
@@ -188,13 +201,13 @@ function M.changed(root, opts)
       batch[#batch + 1] = ignored_argv
       batch[#batch + 1] = M.since_argv(base --[[@as string]])
     end
-    local answers = M.run_parallel(batch, root)
+    local answers = M.run_parallel(batch, root, opts.untrusted)
     local by_key = {}
     for i, argv in ipairs(batch) do
       by_key[table.concat(argv, "\0")] = answers[i]
     end
     run = function(argv, cwd)
-      return by_key[table.concat(argv, "\0")] or M.default_run(argv, cwd)
+      return by_key[table.concat(argv, "\0")] or M.default_run(argv, cwd, opts.untrusted)
     end
   end
   local verify = run(verify_argv, root)
