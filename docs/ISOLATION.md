@@ -205,7 +205,8 @@ nothing runs then.
 * A process a spec starts itself (`vim.system({ "nvim", ... })`) inherits the variables and is not asked for a proof.
 * On Windows Neovim does not resolve the folder of a buffer name: fewer mistakes show there than on Linux and macOS.
 
-It is no part of the pipeline.
+It is no part of the pipeline. A repository can run it every night: `ci.workflow.linked_tmp = true`
+([WORKFLOW-CI.md](WORKFLOW-CI.md)).
 
 ## For the other layers
 
