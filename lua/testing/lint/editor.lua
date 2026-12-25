@@ -372,7 +372,7 @@ function M.run(o)
           if #verdict.items > 0 then
             require("lib.nvim.ui.list").qf(verdict.items, M.TITLE, { open = "auto" })
           end
-        elseif code == 3 or (doc and doc.exit == 3) then
+        elseif code == 3 or (doc and (doc.exit == 3 or doc.exit == 124)) then
           -- on save only what the user must act on: a check that could not run. An exit 2 is "nothing to lint
           -- here" (no pipeline, an untrusted root, a file outside the root) and stays silent
           notify.error(verdict.message)

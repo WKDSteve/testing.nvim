@@ -1169,6 +1169,11 @@ return function(H)
     "luals conditions: no version here"
   )
   eq(land.luals_conditions(nil, "3.19.1"), nil, "luals conditions: no luals stage, nothing to say")
+  -- ended at its time limit: no result is not "nothing found", so nothing goes out
+  w = scenario({ luals_step = "luals", luals = { 124, "" }, states = { { overall = "success" } } })
+  eq({ w.code, w.pushes }, { 3, {} }, "luals time limit: exit 3, nothing pushed")
+  has(w.text, "was ended at its time limit", "luals time limit: says why")
+  has(w.text, "--no-luals lands without the check", "luals time limit: ... and the way past it")
   -- no verdict (a run that could not start): the hosted CI decides, the land goes on
   w = scenario({ luals_step = "luals", luals = { 3, "" }, states = { { overall = "success" } } })
   eq(w.code, 0, "luals no verdict: landed")

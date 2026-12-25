@@ -317,6 +317,13 @@ return function(H)
     eq(agent.code, 3, "missing: agent exit 3")
     has(vim.split(agent.out, "\n")[1], "lint INFRA luacheck", "missing: the agent's verdict line")
     has(agent.out, "does-not-exist-linter", "missing: the agent report says why")
+    eq({
+      lint.exit_code({
+        { name = "a", state = "red" },
+        { name = "b", state = "infra", timed_out = true },
+        { name = "c", state = "skipped", missing = true },
+      }),
+    }, { 124, "b" }, "exit code: a check without a result is hidden by no other")
   end
 
   -- --on-save: the default set leaves out what is too expensive on save (luals)
@@ -378,6 +385,9 @@ local function lua_files(path)
   return out
 end
 local code = 0
+if vim.uv.fs_stat("SLOW") then
+  vim.uv.sleep(6000)
+end
 local function emit(s)
   io.stdout:write(s, "\n")
 end
@@ -751,6 +761,21 @@ os.exit(code)
       "Failed to load",
       "luals: ... with its last lines"
     )
+
+    -- ended at its time limit: no result, neither red (no finding was looked for to the end) nor green
+    local slow = project(
+      "luals-slow",
+      { ["lua/proj/bad.lua"] = UNDEFINED, SLOW = "" },
+      '{ profiles = { full = { "luals" } }, steps = { luals = { preset = "luals", timeout = 1500 } } }'
+    )
+    local late = run(slow, "luals", "--all", "--json")
+    eq(late.code, 124, "time limit: an exit code of its own (" .. late.err .. ")")
+    eq({ late.doc.verdict, late.doc.exit }, { "infra", 124 }, "time limit: the document says it")
+    eq(check_of(late.doc, "luals").state, "infra", "time limit: ... and the check")
+    local told = run(slow, "luals", "--all", "--no-agent").out
+    has(told, "luals: infra", "time limit: the report")
+    has(told, "timed out after 1500 ms", "time limit: ... with the reason")
+    lacks(told, "RED", "time limit: ... and no RED")
 
     -- a project without a pipeline: a named preset runs with its defaults
     local bare = tmp .. "/bare"

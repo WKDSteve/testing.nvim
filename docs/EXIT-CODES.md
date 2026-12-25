@@ -69,7 +69,8 @@ written.
 `testing lint` ([CI.md](CI.md#testing-lint-the-linters-on-the-changed-files)) uses them over its checks, the worst one
 decides: `0` every check green (or nothing to check), `1` findings, `2` usage (an unknown check, a file outside the
 root, two scopes), `3` a tool that is missing (that check is skipped, the others run; a red check never hides it) or
-a check that could not run.
+a check that could not run, `124` a check that was ended at its time limit: no result, neither findings nor green (no
+other check hides it).
 
 ## A file that dies or hangs
 

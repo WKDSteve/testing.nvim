@@ -93,6 +93,28 @@ return function(H)
   eq(r.verdict, "regression", "base not checked: every finding counts")
   r = commit.check(tmp, ("c"):rep(40), args, function() end)
   eq({ r.reused, asked }, { false, 2 }, "... and nothing was kept: the base is asked again")
+
+  -- LuaLS ended at its time limit: the suite runs, but a green suite makes no green commit, and nothing is kept
+  local ran = 0
+  commit.run_ci = function()
+    ran = ran + 1
+    return 0, { profile = "full", steps = { { name = "suite", state = "green" } } }, ""
+  end
+  land.luals_lint = function()
+    return 124, ""
+  end
+  local late = ("d"):rep(40)
+  r = commit.check(tmp, late, args, function() end)
+  eq({ r.verdict, r.exit, ran }, { "infra", 3, 1 }, "LuaLS at its time limit: no green commit")
+  ok(
+    table.concat(r.problems, "\n"):find("without LuaLS the commit is clean", 1, true) ~= nil,
+    "... it says what the rest was: " .. table.concat(r.problems, "\n")
+  )
+  land.luals_lint = function()
+    return 0, ""
+  end
+  r = commit.check(tmp, late, args, function() end)
+  eq({ r.verdict, r.reused, ran }, { "clean", false, 2 }, "... and it is asked again")
   land.deps.luals_step, land.deps.luals_base = saved_land.step, saved_land.base
   land.luals_conditions, land.luals_lint = saved_land.conditions, saved_land.lint
   land.luals_findings = saved_land.findings
