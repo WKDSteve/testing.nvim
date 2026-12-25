@@ -74,6 +74,7 @@ M.REFUSED = "is not trusted"
 ---@field store? string Path of the store (default `M.path()`); a seam for specs.
 ---@field note? fun(s: string) Where a stored-trust note goes (stderr of the CLI).
 ---@field is_win? boolean Windows rules (case-insensitive paths, `;` list separator); default: this OS.
+---@field released? fun(root: string) Told about each root the gate let through (`testing.module_path`); decides nothing.
 
 ---@type Testing.Trust.Ctx|nil
 local armed = nil
@@ -626,6 +627,16 @@ function M.armed()
   return armed
 end
 
+---@param ctx Testing.Trust.Ctx
+---@param root string
+---@return nil
+local function let_through(ctx, root)
+  if ctx.released then
+    pcall(ctx.released, root)
+  end
+  return nil
+end
+
 ---The gate: nil when `root` may run (the gate is not armed, or the root is trusted), else the refusal. With
 ---`--trust` an untrusted root is stored first; with `--trust-once` it goes on and nothing is stored. Never raises.
 ---@param root string
@@ -646,7 +657,7 @@ function M.check(root)
     end
   end
   if d.trusted then
-    return nil
+    return let_through(ctx, root)
   end
   if ctx.once then
     if ctx.note then
@@ -657,7 +668,7 @@ function M.check(root)
         )
       )
     end
-    return nil
+    return let_through(ctx, root)
   end
   if ctx.save then
     local stored, key_or_err = M.add(root, ctx)
@@ -674,7 +685,7 @@ function M.check(root)
           )
       )
     end
-    return nil
+    return let_through(ctx, root)
   end
   return M.refusal(root, d)
 end

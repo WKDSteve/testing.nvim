@@ -195,6 +195,12 @@ with `--trust` it is always that store, created if need be, so `--trust --state-
 runs in a throwaway `XDG_STATE_HOME` and hands the developer's real state directory this way, so a root trusted
 with `testing trust add` also runs there without `CI=true` (the specs themselves still see only the throwaway state).
 
+Nothing is loaded from the working directory before the answer: the scripts of `scripts/` take every relative entry
+out of `package.path`, `package.cpath`, `runtimepath` and `packpath` before they load a module (also one that `LUA_PATH`,
+`LUA_CPATH` or an `XDG_*` variable brought). `package.path` and `package.cpath` are as before once the root is trusted and
+the working directory is in it; child editors are not touched. A run started in another directory than the root keeps
+the short paths in the runner's own process.
+
 Only the entry arms the gate. A Lua caller of the library (a spec calling `testing.cli.main`, a plugin calling
 `testing.config.project.load`) chose the code it runs and is not gated. `scripts/test.sh` of other projects
 (the scaffold) does not set `TESTING_TRUST`: there the gate applies on your machine unless the root is
