@@ -84,18 +84,24 @@ for _, dir in ipairs(job.rtp or {}) do
 end
 
 -- a throwaway editor never writes the user's clipboard: `+`/`*` stay in this process (the minit may replace it);
--- only a sheet that says `clipboard = "real"` gets the machine's (`job.real_clipboard`)
+-- only a sheet that says `clipboard = "real"` gets the machine's (`job.real_clipboard`). With `ui = "before-enter"` the
+-- UI of the runner is attached already. Without the fake the child does not start: its stderr reaches nobody, and the
+-- next yank would be in the user's clipboard
 if not job.real_clipboard then
   local cok, clip = pcall(require, "testing.child.clipboard")
   if cok then
-    local installed, why = clip.install()
+    local installed, why = clip.install({ throwaway = true })
     if not installed and why == clip.ALREADY_RAN then
-      -- something before this point touched + or * (`has("clipboard")`, a register read): the real
-      -- provider is frozen in, and the spec writes the user's clipboard again
-      io.stderr:write("testing child: the fake clipboard is not in place: ", why, "\n")
+      -- only a `--cmd` of `args` runs before this file: it touched + or * (`has("clipboard")`, a register), and the real
+      -- provider is frozen in
+      die(
+        ("the fake clipboard is not in place: %s (a --cmd of args used + or *; do it in the minit or a +cmd)"):format(
+          why
+        )
+      )
     end
   else
-    io.stderr:write("testing child: the fake clipboard is not available: ", tostring(clip), "\n")
+    die("the fake clipboard is not available: " .. tostring(clip))
   end
 end
 

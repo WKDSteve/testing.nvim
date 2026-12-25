@@ -15,7 +15,9 @@
 --- `g:clipboard` itself still wins. It refuses, and says why:
 ---
 ---   * an editor with a UI: it is the user's and must not lose their clipboard (`:Testing` never runs
----     specs there: `testing.bindings.child` starts a headless runner, which gets the fake);
+---     specs there: `testing.bindings.child` starts a headless runner, which gets the fake). Only an rpc child
+---     says that it is a throwaway one all the same (`throwaway`): with `ui = "before-enter"` the UI of the runner is
+---     attached before its startup files run;
 ---   * an editor whose `g:clipboard` is set: the project or the user decided;
 ---   * an editor whose provider already ran (`g:loaded_clipboard_provider`): the editor read `g:clipboard`
 ---     once and would not look at it again.
@@ -55,16 +57,17 @@ function M.provider()
 end
 
 ---Install the provider in this editor, when it is a throwaway one and nobody decided before.
+---@param opts? { throwaway?: boolean } `throwaway`: the caller knows that this editor is one, a UI is no sign of the user.
 ---@return boolean installed
 ---@return string|nil why When not installed: the reason.
-function M.install()
+function M.install(opts)
   if vim.g.clipboard ~= nil then
     return false, "g:clipboard is set"
   end
   if vim.g.loaded_clipboard_provider ~= nil then
     return false, M.ALREADY_RAN
   end
-  if #vim.api.nvim_list_uis() > 0 then
+  if not (opts and opts.throwaway) and #vim.api.nvim_list_uis() > 0 then
     return false, "the editor has a UI"
   end
   vim.g.clipboard = M.provider()
