@@ -47,6 +47,7 @@ local STEP_KEYS = {
   stamp = true,
   skip_exit = true,
   volatile = true,
+  before_land = true,
 }
 
 local NAME = "^[%a_][%w_%-]*$"
@@ -64,6 +65,7 @@ local NAME = "^[%a_][%w_%-]*$"
 ---@field skip_exit? integer A process step that exits with this code skipped itself (no proof, the run is partial).
 ---@field volatile? boolean The step reads state outside the tree (a claims folder, the network): a red run is never kept
 ---for its tree (`snapshot_run.keep_red`).
+---@field before_land? boolean `testing ci land` runs the step before it pushes (`testing.ci.before_land`).
 ---@field efm? string|string[] The preset's error format (quickfix, findings); alternatives as a list.
 ---@field version_argv? string[] How to ask the tool for its version.
 
@@ -287,6 +289,15 @@ local function resolve_step(step_name, raw, problems)
       show(raw.skip_exit)
     )
   end
+  if
+    raw.before_land ~= nil
+    and (type(raw.before_land) ~= "boolean" or (preset and preset.inprocess == "run"))
+  then
+    problems[#problems + 1] = ("%s.before_land: expected true or false, and never on the suite (minutes), got %s"):format(
+      where,
+      show(raw.before_land)
+    )
+  end
   if raw.volatile ~= nil and type(raw.volatile) ~= "boolean" then
     problems[#problems + 1] = ("%s.volatile: expected true or false, got %s"):format(
       where,
@@ -333,6 +344,7 @@ local function resolve_step(step_name, raw, problems)
     stamp = raw.stamp,
     skip_exit = raw.skip_exit,
     volatile = raw.volatile,
+    before_land = raw.before_land,
   })
 end
 

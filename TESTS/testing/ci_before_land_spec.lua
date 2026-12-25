@@ -1,0 +1,243 @@
+-- TESTS/testing/ci_before_land_spec.lua -- `testing ci commit <sha> --before-land`, the quick steps `testing ci land`
+-- asks before it pushes: which steps they are, a new finding is a regression and an old one is not, the suite never
+-- runs, a checked tree is not checked again, a missing tool holds nothing, a step ended at its time limit is no green.
+-- What `land` makes of the result is in ci_land_spec.lua.
+
+---@diagnostic disable: need-check-nil, param-type-mismatch, missing-fields, duplicate-set-field
+
+return function(H)
+  local S = dofile(
+    vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
+      .. "/ci_commit_support.lua"
+  ).new(H, "ci-before-land")
+  local ok, eq, has, call = H.ok, S.eq, S.has, S.call
+  local commit = require("testing.ci.commit")
+  local before_land = require("testing.ci.before_land")
+  local schema = require("testing.ci.schema")
+
+  -- which steps
+  do
+    local pipeline = assert(schema.resolve({
+      profiles = {
+        fast = { "stylua", "gate" },
+        full = { "suite", "fast", "luals", "luacheck", "conformance", "live", "map" },
+        extra = { "workflow-in-sync", "surface" },
+      },
+      steps = {
+        gate = { run = { "nvim" } },
+        live = { run = { "nvim" } },
+        map = { run = { "nvim" }, before_land = true },
+        spare = { run = { "nvim" }, before_land = true },
+      },
+    }))
+    eq(
+      before_land.select(pipeline),
+      { "stylua", "gate", "luacheck", "conformance", "workflow-in-sync", "map", "spare" },
+      "steps: fast, the presets, the marked ones last; no suite, no LuaLS, no unmarked step"
+    )
+    local own = assert(schema.resolve({
+      profiles = { full = { "luals", "suite" } },
+      steps = { luals = { run = { "nvim" }, before_land = true } },
+    }))
+    eq(before_land.select(own), { "luals" }, "steps: a LuaLS step of the repository's own")
+    eq(before_land.select(own, { no_luals = true }), {}, "steps: ... not with --no-luals")
+    local suite_first =
+      assert(schema.resolve({ profiles = { fast = { "suite" }, full = { "fast" } } }))
+    eq(before_land.select(suite_first), {}, "steps: never the suite, also not from fast")
+    local none, problems = schema.resolve({
+      profiles = { full = { "suite" } },
+      steps = { suite = { preset = "suite", before_land = true } },
+    })
+    eq(none, nil, "schema: the suite cannot be marked")
+    has(table.concat(problems, "\n"), "before_land", "schema: ... the problem names the key")
+    none = schema.resolve({
+      profiles = { full = { "a" } },
+      steps = { a = { run = { "nvim" }, before_land = "yes" } },
+    })
+    eq(none, nil, "schema: true or false")
+  end
+
+  -- the arguments
+  do
+    eq(commit.parse({ "HEAD", "--before-land" }).before_land, true, "args: --before-land")
+    for _, other in ipairs({ "--quick", "--wsl", "--profile=fast", "--on=pool" }) do
+      local none, why = commit.parse({ "HEAD", "--before-land", other })
+      eq(none, nil, "args: not with " .. other)
+      has(why, "--before-land", "args: ... says why")
+    end
+  end
+
+  -- real runs: gate is in fast, the suite is red all the time and must never matter
+  local cfg =
+    S.CFG:gsub("full = { 'suite', 'gate' }", "fast = { 'gate' }, full = { 'suite', 'fast' }")
+  ok(cfg ~= S.CFG, "fixture: the pipeline has a profile fast")
+  local root = S.project("proj", {
+    [".testing.lua"] = cfg,
+    ["gate.txt"] = "fine",
+    ["TESTS/a_spec.lua"] = S.BOOM,
+  })
+  local runs, real = {}, commit.run_ci
+  -- the first run is a real one; after it a stand-in reads the gate of the snapshot, as the step does (each real run
+  -- starts two editors, and a full machine takes minutes for a dozen of them)
+  local went_real = false
+  local lowered = false
+  local function fake(snap, r, extra, suite_args, o)
+    runs[#runs + 1] = table.concat(extra, " ")
+    lowered = lowered or not (o and o.normal_priority)
+    if not went_real then
+      went_real = true
+      return real(snap, r, extra, suite_args, o)
+    end
+    local red = table.concat(vim.fn.readfile(snap.tree .. "/gate.txt")) == "red"
+    local name = extra[1]:match("^%-%-step=(.+)$")
+    local steps = { { name = name, state = red and "red" or "green", findings = {} } }
+    return red and 1 or 0, { steps = steps }, ""
+  end
+  commit.run_ci = fake
+  local function check(...)
+    runs = {}
+    return call(root, "HEAD", "--before-land", "--agent", ...)
+  end
+
+  S.commit(root, { ["lua/x.lua"] = "return 1\n" }, "green")
+  local r = check()
+  eq(r.code, 0, "green: exit 0 (" .. r.out .. r.err .. ")")
+  has(r.first, "CLEAN before-land 1 steps", "green: the verdict names the kind of check")
+  eq(runs, { "--step=gate" }, "green: only the quick step ran, no suite, no base")
+  r = check()
+  eq({ r.code, runs }, { 0, {} }, "same tree: nothing runs again")
+  has(r.first, "1 of them kept", "same tree: says so")
+  r = check("--force")
+  eq({ r.code, #runs }, { 0, 1 }, "--force: runs again")
+  eq(S.worktrees(root), 1, "no snapshot is left behind")
+
+  -- it is no verdict on the commit: neither the hook nor a later `ci commit` may take it for one
+  local recalled = call(root, "HEAD", "--recall")
+  ok(not recalled.out:find("CLEAN", 1, true), "recall: no verdict kept (" .. recalled.out .. ")")
+
+  S.commit(root, { ["gate.txt"] = "red" }, "breaks the gate")
+  r = check()
+  eq(r.code, 1, "new: exit 1")
+  has(r.first, "REGRESSION before-land 1 new", "new: a regression")
+  has(r.out, "gate", "new: the step is named")
+  eq(runs, { "--step=gate", "--step=gate" }, "new: compared with the base")
+  r = check()
+  eq({ r.code, #runs }, { 1, 2 }, "new: a red tree is not remembered as checked")
+
+  S.commit(root, { ["lua/x.lua"] = "return 2\n" }, "red before it")
+  r = check()
+  eq(r.code, 0, "old: what the base has red already holds nothing")
+  has(r.first, "KNOWN-RED before-land 0 new, 1 known", "old: counted")
+  r = check()
+  eq({ r.code, runs }, { 0, {} }, "old: this tree is kept against this base too")
+
+  ok(not lowered, "priority: the quick steps keep the normal one, at the commit and at the base")
+
+  -- documentation can leave a generated file behind
+  S.commit(root, { ["gate.txt"] = "fine" }, "green again")
+  S.commit(root, { ["README.md"] = "text\n" }, "docs")
+  r = check()
+  eq({ r.code, runs }, { 0, { "--step=gate" } }, "documentation only: the quick steps run")
+
+  -- a tool that is missing here holds nothing and is named; the other steps run
+  S.commit(root, {
+    [".testing.lua"] = cfg:gsub("fast = { 'gate' }", "fast = { 'gate', 'absent' }"):gsub(
+      "steps = { ",
+      "steps = { absent = { run = { 'no-such-tool-here' } }, "
+    ),
+  }, "a step with a tool this machine lacks")
+  r = check()
+  eq({ r.code, runs }, { 0, { "--step=gate" } }, "missing tool: the others run")
+  has(r.first, "1 not checked here", "missing tool: counted")
+
+  -- a step the base does not have is new as a whole
+  S.commit(root, {
+    ["gate.txt"] = "red",
+    [".testing.lua"] = cfg
+      :gsub("fast = { 'gate' }", "fast = { 'other' }")
+      :gsub("gate = { run", "other = { run"),
+  }, "a new step, red at once")
+  r = check()
+  eq(r.code, 1, "new step: red is new")
+  eq(runs, { "--step=other" }, "new step: nothing to ask the base")
+
+  -- ended at its time limit: no result, nothing kept, never green
+  S.commit(root, { ["lua/x.lua"] = "return 3\n" }, "slow machine")
+  commit.run_ci = function()
+    runs[#runs + 1] = "late"
+    return 1,
+      {
+        steps = {
+          { name = "other", state = "red", reason = "timed out after 600000 ms", findings = {} },
+        },
+      },
+      ""
+  end
+  r = check()
+  eq({ r.code, #runs }, { 3, 1 }, "time limit: exit 3, the base is not asked")
+  has(r.first, "INFRA before-land other was ended at its time limit", "time limit: says so")
+  r = check()
+  eq({ r.code, #runs }, { 3, 1 }, "time limit: nothing was kept")
+
+  -- a whole check that ran the steps counts: they do not run once more
+  commit.run_ci = function(_, _, extra)
+    runs[#runs + 1] = table.concat(extra, " ")
+    return 0,
+      {
+        profile = "full",
+        steps = { { name = "other", state = "green" }, { name = "suite", state = "green" } },
+      },
+      ""
+  end
+  eq(call(root, "HEAD").code, 0, "whole check: green")
+  r = check()
+  eq({ r.code, runs }, { 0, {} }, "whole check: its steps count for --before-land")
+
+  -- LuaLS last, and only when the quick steps hold nothing
+  local land = require("testing.ci.land")
+  local saved = {
+    step = land.deps.luals_step,
+    base = land.deps.luals_base,
+    kept = land.deps.luals_kept,
+    lint = land.luals_lint,
+  }
+  local linted, answer =
+    0, { 1, "  lua/x.lua:1:1: [Warning] Undefined global `z`. (undefined-global)" }
+  land.deps.luals_step = function()
+    return "luals"
+  end
+  land.deps.luals_base = function()
+    return 0, ""
+  end
+  land.deps.luals_kept = function()
+    return nil
+  end
+  land.luals_lint = function()
+    linted = linted + 1
+    return answer[1], answer[2]
+  end
+  r = check()
+  eq({ r.code, linted }, { 1, 1 }, "LuaLS: a new finding holds")
+  has(r.out, "Undefined global", "LuaLS: ... and is shown")
+  answer = { 124, "" }
+  r = check()
+  eq(r.code, 3, "LuaLS: ended at its time limit is no green")
+  has(r.first, "LuaLS was ended at its time limit", "LuaLS: ... says so")
+  commit.run_ci = function()
+    return 1, { steps = { { name = "later", state = "red", findings = {} } } }, ""
+  end
+  linted = 0
+  S.commit(root, {
+    ["lua/x.lua"] = "return 4\n",
+    [".testing.lua"] = cfg
+      :gsub("fast = { 'gate' }", "fast = { 'later' }")
+      :gsub("gate = { run", "later = { run"),
+  }, "another new step")
+  r = check()
+  eq({ r.code, linted }, { 1, 0 }, "LuaLS: not started when a quick step holds")
+  land.deps.luals_step, land.deps.luals_base = saved.step, saved.base
+  land.deps.luals_kept, land.luals_lint = saved.kept, saved.lint
+
+  commit.run_ci = real
+  S.cleanup()
+end

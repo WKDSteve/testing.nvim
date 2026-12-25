@@ -59,6 +59,7 @@ return function(H)
   local root = vim.fs.normalize(vim.fn.getcwd())
   eq(auto.final_root("commit", { "HEAD", "--base=@{upstream}" }), root, "final: a full ci commit")
   eq(auto.final_root("commit", { "HEAD", "--quick" }), nil, "final: not --quick")
+  eq(auto.final_root("commit", { "HEAD", "--before-land" }), nil, "final: not --before-land")
   eq(auto.final_root("commit", { "--help" }), nil, "final: not --help")
   eq(
     auto.final_root("commit", { "HEAD", "--recall" }),

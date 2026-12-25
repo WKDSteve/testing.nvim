@@ -59,6 +59,7 @@ return function(H)
     { "ci", "hook", "status", "--root=." },
     { "ci", "hook", "install" },
     { "ci", "release", "--repos", "--json" },
+    { "ci", "commit", "HEAD", "--before-land" },
     { "ci", "trust", "--list" },
     { "ci", "runner-guard", "status" },
   }) do

@@ -91,6 +91,11 @@ function M.heavy(args)
     -- `ci land-branch` is a few git calls and a question somebody answers
     -- `ci release`, `ci trust` and `ci runner-guard` read a list and ask git and gh, for a person, a page with a limit
     -- of 25 s or a runner that waits: lowered on a full machine `ci release --repos` took 50 s instead of 1 s
+    -- `ci commit --before-land` is a few quick steps somebody waits for, and `ci land` runs the same ones: lowered on
+    -- a full machine one step of a second took 265 s, at normal priority 3 s (2026-12-25)
+    if sub == "commit" and vim.tbl_contains(args, "--before-land") then
+      return false
+    end
     return not vim.tbl_contains(M.LIGHT_CI, sub)
   end
   if cmd == "sheets" then
