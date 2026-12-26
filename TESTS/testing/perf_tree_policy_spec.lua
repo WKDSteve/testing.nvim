@@ -14,6 +14,22 @@ return function(H)
     "    + FullyQualifiedErrorId : UnauthorizedAccess",
   }, "\r\n")
 
+  -- What PowerShell 7 writes under `Restricted` and `AllSigned`: no category and no error id, only the help topic.
+  for _, why in ipairs({
+    "cannot be loaded because running scripts is disabled on this system.",
+    "cannot be loaded. The file C:\\x\\tree.ps1 is not digitally signed.",
+  }) do
+    ok(
+      tree.is_policy_refusal(
+        "File C:\\x\\tree.ps1 "
+          .. why
+          .. " For more information, see about_Execution_Policies at "
+          .. "https:/go.microsoft.com/fwlink/?LinkID=135170."
+      ),
+      "PowerShell 7 refuses: " .. why
+    )
+  end
+
   local function fake_pipe()
     local pipe = {}
     function pipe:read_start(cb)

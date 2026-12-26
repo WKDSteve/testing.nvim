@@ -80,11 +80,14 @@ function M.parse_line(line)
 end
 
 ---Whether `stderr` is PowerShell refusing to run a script file. Its message is translated; the exception category
----and the error id are not (a script's own `UnauthorizedAccessException,...` is something else).
+---and the error id are not (a script's own `UnauthorizedAccessException,...` is something else). PowerShell 7 writes
+---neither of the two, only the sentence that names the help topic `about_Execution_Policies`.
 ---@param stderr string
 ---@return boolean
 function M.is_policy_refusal(stderr)
-  if stderr:find("PSSecurityException", 1, true) then
+  if
+    stderr:find("PSSecurityException", 1, true) or stderr:find("about_Execution_Policies", 1, true)
+  then
     return true
   end
   return stderr:find("FullyQualifiedErrorId%s*:%s*UnauthorizedAccess%f[^%a,]") ~= nil
