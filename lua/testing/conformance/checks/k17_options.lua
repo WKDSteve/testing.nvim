@@ -46,6 +46,10 @@ local MAX_PER_KIND = 20
 ---(SEC-30). A real configuration page needs a few thousand.
 M.MAX_TOKENS = 500000
 
+---Most option paths read from one `DEFAULTS.lua`. Locals that hold each other twice give 2^n paths from n
+---lines, and `M.again = M` gives no end at all (SEC-30).
+M.MAX_OPTIONS = 2000
+
 ---@class Testing.Conformance.Option
 ---@field path string
 ---@field table boolean A table of named options.
@@ -58,11 +62,14 @@ M.MAX_TOKENS = 500000
 ---@return table<string, true> commented Paths of commented-out entries: known, not required.
 function M.options(root)
   local list, by_path, commented = {}, {}, {}
-  local function walk(node, prefix)
+  local function walk(node, prefix, depth)
     for _, key in ipairs(node.commented) do
       commented[prefix .. key] = true
     end
     for _, e in ipairs(node.entries) do
+      if #list >= M.MAX_OPTIONS then
+        return
+      end
       local child = e.node
       if lua_tables.is_identifier(e.key) and e.key:sub(1, 1) ~= "_" then
         local path = prefix .. e.key
@@ -78,13 +85,13 @@ function M.options(root)
         if not named and (child.t == "lit" or child.t == "table") then
           option.value = child.v
         end
-        if named then
-          walk(child, path .. ".")
+        if named and depth < lua_tables.MAX_DEPTH then
+          walk(child, path .. ".", depth + 1)
         end
       end
     end
   end
-  walk(root, "")
+  walk(root, "", 1)
   return list, by_path, commented
 end
 

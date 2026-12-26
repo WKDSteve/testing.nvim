@@ -255,5 +255,26 @@ require("goodp").setup({
       lua_tables.returned_table(src)
     end
     ok(true, "broken input does not hang or raise")
+
+    -- a string that spells an operator is a value, the next statement is not part of it
+    for _, text in ipairs({ "/", "-", "*", "and" }) do
+      local root = lua_tables.returned_table(
+        ('local M = {}\nM.sep = "%s"\nM.limit = 3\nreturn M'):format(text)
+      )
+      eq(root.entries[1].node.v, "s:" .. text, "the value of a string " .. text)
+    end
+
+    -- tables that hold themselves or each other end at a limit instead of running forever
+    local k17 = require("testing.conformance.checks.k17_options")
+    local cyclic = lua_tables.returned_table("local M = { a = 1 }\nM.again = M\nreturn M")
+    ok(#k17.options(cyclic) <= 2 * lua_tables.MAX_DEPTH, "a table that holds itself")
+
+    local shared = { "local a0 = { x = 1 }" }
+    for i = 1, 14 do
+      shared[#shared + 1] = ("local a%d = { p = a%d, q = a%d }"):format(i, i - 1, i - 1)
+    end
+    shared[#shared + 1] = "return a14"
+    local twice = lua_tables.returned_table(table.concat(shared, "\n"))
+    eq(#k17.options(twice), k17.MAX_OPTIONS, "shared locals are cut at the limit")
   end)
 end

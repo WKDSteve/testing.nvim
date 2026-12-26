@@ -155,6 +155,13 @@ function M.tokenize(src)
   return { tokens = tokens, comments = comments }
 end
 
+---A binary operator. A string that spells one (`"-"`, `"and"`) is a value.
+---@param t Testing.Conformance.LuaToken|nil
+---@return boolean
+local function operator(t)
+  return t ~= nil and t.k ~= "str" and BINARY[t.v] == true
+end
+
 ---Does the token `j` start the next statement or entry: a terminator, or a new line that does not go on with
 ---an operator, a member access or a call chain?
 ---@param tokens Testing.Conformance.LuaToken[]
@@ -167,10 +174,9 @@ local function ends(tokens, j)
   end
   local before = tokens[j - 1]
   return t.line > before.line
-    and not BINARY[t.v]
-    and not BINARY[before.v]
-    and t.v ~= "."
-    and t.v ~= ":"
+    and not operator(t)
+    and not operator(before)
+    and not (t.k == "sym" and (t.v == "." or t.v == ":"))
 end
 
 ---Index of the token after the expression that starts at `i`. Every step moves forward, and it never reads
@@ -302,7 +308,7 @@ function M.expr(source, i, depth)
   if t.k == "sym" and t.v == "{" and depth < M.MAX_DEPTH then
     local node = parse_table(source, i, depth + 1)
     local after = node.last + 1
-    if tokens[after] and BINARY[tokens[after].v] then
+    if operator(tokens[after]) then
       return { t = "opaque" }, skip(tokens, after)
     end
     return node, after
