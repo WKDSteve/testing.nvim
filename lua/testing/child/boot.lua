@@ -42,6 +42,9 @@ local function finish(code, msg)
   end
   io.stdout:flush()
   io.stderr:flush()
+  -- Neovim 0.13 runs what is queued before it ends: a callback that schedules itself again would hold it for ever
+  -- (one that kept its own reference to `vim.schedule` still does; the limit of the file ends that)
+  vim.schedule = function() end
   real_exit(code)
 end
 
