@@ -175,6 +175,21 @@ return function(H)
   r = check()
   eq(r.code, 3, "base at its time limit: exit 3 (" .. r.out .. r.err .. ")")
   has(r.first, "INFRA", "base at its time limit: no result")
+  -- and the same with a base that could not run the step: held, not handed to the hosted CI
+  S.commit(root, { ["lua/x.lua"] = "return 34\n" }, "base cannot run")
+  asked = 0
+  commit.run_ci = function()
+    asked = asked + 1
+    local state = asked == 1 and "red" or "infra"
+    return asked == 1 and 1 or 3,
+      { steps = { { name = "other", state = state, findings = {} } } },
+      ""
+  end
+  local doc34 = vim.fn.tempname() .. ".json"
+  r = check("--json=" .. doc34)
+  local held34 = vim.json.decode(table.concat(vim.fn.readfile(doc34), "\n")).commits[1]
+  os.remove(doc34)
+  eq({ r.code, held34.late }, { 3, true }, "base cannot run: holds (" .. r.out .. r.err .. ")")
   commit.run_ci = fake
 
   -- a step that could not run at the base: what is red there at the commit is not "known", also when the base
@@ -304,7 +319,7 @@ return function(H)
     local step = ran == 1 and late_step or plain_red
     return 1, { profile = "full", steps = { step, { name = "suite", state = "green" } } }, ""
   end
-  eq(call(root, "HEAD").code, 1, "whole check: not compared")
+  eq(call(root, "HEAD").code, 3, "whole check: at its time limit, no result")
   commit.run_ci = function(_, _, extra)
     runs[#runs + 1] = table.concat(extra, " ")
     return 1, { steps = { late_step } }, ""

@@ -76,7 +76,8 @@ M.TERMINAL = "terminal"
 ---@field session string
 ---@field at string
 ---@field reason? string
----@field orchestrator? boolean On a revocation: its giver was the orchestrator then. Absent: not known, counts as true.
+---@field orchestrator? boolean Its giver was the orchestrator when it was given. Absent: not known, which on a
+---revocation counts as true and on an approval as false.
 
 ---@class Testing.Train.Run
 ---@field state "running"|"pushing"|"landed"|"red"|"conflict"
@@ -606,7 +607,7 @@ function M.standing(entry, orchestrator)
       end
       by_orchestrator = by_orchestrator or theirs
     elseif m.commit == entry.slip.commit then
-      if not by_orchestrator or m.session == orchestrator then
+      if not by_orchestrator or m.orchestrator == true then
         revoked, by_orchestrator = nil, false
       end
       if not seen[m.session] then

@@ -1930,6 +1930,14 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       end
     end
   end
+  -- a step ended at its time limit at the commit was not looked at to the end: without a new finding that is no result
+  local late_here = require("testing.ci.before_land").late(head_doc)
+  if #late_here > 0 and r.verdict ~= "regression" and r.verdict ~= "error" then
+    r.problems[#r.problems + 1] = ("%s was ended at its time limit at the commit (is the machine full?): no result"):format(
+      table.concat(late_here, ", ")
+    )
+    r.verdict, r.stage, r.late = "infra", "the run at the commit", true
+  end
   -- files the run left out (the time budget, --skip-uncacheable) were checked nowhere, whatever the others say; a new
   -- finding is one all the same
   local unrun, left_out = count_files(head_doc, "unrun"), count_files(head_doc, "left_out")
@@ -2108,6 +2116,7 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
         if no_result(base_code, base_doc, tail, ended, "the base") then
           -- nothing to compare with, so nothing is called new: no result, and what is red at the commit is shown
           r.new = items_doc(baseline.classify(ran, nil).new)
+          r.late = true
           return
         end
       end

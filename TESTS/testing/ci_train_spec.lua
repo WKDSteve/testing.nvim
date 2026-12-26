@@ -124,12 +124,8 @@ return function(H)
     }
     local e = { dir = "", slip = s, marks = {} }
     for _, m in ipairs(marks) do
-      local said
-      if m[2] == "revoke" then
-        said = m[1] == O
-      end
       e.marks[#e.marks + 1] = {
-        orchestrator = said,
+        orchestrator = m[1] == O,
         kind = m[2] or "approve",
         commit = m[3] or SHA,
         session = m[1],
@@ -197,6 +193,9 @@ return function(H)
     old.marks[1].orchestrator = nil
     eq(store.state(old, { orchestrator = O }), "revoked", "a mark that says nothing holds")
     eq(store.state(old, {}), "revoked", "... whatever the configuration says")
+    -- an approval of somebody who is named the orchestrator only now lifts nothing
+    local renamed = entry("normal", { { O, "revoke" }, { B } })
+    eq(store.state(renamed, { orchestrator = B }), "revoked", "another orchestrator since then")
     eq(store.state(noted, { orchestrator = C }), "revoked", "noted as the orchestrator's")
     eq(store.state(noted, {}), "revoked", "... also with no orchestrator named")
   end

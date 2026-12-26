@@ -103,7 +103,7 @@ return function(H)
   local cut_off = check()
   eq(
     { cut_off.verdict, #cut_off.known, #cut_off.fixed },
-    { "unclassified", 0, 0 },
+    { "infra", 0, 0 },
     "commit at its time limit"
   )
   ok(cut_off.exit ~= 0, "commit at its time limit: not green")
@@ -124,7 +124,7 @@ return function(H)
   vim.fn.delete(tmp, "rf")
   vim.fn.mkdir(tmp, "p")
   local alone = check()
-  eq({ alone.verdict, #alone.new }, { "unclassified", 0 }, "commit at its time limit, base green")
+  eq({ alone.verdict, #alone.new }, { "infra", 0 }, "commit at its time limit, base green")
   ok(alone.exit ~= 0, "commit at its time limit, base green: not green")
 
   snapshot.create, snapshot.remove = saved.create, saved.remove
