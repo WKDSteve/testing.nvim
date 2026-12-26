@@ -587,6 +587,11 @@ function M.install(opts)
         if not S then
           return orig(cmd, jopts)
         end
+        -- Neovim 0.13 runs `:terminal` through this function: it is the Ex start, which `TermOpen` records
+        local caller = debug.getinfo(2, "S")
+        if caller and caller.source:find("vim/_core/ex_cmd", 1, true) then
+          return orig(cmd, jopts)
+        end
         local id = start(
           name == "jobstart" and "jobstart" or "termopen",
           cmd,
