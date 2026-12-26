@@ -299,7 +299,8 @@ function M.run(ctx)
   if not facts then
     return ferr --[[@as Testing.Conformance.Outcome]]
   end
-  vim.list_extend(findings, tag_findings(ctx, facts, common.spelled(ctx)))
+  local spelled = common.spelled(ctx)
+  vim.list_extend(findings, tag_findings(ctx, facts, spelled))
   if not bindings then
     if generated or #findings > 0 then
       return {
@@ -315,7 +316,7 @@ function M.run(ctx)
   local leader = type(facts.leader) == "string" and facts.leader or "\\"
   local missing_cmds, missing_keys, missing_autocmds = {}, {}, {}
   for _, c in ipairs(facts.commands or {}) do
-    if not own(c.name) then
+    if not spelled(c.name) then
       foreign[#foreign + 1] = ":" .. c.name -- a dependency's command: its owner documents it
     elseif not has_command(corpus, c.name) and not has_word(corpus, c.name) then
       missing_cmds[#missing_cmds + 1] = ":" .. c.name

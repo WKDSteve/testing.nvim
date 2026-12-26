@@ -76,6 +76,7 @@ M.TERMINAL = "terminal"
 ---@field session string
 ---@field at string
 ---@field reason? string
+---@field orchestrator? boolean On a revocation: its giver was the orchestrator then. Absent: not known, the configuration decides.
 
 ---@class Testing.Train.Run
 ---@field state "running"|"pushing"|"landed"|"red"|"conflict"
@@ -379,6 +380,7 @@ local function are_marks(doc)
       or type(m.by) ~= "string"
       or type(m.at) ~= "string"
       or not texts(m, { "reason" })
+      or not (m.orchestrator == nil or type(m.orchestrator) == "boolean")
     then
       return false
     end
@@ -429,19 +431,22 @@ end
 ---Put a new slip on the list.
 ---@param dir string
 ---@param slip Testing.Train.Slip
----@param replaces? fun(old: table): boolean Whether this slip corrects the one of the same id that is there.
+---@param replaces? fun(old: table): table|nil What to write over the slip of the same id that is there; nil: nothing.
 ---@return boolean ok
 ---@return string|nil problem
 function M.add(dir, slip, replaces)
   local path = ("%s/%s.slip.json"):format(dir, slip.id)
   local ran, ok, err = M.locked(dir, function()
+    local doc = slip
     if vim.uv.fs_stat(path) then
       local old = replaces and read_doc(path)
-      if not (old and replaces and replaces(old)) then
+      local corrected = old and replaces and replaces(old)
+      if not corrected then
         return false, slip.id .. " is on the list already"
       end
+      doc = corrected
     end
-    return write_doc(path, slip)
+    return write_doc(path, doc)
   end)
   if not ran then
     return false, ok
@@ -591,8 +596,16 @@ function M.standing(entry, orchestrator)
   local by_orchestrator = false
   for _, m in ipairs(entry.marks) do
     if m.kind == "revoke" then
-      list, seen, revoked = {}, {}, m
-      by_orchestrator = by_orchestrator or (orchestrator ~= nil and m.session == orchestrator)
+      list, seen = {}, {}
+      local theirs = m.orchestrator
+      if theirs == nil then
+        theirs = orchestrator ~= nil and m.session == orchestrator
+      end
+      -- the one that holds is named: another's revocation after the orchestrator's does not replace it
+      if theirs or not by_orchestrator then
+        revoked = m
+      end
+      by_orchestrator = by_orchestrator or theirs
     elseif m.commit == entry.slip.commit then
       if not by_orchestrator or m.session == orchestrator then
         revoked, by_orchestrator = nil, false

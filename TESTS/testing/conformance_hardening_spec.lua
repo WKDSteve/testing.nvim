@@ -324,6 +324,10 @@ return function(H)
       not S.messages(zorp, "K14"):find("has no *:Zorp* tag", 1, true),
       "a foreign command is no error of this plugin: " .. S.messages(zorp, "K14")
     )
+    ok(
+      not S.messages(zorp, "K14"):find(":Zorp", 1, true),
+      "... nor one that BINDINGS.md misses: " .. S.messages(zorp, "K14")
+    )
     os.remove(part)
 
     -- the line that sums up the rest of many missing tags is an error too, and a waiver still applies

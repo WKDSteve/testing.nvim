@@ -386,16 +386,19 @@ local function add(args, sv)
   slip.author = args.author or session()
   slip.added = { at = now(), by = name_of(args), order = now_order() }
   -- an entry of high risk that was added without --author has the orchestrator as its author when the orchestrator
-  -- added it, and never lands: naming the session that made it corrects that, and nothing else of an entry
+  -- added it, and never lands: the orchestrator naming the session that made it corrects that, and nothing else of
+  -- an entry
   local orchestrator = M.orchestrator()
   local function corrects(old)
-    return args.author ~= nil
+    local mistake = args.author ~= nil
       and orchestrator ~= nil
+      and session() == orchestrator
       and old.author == orchestrator
       and slip.author ~= orchestrator
       and old.risk == "high"
       and slip.risk == "high"
       and old.commit == slip.commit
+    return mistake and vim.tbl_extend("force", old, { author = slip.author }) or nil
   end
   local ok, err = store.add(store.dir(M.deps.home(), slip.repo, slip.lane), slip, corrects)
   if not ok then
@@ -413,8 +416,14 @@ end
 ---@param entry Testing.Train.Entry
 ---@return Testing.Train.Mark
 local function mark_of(args, kind, entry)
+  local orchestrator = kind == "revoke" and M.orchestrator() or nil
+  local theirs
+  if orchestrator then
+    theirs = session() == orchestrator
+  end
   return {
     kind = kind,
+    orchestrator = theirs,
     commit = entry.slip.commit,
     by = name_of(args),
     session = session(),
@@ -459,6 +468,16 @@ local function approve(args, sv)
     -- a revocation that came in between is a refusal, not a fault of this machine
     return tostring(problem):find("revoked meanwhile", 1, true) and M.EXIT_REFUSED or M.EXIT_INFRA
   end
+  local _, holds = store.standing(entry, orchestrator)
+  if holds then
+    sv.err(
+      ("train approve: the approval is noted, but %s stays revoked: only an approval of the orchestrator lifts the revocation by %s"):format(
+        entry.slip.id,
+        holds.by
+      )
+    )
+    return M.EXIT_REFUSED
+  end
   local missing = store.missing(entry, orchestrator)
   sv.out(
     ("train: %s approved for %s%s"):format(
@@ -468,14 +487,7 @@ local function approve(args, sv)
     )
   )
   local _, lifted = store.standing(seen, orchestrator)
-  local _, holds = store.standing(entry, orchestrator)
-  if holds then
-    sv.out(
-      ("  the revocation by %s stands: only an approval of the orchestrator lifts it"):format(
-        holds.by
-      )
-    )
-  elseif lifted then
+  if lifted then
     sv.out(
       ("  this lifts the revocation by %s, %s%s"):format(
         lifted.by,

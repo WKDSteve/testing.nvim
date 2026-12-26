@@ -1021,7 +1021,8 @@ depends on the risk:
 | high | two of such sessions, one of them the orchestrator |
 
 The author is the session that runs `add`; `--author=<session id>` names another one. An entry of high risk whose author is
-the orchestrator (it ran `add` without `--author`) is corrected by the same `add` with `--author=`; its approvals stay. The orchestrator is named on the
+the orchestrator (it ran `add` without `--author`) is corrected by the same `add` with `--author=`, run by the orchestrator;
+it changes the author and nothing else, the approvals stay. The orchestrator is named on the
 machine, in `~/.config/testing/land-train.json` (or below `$XDG_CONFIG_HOME`), as `{ "orchestrator": "<session id>" }`.
 Without that file nothing of high risk gets approved, and `status` says so. The first line of `status` shows the id of
 the session that asks. `approve` also needs a device key: it signs a commit object no branch knows, and the signature has
@@ -1033,7 +1034,8 @@ mistake, not against intent.**
 `revoke` takes all approvals of an entry back, and needs no key. When a push of the entry runs already, or it has landed,
 it says `too late` (exit 1). When the progress of a landing cannot be read, it says that nobody knows (exit 3); the
 revocation stands. An approval after a revocation lifts it, and says whose it was; at risk low that can be the author's
-own, whoever revoked. A revocation of the orchestrator is lifted by an approval of the orchestrator alone. An approval
+own, whoever revoked. A revocation of the orchestrator is lifted by an approval of the orchestrator alone; another
+session's approval is noted, and `approve` says that the entry stays revoked (exit 1). An approval
 that did not see the revocation, because it came in between, is refused (exit 1).
 
 `status` shows what waits and for what; `--json` prints `testing-land-train/1`

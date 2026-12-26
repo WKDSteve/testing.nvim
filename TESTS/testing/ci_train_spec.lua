@@ -181,6 +181,16 @@ return function(H)
     local held = entry("normal", c[1])
     eq(store.state(held, { orchestrator = O }), c[2], "revocation: " .. what)
   end
+  do
+    local later = entry("normal", { { O, "revoke" }, { C, "revoke" } })
+    local _, holds = store.standing(later, O)
+    eq(holds and holds.session, O, "the orchestrator's revocation is the one that holds")
+    -- what the giver was is written with the revocation: a configuration changed since then lifts nothing
+    local noted = entry("normal", { { O, "revoke" }, { B } })
+    noted.marks[1].orchestrator = true
+    eq(store.state(noted, { orchestrator = C }), "revoked", "noted as the orchestrator's")
+    eq(store.state(noted, {}), "revoked", "... also with no orchestrator named")
+  end
 
   local going = entry("low", { { A }, { B, "revoke" } })
   going.run = { v = 1, state = "pushing", pid = 1 }
@@ -444,8 +454,14 @@ return function(H)
     has(said, "an author who is not the orchestrator", "... it says what to do")
     code, said = add(O, fourth, "risk: high\nbase: " .. third)
     eq(code, train.EXIT_REFUSED, "without --author it stays as it is: " .. said)
-    code, said = add(O, fourth, "risk: high\nbase: " .. third, { "--author=" .. B })
+    code, said = add(C, fourth, "risk: high\nbase: " .. third, { "--author=" .. C })
+    eq(code, train.EXIT_REFUSED, "another session does not correct it: " .. said)
+    code, said =
+      add(O, fourth, "risk: high\nbase: " .. third .. "\nnote: new", { "--author=" .. B })
     eq(code, 0, "corrected: " .. said)
+    local corrected = ("%s/x.nvim-%s-%s.slip.json"):format(list, fourth:sub(1, 12), lane:sub(1, 6))
+    local now_there = vim.json.decode(table.concat(vim.fn.readfile(corrected), "\n"))
+    eq({ now_there.author, now_there.note }, { B, nil }, "... the author and nothing else")
     ok(not said:find("an author who is not", 1, true), "... and no longer blocked: " .. said)
     code, said = add(O, fourth, "risk: high\nbase: " .. third, { "--author=" .. C })
     eq(code, train.EXIT_REFUSED, "an author that is set is not replaced: " .. said)
@@ -487,6 +503,20 @@ return function(H)
     has(said, "revoked meanwhile, nothing approved", "... and says so")
     eq(doc().entries[1].state, "revoked", "... the revocation stands")
     eq(call(B, { "approve", id, "--root=" .. root }), 0, "the next one has seen it")
+    eq(call(O, { "revoke", id, "--reason=halt" }), 0, "the orchestrator revokes")
+    code, said = call(B, { "approve", id, "--root=" .. root })
+    eq(code, train.EXIT_REFUSED, "another's approval does not lift it: " .. said)
+    has(said, "stays revoked", "... and says so")
+    ok(not said:find("nothing is missing", 1, true), "... and nothing else: " .. said)
+    eq(doc().entries[1].state, "revoked", "... it is revoked")
+    local marks = vim.json.decode(
+      table.concat(vim.fn.readfile(list .. "/" .. id .. ".approval.json"), "\n")
+    ).marks
+    local revoked = vim.tbl_filter(function(m)
+      return m.kind == "revoke"
+    end, marks)
+    eq(revoked[#revoked].orchestrator, true, "... and the mark notes who it was")
+    eq(call(O, { "approve", id, "--root=" .. root }), 0, "the orchestrator lifts it")
 
     -- one commit for two targets: two entries, and each can be named
     code, said = add(A, second, "risk: normal\nbase: " .. first, { "--branch=next" })
