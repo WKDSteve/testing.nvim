@@ -268,7 +268,16 @@ return function(H)
   r = check()
   eq({ r.code, runs }, { 0, {} }, "whole check: its steps count for --before-land")
 
-  -- a step ended at its time limit at the commit, red at the base, is "known red" to a whole check, not a result
+  local tmp = vim.fs.normalize(vim.fn.tempname()) .. "-keep"
+  before_land.keep(tmp, "t", "b", {
+    { name = "slow", state = "red", late = true },
+    { name = "fine", state = "green" },
+  })
+  local held = before_land.kept(tmp, "t", "b")
+  eq({ held.slow, held.fine ~= nil }, { nil, true }, "keep: a late step is left out")
+  vim.fn.delete(tmp, "rf")
+
+  -- a step ended at its time limit at the commit, red at the base, is no result of a whole check
   S.commit(root, { ["lua/x.lua"] = "return 4\n" }, "slow twice")
   local late_step =
     { name = "other", state = "red", reason = "timed out after 5 ms", findings = {} }
@@ -280,7 +289,7 @@ return function(H)
     local step = ran == 1 and late_step or plain_red
     return 1, { profile = "full", steps = { step, { name = "suite", state = "green" } } }, ""
   end
-  eq(call(root, "HEAD").code, 0, "whole check: known red")
+  eq(call(root, "HEAD").code, 1, "whole check: not compared")
   commit.run_ci = function(_, _, extra)
     runs[#runs + 1] = table.concat(extra, " ")
     return 1, { steps = { late_step } }, ""

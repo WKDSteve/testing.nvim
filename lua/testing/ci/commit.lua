@@ -946,7 +946,8 @@ function M.split_unchecked(new_items, base_doc)
   return compared, unchecked
 end
 
----The document of the commit without its red steps that the base did not finish (ended at their time limit there).
+---The document of the commit without the red steps that cannot be compared: ended at their time limit at the base,
+---or at the commit while the base is red in them (what was not looked at is not "known").
 ---@param head_doc table `testing-ci/1` at the commit.
 ---@param base_doc table|nil The one at the base.
 ---@return table head_doc
@@ -955,6 +956,15 @@ function M.split_late(head_doc, base_doc)
   local blind = {}
   for _, name in ipairs(require("testing.ci.before_land").late(base_doc)) do
     blind[name] = true
+  end
+  local red_at_base = {}
+  for _, step in ipairs(base_doc and base_doc.steps or {}) do
+    red_at_base[step.name] = baseline.is_red(step) or nil
+  end
+  for _, name in ipairs(require("testing.ci.before_land").late(head_doc)) do
+    if red_at_base[name] then
+      blind[name] = true
+    end
   end
   local uncompared = {}
   local doc = vim.tbl_extend("force", head_doc, {
@@ -1869,7 +1879,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     r.new, r.known, r.fixed, r.flaky, r.exact =
       items_doc(still), items_doc(cls.known), items_doc(cls.fixed), items_doc(flaky), cls.exact
     if #uncompared > 0 then
-      r.problems[#r.problems + 1] = ("not compared, ended at its time limit at the base: %s"):format(
+      r.problems[#r.problems + 1] = ("not compared, ended at its time limit at the commit or at the base: %s"):format(
         table.concat(uncompared, ", ")
       )
     end
