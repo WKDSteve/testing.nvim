@@ -722,6 +722,8 @@ local function item_doc(it)
     whole = it.whole or false,
     -- only on a known item red at the base with another failure (additive: readers of /1 without it are unchanged)
     other = it.other,
+    -- only on a whole step (additive as well): its last output lines
+    tail = it.tail,
   }
 end
 
@@ -2471,6 +2473,18 @@ local function listed(kind, it)
   return where(it) .. ((kind == "known" and it.whole == true) and M.WHOLE_NOTE or "")
 end
 
+---The last output lines of a step compared as a whole, under its line: what it said is what the comparison did not
+---look at.
+---@param out string[]
+---@param it table
+local function add_tail(out, it)
+  if it.whole == true and type(it.tail) == "table" then
+    for _, line in ipairs(it.tail) do
+      out[#out + 1] = "        | " .. tostring(line):gsub("%c", " "):sub(1, 200)
+    end
+  end
+end
+
 ---In the agent report, so many known or fixed items are named one per line; the rest is counted per step.
 M.AGENT_LISTED = 5
 
@@ -2571,6 +2585,7 @@ function M.lines(r, agent)
   end
   for _, it in ipairs(r.new or {}) do
     out[#out + 1] = "  new   " .. where(it)
+    add_tail(out, it)
   end
   for _, it in ipairs(r.flaky or {}) do
     out[#out + 1] = "  flaky " .. where(it) .. " (green when run again)"
@@ -2581,6 +2596,9 @@ function M.lines(r, agent)
       local items = r[kind] or {}
       for i = 1, math.min(#items, M.AGENT_LISTED) do
         out[#out + 1] = ("  %-5s %s"):format(kind, listed(kind, items[i]))
+        if kind == "known" then
+          add_tail(out, items[i])
+        end
       end
       for _, g in ipairs(baseline.by_step(vim.list_slice(items, M.AGENT_LISTED + 1))) do
         out[#out + 1] = ("  %-5s %s: %d more%s"):format(
@@ -2594,6 +2612,7 @@ function M.lines(r, agent)
   else
     for _, it in ipairs(r.known or {}) do
       out[#out + 1] = "  known " .. listed("known", it)
+      add_tail(out, it)
     end
     for _, it in ipairs(r.fixed or {}) do
       out[#out + 1] = "  fixed " .. where(it)

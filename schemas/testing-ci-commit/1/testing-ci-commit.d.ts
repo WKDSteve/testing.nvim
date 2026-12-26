@@ -118,4 +118,6 @@ export interface Item {
   whole: boolean;
   /** A known suite item whose spec file is red at the base with another failure: the base's text. Absent otherwise. */
   other?: string;
+  /** A step compared as a whole: the last lines of its output at the commit. Absent otherwise. */
+  tail?: string[];
 }

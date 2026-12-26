@@ -818,6 +818,14 @@ local function run_process(planned, root, sv, o)
     result.findings, result.findings_total, result.matched =
       runner.list, runner.total(), runner.matched()
   end
+  -- a step that broke off before it looked at anything found nothing: no verdict, never a red one that the base
+  -- can share (`testing.ci.unchecked`)
+  if result.state == "red" and not result.reason and #(result.findings or {}) == 0 then
+    local why = require("testing.ci.unchecked").why(errors)
+    if why then
+      result.state, result.reason = "infra", "could not check: " .. why
+    end
+  end
   if result.state == "red" or result.state == "infra" then
     result.output = full.text()
   end

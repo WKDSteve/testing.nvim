@@ -533,7 +533,10 @@ and Playwright (the `failed` block of the summary of its list, line and dot repo
 not the `flaky` block), so a test that turns red behind a step that was red already is new. A red step whose output
 names no test (an exit code, a crash, a runner not in that list such as TAP) is compared as a whole; the headline then
 says `1 known (1 compared as a whole)` and its line adds `(compared as a whole: a new failure inside it is not seen)`:
-`known-red` is weaker there, give the step an `efm` of its own. The suite's list holds every red case (the reports print
+`known-red` is weaker there, give the step an `efm` of its own. The report shows the last output lines of such a step below its line (`| ...`, `tail` in the
+document). A red step without a finding whose last lines say that it broke off before it checked anything (a lock
+file, no network, an advisory database that cannot be read: `testing.ci.unchecked`) is `infra` with the reason
+`could not check: <line>`, never `known-red`, also when the base breaks off the same way. The suite's list holds every red case (the reports print
 the first 200). Of a tool's output the first 200 findings are kept: when such a list was cut the result says `inexact`,
 and it is a false alarm rather than a false green: cut at the base, what found no partner counts as new; cut at the
 commit with nothing new among the kept ones, the verdict is `unclassified` and a note says how many were not compared.

@@ -40,6 +40,7 @@ local M = {}
 ---@field text string
 ---@field whole? boolean The step is red without findings: the item is the step itself.
 ---@field other? string Known with another failure: the text of the base's finding in the same spec file.
+---@field tail? string[] A whole step: the last lines of its output at the commit (up to `M.TAIL`).
 
 ---@class Testing.Ci.Baseline.Result
 ---@field new Testing.Ci.Baseline.Item[]
@@ -58,6 +59,9 @@ local function nonnil(s)
   end
   return s
 end
+
+---Output lines a step compared as a whole takes into the report.
+M.TAIL = 5
 
 ---@param step table A step of `testing-ci/1`.
 ---@return boolean
@@ -109,6 +113,10 @@ local function items_of(step)
       text = ("%s%s"):format(step.state or "red", reason and (": " .. tostring(reason)) or ""),
       whole = true,
     }
+    local lines = type(step.errors) == "table" and step.errors or {}
+    if #lines > 0 then
+      items[1].tail = vim.list_slice(lines, math.max(1, #lines - M.TAIL + 1))
+    end
   end
   local total = tonumber(nonnil(step.findings_total)) or #findings
   return items, math.max(0, total - #findings)
