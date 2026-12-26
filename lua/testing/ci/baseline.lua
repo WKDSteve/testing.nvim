@@ -19,6 +19,11 @@
 --- verdict stays `known-red`, the report says "with another failure". A head item of that file without a partner is
 --- new: a second failure in a file that was red already is still found.
 ---
+--- A spec file that ran into a time limit or whose editor died (a `timeout` or `crash` finding) was not looked at to
+--- the end. Red that way at both ends, it is not compared (`unseen`): the cases behind the point never ran, so neither
+--- "known" nor "new" can be said. Such a finding of the base is no partner either, and what else is red at `head` in a
+--- file the base did not finish is not compared, unless the base has the same finding.
+---
 --- When a list of findings was cut (`findings_total` above the number kept), the comparison is not exact and `exact` is
 --- false. Cut at the base: what is left over at `head` counts as new (a false alarm rather than a false green). Cut at
 --- `head`: nobody compared the findings behind the cut, `cut` names the step and how many they are, and the caller must
@@ -43,6 +48,7 @@ local M = {}
 ---@field exact boolean False when a cut list made the comparison incomplete.
 ---@field cut { step: string, n: integer }[] The steps whose list was cut at `head`, with how many findings were not compared.
 ---@field red_steps string[] The steps red at `head`, in run order.
+---@field unseen Testing.Ci.Baseline.Item[] Not compared: their spec file was not run to the end.
 
 ---@param s any
 ---@return any
@@ -128,6 +134,17 @@ local function file_of(item)
   return f and tostring(f):gsub("\\", "/") or nil
 end
 
+---A finding that says its file was not run to the end (`testing.ci.report.ir_findings`: the text starts with the
+---case's status).
+---@param item Testing.Ci.Baseline.Item
+---@return boolean
+function M.aborted(item)
+  if item.whole or not item.spec then
+    return false
+  end
+  return item.text:find("^timeout ") ~= nil or item.text:find("^crash ") ~= nil
+end
+
 ---@param doc table|nil
 ---@return table<string, table>
 local function steps_by_name(doc)
@@ -144,7 +161,8 @@ end
 ---@return Testing.Ci.Baseline.Result
 function M.classify(head, base)
   ---@type Testing.Ci.Baseline.Result
-  local res = { new = {}, known = {}, fixed = {}, exact = true, cut = {}, red_steps = {} }
+  local res =
+    { new = {}, known = {}, fixed = {}, exact = true, cut = {}, red_steps = {}, unseen = {} }
   local base_steps = steps_by_name(base)
   for _, hs in ipairs(type(head.steps) == "table" and head.steps or {}) do
     if M.is_red(hs) then
@@ -168,12 +186,19 @@ function M.classify(head, base)
         res.exact = false
         res.cut[#res.cut + 1] = { step = hs.name, n = h_cut }
       end
+      -- the files the base did not run to the end
+      local half = {}
+      for _, it in ipairs(b_items) do
+        if M.aborted(it) then
+          half[file_of(it)] = true
+        end
+      end
       local unmatched = {}
       for _, it in ipairs(h_items) do
         local k = key_of(it)
         if (pool[k] or 0) > 0 then
           pool[k] = pool[k] - 1
-          res.known[#res.known + 1] = it
+          table.insert(M.aborted(it) and res.unseen or res.known, it)
         else
           unmatched[#unmatched + 1] = it
         end
@@ -183,7 +208,7 @@ function M.classify(head, base)
       if hs.name == "suite" then
         for _, it in ipairs(b_items) do
           local k, f = key_of(it), file_of(it)
-          if f and (pool[k] or 0) > 0 then
+          if f and not M.aborted(it) and (pool[k] or 0) > 0 then
             pool[k] = pool[k] - 1
             partners[f] = partners[f] or {}
             table.insert(partners[f], it)
@@ -192,10 +217,13 @@ function M.classify(head, base)
       end
       for _, it in ipairs(unmatched) do
         local f = file_of(it)
-        local p = f and partners[f] and table.remove(partners[f], 1)
+        -- an abort of the commit's own is never paired away: without the same one at the base it is new
+        local p = f and not M.aborted(it) and partners[f] and table.remove(partners[f], 1)
         if p then
           it.other = p.text
           res.known[#res.known + 1] = it
+        elseif f and half[f] and not M.aborted(it) then
+          res.unseen[#res.unseen + 1] = it
         else
           res.new[#res.new + 1] = it
         end

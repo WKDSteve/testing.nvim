@@ -946,6 +946,34 @@ function M.split_unchecked(new_items, base_doc)
   return compared, unchecked
 end
 
+---Say which findings were not compared because their spec file was not run to the end: the file and why.
+---@param problems string[]
+---@param unseen Testing.Ci.Baseline.Item[] `baseline.classify(...).unseen`
+---@return nil
+function M.name_unseen(problems, unseen)
+  if #unseen == 0 then
+    return
+  end
+  problems[#problems + 1] = ("%d finding(s) not compared: the spec file did not run to the end (time limit or crash)"):format(
+    #unseen
+  )
+  M.name_findings(problems, unseen)
+end
+
+---One "not compared" line per finding, at most `MAX_UNCHECKED_LISTED`, and how many are not listed.
+---@param problems string[]
+---@param items Testing.Ci.Baseline.Item[]
+---@return nil
+function M.name_findings(problems, items)
+  for i = 1, math.min(#items, M.MAX_UNCHECKED_LISTED) do
+    local it = items[i]
+    problems[#problems + 1] = ("not compared: %s %s"):format(it.spec or it.file or it.step, it.text)
+  end
+  if #items > M.MAX_UNCHECKED_LISTED then
+    problems[#problems + 1] = ("... and %d more not listed"):format(#items - M.MAX_UNCHECKED_LISTED)
+  end
+end
+
 ---The document of the commit without the red steps that cannot be compared: ended at their time limit at the commit
 ---(what they printed is not all of it: neither "known" nor the whole of "new") or at the base.
 ---@param head_doc table `testing-ci/1` at the commit.
@@ -1883,12 +1911,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
         end, head_doc.steps or {}),
       })
       local found = baseline.classify(apart, nil).new
-      for i = 1, math.min(#found, M.MAX_UNCHECKED_LISTED) do
-        r.problems[#r.problems + 1] = ("not compared: %s %s"):format(
-          found[i].spec or found[i].file or found[i].step,
-          found[i].text
-        )
-      end
+      M.name_findings(r.problems, found)
     end
     if not base_doc or #broken > 0 then
       r.verdict = "unclassified"
@@ -1913,10 +1936,13 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
         r.problems[#r.problems + 1] = ("%d finding(s) not compared: the base did not run their spec file to the end"):format(
           #unverified
         )
-        for i = 1, math.min(#unverified, M.MAX_UNCHECKED_LISTED) do
-          local it = unverified[i]
-          r.problems[#r.problems + 1] = ("not compared: %s %s"):format(it.spec or it.file, it.text)
+        M.name_findings(r.problems, unverified)
+      end
+      if #cls.unseen > 0 then
+        if r.verdict ~= "regression" then
+          r.verdict = "unclassified"
         end
+        M.name_unseen(r.problems, cls.unseen)
       end
       if r.verdict ~= "regression" and #cls.cut > 0 then
         -- nothing new among the findings that were kept says nothing about the ones that were not
@@ -2140,7 +2166,10 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
       local cls = baseline.classify(comparable, base_doc)
       r.new, r.known, r.fixed, r.exact =
         items_doc(cls.new), items_doc(cls.known), items_doc(cls.fixed), cls.exact
-      r.verdict = #cls.new > 0 and "regression" or #cls.cut > 0 and "unclassified" or "known-red"
+      r.verdict = #cls.new > 0 and "regression"
+        or (#cls.cut > 0 or #cls.unseen > 0) and "unclassified"
+        or "known-red"
+      M.name_unseen(r.problems, cls.unseen)
       for _, c in ipairs(cls.cut) do
         r.problems[#r.problems + 1] = ("%s: %d more finding(s) at the commit are not listed and were not compared"):format(
           c.step,

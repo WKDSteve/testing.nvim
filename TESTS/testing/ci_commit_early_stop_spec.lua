@@ -127,6 +127,41 @@ return function(H)
   eq({ alone.verdict, #alone.new }, { "infra", 0 }, "commit at its time limit, base green")
   ok(alone.exit ~= 0, "commit at its time limit, base green: not green")
 
+  -- a spec file red at a time limit or a dead editor at both ends was not run to the end there: not "known"
+  for _, status in ipairs({ "timeout", "crash" }) do
+    commit.run_ci = function()
+      local finding =
+        { file = "TESTS/a_spec.lua", spec = "TESTS/a_spec.lua", text = status .. " a: gone" }
+      return 1, { steps = { { name = "suite", state = "red", findings = { finding } } } }, ""
+    end
+    vim.fn.delete(tmp, "rf")
+    vim.fn.mkdir(tmp, "p")
+    local half = check()
+    eq(
+      { half.verdict, #half.known, #half.new },
+      { "unclassified", 0, 0 },
+      status .. " at both ends"
+    )
+    ok(half.exit ~= 0, status .. " at both ends: not green")
+    local said = table.concat(half.problems, "\n")
+    ok(
+      said:find("did not run to the end", 1, true) ~= nil
+        and said:find("not compared: TESTS/a_spec.lua " .. status, 1, true) ~= nil,
+      status .. " at both ends: file and reason are named: " .. said
+    )
+  end
+
+  -- a list longer than what is named says how much is left out
+  do
+    local many, problems = {}, {}
+    for i = 1, commit.MAX_UNCHECKED_LISTED + 3 do
+      many[i] = { step = "suite", spec = "TESTS/a_spec.lua", text = "timeout " .. i }
+    end
+    commit.name_unseen(problems, many)
+    eq(#problems, commit.MAX_UNCHECKED_LISTED + 2, "head line, the listed ones, the rest")
+    eq(problems[#problems], "... and 3 more not listed", "the rest is counted")
+  end
+
   snapshot.create, snapshot.remove = saved.create, saved.remove
   snapshot.parent, snapshot.changed_files = saved.parent, saved.changed
   commit.run_ci, commit.runner_key = saved.run_ci, saved.runner_key

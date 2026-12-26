@@ -1551,4 +1551,33 @@ return function(H)
     vim.fn.delete(tree, "rf")
     vim.fn.delete(tmp, "rf")
   end
+
+  -- a time limit or a crash: compared neither as known nor as a partner
+  do
+    local function doc(...)
+      local findings = {}
+      for _, text in ipairs({ ... }) do
+        findings[#findings + 1] =
+          { file = "TESTS/a_spec.lua", spec = "TESTS/a_spec.lua", text = text }
+      end
+      return { steps = { { name = "suite", state = "red", findings = findings } } }
+    end
+    local function counts(head, base)
+      local r = baseline.classify(head, base)
+      return { #r.new, #r.known, #r.unseen }
+    end
+    eq(counts(doc("timeout a: slow"), doc("timeout a: slow")), { 0, 0, 1 }, "abort: at both ends")
+    eq(counts(doc("crash a: gone"), doc("fail b: no")), { 1, 0, 0 }, "abort: new at the commit")
+    eq(counts(doc("fail b: no"), doc("timeout a: slow")), { 0, 0, 1 }, "abort: at the base only")
+    eq(
+      counts(doc("fail b: no", "crash a: gone"), doc("fail b: no", "crash a: gone")),
+      { 0, 1, 1 },
+      "abort: what ran before it at both ends is known"
+    )
+    eq(
+      counts(doc("fail c: other"), doc("fail b: no")),
+      { 0, 1, 0 },
+      "abort: none, the pairing stays"
+    )
+  end
 end
