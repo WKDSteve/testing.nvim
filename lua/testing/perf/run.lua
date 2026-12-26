@@ -86,8 +86,8 @@ function M.split_fakes(fakes, real)
     end
   end
   local answers = {}
-  for name in pairs(fakes) do
-    if type(name) == "string" then
+  for name, answer in pairs(fakes) do
+    if type(name) == "string" and answer ~= false then
       answers[#answers + 1] = name
     end
   end
@@ -98,6 +98,19 @@ function M.split_fakes(fakes, real)
     else
       kept[name] = fakes[name]
     end
+  end
+  -- `pwsh` comes with a stand-in for `powershell` (`fake_programs.with_pwsh`): the sheet's `pwsh = false` stays, and
+  -- `--real pwsh` takes it out too
+  local powershell = false
+  for k, v in pairs(kept) do
+    local name = type(k) == "number" and v or k
+    powershell = powershell or name == "powershell" or name == "powershell.exe"
+  end
+  if powershell and fakes.pwsh == nil and is_real("pwsh") then
+    made[#made + 1] = "pwsh"
+    kept.pwsh = false
+  elseif powershell and fakes.pwsh == false then
+    kept.pwsh = false
   end
   return next(kept) ~= nil and kept or nil, made
 end

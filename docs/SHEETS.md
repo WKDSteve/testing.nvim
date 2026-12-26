@@ -388,6 +388,10 @@ arrive as given and no part of an argument runs as a command, and a bare `vim.uv
 stand-in instead of the real `curl.exe`.
 `rundll32` and `rundll32.exe` in `fakes` are the same program: either name catches both calls, and the call is recorded
 under the name in the list. With both in the list each stands for itself.
+A stand-in for `powershell` brings one for `pwsh` on Windows (`powershell.exe` brings `pwsh.exe`), with the same
+answer and recorded under the name that was called: code that prefers PowerShell 7 would start the real one, and that
+may open a window. It does not count against the 8 names. A sheet that wants the real one says `pwsh = false`
+(a runner older than this refuses that field).
 
 `read(dir, program?)` gives `{ program, argv, cwd }` per call, in order. It proves what would be called, not what the
 system does with it: keep one `manual` line for the real effect. Covered are `vim.system`, `vim.uv.spawn`,

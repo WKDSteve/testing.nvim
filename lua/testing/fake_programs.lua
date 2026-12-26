@@ -229,6 +229,41 @@ function M.new(programs)
   return setmetatable({ dir = dir, names = names, _log = log }, Fake)
 end
 
+---A sheet that stands in for `powershell` on Windows means PowerShell, and code that prefers PowerShell 7 starts
+---`pwsh`: without a stand-in of that name the real one runs and may open a window. So `pwsh` answers as `powershell`
+---does (`powershell.exe`, what WSL calls, gives `pwsh.exe`), and a call is recorded under the name that was called.
+---`pwsh = false` in `fakes` keeps the real `pwsh`.
+---@param fakes table<integer|string, string|Testing.FakeProgram|false>
+---@param is_windows? boolean Default: this system.
+---@return table<string, Testing.FakeProgram> specs
+function M.with_pwsh(fakes, is_windows)
+  if is_windows == nil then
+    is_windows = HOST_WINDOWS
+  end
+  local specs, real = {}, false
+  for k, v in pairs(fakes) do
+    if type(k) == "number" then
+      specs[v] = specs[v] or {}
+    elseif v == false then
+      real = real or k == "pwsh" or k == "pwsh.exe"
+    else
+      specs[k] = v
+    end
+  end
+  if real then
+    return specs
+  end
+  -- a stand-in of a bare name catches `<name>.exe` too, not the other way round: a sheet that lists `pwsh.exe` for WSL
+  -- still needs `pwsh`
+  if is_windows and specs["powershell"] and not specs["pwsh"] then
+    specs["pwsh"] = vim.deepcopy(specs["powershell"])
+  end
+  if specs["powershell.exe"] and not specs["pwsh.exe"] and not specs["pwsh"] then
+    specs["pwsh.exe"] = vim.deepcopy(specs["powershell.exe"])
+  end
+  return specs
+end
+
 ---`PATH` with the stand-ins first: the value for a child editor's environment.
 ---@param base? string The `PATH` to put them in front of (default: this process's).
 ---@return string

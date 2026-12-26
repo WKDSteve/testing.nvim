@@ -646,7 +646,8 @@ function M.new(s, opts, ctx)
       if fake then
         fake:close()
       end
-      fake = require("testing.fake_programs").new(s.fakes)
+      local programs = require("testing.fake_programs")
+      fake = programs.new(programs.with_pwsh(s.fakes))
       prevented_seen = 0
       env = vim.tbl_extend("force", env or {}, {
         PATH = fake:path(vim.env.PATH or ""),

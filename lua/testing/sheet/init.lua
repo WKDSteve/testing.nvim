@@ -1705,6 +1705,15 @@ function M.check_fakes(fakes, engine)
   if type(fakes) ~= "table" then
     return form
   end
+  -- `pwsh = false` stands in for nothing: it keeps the real one beside a stand-in for `powershell`
+  if fakes.pwsh == false or fakes["pwsh.exe"] == false then
+    fakes = vim.tbl_extend("force", {}, fakes)
+    for _, name in ipairs({ "pwsh", "pwsh.exe" }) do
+      if fakes[name] == false then
+        fakes[name] = nil
+      end
+    end
+  end
   local names, answers, total = {}, {}, 0
   for k in pairs(fakes) do
     total = total + 1

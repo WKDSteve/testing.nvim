@@ -95,6 +95,48 @@ return function(H)
     "nine, counted over both forms"
   )
 
+  -- a stand-in for `powershell` brings one for `pwsh`, with the same answer; `pwsh = false` keeps the real one
+  local programs = require("testing.fake_programs")
+  local answer = { stdout = "7" }
+  eq(
+    programs.with_pwsh({ powershell = answer, "xdg-open" }, true),
+    { powershell = answer, pwsh = answer, ["xdg-open"] = {} },
+    "pwsh answers as powershell does"
+  )
+  eq(
+    programs.with_pwsh({ "powershell.exe" }, false),
+    { ["powershell.exe"] = {}, ["pwsh.exe"] = {} },
+    "what WSL calls"
+  )
+  eq(
+    programs.with_pwsh({ "powershell", "pwsh.exe" }, true),
+    { powershell = {}, pwsh = {}, ["pwsh.exe"] = {} },
+    "a pwsh.exe for WSL does not catch a bare pwsh"
+  )
+  eq(programs.with_pwsh({ "powershell" }, false), { powershell = {} }, "not without Windows")
+  eq(programs.with_pwsh({ "powershell", pwsh = false }, true), { powershell = {} }, "real pwsh")
+  eq(
+    programs.with_pwsh({ "powershell", pwsh = { exit_code = 1 } }, true),
+    { powershell = {}, pwsh = { exit_code = 1 } },
+    "an answer of its own stays"
+  )
+  ok(sheet.validate(sheet_of({ fakes = { "powershell", pwsh = false } })) ~= nil, "opt-out loads")
+  ok(sheet.validate(sheet_of({
+    fakes = { "a", "b", "c", "d", "e", "f", "g", "powershell", pwsh = false },
+  })) ~= nil, "neither the opt-out nor the pwsh that comes along counts")
+  refused({ fakes = { pwsh = false } }, "a list of 1 to", "nothing but the opt-out")
+  local run = require("testing.perf.run")
+  eq(
+    { run.split_fakes({ "powershell", pwsh = false }, nil) },
+    { { "powershell", pwsh = false }, {} },
+    "perf keeps the opt-out"
+  )
+  eq(
+    { run.split_fakes({ "powershell" }, { "pwsh" }) },
+    { { "powershell", pwsh = false }, { "pwsh" } },
+    "--real pwsh"
+  )
+
   -- 2. a real child calls the stand-in --------------------------------------------------------------------------------
   local root = vim.fs.normalize(vim.fn.tempname()) .. "-fakes"
   vim.fn.mkdir(root .. "/TESTS/sheets", "p")
@@ -122,6 +164,24 @@ return function(H)
     { "pass", {} },
     "the child found the stand-in and the step read the call"
   )
+
+  -- on Windows the child that stands in for powershell catches `pwsh` too, under that name
+  if require("testing.platform").is_windows() then
+    local ps = assert(sheet.validate(sheet_of({
+      fakes = { "powershell" },
+      steps = {
+        {
+          lua = "_G.fake_code = vim.system({ 'pwsh', '-NoProfile', '-Command', 'exit 3' }, { text = true }):wait(10000).code",
+        },
+        {
+          expect = "_G.fake_code == 0 and #require('testing.fake_programs').read(vim.env.TESTING_FAKES, 'pwsh') == 1",
+          note = "pwsh was the stand-in, not the real one",
+        },
+      },
+    })))
+    local got = sheet.run(ps, { root = root, ci = true })
+    eq({ got.status, got.failures }, { "pass", {} }, "pwsh is faked with powershell")
+  end
 
   -- a name with .exe is a stand-in like any other (WSL calls Windows programs through interop as `powershell.exe`),
   -- and a call of `<name>.exe` reaches the stand-in of the bare name on every system (`testing.fake_redirect`: on
