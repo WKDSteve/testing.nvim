@@ -76,6 +76,9 @@ local function run_tool(argv, stdin)
   local opts = { text = false, stdin = stdin }
   if writes then
     opts.stdout, opts.stderr = false, false
+    -- a group of its own: the runner ends the process group of a finished case, and the clipboard is gone with
+    -- the process that holds it
+    opts.detach = true
   end
   local helper = require("testing.sheet.helper_proc")
   local ok, obj = helper.start(argv, opts)
