@@ -784,7 +784,7 @@ everything above holds. With it the narrow case below lands, nothing else:
   away again. `testing ci land --open-mac` asks the hosted CI again for each: green on every system, or a descendant on
   the branch that is (the push of a newer commit overtakes the older run through `concurrency`, whose macOS job then
   never runs): `closed` (naming the descendant); macOS ran and is red: `macOS is RED` (a failure to fix, never started
-  again); cancelled with steps (overtaken, stopped): `macOS was cancelled` (no finding, still open, `--rerun` starts it); otherwise `macOS is OPEN: now <state>`. `--open-mac --rerun` starts the runs whose macOS job still has no
+  again); cancelled with steps (overtaken, stopped): `macOS was cancelled` (no finding, still open, `--rerun` starts it); the macOS job green while the run as a whole is not (still going, another system): `macOS is OPEN: the macOS job is green, the run is not (<state>)`; otherwise `macOS is OPEN: now <state>`. Each line names the commit as `<owner>/<repo>`. `--open-mac --rerun` starts the runs whose macOS job still has no
   runner again (`restarted`), nothing else. Exit `0` when nothing is open or red, `1` otherwise. `testing ci remote`
   shows the same commit as `no_runner` (`not-started`) on macOS, never as green.
 - the macOS check is made up where it matters: the generated `already-verified` job counts only a check-branch run that
