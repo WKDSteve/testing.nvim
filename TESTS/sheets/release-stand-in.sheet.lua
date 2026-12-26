@@ -165,7 +165,7 @@ return {
   id = "testing.release-stand-in",
   feature = "testing.runner-guard",
   title = ":Testing release: this folder's repository first, Enter and Esc release nothing (a stand-in for gh)",
-  task = "testing.nvim/testing-release-assistent",
+  task = "testing.nvim/testing-release-freigabe-assistent-im-editor-repo-commit-aen",
   engine = "rpc",
   prompts = "real",
   sizes = { { rows = 40, cols = 120 } },
