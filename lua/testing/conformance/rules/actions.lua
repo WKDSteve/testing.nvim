@@ -11,7 +11,8 @@
 --- YAML parser: `uses:` as a key of a block or of a flow collection (`steps: [{…}]`, also over several lines), its
 --- value on the same line or on the next, outside comments and block scalars (`run: |`, `- |`).
 ---
---- A hint (`nice-to-have`, info) in every repository: it never fails a gate.
+--- `critical` in every repository: a finding fails K15, and with it a gate (`conformance.gate`, `--gate`). A repository
+--- that has to keep one names it in `conformance.waivers`.
 
 local util = require("testing.conformance.util")
 
@@ -238,7 +239,7 @@ M.rules = {
     id = "ACT-01",
     title = "a foreign GitHub Action is pinned to a full commit SHA, with its tag as comment (scan)",
     gate = "REVIEW",
-    severity = "nice-to-have",
+    severity = "critical",
     run = function(ctx)
       local items, total = {}, 0
       local files, seen = action_files(ctx), {}

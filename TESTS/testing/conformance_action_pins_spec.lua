@@ -1,6 +1,6 @@
 -- TESTS/testing/conformance_action_pins_spec.lua -- the static rule ACT-01 (`testing.conformance.rules.actions`): a
--- foreign GitHub Action without a full commit SHA or without the tag comment is reported by K15 as a hint (info),
--- which leaves the check passing; own and local actions, comments and block scalars are left alone.
+-- foreign GitHub Action without a full commit SHA or without the tag comment fails K15 (an error,
+-- which a gate does not pass); own and local actions, comments and block scalars are left alone.
 -- @cache-inputs lua/
 
 return function(H)
@@ -257,7 +257,7 @@ return function(H)
     local seen = {}
     for _, f in ipairs(check.findings) do
       if f.rule == "ACT-01" then
-        eq(f.level, "info", "a hint: " .. f.file)
+        eq(f.level, "error", "an error: " .. f.file)
         eq(f.line, 2, "the line: " .. f.file)
         ok(f.message:find("someone/tag@v1", 1, true) ~= nil, "the reference is named")
         seen[#seen + 1] = f.file
@@ -266,7 +266,7 @@ return function(H)
     table.sort(seen)
     table.sort(files)
     eq(seen, files, "every workflow and action file, and no other")
-    eq(check.status, "pass", "a hint fails nothing and warns nothing")
-    eq(check.rule_status["ACT-01"], { status = "pass", count = #files }, "counted")
+    eq(check.status, "fail", "an unpinned action fails the check")
+    eq(check.rule_status["ACT-01"], { status = "fail", count = #files }, "counted")
   end)
 end
