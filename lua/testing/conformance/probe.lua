@@ -562,6 +562,9 @@ local function with_health_search_in(root, fn)
   return ok, err
 end
 
+---Most milliseconds the report may take to be written (the call over RPC has a limit of its own).
+M.HEALTH_WAIT_MS = 60000
+
 ---`:checkhealth <plugin>`: the lines of the report.
 ---@param plugin string
 ---@param root string The repository of the plugin: its health module is looked for there.
@@ -572,6 +575,13 @@ function M.health(plugin, root)
   end
   local ok, err = with_health_search_in(root, function()
     vim.cmd("checkhealth " .. plugin)
+    -- Neovim 0.13 writes the report after the command returned; the filetype is set once it is whole (before 0.13
+    -- the command does both itself, and nothing is waited for)
+    local buf = vim.api.nvim_get_current_buf()
+    local written = vim.wait(M.HEALTH_WAIT_MS, function()
+      return not vim.api.nvim_buf_is_valid(buf) or vim.bo[buf].filetype == "checkhealth"
+    end, 10)
+    assert(written, "the report was not written in time")
   end)
   local lines = {}
   if ok then

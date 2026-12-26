@@ -258,6 +258,10 @@ return function(H)
   end
   local function report_text()
     vim.cmd("checkhealth testing")
+    -- Neovim 0.13 writes the report after the command returned
+    vim.wait(60000, function()
+      return vim.bo.filetype == "checkhealth"
+    end, 10)
     local text = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
     pcall(function()
       vim.cmd("silent! bwipeout!")
