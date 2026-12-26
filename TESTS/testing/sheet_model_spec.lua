@@ -23,6 +23,11 @@ return function(H)
   local _, terr = load(nil, { model = "none" })
   ok(terr and terr:find("steps[1].model", 1, true), "`none` is no model: " .. tostring(terr))
 
+  if not pcall(require, "lib.lua.model_rule") then
+    print("n/a  this lib.nvim has no lib.lua.model_rule")
+    return
+  end
+
   local found = model.of_sheet({
     model = "Claude-Opus-5-6",
     steps = { { keys = "x" }, { keys = "y", model = "fable" } },
