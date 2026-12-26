@@ -180,8 +180,8 @@ return function(H)
 
   -- a rounded file number (above 2^53, Windows): two directories can show the same one, so the folder decides
   do
-    local function base_with(one_entry)
-      local big = { ino = 2 ^ 55, dev = 1, type = "directory" }
+    local function base_with(one_entry, ino)
+      local big = { ino = ino or 2 ^ 55, dev = 1, type = "directory" }
       return discover.is_case_insensitive("/r/Spec", {
         stat = function(p)
           return (p == "/r/Spec" or p == "/r/sPEC") and big or nil
@@ -196,6 +196,7 @@ return function(H)
     end
     eq(base_with(false), false, "probe: one rounded number, two directories")
     eq(base_with(true), true, "probe: one rounded number, one directory under both spellings")
+    eq(base_with(false, -2 ^ 60), false, "probe: a negative rounded number, two directories")
   end
 
   -- without seams the probe of the real file system decides

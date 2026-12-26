@@ -525,7 +525,8 @@ function M.is_case_insensitive(dir, fs)
       if a.ino ~= b.ino or a.dev ~= b.dev then
         return false
       end
-      if a.ino >= EXACT then
+      -- negative: the highest bit of the number is set (NTFS)
+      if math.abs(a.ino) >= EXACT then
         -- two directories can show one rounded number; folding them would leave the specs of one out
         return (fs.respelled or respelled)(parent .. "/" .. base, parent .. "/" .. swapped)
       end
