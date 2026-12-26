@@ -361,8 +361,10 @@ parse_table = function(source, i, depth)
   local tokens = source.tokens
   ---@type Testing.Conformance.LuaNode
   local node = { t = "table", entries = {}, positional = {}, commented = {}, line = tokens[i].line }
+  local elided = false
   local function comments_at(at)
     for _, c in ipairs(source.comments[at] or {}) do
+      elided = elided or c:find("...", 1, true) ~= nil or c:find("\226\128\166", 1, true) ~= nil
       local key = c:match("^%s*([%a_][%w_]*)%s*=[^=]") or c:match("^%s*([%a_][%w_]*)%s*=%s*$")
       if key then
         node.commented[#node.commented + 1] = key
@@ -418,7 +420,9 @@ parse_table = function(source, i, depth)
   end
   comments_at(j)
   node.last = j
-  as_list(node)
+  if not elided then
+    as_list(node)
+  end
   return node
 end
 
@@ -429,7 +433,7 @@ end
 function M.returned_table(src)
   local source = M.tokenize(src)
   local tokens = source.tokens
-  local locals, assigned = {}, {}
+  local locals, assigned, picked = {}, {}, {}
   local result
   local function v(j)
     return tokens[j] and tokens[j].v or nil
@@ -478,6 +482,11 @@ function M.returned_table(src)
           result = M.expr(source, at)
         elseif v(at) then
           result = locals[v(at)]
+          local k = at + 1
+          while v(k) == "." and v(k + 1) do
+            picked[#picked + 1] = v(k + 1)
+            k = k + 2
+          end
         end
         break
       elseif depth == 0 and locals[t.v] and v(i + 1) == "." then
@@ -561,6 +570,18 @@ function M.returned_table(src)
     end
   end
   resolve(result)
+  for _, key in ipairs(picked) do
+    local found
+    for _, e in ipairs(result.entries) do
+      if e.key == key then
+        found = e.node
+      end
+    end
+    if not found or found.t ~= "table" then
+      return nil, "it returns a field that is no table"
+    end
+    result = found
+  end
   return result
 end
 

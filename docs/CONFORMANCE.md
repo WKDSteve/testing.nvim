@@ -128,9 +128,11 @@ page is `conformance.config_docs` of `.testing.lua` (a path or a list of them), 
 
 | Finding | When |
 | --- | --- |
-| not documented | an option path of `DEFAULTS.lua` is not named in its table. It counts: a key in a `lua` block (`setup({ .. })`, `opts = { .. }`, a fragment `smart = { .. }`, also commented out), a dotted name in backticks (`smart.limit`, or an ending of at least two parts), or a single name in backticks under a heading that names the table. The same name in another place does not count. A table that is missing whole is one finding. |
-| deviating default | a block that lists defaults writes another value than the code. A block lists defaults when it names at least three quarters of the options, or at least four values of which three quarters are the defaults, so an example that sets another value is left alone. Compared are literals (text, number, also a product like `1024 * 1024`, `true`, `false`, `nil`, lists of those); a call or a variable is not. |
+| not documented | an option path of `DEFAULTS.lua` is not named in its table. It counts: a key in a `lua` block (`setup({ .. })`, `opts = { .. }`, a fragment `smart = { .. }`, also commented out, with a whole commented table), a key named in a table row whose first cell names the table, a dotted name in backticks (`smart.limit`, or an ending of at least two parts), or a single name in backticks under a heading that names the table. The same name in another place does not count. A table that is missing whole is one finding. |
+| deviating default | a block that lists defaults writes another value than the code. A block lists defaults when it names at least two options and three quarters of them, or at least four values of which three quarters are the defaults, so an example that sets another value is left alone. Compared are literals (text, number, also a product like `1024 * 1024`, `true`, `false`, `nil`, lists of those); a call, a variable or a list with a `...` comment is not. |
 | unknown documented option | a `setup()` or `opts` block sets a key that is not in `DEFAULTS.lua`, in the root or in a table of named options, and the word appears nowhere in `lua/`. Tables that are empty by default or keyed by data (`["<C-x>"]`), and the blocks of other plugins, are left alone. |
+
+A module that only holds `M.DEFAULTS` (or `return M.options`) is read as that table.
 
 Limits: a computed part of `DEFAULTS.lua` (a call, a loop, another module) is one option without what is below it,
 so it asks for less than the plugin has. A table keyed by data with identifier keys (icons per filetype) reads as

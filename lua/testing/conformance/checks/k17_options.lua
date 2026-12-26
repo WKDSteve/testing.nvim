@@ -91,6 +91,10 @@ function M.options(root)
       end
     end
   end
+  local only = #root.entries == 1 and root.entries[1] or nil
+  if only and only.key:lower() == "defaults" and only.node.t == "table" then
+    root = only.node
+  end
   walk(root, "", 1)
   return list, by_path, commented
 end
@@ -252,7 +256,10 @@ local function read_block(code, first, page, env, doc)
             end
           end
           walk(target, prefix)
-          if seen * 4 >= env.leaves * 3 or (compared >= 4 and equal * 4 >= compared * 3) then
+          if
+            (seen >= 2 and seen * 4 >= env.leaves * 3)
+            or (compared >= 4 and equal * 4 >= compared * 3)
+          then
             for _, x in ipairs(values) do
               doc.listed[x.path] = doc.listed[x.path] or {}
               table.insert(doc.listed[x.path], { line = x.line, value = x.value, page = page })
@@ -281,6 +288,27 @@ local function read_block(code, first, page, env, doc)
     end
     i = jump or i + 1
   end
+end
+
+---`code` with its commented-out tables (`-- render = {` .. `-- }`) as code, or nil when it has none.
+---@param code string
+---@return string|nil
+local function uncommented(code)
+  local lines = vim.split(code, "\n", { plain = true })
+  local open, changed = 0, false
+  for n, line in ipairs(lines) do
+    local body = line:match("^%s*%-%-(.*)$")
+    local starts = body and body:match("^%s*[%a_][%w_]*%s*=%s*{")
+    if body and (open > 0 or starts) then
+      local bare = body:gsub("%-%-.*$", "")
+      open = math.max(open + select(2, bare:gsub("{", "")) - select(2, bare:gsub("}", "")), 0)
+      lines[n] = body
+      changed = true
+    else
+      open = 0
+    end
+  end
+  return changed and table.concat(lines, "\n") or nil
 end
 
 ---Mark what a piece of prose names.
@@ -322,7 +350,13 @@ function M.read_page(lines, page, env, doc)
     if fence then
       if mark and mark:sub(1, 1) == fence:sub(1, 1) and #mark >= #fence and info == "" then
         if lang == "lua" then
-          read_block(table.concat(code, "\n"), start, page, env, doc)
+          local text = table.concat(code, "\n")
+          read_block(text, start, page, env, doc)
+          local shown = uncommented(text)
+          if shown then
+            -- names only: a commented table is no listing and no `setup()` call
+            read_block(shown, start, page, env, { named = doc.named, listed = {}, unknown = {} })
+          end
         end
         fence = nil
       else
@@ -349,8 +383,13 @@ function M.read_page(lines, page, env, doc)
           context[#context + 1] = headings[k]
         end
       end
+      local here = context
+      local first = line:match("^%s*|%s*`([%w_%.]+)`%s*|")
+      if first and env.by_path[first] and env.by_path[first].table then
+        here = vim.list_extend({ first }, context)
+      end
       for span in line:gmatch("`([^`]+)`") do
-        read_name(span, context, env, doc)
+        read_name(span, here, env, doc)
       end
       local cell = line:match("^%s*|%s*([%w_%.]+)%s*|")
       if cell then

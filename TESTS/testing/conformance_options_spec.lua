@@ -278,5 +278,61 @@ require("goodp").setup({
     local twice = lua_tables.returned_table(table.concat(shared, "\n"))
     ---@cast twice -nil
     eq(#k17.options(twice), k17.MAX_OPTIONS, "shared locals are cut at the limit")
+
+    -- ── pages as they are written in the fleet ─────────────────────────────────────────────────────────
+    local function said(defaults, page)
+      r = repo()
+      S.write(r .. "/" .. DEFAULTS_REL, defaults)
+      S.write(r .. "/" .. PAGE_REL, page)
+      return messages(run(r))
+    end
+    local MAPS = 'return { verbs = { Closed = "close", Held = "hold" }, one = 1 }\n'
+    eq(
+      said(
+        MAPS,
+        '| `verbs` | `{ Closed = "close", Held = "hold" }` | words |\n| `one` | `1` | one |\n'
+      ),
+      {},
+      "a row that names the table in its first cell names its keys"
+    )
+    eq(
+      #said(MAPS, '| word | `{ Closed = "close" }` |\n| `verbs` | `one` |\n'),
+      2,
+      "a row without that name does not"
+    )
+
+    local LIST = 'return { picks = { "a", "b", "c" }, two = 2 }\n'
+    for _, mark in ipairs({ "...", "\226\128\166" }) do
+      eq(
+        said(
+          LIST,
+          ('```lua\nsetup({\n  picks = { "a", --[[ %s ]] },\n  two = 2,\n})\n```\n'):format(mark)
+        ),
+        {},
+        "an elided list is no other default"
+      )
+    end
+
+    eq(
+      said('return { mode = "a" }\n', '```lua\nsetup({ mode = "b" })\n```\n'),
+      {},
+      "one value alone is an example, not a listing"
+    )
+
+    for _, wrapped in ipairs({
+      "local M = {}\nM.DEFAULTS = { one = 1 }\nreturn M\n",
+      "local M = {}\nM.options = { one = 1 }\nreturn M.options\n",
+    }) do
+      eq(said(wrapped, "`one`\n"), {}, "the options are inside a field of the module")
+    end
+
+    eq(
+      said(
+        "return { draw = { on = true, size = 2 } }\n",
+        "```lua\nsetup({\n  -- draw = {\n  --   on = true, -- a comment\n  --   size = 2,\n  -- },\n})\n```\n"
+      ),
+      {},
+      "a commented-out table names its keys"
+    )
   end)
 end
