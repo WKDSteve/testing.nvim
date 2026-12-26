@@ -14,7 +14,7 @@ return function(H)
   eq(sheet.ENGINE_ACTIONS, catalog.engine_actions(), "the steps of each engine are the catalog's")
 
   -- every field the check knows is in the catalog, with the Lua type the check wants
-  local in_catalog = { note = "string" }
+  local in_catalog = { note = "string", model = "string" }
   for _, s in ipairs(catalog.STEPS) do
     for _, f in ipairs(s.fields) do
       local t = catalog.TYPES[f.type]

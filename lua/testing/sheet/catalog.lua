@@ -735,6 +735,11 @@ M.WORDS = {
 ---@type Testing.Sheet.Catalog.Field
 M.NOTE = { name = "note", type = "string", summary = "what the step is for, shown in the report" }
 
+---The model an AI step about this step should take, a hint (`testing.sheet.model`).
+---@type Testing.Sheet.Catalog.Field
+M.MODEL =
+  { name = "model", type = "string", summary = "the model recommended for an AI step, a hint" }
+
 ---@return string[]
 function M.actions()
   local out = {}
@@ -768,6 +773,7 @@ function M.document()
     for _, f in ipairs(s.fields) do
       fields[#fields + 1] = vim.deepcopy(f)
     end
+    fields[#fields + 1] = vim.deepcopy(M.MODEL)
     fields[#fields + 1] = vim.deepcopy(M.NOTE)
     for _, f in ipairs(fields) do
       f.required = f.required == true

@@ -150,6 +150,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field cursor? boolean
 ---@field mode? boolean
 ---@field note? string
+---@field model? string As the sheet's `model`, for this step.
 ---@field ignore_errmsg? boolean
 ---@field see? string A text the terminal shows (pty).
 ---@field cell? string The text from a cell of the terminal on (pty), at `row` and `col`.
@@ -225,6 +226,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field manual string[]
 ---@field notes? string
 ---@field requires? Testing.Sheet.Requirement[] Conditions the child editor must meet, else the sheet is a reported skip.
+---@field model? string The model recommended for an AI step about this sheet (testing.sheet.model), a hint.
 ---@field app? string The name of a program in `sheets.apps` of the project's `.testing.lua` (`testing.sheet.app`).
 ---@field files? table<string, string|string[]|true> rpc: files in a fresh folder of the child before step 1 (`vim.g.testing_files`).
 ---@field setup? { module: string, opts?: table } rpc: `require(module).setup(opts)` in the child before step 1.
@@ -346,6 +348,7 @@ local STEP_KEYS = {
   returns = "table",
   matcher = "string",
   save = "string",
+  model = "string",
 }
 ---The fields a step may have and their Lua type (the catalog's fields are checked against it: `sheet_catalog_spec`).
 M.STEP_KEYS = STEP_KEYS
@@ -362,6 +365,7 @@ local SHEET_KEYS = {
   notes = "string",
   requires = "table",
   app = "string",
+  model = "string",
   args = "table",
   config = "string",
   feature = "string",
@@ -742,6 +746,9 @@ local function check_step(step, i, engine)
     local want = STEP_KEYS[k]
     if not want then
       return ("%s: unknown field %s"):format(at, tostring(k))
+    end
+    if k == "model" and not require("testing.sheet.model").word(v) then
+      return at .. ".model: one word like opus or sonnet"
     end
     if engine == "desktop" and (k == "wait" or k == "expect") and type(v) == "table" then
       local werr = check_want(v, ("%s.%s"):format(at, k))
@@ -1366,6 +1373,9 @@ function M.validate(s)
   end
   if not s.title or s.title == "" then
     return nil, "title is required"
+  end
+  if s.model ~= nil and not require("testing.sheet.model").word(s.model) then
+    return nil, "model: one word like opus or sonnet"
   end
   -- only the form: what it means is the catalog's, and a sheet loads without it
   if s.feature ~= nil and not s.feature:match(M.ID_PATTERN) then

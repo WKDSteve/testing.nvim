@@ -33,6 +33,7 @@ M.MAX_SOURCE = 32768
 ---@field getenv? fun(name: string): string|nil
 ---@field run? fun(s: Testing.Sheet, opts: table): Testing.Sheet.Result
 ---@field trust_check? fun(root: string): string|nil
+---@field model_rule? fun(): table|nil the rule file as read (default `testing.sheet.model.read_rule`)
 
 ---The rules of the sheet format the model needs (a short form of docs/SHEETS.md, "A sheet").
 M.FORMAT = [[
@@ -323,6 +324,8 @@ function M.explain(argv, sv, deps)
     "",
     M.FORMAT,
   }
+  local models = require("testing.sheet.model")
+  local rule_state
   for _, e in ipairs(red) do
     local project = require("testing.sheet.tasks").project_name(e.root)
     local name = project .. "/" .. e.rel
@@ -354,6 +357,16 @@ function M.explain(argv, sv, deps)
             end, e.snapshots),
             ", "
           )
+      end
+    end
+    local recommended = e.sheet and models.of_sheet(e.sheet) or {}
+    if #recommended > 0 then
+      rule_state = rule_state or (deps.model_rule or models.read_rule)() or { state = "none" }
+      out[#out + 1] = ""
+      out[#out + 1] = "Recommended model for an agent that works on it:"
+      out[#out + 1] = ""
+      for _, r in ipairs(recommended) do
+        out[#out + 1] = ("* %s: %s"):format(r.at, models.line(r.model, rule_state))
       end
     end
     local f = io.open(e.root .. "/" .. e.rel, "rb")

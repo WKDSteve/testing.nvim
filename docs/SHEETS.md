@@ -66,6 +66,8 @@ functions, counting loops (`for i = 1, #steps do`), `#`, `..`, and the methods o
 | `window = part` (`process`, `state`, `timeout` ms, default 15000) | waits until a window of one of the programs in `process` (process names, `{ "PDFelement", "msedge" }`) shows `part` in its title, `state` `"visible"` (default), `"front"` or `"minimized"`: what "opens in the default program" really does. A window open before the run does not count unless its title changed. rpc, desktop, multi ([Windows of other programs](#windows-of-other-programs-window-close)) | no such window in time (the line names one in another state) |
 | `close = part` (`timeout` ms, default 5000) in an rpc or multi sheet | asks the one window with `part` in its title that came up in the run to close, as its close button does (never a kill), and waits until it is gone. A desktop sheet's `close` is its driver's ([Desktop sheets](#desktop-sheets-engine--desktop)) | none or two came up, the window was open before the run, or it stays (it asks something) |
 
+A sheet and every step may name a `model` (see [Which model](#which-model-model)).
+
 Milliseconds are whole numbers up to 600000 (10 minutes), sizes up to 1000 rows or columns (4000 pixels for a browser, desktop or webview sheet): an endless wait
 is a mistake, not a check. Every step may carry a `note`; a failure names the size, the step number and the
 note, and all failures of a sheet are one line. The first failed
@@ -492,6 +494,14 @@ return {
 The file is read as **data**: `load` with an empty environment, so a sheet cannot call anything while it is
 read (a sheet that touches `os` does not load). What runs is the Lua of its steps, inside the child editor.
 `load` checks the shape and names the field of a mistake (`steps[3] has two actions (keys and lua)`).
+
+## Which model (`model`)
+
+`model = "opus"` on a sheet or on a step recommends a model for an AI step about it, written as the `model` of a task
+(tasks.nvim): one word like `sonnet`, `opus` or `local`; a full model name stands for its family. It is a hint: it
+changes no run and no result. `testing sheets prompt explain` names it in the order it writes. The rule of the machine
+about models (`lib.nvim.model_rule`, "no Fable", "only Sonnet") goes first where it turns a model off, and the order
+then says what to use instead; a "prefer" does not overrule a recommendation.
 
 ## A sheet from a task (`testing sheets new`)
 
