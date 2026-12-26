@@ -19,7 +19,7 @@
 ---@field waiver_reason? string
 
 ---@class Testing.Conformance.Check
----@field id string `K1` .. `K16`.
+---@field id string `K1` .. `K17`.
 ---@field title string
 ---@field rules string[] Rule ids the check enforces (`NEW-47`, `REL-21`, `REVIEW §6`, `LUA-96`).
 ---@field kind Testing.Conformance.Kind
@@ -68,6 +68,7 @@
 ---@field timeout_ms integer Timeout of one child call.
 ---@field health_env string[] K6: texts (plain, case-insensitive) that mark an ERROR line of `:checkhealth` as the environment's.
 ---@field rules_bridge { rulesets?: string[], families: string[] }
+---@field config_docs? string[] K17: the configuration page(s); nil: the first default page that exists.
 
 ---@class Testing.Conformance.Waiver
 ---@field check string Check id the waiver applies to.

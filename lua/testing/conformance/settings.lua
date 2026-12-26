@@ -25,6 +25,7 @@
 ---     health_env = { "podman", "picker" },         -- K6: an ERROR line of :checkhealth containing one of these (plain,
 ---                                                  -- case-insensitive) is the environment's: a warning with that reason
 ---     rules_bridge = { rulesets = { "<path>" }, families = { "NEW", "REL" } },
+---     config_docs = { "docs/options.md" },        -- K17: the configuration page(s) (a text or a list)
 ---   }
 
 local testing_paths = require("testing.paths")
@@ -84,6 +85,7 @@ local OWN = {
   timeout_ms = true,
   health_env = true,
   rules_bridge = true,
+  config_docs = true,
 }
 
 ---@param v any
@@ -212,6 +214,20 @@ function M.parse(raw, ids, budget)
     else
       problems[#problems + 1] =
         "conformance.health_env must be a list of non-empty strings; using none"
+    end
+  end
+
+  if raw.config_docs ~= nil then
+    local pages = type(raw.config_docs) == "string" and { raw.config_docs } or raw.config_docs
+    local ok = is_string_list(pages) and #pages > 0
+    for _, page in ipairs(ok and pages or {}) do
+      ok = ok and require("testing.conformance.fsx").check_rel(page)
+    end
+    if ok then
+      s.config_docs = vim.deepcopy(pages)
+    else
+      problems[#problems + 1] =
+        "conformance.config_docs must be a relative path or a list of them; using the default pages"
     end
   end
 

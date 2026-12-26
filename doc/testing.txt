@@ -179,7 +179,7 @@ integrations ~
         ones a template change left behind, with `ci.workflow.linked_tmp` on
         also `linked-tmp.yml` (docs/WORKFLOW-CI.md).
 :Testing conformance [{root}] [--gate] [--only={ids}] [--skip={ids}] [--bridge]
-        Run the conformance checks K1..K16 on the project (a report; a failed
+        Run the conformance checks K1..K17 on the project (a report; a failed
         gate is a warning, not an error).
 :Testing surface [{root}] [--from={ir.json}] [--threshold={n}] [--markdown]
         [--matrix] [--csv] [--no-tags]
@@ -351,7 +351,7 @@ the exit code through; without `nvim` on the PATH it says so and exits 3.
 Subcommands: `run` (default), `list` (= `run --list`), `doctor` (resolved
 configuration and dependency report), `migrate` (plan or write the move of a
 repository to testing.nvim, see |testing-migrating|), `budget` (measure the hot
-paths of a run against a baseline), `conformance` (the checks K1..K16) and
+paths of a run against a baseline), `conformance` (the checks K1..K17) and
 `surface` (the plugin's keymaps, commands, ... and what the specs exercised);
 `perf` (the processes the plugin's sheets start, their cost and findings,
 docs/PERF.md);
@@ -672,7 +672,8 @@ unknown keys are warnings (the default stays); an unusable file is exit 2.
                             --cached (never in CI).
   conformance  table        gate, skip, waivers (each with a reason),
                             keymaps_off, timeout_ms, load_budget_ms,
-                            rules_bridge: `testing conformance`.
+                            rules_bridge, config_docs:
+                            `testing conformance`.
   surface      table        track (the runner records what the cases
                             exercise), threshold, kinds, ignore, setup_chunk.
   host         string       "c" (default) or "l".
