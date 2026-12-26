@@ -335,6 +335,7 @@ return function(H)
   local real = clipboard.backend()
   -- the saved clipboards lie in a folder of the spec: its own and the one of the run, not in the state of the user
   local keep_home, kept_in = clipboard.keep_home, vim.fn.tempname() .. "-clip-kept"
+  ---@diagnostic disable-next-line: duplicate-set-field
   clipboard.keep_home = function()
     return kept_in
   end

@@ -28,6 +28,7 @@ return function(H)
     return
   end
 
+  ---@diagnostic disable-next-line: missing-fields
   local found = model.of_sheet({
     model = "Claude-Opus-5-6",
     steps = { { keys = "x" }, { keys = "y", model = "fable" } },

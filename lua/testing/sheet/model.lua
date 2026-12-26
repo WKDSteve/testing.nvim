@@ -71,7 +71,8 @@ function M.line(model, state)
   if verdict == "ok" then
     return ("`%s` (a hint, the rule of this machine allows it)"):format(model)
   end
-  local said = state.text and (' ("%s")'):format((state.text:gsub("%s+", " "))) or ""
+  local text = state and state.text
+  local said = text and (' ("%s")'):format((text:gsub("%s+", " "))) or ""
   if verdict == "ask" then
     return ("`%s`, but ask the person before you start it: the rule of this machine%s is not clear about it"):format(
       model,
