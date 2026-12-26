@@ -12,10 +12,49 @@
 
 local M = {}
 
+---What can open a string literal or a comment, as plain text. Everything between two of them is taken over in one
+---piece: a scanner that steps through a source byte by byte is what the cache key spends its time in.
+local OPENERS = { '"', "'", "--", "[[", "[=" }
+
+---The position of the next opener of `text` at or behind a position (`#text + 1` when there is none). The positions
+---asked from must not go down: each opener is then searched for once over the whole text.
+---@param text string
+---@return fun(from: integer): integer
+local function opener_finder(text)
+  local none = #text + 1
+  local at = {}
+  for k = 1, #OPENERS do
+    at[k] = 0
+  end
+  return function(from)
+    local best = none
+    for k = 1, #OPENERS do
+      local p = at[k]
+      if p < from then
+        p = text:find(OPENERS[k], from, true) or none
+        at[k] = p
+      end
+      if p < best then
+        best = p
+      end
+    end
+    return best
+  end
+end
+
+---@param run string
+---@return string
+local function spaces(run)
+  return string.rep(" ", #run)
+end
+
 ---@param s string
 ---@return string
 local function blank(s)
-  return (s:gsub("[^\n]", " "))
+  if not s:find("\n", 1, true) then
+    return spaces(s)
+  end
+  return (s:gsub("[^\n]+", spaces))
 end
 
 ---Offset where the quoted string that opens at `i` (with the quote `c`) ends: its closing quote, or the line break
@@ -28,8 +67,15 @@ end
 ---@param n integer Length of `text`.
 ---@return integer j
 local function string_end(text, i, c, n)
+  -- the bytes that end the string or escape the next one; the ones in between are jumped over
+  local stops = c == '"' and '[\\\n"]' or "[\\\n']"
   local j = i + 1
   while j <= n do
+    local at = text:find(stops, j)
+    if not at then
+      return n + 1
+    end
+    j = at
     local d = text:sub(j, j)
     if d == "\\" then
       local nxt = text:sub(j + 1, j + 1)
@@ -40,10 +86,8 @@ local function string_end(text, i, c, n)
       else
         j = j + 2
       end
-    elseif d == c or d == "\n" then
-      break
     else
-      j = j + 1
+      break
     end
   end
   return j
@@ -54,6 +98,7 @@ end
 ---@return string
 function M.code_only(text)
   local out, i, n = {}, 1, #text
+  local next_opener = opener_finder(text)
   while i <= n do
     local c = text:sub(i, i)
     if c == '"' or c == "'" then
@@ -89,8 +134,10 @@ function M.code_only(text)
         .. (e and text:sub(inner_end + 1, stop) or "")
       i = stop + 1
     else
-      out[#out + 1] = c
-      i = i + 1
+      -- `c` itself is no opener after all (a lone `-` or `[`), or it is the first byte of a run of plain code
+      local nxt = next_opener(i + 1)
+      out[#out + 1] = text:sub(i, nxt - 1)
+      i = nxt
     end
   end
   return table.concat(out)
@@ -102,6 +149,7 @@ end
 ---@return string
 function M.strip_comments(text)
   local out, i, n = {}, 1, #text
+  local next_opener = opener_finder(text)
   while i <= n do
     local c = text:sub(i, i)
     if c == '"' or c == "'" then
@@ -126,8 +174,9 @@ function M.strip_comments(text)
       out[#out + 1] = " "
       i = stop + 1
     else
-      out[#out + 1] = c
-      i = i + 1
+      local nxt = next_opener(i + 1)
+      out[#out + 1] = text:sub(i, nxt - 1)
+      i = nxt
     end
   end
   return table.concat(out)
@@ -144,6 +193,7 @@ end
 ---@return Testing.LuaText.String[]
 function M.strings(text)
   local out, i, n = {}, 1, #text
+  local next_opener = opener_finder(text)
   while i <= n do
     local c = text:sub(i, i)
     if c == '"' or c == "'" then
@@ -178,7 +228,7 @@ function M.strings(text)
       }
       i = stop + 1
     else
-      i = i + 1
+      i = next_opener(i + 1)
     end
   end
   return out
