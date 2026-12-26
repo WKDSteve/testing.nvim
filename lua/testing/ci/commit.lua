@@ -649,6 +649,8 @@ end
 local function keep_result(path, r, say)
   local kept = vim.deepcopy(r)
   kept.snapshots = {}
+  -- `--recall` asks which runner looked (a result brought from WSL2 has the one of that side)
+  kept.runner = kept.runner or M.runner_key()
   local okp, ok, why = pcall(
     require("lib.nvim.fs.write.atomic"),
     path,
@@ -2893,7 +2895,8 @@ end
 ---What is kept about these commits, without running anything: every kept result of `ci commit` (quick and full, any
 ---base, also those a check in WSL2 brought back) and the proofs of their trees (`ci-proofs/`, from `ci --snapshot`, a
 ---clean `ci commit` or WSL2). A reader such as ai-desktop's review asks this instead of a run, which would take minutes
----and a turn in the queue. The document is `testing-ci-commit/1` with `recall = true`: `commits` holds the kept
+---and a turn in the queue. A kept `known-red` or `flaky` of another runner (testing.nvim or lib.nvim changed since)
+---is not repeated. The document is `testing-ci-commit/1` with `recall = true`: `commits` holds the kept
 ---results (`recalled = true`, `system`, `from_wsl`), `unknown` the commits nothing is kept about, `proofs` the trees.
 ---@param root string
 ---@param shas string[] Full commit ids.
@@ -2929,7 +2932,12 @@ function M.recall(root, shas, state_dir)
       if name:sub(1, #sha + 1) == sha .. "-" then
         local text = require("lib.nvim.fs.read")(dir .. "/" .. name)
         local okd, r = pcall(vim.json.decode, text or "", { luanil = { object = true } })
-        if okd and type(r) == "table" and r.sha == sha and KEPT[r.verdict] then
+        -- "nothing new" about a red commit is only as good as the runner that said so: not repeated from another one
+        local stale = okd
+          and type(r) == "table"
+          and (r.verdict == "known-red" or r.verdict == "flaky")
+          and r.runner ~= M.runner_key()
+        if okd and type(r) == "table" and r.sha == sha and KEPT[r.verdict] and not stale then
           r.recalled, r.reused, r.snapshots = true, true, {}
           r.system = r.system
             or (r.from_wsl and "linux" or require("testing.ci").internal.this_os())

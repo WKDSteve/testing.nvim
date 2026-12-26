@@ -72,6 +72,19 @@ return function(H)
   red_step = "gate"
   eq(check("--", "-x").verdict, "known-red", "-x with a green suite: known-red")
 
+  -- --recall does not repeat a known-red another runner said
+  do
+    eq(#commit.recall(tmp, { sha }, tmp).commits > 0, true, "recall: the same runner")
+    commit.runner_key = function()
+      return "runner-2"
+    end
+    local other = commit.recall(tmp, { sha }, tmp)
+    eq({ #other.commits, other.unknown }, { 0, { sha } }, "recall: another runner")
+    commit.runner_key = function()
+      return "runner-1"
+    end
+  end
+
   -- a step ended at its time limit at the base found nothing there: the red step at the commit is not "known"
   commit.run_ci = function(snap)
     local step = { name = "gate", state = "red", findings = {} }
