@@ -406,8 +406,11 @@ local function add(args, sv)
     return M.EXIT_REFUSED
   end
   sv.out(("train: %s is on the list, risk %s"):format(slip.id, slip.risk))
-  local entry = { dir = "", slip = slip, marks = {} }
-  sv.out("  it lacks: " .. tostring(store.missing(entry, (M.orchestrator()))))
+  -- (a corrected entry keeps its approvals: what is there is read, not assumed to be none)
+  local entry = store.load(store.dir(M.deps.home(), slip.repo, slip.lane), slip.id)
+    or { dir = "", slip = slip, marks = {} }
+  local missing = store.missing(entry, (M.orchestrator()))
+  sv.out(missing and ("  it lacks: " .. missing) or "  nothing is missing")
   return M.EXIT_OK
 end
 
