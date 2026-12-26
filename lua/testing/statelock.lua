@@ -18,8 +18,9 @@
 ---   <error>`: nobody holds it, and waiting the full timeout once per state file would only delay the end of a run
 ---   and put a wrong cause in the note.
 --- * A lock older than `stale_ms` (default 10000; the critical section takes milliseconds) was left by a crashed
----   run and is taken over. The takeover renames the old file to a name of its own before it deletes it, so two
----   waiters do not delete each other's fresh lock more than once in a blue moon.
+---   run and is taken over, by one waiter at a time: only who created `<path>.lock.takeover` may delete it, and reads
+---   its age again under that mark, so a waiter that judged the same old file cannot remove the lock another one has
+---   made since. A mark older than `stale_ms` was left by a crash and is removed.
 --- * The lock file holds `<pid> <unix time>` for whoever has to look at a stuck one.
 
 local M = {}
@@ -55,25 +56,34 @@ local function try_create(lock)
   return true, nil
 end
 
----Take over a lock that is older than `stale_ms`. Returns true when this call removed it.
+---@param file string
+---@param stale_ms integer
+---@return boolean stale False when there is no such file.
+local function older_than(file, stale_ms)
+  local st = uv.fs_stat(file)
+  return st ~= nil and (os.time() - st.mtime.sec) * 1000 >= stale_ms
+end
+
+---Take over a lock that is older than `stale_ms`. Returns true when this call removed it. Two waiters can judge the
+---SAME old file, and a delete (or rename) by name lets the slower one take away the fresh lock the faster one has made
+---since. So the delete happens under a mark that one waiter at a time can create, after a second look at the age.
 ---@param lock string
 ---@param stale_ms integer
 ---@return boolean
 local function steal_if_stale(lock, stale_ms)
-  local st = uv.fs_stat(lock)
-  if not st then
+  if not older_than(lock, stale_ms) then
     return false
   end
-  local age_ms = (os.time() - st.mtime.sec) * 1000
-  if age_ms < stale_ms then
+  local mark = lock .. ".takeover"
+  if not try_create(mark) then
+    if older_than(mark, stale_ms) then
+      pcall(uv.fs_unlink, mark)
+    end
     return false
   end
-  local mine = ("%s.stale.%d.%d"):format(lock, uv.os_getpid(), uv.hrtime())
-  if not uv.fs_rename(lock, mine) then
-    return false
-  end
-  pcall(uv.fs_unlink, mine)
-  return true
+  local removed = older_than(lock, stale_ms) and uv.fs_unlink(lock) == true
+  pcall(uv.fs_unlink, mark)
+  return removed
 end
 
 ---Run `fn` under the lock of `path`.

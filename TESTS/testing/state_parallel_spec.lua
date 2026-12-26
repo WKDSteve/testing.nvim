@@ -82,6 +82,45 @@ return function(H)
   ok(respected == false, "a fresh lock of somebody else is respected")
   uv.fs_unlink(target .. ".lock")
 
+  -- two waiters judge the same old lock: the slower one must not take away the lock the faster one has made
+  do
+    local file = target .. ".lock"
+    local function write(text)
+      local h = assert(uv.fs_open(file, "w", 420))
+      uv.fs_write(h, text, 0)
+      uv.fs_close(h)
+    end
+    write("99999 1\n")
+    uv.fs_utime(file, os.time() - 3600, os.time() - 3600)
+    local real_stat = uv.fs_stat
+    local swapped = false
+    uv.fs_stat = function(p, ...)
+      local st, err = real_stat(p, ...)
+      if not swapped and p == file then
+        swapped = true
+        -- right after the look at the old lock, another waiter takes it over
+        uv.fs_unlink(file)
+        write("fresh\n")
+      end
+      return st, err
+    end
+    local body_ran = false
+    local done, got = pcall(lock.with, target, function()
+      body_ran = true
+    end, { timeout_ms = 100, stale_ms = 10000, poll_ms = 5 })
+    uv.fs_stat = real_stat
+    assert(done, got)
+    ok(swapped, "the lock was swapped during the takeover")
+    ok(got == false and not body_ran, "the lock the other waiter made is respected")
+    local h = io.open(file, "rb")
+    eq(h and h:read("*a"), "fresh\n", "and it is still there")
+    if h then
+      h:close()
+    end
+    eq(uv.fs_stat(file .. ".takeover"), nil, "no takeover mark is left")
+    uv.fs_unlink(file)
+  end
+
   -- A directory that cannot be written is no lock held by somebody: the refusal (EACCES on POSIX, EPERM from libuv
   -- on Windows) is reported as it is after a short grace, not as "locked by another run" after the full timeout
   -- (up to 3 s per state file, five files per run). The failure is simulated at the open of the lock file, because a

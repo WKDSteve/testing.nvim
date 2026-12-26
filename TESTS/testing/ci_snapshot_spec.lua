@@ -180,6 +180,70 @@ return function(H)
     os.remove(d_held .. ".lock")
   end
 
+  -- sweep and a run that starts while it works: what it looked at before is not what it may delete
+  do
+    snapshot.system = saved.system
+    local own = { state_dir = tmp .. "/state-race" }
+    local function old_warm(root)
+      local dir = snapshot.warm_dir(root, own)
+      vim.fn.mkdir(dir .. "/tree", "p")
+      snapshot.note_root(dir, root)
+      local past = os.time() - snapshot.WARM_MAX_AGE - 3600
+      assert(vim.uv.fs_utime(dir, past, past))
+      return dir
+    end
+    local root = tmp .. "/race-checkout"
+    vim.fn.mkdir(root, "p")
+    local root_of, delete = snapshot.root_of, vim.fn.delete
+    local function sweep_with(meanwhile)
+      snapshot.root_of = function(dir)
+        local owner = root_of(dir)
+        meanwhile(dir)
+        return owner
+      end
+      local done, res = pcall(snapshot.sweep, tmp .. "/whatever", own)
+      snapshot.root_of = root_of
+      assert(done, res)
+      return res
+    end
+
+    -- a run takes the lock between the look and the delete
+    local dir = old_warm(root)
+    local removed = sweep_with(function(d)
+      local f = assert(io.open(d .. ".lock", "wb"))
+      f:write(vim.json.encode({ pid = vim.uv.os_getpid() }))
+      f:close()
+    end)
+    eq(vim.fn.isdirectory(dir), 1, "sweep: a snapshot a run took meanwhile stays")
+    eq(removed, 0, "sweep: ... and is not counted")
+    eq(vim.fn.filereadable(dir .. ".lock"), 1, "sweep: ... and the run keeps its lock")
+    os.remove(dir .. ".lock")
+
+    -- a run used it and gave the lock back between the look and the delete
+    sweep_with(function(d)
+      assert(vim.uv.fs_utime(d, os.time(), os.time()))
+    end)
+    eq(vim.fn.isdirectory(dir), 1, "sweep: a snapshot used meanwhile stays")
+    eq(vim.fn.filereadable(dir .. ".lock"), 0, "sweep: ... and no lock is left behind")
+
+    -- while the tree is being deleted the lock is held, so no run can take it
+    local past = os.time() - snapshot.WARM_MAX_AGE - 3600
+    assert(vim.uv.fs_utime(dir, past, past))
+    local locked
+    vim.fn.delete = function(path, flags)
+      if path == dir then
+        locked = vim.fn.filereadable(dir .. ".lock") == 1
+      end
+      return delete(path, flags)
+    end
+    local done, res = pcall(snapshot.sweep, tmp .. "/whatever", own)
+    vim.fn.delete = delete
+    assert(done, res)
+    eq(locked, true, "sweep: it deletes a warm snapshot under its lock")
+    eq(vim.fn.isdirectory(dir), 0, "sweep: ... and it is gone")
+    eq(vim.fn.filereadable(dir .. ".lock"), 0, "sweep: ... with the lock given back")
+  end
+
   -- the entry a swept warm snapshot left in its repository is pruned (after the tree is gone: prune takes only entries
   -- whose folder is missing; review of d2cad20)
   do

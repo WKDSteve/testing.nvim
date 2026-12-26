@@ -545,7 +545,9 @@ end
 ---Remove the snapshots older than `M.MAX_AGE` (a crashed run's) and prune the entries they left in `root`. Every
 ---snapshot below the base is looked at, not only those of `root`. A warm snapshot no run holds goes when its checkout
 ---(`M.note_root`) is gone, at once: short-lived worktrees (one per vault write) left one each, swept only after a week,
----250 of them filled the disk (24 GB, 2026-12-08); else when nobody used it for `M.WARM_MAX_AGE`.
+---250 of them filled the disk (24 GB, 2026-12-08); else when nobody used it for `M.WARM_MAX_AGE`. A warm snapshot is
+---deleted only under its own lock (`take_lock`), and its age is read again there: deleting a large tree takes seconds,
+---and a run that starts meanwhile must not check out into it.
 ---@param root string
 ---@param opts? { state_dir?: string, now?: integer }
 ---@return integer removed
@@ -566,21 +568,27 @@ function M.sweep(root, opts)
       end
     elseif kind == "directory" and name:match("^warm%-%x+$") then
       local dir = base .. "/" .. name
-      local st = vim.uv.fs_stat(dir)
       local lock = dir .. ".lock"
-      local held = vim.uv.fs_stat(lock) ~= nil and lock_held(lock)
       local owner = M.root_of(dir)
       local orphan = owner ~= nil and vim.fn.isdirectory(owner) ~= 1
-      if st and not held and (orphan or now - st.mtime.sec > M.WARM_MAX_AGE) then
-        local common = owner_git_dir(dir .. "/tree")
-        vim.fn.delete(dir, "rf")
-        if vim.fn.isdirectory(dir) ~= 1 then
-          os.remove(lock)
-          removed = removed + 1
-          if common then
-            git({ "--git-dir=" .. common, "worktree", "prune" }, vim.fs.dirname(common))
+      local function expired()
+        local st = vim.uv.fs_stat(dir)
+        return st ~= nil and (orphan or now - st.mtime.sec > M.WARM_MAX_AGE)
+      end
+      -- not taken: a run holds it
+      if expired() and take_lock(lock) then
+        -- again: a run may have used it and given the lock back since the look above
+        if expired() then
+          local common = owner_git_dir(dir .. "/tree")
+          vim.fn.delete(dir, "rf")
+          if vim.fn.isdirectory(dir) ~= 1 then
+            removed = removed + 1
+            if common then
+              git({ "--git-dir=" .. common, "worktree", "prune" }, vim.fs.dirname(common))
+            end
           end
         end
+        os.remove(lock)
       end
     end
   end
