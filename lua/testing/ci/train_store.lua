@@ -619,6 +619,14 @@ function M.standing(entry, orchestrator)
   return list, revoked
 end
 
+---Is this mark the orchestrator's? Both: noted as that when it was written, and the session named today.
+---@param mark Testing.Train.Mark
+---@param orchestrator string|nil
+---@return boolean
+function M.of_orchestrator(mark, orchestrator)
+  return orchestrator ~= nil and mark.orchestrator == true and mark.session == orchestrator
+end
+
 ---What an entry lacks to be approved; nil: nothing.
 ---@param entry Testing.Train.Entry
 ---@param orchestrator string|nil The session named in the configuration of this machine.
@@ -636,7 +644,8 @@ function M.missing(entry, orchestrator)
   for _, m in ipairs(list) do
     if m.session ~= slip.author then
       others = others + 1
-      by_orchestrator = by_orchestrator or m.session == orchestrator
+      -- the orchestrator's counts when its giver was it when it was given, and is it now
+      by_orchestrator = by_orchestrator or M.of_orchestrator(m, orchestrator)
     end
   end
   if slip.risk == "normal" then

@@ -160,6 +160,12 @@ return function(H)
     local state = store.state(e, { orchestrator = c[3] })
     eq(state == "approved", c[4], ("%s: %s"):format(state, vim.inspect({ c[1], c[2], c[3] })))
   end
+  -- an approval given before its session was the orchestrator does not count as the orchestrator's
+  local early = entry("high", { { O }, { B } })
+  early.marks[1].orchestrator = false
+  eq(store.state(early, { orchestrator = O }), "waiting", "approved before being named")
+  early.marks[1].orchestrator = nil
+  eq(store.state(early, { orchestrator = O }), "waiting", "... and a mark that says nothing")
   local _, why = store.state(entry("high", { { O }, { B } }), {})
   has(why, "orchestrator named on this machine", "without an orchestrator it says why")
 
@@ -445,7 +451,18 @@ return function(H)
       d, c = doc()
       eq({ c, d.orchestrator_named, #d.problems }, { train.EXIT_INFRA, false, 1 }, what)
     end
+    -- a revocation written while the configuration cannot be read holds like the orchestrator's
+    eq(call(C, { "revoke", third, "--reason=stop" }), 0, "revoked with a broken configuration")
     vim.fn.writefile({ ('{ "orchestrator": "%s" }'):format(O) }, config)
+    do
+      local state = doc().entries[2]
+      eq(state.state, "revoked", "... it is revoked")
+      local marks = vim.json.decode(
+        table.concat(vim.fn.readfile(list .. "/" .. state.id .. ".approval.json"), "\n")
+      ).marks
+      eq(marks[#marks].kind, "revoke", "... the mark is the last one")
+      eq(marks[#marks].orchestrator, nil, "... and does not say who it was")
+    end
     eq(call(O, { "approve", third, "--root=" .. root }), 0, "the orchestrator approves")
     eq(doc().entries[2].state, "waiting", "... alone it is not enough")
     eq(call(B, { "approve", third, "--root=" .. root }), 0, "a second session")

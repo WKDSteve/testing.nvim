@@ -1031,6 +1031,9 @@ to be one of the device registry (as for `ci land-branch`). It is refused on the
 A session says itself who it is (`$CLAUDE_CODE_SESSION_ID`; without it, it is `terminal`). **All this guards against a
 mistake, not against intent.**
 
+An approval counts as the orchestrator's when its session was the named orchestrator at the time it approved and is it
+now; one given before counts as any session's.
+
 `revoke` takes all approvals of an entry back, and needs no key. When a push of the entry runs already, or it has landed,
 it says `too late` (exit 1). When the progress of a landing cannot be read, it says that nobody knows (exit 3); the
 revocation stands. An approval after a revocation lifts it, and says whose it was; at risk low that can be the author's

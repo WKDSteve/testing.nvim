@@ -567,7 +567,7 @@ function M.document(entries, problems, orchestrator)
     local approvals = {}
     for _, m in ipairs((store.standing(e, orchestrator))) do
       approvals[#approvals + 1] =
-        { by = m.by, at = m.at, orchestrator = orchestrator ~= nil and m.session == orchestrator }
+        { by = m.by, at = m.at, orchestrator = store.of_orchestrator(m, orchestrator) }
     end
     doc.entries[#doc.entries + 1] = {
       id = s.id,
