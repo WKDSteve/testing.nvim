@@ -138,7 +138,9 @@ function G:install()
   end, "uv.now")
   p:wrap(uv, "hrtime", function(orig)
     return function()
-      if fake.started then
+      -- Neovim 0.13 writes `vim.wait` in Lua and measures its deadline here: it keeps the real time, or it never ends
+      local caller = fake.started and debug.getinfo(2, "S")
+      if fake.started and not (caller and caller.source:find("vim/_core/editor", 1, true)) then
         return fake.base_hr + math.floor(fake.offset_ms * 1e6)
       end
       return orig()
