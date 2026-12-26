@@ -2062,7 +2062,23 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
         end
       end
       r.base_run, r.steps_base = base_doc or vim.NIL, step_states(base_doc)
-      local cls = baseline.classify(ran, base_doc)
+      -- a step that could not run at the base compares nothing: what is red there at the commit is not "known"
+      local blind, uncompared = {}, {}
+      for _, step in ipairs(base_doc and base_doc.steps or {}) do
+        if step.state ~= "green" and step.state ~= "red" and step.state ~= "skipped" then
+          blind[step.name] = true
+        end
+      end
+      local comparable = vim.tbl_extend("force", ran, {
+        steps = vim.tbl_filter(function(step)
+          if blind[step.name] and baseline.is_red(step) then
+            uncompared[#uncompared + 1] = step.name
+            return false
+          end
+          return true
+        end, ran.steps),
+      })
+      local cls = baseline.classify(comparable, base_doc)
       r.new, r.known, r.fixed, r.exact =
         items_doc(cls.new), items_doc(cls.known), items_doc(cls.fixed), cls.exact
       r.verdict = #cls.new > 0 and "regression" or #cls.cut > 0 and "unclassified" or "known-red"
@@ -2071,6 +2087,13 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
           c.step,
           c.n
         )
+      end
+      if #uncompared > 0 and exit_of(r.verdict) == M.EXIT_OK then
+        r.problems[#r.problems + 1] = ("the quick steps gave no verdict for %s at the base"):format(
+          table.concat(uncompared, ", ")
+        )
+        r.verdict, r.stage = "infra", "the quick steps at the base"
+        return
       end
     end
     local unrun = {}

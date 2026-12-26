@@ -177,6 +177,35 @@ return function(H)
   has(r.first, "INFRA", "base at its time limit: no result")
   commit.run_ci = fake
 
+  -- a step that could not run at the base: what is red there at the commit is not "known", also when the base
+  -- has another red step
+  S.commit(root, { ["lua/x.lua"] = "return 31\n" }, "broken base")
+  local turn = 0
+  commit.run_ci = function()
+    turn = turn + 1
+    local other = { name = "other", state = turn == 1 and "red" or "infra", findings = {} }
+    local map = { name = "map", state = "red", findings = {} }
+    return turn == 1 and 1 or 3, { steps = { other, map } }, ""
+  end
+  r = check()
+  eq(r.code, 3, "broken at the base: no result (" .. r.out .. r.err .. ")")
+  has(r.out .. r.err, "no verdict for other at the base", "broken at the base: named")
+
+  -- a skipped step ran as far as it has to, one that ended in an error did not
+  for what, state in pairs({ skipped = 0, error = 3 }) do
+    S.commit(root, { ["lua/x.lua"] = ("return %q\n"):format(what) }, what .. " beside green")
+    commit.run_ci = function()
+      local steps = {
+        { name = "other", state = "green", findings = {} },
+        { name = "map", state = what, findings = {} },
+      }
+      return state, { steps = steps }, ""
+    end
+    r = check()
+    eq(r.code, state, what .. " beside green (" .. r.out .. r.err .. ")")
+  end
+  commit.run_ci = fake
+
   -- ended at its time limit: no result, nothing kept, never green
   S.commit(root, { ["lua/x.lua"] = "return 3\n" }, "slow machine")
   commit.run_ci = function()
