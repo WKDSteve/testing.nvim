@@ -2408,7 +2408,8 @@ function M.open_mac(args, say, state_dir)
     rec, token = d.remote(root, e.sha, state_dir, nil, token)
     local mac = type(rec.os) == "table" and rec.os.macos or nil
     local short = tostring(e.sha):sub(1, 7)
-    local label = ("%s (%s, landed on %s)"):format(short, tostring(e.repo), tostring(e.branch))
+    -- `slug` is owner/repo; `repo` is the folder the land ran in, a linked worktree's name there
+    local label = ("%s (%s, landed on %s)"):format(short, tostring(e.slug or e.repo), tostring(e.branch))
     local closed_by
     if green(rec) then
       closed_by = "green on every system"
@@ -2453,6 +2454,16 @@ function M.open_mac(args, say, state_dir)
           label,
           mac.url and (", " .. mac.url) or "",
           started
+        )
+      )
+    elseif mac and mac.state == "success" then
+      -- macOS is made up, the run as a whole is not green (still going, or another system): open
+      bad = bad + 1
+      say(
+        ("land: %s: macOS is OPEN: the macOS job is green, the run is not (%s%s)"):format(
+          label,
+          tostring(rec.overall),
+          mac.url and (", " .. mac.url) or ""
         )
       )
     elseif

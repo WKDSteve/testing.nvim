@@ -2047,6 +2047,25 @@ return function(H)
     ok(removed, "--open-mac: ... and the entry is dropped")
     has(text, "closed", "--open-mac: says closed")
 
+    -- the macOS job is green while the run as a whole still goes: open, not red; every line names owner/repo, also
+    -- for an entry written from a linked worktree (`repo` is that folder's name)
+    local worktree_entry = vim.tbl_extend("force", entry, { repo = "x-worktree" })
+    for _, rerun in ipairs({ false, true }) do
+      code, text = open_with(function()
+        local rec = mac_run(2, "success")
+        rec.overall = "running"
+        return rec
+      end, { entries = { worktree_entry }, rerun = rerun })
+      eq(code, 1, "--open-mac: macOS green, run not finished: still open")
+      has(text, "macOS is OPEN", "--open-mac: ... says open")
+      has(text, "the macOS job is green", "--open-mac: ... and that macOS itself is green")
+      lacks(text, "RED", "--open-mac: ... not red")
+      has(text, "(WKDSteve/x, landed on main)", "--open-mac: the line names owner/repo")
+      lacks(text, "x-worktree", "--open-mac: ... not the folder of the worktree")
+      ok(not removed, "--open-mac: ... the entry stays")
+      eq(lines.rerun, nil, "--open-mac: ... nothing is started again")
+    end
+
     -- a descendant on the branch that is green on every system closes it (its own run was overtaken)
     local DESC = ("d"):rep(40)
     code, text = open_with(function(_, sha)
