@@ -389,6 +389,32 @@ return function(H)
     has(r.err, "names a file this command never writes", "... says so")
     eq(fixture.read(fx3.root .. "/../outside.json"), "not yours\n", "... the file outside is kept")
 
+    -- a folder another state of the engine wrote: the refusal names both states (a newer one writes files this one
+    -- does not know), and only what looks like a version or a commit is repeated from the manifest
+    local newer = vim.json.decode(fixture.read(fixture.GOLDEN_DIR .. "/" .. export.MANIFEST))
+    newer.files[1].path = "later/thing.json"
+    newer.engine = { version = "9.9.0", git = "abcdef12" }
+    fixture.write(busy .. "/" .. export.MANIFEST, vim.json.encode(newer))
+    r = cli_export(fx3, { "--out", busy, "--repos-root", fx3.root })
+    eq(r.code, 2, "a manifest of a later engine: still refused")
+    has(
+      r.err,
+      "(later/thing.json): refused (the folder was written by testing.nvim 9.9.0@abcdef12",
+      "... names it"
+    )
+    has(r.err, "if that one is newer, update this checkout", "... and what to do")
+    for label, theirs in pairs({
+      ["the very same state"] = { version = "9.9.0", git = fixture.ENGINE.git },
+      ["a commit that is none"] = { version = "9.9.0", git = "x\27[31m y" },
+      ["no engine"] = vim.NIL,
+    }) do
+      newer.engine = theirs
+      fixture.write(busy .. "/" .. export.MANIFEST, vim.json.encode(newer))
+      r = cli_export(fx3, { "--out", busy, "--repos-root", fx3.root })
+      has(r.err, "(later/thing.json): refused", label .. ": refused")
+      ok(not r.err:find("was written by", 1, true), label .. ": no hint")
+    end
+
     -- a file in the way that the manifest does not list is someone else's: it blocks only its own entry, never
     -- the export of the others (2026-12-08: ten files of an aborted fleet export blocked every run of the fleet,
     -- and each refusal named only the first of them)

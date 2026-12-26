@@ -439,6 +439,32 @@ end
 ---@field strays? string[] Files in the way (`repos/<key>.json` the manifest does not list), relative; each blocks only
 ---its own entry and is left alone.
 
+---The hint behind a refused manifest that another state of the engine wrote: a newer one may write files this one
+---does not know (`findings/` came that way). Which of two commits is the newer one is not known here, so both are
+---named. Empty when the manifest does not say, or names this very state.
+---@param theirs any The `engine` of the manifest.
+---@param ours { version: string, git: string }
+---@return string
+local function written_by(theirs, ours)
+  if type(theirs) ~= "table" then
+    return ""
+  end
+  -- the values come from a file in the folder: only what a version or a commit looks like is repeated
+  local function word(value)
+    return type(value) == "string" and #value <= 40 and value:match("^[%w.+_-]+$") or nil
+  end
+  local git, version = word(theirs.git), word(theirs.version)
+  if not git or git == ours.git then
+    return ""
+  end
+  return (" (the folder was written by testing.nvim %s@%s, this is %s@%s: if that one is newer, update this checkout)"):format(
+    version or "?",
+    git,
+    ours.version,
+    ours.git
+  )
+end
+
 ---What the folder holds now, or why it is refused: not a directory, not empty without a manifest (the leftover
 ---temporary folders of earlier writes do not count), a manifest that is none or names a file this command never
 ---writes, a `repos` that is a link, a `.tmp-*` that holds anything a write never creates there. Reads only.
@@ -494,10 +520,11 @@ function M.inspect(out)
     local path = type(f) == "table" and f.path or nil
     if type(path) ~= "string" or not M.owned_path(path) then
       return nil,
-        ("%s/%s names a file this command never writes (%s): refused"):format(
+        ("%s/%s names a file this command never writes (%s): refused%s"):format(
           out,
           export.MANIFEST,
-          tostring(path):sub(1, 80)
+          tostring(path):sub(1, 80),
+          written_by(doc.engine, export.engine_info())
         )
     end
     owned[path] = true
