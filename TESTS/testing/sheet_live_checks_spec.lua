@@ -181,6 +181,31 @@ return function(H)
     refuse = nil
 
     eq(report("--live-checks"), 2, "--live-checks needs a vault")
+
+    -- with the real caller: the live checks read the whole vault and wait longer than a call about one task
+    local locate, caller = tasks.locate, tasks.caller
+    local waited = {}
+    tasks.locate = function()
+      return "cli.lua"
+    end
+    tasks.caller = function(_, _, opts)
+      local ms = opts and opts.timeout_ms or tasks.TIMEOUT_MS
+      return function(method, params)
+        waited[method] = ms
+        return call(method, params)
+      end
+    end
+    local ran, why = pcall(function()
+      local nothing = { out = function() end, err = function() end }
+      require("testing.sheet.report").main(
+        { "report", root, "--tasks", "V", "--dry-run", "--live-checks" },
+        nothing
+      )
+    end)
+    tasks.locate, tasks.caller = locate, caller
+    ok(ran, tostring(why))
+    eq(waited.snapshot, live.TIMEOUT_MS, "the snapshot of the whole vault")
+    ok(live.TIMEOUT_MS >= 300000, "... well above the 151 s it took on a loaded machine")
   end)
   vim.fn.delete(root, "rf")
   ok(fine, tostring(problem))

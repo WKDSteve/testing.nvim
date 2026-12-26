@@ -788,8 +788,9 @@ function M.main(argv, sv, deps)
   if vault then
     local tasks = require("testing.sheet.tasks")
     local call = deps and deps.call
+    local cli, lerr
     if not call then
-      local cli, lerr = tasks.locate(vault, { cli = tasks_cli })
+      cli, lerr = tasks.locate(vault, { cli = tasks_cli })
       if not cli then
         sv.err("testing sheets: " .. tostring(lerr))
         return 3
@@ -815,14 +816,16 @@ function M.main(argv, sv, deps)
     end
     if live_checks then
       local live = require("testing.sheet.live_checks")
-      local found, lerr = live.check(entries, call)
+      -- one read of the whole vault, which takes far longer than a call about one task
+      local whole = deps and deps.call or tasks.caller(cli, vault, { timeout_ms = live.TIMEOUT_MS })
+      local found, cerr = live.check(entries, whole)
       if found then
         for _, line in ipairs(live.lines(found)) do
           sv.out("testing sheets: " .. line)
         end
       else
         -- a report beside the work: that it could not be made fails nothing
-        sv.err("testing sheets: live checks not checked: " .. tostring(lerr))
+        sv.err("testing sheets: live checks not checked: " .. tostring(cerr))
       end
     end
   end

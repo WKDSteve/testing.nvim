@@ -17,6 +17,9 @@
 
 local M = {}
 
+---How long a call of the live checks may take: they read every task of the vault at once, which took 151 s on a loaded
+---machine (a call about one task has `testing.sheet.tasks.TIMEOUT_MS`).
+M.TIMEOUT_MS = 600000
 M.TAGS = { ["needs-live-test"] = true, ["needs-user"] = true }
 M.CLASSES = { "urteil", "hardware", "langzeit", "macos", "konto", "workstation", "keine-pruefung" }
 
