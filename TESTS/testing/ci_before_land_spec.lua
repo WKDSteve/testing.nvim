@@ -210,6 +210,21 @@ return function(H)
     "not compared: listed and holding (" .. r.out .. r.err .. ")"
   )
 
+  -- a known red step beside one that could not run: nothing new, but not all of it ran
+  S.commit(root, { ["lua/x.lua"] = "return 33\n" }, "known red beside infra")
+  turn = 0
+  commit.run_ci = function()
+    turn = turn + 1
+    local other = { name = "other", state = "red", findings = {} }
+    local steps = { other }
+    if turn == 1 then
+      steps[2] = { name = "map", state = "infra", findings = {} }
+    end
+    return turn == 1 and 3 or 1, { steps = steps }, ""
+  end
+  r = check()
+  eq(r.code, 3, "known red beside infra: no result (" .. r.out .. r.err .. ")")
+
   -- a step the base skips is no blind one: its red at the commit is new
   turn = 0
   S.commit(root, { ["lua/x.lua"] = "return 32\n" }, "skipped at the base")

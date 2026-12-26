@@ -109,6 +109,24 @@ return function(H)
   ok(cut_off.exit ~= 0, "commit at its time limit: not green")
   eq(check().reused, false, "commit at its time limit: not kept")
 
+  ok(
+    table.concat(cut_off.problems, "\n"):find("not compared: lua/x.lua boom", 1, true) ~= nil,
+    "commit at its time limit: what it found is named: " .. vim.inspect(cut_off.problems)
+  )
+  -- the base green in it: still not compared, and nothing of it is kept as a regression
+  commit.run_ci = function(snap)
+    local step = { name = "gate", state = "green", findings = {} }
+    if snap.sha == sha then
+      step = { name = "gate", state = "red", reason = "timed out after 5 ms", findings = {} }
+    end
+    return snap.sha == sha and 1 or 0, { steps = { step } }, ""
+  end
+  vim.fn.delete(tmp, "rf")
+  vim.fn.mkdir(tmp, "p")
+  local alone = check()
+  eq({ alone.verdict, #alone.new }, { "unclassified", 0 }, "commit at its time limit, base green")
+  ok(alone.exit ~= 0, "commit at its time limit, base green: not green")
+
   snapshot.create, snapshot.remove = saved.create, saved.remove
   snapshot.parent, snapshot.changed_files = saved.parent, saved.changed
   commit.run_ci, commit.runner_key = saved.run_ci, saved.runner_key

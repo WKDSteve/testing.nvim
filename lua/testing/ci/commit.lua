@@ -946,8 +946,8 @@ function M.split_unchecked(new_items, base_doc)
   return compared, unchecked
 end
 
----The document of the commit without the red steps that cannot be compared: ended at their time limit at the base,
----or at the commit while the base is red in them (what was not looked at is not "known").
+---The document of the commit without the red steps that cannot be compared: ended at their time limit at the commit
+---(what they printed is not all of it: neither "known" nor the whole of "new") or at the base.
 ---@param head_doc table `testing-ci/1` at the commit.
 ---@param base_doc table|nil The one at the base.
 ---@return table head_doc
@@ -957,14 +957,8 @@ function M.split_late(head_doc, base_doc)
   for _, name in ipairs(require("testing.ci.before_land").late(base_doc)) do
     blind[name] = true
   end
-  local red_at_base = {}
-  for _, step in ipairs(base_doc and base_doc.steps or {}) do
-    red_at_base[step.name] = baseline.is_red(step) or nil
-  end
   for _, name in ipairs(require("testing.ci.before_land").late(head_doc)) do
-    if red_at_base[name] then
-      blind[name] = true
-    end
+    blind[name] = true
   end
   local uncompared = {}
   local doc = vim.tbl_extend("force", head_doc, {
@@ -1882,6 +1876,19 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
       r.problems[#r.problems + 1] = ("not compared, ended at its time limit at the commit or at the base: %s"):format(
         table.concat(uncompared, ", ")
       )
+      -- what those steps did find is named, it is neither new nor known
+      local apart = vim.tbl_extend("force", head_doc, {
+        steps = vim.tbl_filter(function(step)
+          return vim.tbl_contains(uncompared, step.name)
+        end, head_doc.steps or {}),
+      })
+      local found = baseline.classify(apart, nil).new
+      for i = 1, math.min(#found, M.MAX_UNCHECKED_LISTED) do
+        r.problems[#r.problems + 1] = ("not compared: %s %s"):format(
+          found[i].spec or found[i].file or found[i].step,
+          found[i].text
+        )
+      end
     end
     if not base_doc or #broken > 0 then
       r.verdict = "unclassified"
