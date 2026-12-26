@@ -66,3 +66,7 @@ jobs:
         env:
           TESTING_CACHE_HOME: ${{ runner.temp }}/testing-cache
         run: scripts/test.sh --cached --cache-audit all --github
+      # Every spec file of this checkout through `testing explain`: the smoke test over a real project (its
+      # .testing.lua, its dialects, hundreds of files). Here, not in explain_spec: it takes over a minute there.
+      - name: Explain every spec of this checkout
+        run: nvim --headless -u NONE -l scripts/testing.lua explain . --all --json > /dev/null
