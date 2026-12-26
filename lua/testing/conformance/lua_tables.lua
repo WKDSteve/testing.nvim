@@ -1,4 +1,5 @@
 ---@module 'testing.conformance.lua_tables'
+-- @cache-allow outside (the `".."` key below is the Lua concatenation operator, not a path)
 ---@brief Reads table constructors out of Lua text without running it (K17).
 ---@description
 --- A small tokenizer and a tolerant expression reader: enough to see the keys and literal values of a
