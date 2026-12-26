@@ -795,6 +795,10 @@ local function run_process(planned, root, sv, o)
     result.state, result.reason = "infra", "could not start: " .. tostring(r.stderr)
   elseif r.timed_out then
     result.state, result.reason = "red", ("timed out after %d ms"):format(step.timeout_ms)
+  elseif (r.signal or 0) ~= 0 or r.code == 137 then
+    -- ended from outside (the system's out-of-memory kill, a shell reporting 128+9): what it printed is not all of it
+    result.state, result.reason =
+      "red", ("killed by signal %d"):format((r.signal or 0) ~= 0 and r.signal or 9)
   elseif r.code == 0 then
     result.state = "green"
   elseif step.skip_exit and r.code == step.skip_exit then

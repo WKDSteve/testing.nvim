@@ -415,5 +415,20 @@ return function(H)
   land.deps.luals_kept, land.luals_lint = saved.kept, saved.lint
 
   commit.run_ci = real
+
+  -- POSIX reports a killed LuaLS as exit code 0 plus the signal: that is no "clean"
+  do
+    local system = vim.system
+    vim.system = function()
+      return {
+        wait = function()
+          return { code = 0, signal = 9, stdout = "", stderr = "" }
+        end,
+      }
+    end
+    local called, code = pcall(land.luals_lint, root, root, "luals", "x.lua")
+    vim.system = system
+    eq({ called, code }, { true, 137 }, "LuaLS: killed is not clean")
+  end
   S.cleanup()
 end

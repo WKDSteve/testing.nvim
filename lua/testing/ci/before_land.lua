@@ -92,13 +92,14 @@ function M.able(pipeline, names, root)
   return able, missing
 end
 
----The steps of a run that were ended at their time limit: no result, whatever they had printed.
+---The steps of a run that were ended at their time limit or killed: no result, whatever they had printed.
 ---@param doc table|nil `testing-ci/1`
 ---@return string[]
 function M.late(doc)
   local out = {}
   for _, s in ipairs(doc and type(doc.steps) == "table" and doc.steps or {}) do
-    if s.state == "red" and type(s.reason) == "string" and s.reason:find("^timed out after ") then
+    local reason = s.state == "red" and type(s.reason) == "string" and s.reason or ""
+    if reason:find("^timed out after ") or reason:find("^killed by signal ") then
       out[#out + 1] = s.name
     end
   end

@@ -563,6 +563,23 @@ return function(H)
     ok(ms < 20000, "timeout: the run ended near the deadline (" .. ms .. " ms)")
   end
 
+  -- a step ended from outside (137 = killed): no result, as a step at its time limit
+  do
+    local killed = "lua/proj/killed.lua"
+    local root = project(
+      "killed",
+      ("{ profiles = { full = { 'k' } }, steps = { k = { run = %s } } }"):format(nv(killed)),
+      { [killed] = "os.exit(137)\n" }
+    )
+    local res = run(root)
+    eq(res.code, 1, "killed: exit 1")
+    has(res.out, "killed by signal 9", "killed: the reason")
+    local doc = {
+      steps = { { name = "k", state = "red", reason = "killed by signal 9" } },
+    }
+    eq(require("testing.ci.before_land").late(doc), { "k" }, "killed: counted as no result")
+  end
+
   -- a step that fails without a word: the report says how it ended (the pre-push hook of the tasks-vault blocked a
   -- push with "[gate] red" and nothing more)
   do

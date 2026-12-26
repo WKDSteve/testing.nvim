@@ -1901,7 +1901,7 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     r.new, r.known, r.fixed, r.flaky, r.exact =
       items_doc(still), items_doc(cls.known), items_doc(cls.fixed), items_doc(flaky), cls.exact
     if #uncompared > 0 then
-      r.problems[#r.problems + 1] = ("not compared, ended at its time limit at the commit or at the base: %s"):format(
+      r.problems[#r.problems + 1] = ("not compared, ended at its time limit or killed at the commit or at the base: %s"):format(
         table.concat(uncompared, ", ")
       )
       -- what those steps did find is named, it is neither new nor known

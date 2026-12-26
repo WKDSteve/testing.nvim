@@ -867,7 +867,12 @@ function M.luals_lint(root, tree, step, driver)
   if not ok or not res then
     return 127, tostring(res)
   end
-  return res.code or 3, (res.stdout or "") .. (res.stderr or "")
+  local code = res.code or 3
+  -- POSIX reports a process a signal ended as exit code 0 plus the signal: that is no "clean"
+  if code == 0 and (res.signal or 0) ~= 0 then
+    code = 128 + res.signal
+  end
+  return code, (res.stdout or "") .. (res.stderr or "")
 end
 
 ---The file that keeps "LuaLS found nothing new in this tree against this base": written by `ci commit` (its LuaLS step
