@@ -193,17 +193,18 @@ function M.scan(nocomment, raw_requires)
   for alias, a in pairs(owner) do
     if not loose[a.mod] then
       local pos = 1
-      local plain = alias:gsub("%p", "%%%0")
       while true do
-        local s, e = code:find("%f[%w_]" .. plain .. "%f[^%w_]", pos)
+        -- the name as a whole word: found as plain text, a pattern would be tried at every byte of the file
+        local s, e = code:find(alias, pos, true)
         if not s then
           break
         end
-        pos = e + 1
         local prev = s > 1 and code:sub(s - 1, s - 1) or ""
+        local whole = not prev:find("^[%w_]") and not code:find("^[%w_]", e + 1)
+        pos = whole and e + 1 or s + 1
         local prev2 = s > 2 and code:sub(s - 2, s - 1) or ""
         local field = (prev == "." and prev2 ~= "..") or prev == ":"
-        if not field and s ~= a.pos then
+        if whole and not field and s ~= a.pos then
           local member, q = nocomment:match("^%s*%.%s*([%a_][%w_]*)()", e + 1)
           local lit = member and literal_arg(nocomment, q)
           local m = mods[a.mod]

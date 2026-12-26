@@ -85,6 +85,115 @@ M.BUILTIN = {
 ---@field members string[] Sorted, unique.
 ---@field names string[] Sorted, unique: the module names passed as the first argument.
 
+---@type table<string, string>
+local heads = {}
+
+---The literal bytes every match of `pattern` begins with (a leading frontier takes none), "" when the pattern does not
+---begin with a literal. A plain search for them costs a fraction of a pattern search, which tries the pattern at every
+---byte, and most of the patterns below match in few files.
+---@param pattern string Not anchored.
+---@return string
+local function literal_head(pattern)
+  local head = heads[pattern]
+  if head then
+    return head
+  end
+  local out = {}
+  local i = pattern:match("^%%f%b[]()") or 1
+  while i <= #pattern do
+    local c, size = pattern:sub(i, i), 1
+    if c == "%" then
+      c, size = pattern:sub(i + 1, i + 1), 2
+      if not c:find("^%p") then
+        break
+      end
+    elseif c:find("^[%^%$%(%)%.%[%]%*%+%-%?]") then
+      break
+    end
+    local quantifier = pattern:sub(i + size, i + size)
+    if quantifier == "*" or quantifier == "?" or quantifier == "-" then
+      break
+    end
+    out[#out + 1] = c
+    if quantifier == "+" then
+      break
+    end
+    i = i + size
+  end
+  head = table.concat(out)
+  heads[pattern] = head
+  return head
+end
+
+---Bytes that are rare in Lua source: a plain search stops at every occurrence of the first byte it looks for, so it is
+---cheapest when it begins with one of these.
+local RARE = "[vVwWkKxXjJqQzZyY_%[{\\]"
+
+---@type table<string, integer>
+local rare_at = {}
+
+---`s:find(word, 1, true)`, searched from the first rare byte of `word`.
+---@param s string
+---@param word string Not empty.
+---@return integer|nil from
+local function find_word(s, word)
+  local k = rare_at[word]
+  if not k then
+    k = word:find(RARE) or 1
+    rare_at[word] = k
+  end
+  if k == 1 then
+    return (s:find(word, 1, true))
+  end
+  local tail = word:sub(k)
+  local at = s:find(tail, k, true)
+  while at do
+    local from = at - k + 1
+    if s:sub(from, at - 1) == word:sub(1, k - 1) then
+      return from
+    end
+    at = s:find(tail, at + 1, true)
+  end
+  return nil
+end
+
+---Does `s` hold the plain text `word`?
+---@param s string
+---@param word string
+---@return boolean
+local function has(s, word)
+  return find_word(s, word) ~= nil
+end
+
+---`s:gmatch(pattern)`, and no search at all when `s` does not hold the literal head of the pattern.
+---@param s string
+---@param pattern string
+---@param head string `literal_head` of the pattern without the captures around it.
+---@return fun(): ...
+local function gmatch_pattern(s, pattern, head)
+  if head ~= "" and not has(s, head) then
+    return function() end
+  end
+  return s:gmatch(pattern)
+end
+
+---`s:find(pattern)`: the same answer, but the pattern search starts where its literal head is first seen.
+---@param s string
+---@param pattern string Not anchored.
+---@return integer|nil from
+---@return integer|nil to
+local function find_pattern(s, pattern)
+  local head = literal_head(pattern)
+  if head == "" then
+    return s:find(pattern)
+  end
+  local at = find_word(s, head)
+  if not at then
+    return nil
+  end
+  return s:find(pattern, at)
+end
+
 ---@param s string
 ---@return boolean
 local function is_ident_char(s)
@@ -201,7 +310,10 @@ local DYNLOAD_COMMANDS =
 ---@param s string
 ---@return boolean
 local function outside_literal(s)
-  if s == ".." or s:find("^%.%.[/\\]") or s:find("[/\\]%.%.[/\\]") or s:find("[/\\]%.%.$") then
+  if
+    s:find("..", 1, true)
+    and (s == ".." or s:find("^%.%.[/\\]") or s:find("[/\\]%.%.[/\\]") or s:find("[/\\]%.%.$"))
+  then
     return true
   end
   if s:find("^%a:[/\\]") or s:find("^~[/\\]") then
@@ -225,6 +337,9 @@ end
 ---@param code string
 ---@return boolean
 local function calls_bare_environ(code)
+  if not has(code, "environ") then
+    return false
+  end
   for at in code:gmatch("()%f[%w_]environ%s*%(") do
     local prev = code:sub(at - 1, at - 1)
     if prev ~= "." and prev ~= ":" then
@@ -240,6 +355,9 @@ end
 ---@param code string
 ---@return boolean
 local function reads_env_table(code)
+  if not has(code, "vim.env") then
+    return false
+  end
   for _, e in code:gmatch("()vim%.env%f[%W]()") do
     local rest = code:sub(e, e + 12):gsub("^%s+", "")
     local nxt = rest:sub(1, 1)
@@ -301,6 +419,9 @@ end
 ---@return integer
 local function count_pattern(text, pat)
   local n = 0
+  if not has(text, literal_head(pat)) then
+    return n
+  end
   for _ in text:gmatch(pat) do
     n = n + 1
   end
@@ -402,7 +523,8 @@ local function scan_env_strings(text, strs, names)
   local cands = {}
   for _, str in ipairs(strs) do
     local c = str.content
-    if #c <= 20000 then
+    -- every candidate below holds a `$` or begins with `~`
+    if #c <= 20000 and (has(c, "$") or c:sub(1, 1) == "~") then
       local tail = c:find("%$[%w_]*$") or c:find("%${[%w_]*$")
       if
         c:find("%$[%a_{]")
@@ -464,7 +586,7 @@ local EOL_WORDS = { "crlf", "autocrlf", "fileformat", "fixendofline", "fixeol", 
 ---@return boolean
 local function looks_at_line_endings(text)
   for _, esc in ipairs(CR_ESCAPES) do
-    local pos = 1
+    local pos = find_pattern(text, esc) or (#text + 1)
     while true do
       local s = text:find(esc, pos)
       if not s then
@@ -482,7 +604,7 @@ local function looks_at_line_endings(text)
   end
   local lower = text:lower()
   for _, word in ipairs(EOL_WORDS) do
-    if lower:find(word) then
+    if find_pattern(lower, word) then
       return true
     end
   end
@@ -496,13 +618,20 @@ end
 ---@return table<string, integer> where
 local function scan_markers(code, text)
   local where = {}
+  ---@type table<string, boolean> Answers for `code` (`dirscan` and `dynload` ask again what `io` has asked).
+  local seen = {}
   ---@param patterns string[]
   ---@param key? string Records the line of the first hit in `where[key]`.
   ---@return boolean
   local function any(patterns, key)
     if not key then
       for _, p in ipairs(patterns) do
-        if code:find(p) then
+        local hit = seen[p]
+        if hit == nil then
+          hit = find_pattern(code, p) ~= nil
+          seen[p] = hit
+        end
+        if hit then
           return true
         end
       end
@@ -510,7 +639,7 @@ local function scan_markers(code, text)
     end
     local best
     for _, p in ipairs(patterns) do
-      local at = code:find(p)
+      local at = find_pattern(code, p)
       if at and (not best or at < best) then
         best = at
       end
@@ -520,23 +649,30 @@ local function scan_markers(code, text)
     end
     return best ~= nil
   end
-  ---Does a table that holds hidden inputs travel on without a member access (`local o = os`)?
-  ---@param name string A Lua pattern.
+  ---Does a table that holds hidden inputs travel on without a member access (`local o = os`)? The answer of the
+  ---pattern `[=,%(]%s*<name>%f[%W]`, found from the name backwards: the pattern itself would be tried at every byte.
+  ---@param name string Plain text.
   ---@return boolean
   local function aliased(name)
     local pos = 1
     while true do
-      local _, e = code:find("[=,%(]%s*" .. name .. "%f[%W]", pos)
-      if not e then
+      local s, e = code:find(name, pos, true)
+      if not s then
         return false
       end
-      local nxt, after = code:match("^%s*(.)(.?)", e + 1)
-      -- `os = "x"` in a table constructor is a field NAMED os (no alias), `os == x` is a comparison
-      local is_key = nxt == "=" and after ~= "="
-      if nxt ~= "." and nxt ~= ":" and not is_key then
-        return true
+      local i = s - 1
+      while i >= 1 and code:find("^%s", i) do
+        i = i - 1
       end
-      pos = e + 1
+      if i >= 1 and code:find("^[=,%(]", i) and not code:find("^%w", e + 1) then
+        local nxt, after = code:match("^%s*(.)(.?)", e + 1)
+        -- `os = "x"` in a table constructor is a field NAMED os (no alias), `os == x` is a comparison
+        local is_key = nxt == "=" and after ~= "="
+        if nxt ~= "." and nxt ~= ":" and not is_key then
+          return true
+        end
+      end
+      pos = s + 1
     end
   end
   local m = {
@@ -556,9 +692,7 @@ local function scan_markers(code, text)
       "vim%.fn%[",
       "vim%.uv%[",
       "vim%.loop%[",
-    }, "time") or aliased("os") or aliased("vim%.fn") or aliased("vim%.uv") or aliased(
-      "vim%.loop"
-    ),
+    }, "time") or aliased("os") or aliased("vim.fn") or aliased("vim.uv") or aliased("vim.loop"),
     random = any({
       "%.random%s*%(", -- math.random, uv.random
       "vim%.fn%.rand%f[%W]",
@@ -686,7 +820,7 @@ local function scan_markers(code, text)
           m.dynload = true
         end
       end
-      if c:find("dofile%s*%(") or c:find("loadfile%s*%(") then
+      if find_pattern(c, "dofile%s*%(") or find_pattern(c, "loadfile%s*%(") then
         m.io = true
       end
       if (c == ".." or c == "../" or c == "~/") and compared_not_read(text, str) then
@@ -735,69 +869,82 @@ local function scan_markers(code, text)
       literal_calls = literal_calls + 1
     end
   end
-  for _, pat in ipairs({
-    "os%.getenv%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]",
-    "uv%.os_getenv%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]",
-    "vim%.fn%.getenv%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]",
-    "vim%.env%s*%.%s*([%a_][%w_]*)",
-    "vim%.env%s*%[%s*[\"']([^\"']+)[\"']%s*%]",
-    -- `vim.fn["getenv"]("X")`, `os["getenv"]("X")`: the member is named by a string
-    "%[%s*[\"'][%w_]*getenv[\"']%s*%]%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]",
-    -- `vim.fn.call("getenv", { "X" })`, `vim.call("getenv", "X")`, `nvim_call_function("getenv", { "X" })`
-    "call%s*%(%s*[\"']getenv[\"']%s*,%s*{?%s*[\"']([^\"']+)[\"']%s*}?%s*[%),]",
-    "nvim_call_function%s*%(%s*[\"']getenv[\"']%s*,%s*{%s*[\"']([^\"']+)[\"']%s*}%s*%)",
-  }) do
-    for at, name, after in text:gmatch("()" .. pat .. "()") do
+  -- most files read no environment at all: then none of the searches below is made
+  local getenv, vimenv = has(text, "getenv"), has(text, "vim.env")
+  -- `"getenv"`, `'getenv'`: the patterns that name the reader by a string need the word in front of a quote
+  local quoted = getenv and (has(text, 'getenv"') or has(text, "getenv'"))
+  local named = (getenv or vimenv)
+      and {
+        "os%.getenv%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]",
+        "uv%.os_getenv%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]",
+        "vim%.fn%.getenv%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]",
+        "vim%.env%s*%.%s*([%a_][%w_]*)",
+        "vim%.env%s*%[%s*[\"']([^\"']+)[\"']%s*%]",
+        -- `vim.fn["getenv"]("X")`, `os["getenv"]("X")`: the member is named by a string
+        quoted and "%[%s*[\"'][%w_]*getenv[\"']%s*%]%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]" or nil,
+        -- `vim.fn.call("getenv", { "X" })`, `vim.call("getenv", "X")`, `nvim_call_function("getenv", { "X" })`
+        quoted and "call%s*%(%s*[\"']getenv[\"']%s*,%s*{?%s*[\"']([^\"']+)[\"']%s*}?%s*[%),]" or nil,
+        quoted
+            and "nvim_call_function%s*%(%s*[\"']getenv[\"']%s*,%s*{%s*[\"']([^\"']+)[\"']%s*}%s*%)"
+          or nil,
+      }
+    or {}
+  for _, pat in ipairs(named) do
+    for at, name, after in gmatch_pattern(text, "()" .. pat .. "()", literal_head(pat)) do
       literal_hit(at --[[@as integer]], name, after --[[@as integer]])
     end
   end
   -- a bare `getenv("X")`: a reader handed in as a parameter or a local (`function(getenv) return getenv("CI") end`).
   -- Every `getenv(` is a read below, so the literal one must be counted here, or the module is a computed read.
   -- Not a member (`seam.getenv("X")`, `self:getenv("X")`) nor part of a longer name (`os.getenv`, `os_getenv`).
-  for at, name, after in text:gmatch("()getenv%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]()") do
-    local prev = at > 1 and text:sub(at - 1, at - 1) or ""
-    if not prev:find("[%w_%.:]") then
-      literal_hit(at --[[@as integer]], name, after --[[@as integer]])
+  local bare_refs, named_reads = 0, 0
+  if getenv then
+    for at, name, after in text:gmatch("()getenv%s*%(%s*[\"']([^\"']+)[\"']%s*[%),]()") do
+      local prev = at > 1 and text:sub(at - 1, at - 1) or ""
+      if not prev:find("[%w_%.:]") then
+        literal_hit(at --[[@as integer]], name, after --[[@as integer]])
+      end
     end
-  end
-  -- `os.getenv"HOME"` (call without parentheses) and `pcall(os.getenv, "HOME")` (the function handed on with its
-  -- name): the literal name is known
-  for _, pat in ipairs({
-    "%f[%w_]os%.getenv%s*[\"']([^\"']+)[\"']",
-    "%f[%w_]os_getenv%s*[\"']([^\"']+)[\"']",
-    "%f[%w_]fn%.getenv%s*[\"']([^\"']+)[\"']",
-    "pcall%s*%(%s*[%w_%.]*getenv%s*,%s*[\"']([^\"']+)[\"']%s*[%),]",
-  }) do
-    for at, name, after in text:gmatch("()" .. pat .. "()") do
-      literal_hit(at --[[@as integer]], name, after --[[@as integer]], true)
+    -- `os.getenv"HOME"` (call without parentheses) and `pcall(os.getenv, "HOME")` (the function handed on with its
+    -- name): the literal name is known
+    for _, pat in ipairs({
+      "%f[%w_]os%.getenv%s*[\"']([^\"']+)[\"']",
+      "%f[%w_]os_getenv%s*[\"']([^\"']+)[\"']",
+      "%f[%w_]fn%.getenv%s*[\"']([^\"']+)[\"']",
+      "pcall%s*%(%s*[%w_%.]*getenv%s*,%s*[\"']([^\"']+)[\"']%s*[%),]",
+    }) do
+      for at, name, after in gmatch_pattern(text, "()" .. pat .. "()", literal_head(pat)) do
+        literal_hit(at --[[@as integer]], name, after --[[@as integer]], true)
+      end
     end
-  end
-  -- a function reference to the environment reader that is not called right away (`pcall(os.getenv, n)`,
-  -- `local g = os.getenv`, `os.getenv"X"`): a read, counted like a call so that an unnamed one is a computed name.
-  -- Looked for from `getenv` backwards (three characters): a pattern that starts at the beginning of the
-  -- identifier run (`[%w_%.]*getenv`) is quadratic in the length of the run
-  local bare_refs = 0
-  for at, after in code:gmatch("()getenv()") do
-    local before = at > 3 and code:sub(at - 3, at - 1) or ""
-    if
-      (before == "os." or before == "os_" or before == "fn.") and not code:find("^%s*%(", after)
-    then
-      bare_refs = bare_refs + 1
-    end
-  end
-  -- readers whose name is a string and which `code` cannot show (its strings are empty): `vim.fn.call("getenv", ...)`,
-  -- `nvim_call_function("getenv", ...)`, `vim.fn["getenv"](...)`. Each one is a read; a literal name is counted above
-  local named_reads = 0
-  for _, pat in ipairs({
-    "call%s*%(%s*[\"']getenv[\"']",
-    "nvim_call_function%s*%(%s*[\"']getenv[\"']",
-    "%[%s*[\"'][%w_]*getenv[\"']%s*%]",
-  }) do
-    for at in text:gmatch("()" .. pat) do
+    -- a function reference to the environment reader that is not called right away (`pcall(os.getenv, n)`,
+    -- `local g = os.getenv`, `os.getenv"X"`): a read, counted like a call so that an unnamed one is a computed name.
+    -- Looked for from `getenv` backwards (three characters): a pattern that starts at the beginning of the
+    -- identifier run (`[%w_%.]*getenv`) is quadratic in the length of the run
+    for at, after in code:gmatch("()getenv()") do
+      local before = at > 3 and code:sub(at - 3, at - 1) or ""
       if
-        not string_at(strs, at --[[@as integer]])
+        (before == "os." or before == "os_" or before == "fn.") and not code:find("^%s*%(", after)
       then
-        named_reads = named_reads + 1
+        bare_refs = bare_refs + 1
+      end
+    end
+    -- readers whose name is a string and which `code` cannot show (its strings are empty): `vim.fn.call("getenv", ...)`,
+    -- `nvim_call_function("getenv", ...)`, `vim.fn["getenv"](...)`. Each one is a read; a literal name is counted above
+    local readers = quoted
+        and {
+          "call%s*%(%s*[\"']getenv[\"']",
+          "nvim_call_function%s*%(%s*[\"']getenv[\"']",
+          "%[%s*[\"'][%w_]*getenv[\"']%s*%]",
+        }
+      or {}
+    for _, pat in ipairs(readers) do
+      for at in gmatch_pattern(text, "()" .. pat, literal_head(pat)) do
+        if
+          not string_at(strs, at --[[@as integer]])
+        then
+          named_reads = named_reads + 1
+        end
       end
     end
   end
@@ -812,12 +959,13 @@ local function scan_markers(code, text)
     m.env_computed = true
   end
   if
-    code:find("fn%.environ%f[%W]")
-    or code:find("os_environ")
+    find_pattern(code, "fn%.environ%f[%W]")
+    or find_pattern(code, "os_environ")
     or reads_env_table(code)
-    or text:find("fn%[%s*[\"']environ[\"']%s*%]")
-    or text:find("call%s*%(%s*[\"']environ[\"']")
-    or text:find("nvim_call_function%s*%(%s*[\"']environ[\"']")
+    or (has(text, "environ") and (find_pattern(text, "fn%[%s*[\"']environ[\"']%s*%]") or find_pattern(
+      text,
+      "call%s*%(%s*[\"']environ[\"']"
+    ) or find_pattern(text, "nvim_call_function%s*%(%s*[\"']environ[\"']")))
     or calls_bare_environ(code)
   then
     m.env_whole = true
