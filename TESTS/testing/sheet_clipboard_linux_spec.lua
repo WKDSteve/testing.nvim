@@ -246,7 +246,8 @@ sleep 20 & exit 0
     eq({ b.read("text") }, {}, "real xclip: a new server has an empty clipboard")
     eq(b.set({ text = "Grüße\nzwei\n" }), nil, "real xclip: a text is set")
     eq(b.read("text"), "Grüße\nzwei\n", "real xclip: and read")
-    local c = clipboard.new()
+    -- the saved clipboard lies in a folder of the spec, not in the state folder of the user
+    local c = clipboard.new({ keep_in = saved_dir() })
     eq(c:save(), nil, "real xclip: kept")
     eq(b.set({ html = "<b>ä</b>" }), nil, "real xclip: HTML is set")
     eq(b.read("html"), "<b>ä</b>", "real xclip: and read")
