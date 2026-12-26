@@ -1,7 +1,7 @@
 -- TESTS/testing/sheet_live_checks_spec.lua -- `testing sheets report --tasks <vault> --live-checks`: the live-check tasks
 -- with neither a sheet nor a line that says why. The vault is made up: the engine is a stand-in, the ids are not real.
 
----@diagnostic disable: need-check-nil
+---@diagnostic disable: need-check-nil, duplicate-set-field
 
 return function(H)
   local ok, eq = H.ok, H.eq
