@@ -550,6 +550,9 @@ commit with nothing new among the kept ones, the verdict is `unclassified` and a
 | `unclassified` | red, and there is no base (a root commit), the base did not run, a cut list of findings hides whether something is new, a red suite ran with `-x` / `--maxfail` after `--` (the spec files behind the stop did not run), or the suite left spec files unrun, green or red (`--time-budget` ran out; `unrun` of the suite step) with nothing new among the ones that ran, or the suite left spec files without a cache key out (`--skip-uncacheable`; `left_out` of the suite step) with nothing new among the others; a finding whose spec file did not run to the end at the base (`-x`, `--maxfail`, `--time-budget`, `--skip-uncacheable`, `--shard` hold there too; the base splits its own files into shards, so a file may sit in another shard there) is not counted as new and leaves the commit unclassified (the report names it: `not compared: <file> ...`), while a new finding in a file the base did run stays a `regression`; a spec file with a `timeout` or `crash` finding was not run to the end either: red that way at both ends it is not compared and leaves the commit unclassified (the report names file and reason, at most 20 and how many more), so a repository with flaky hangs sees `unclassified` more often; a red step that was ended at its time limit at the base is not compared either and leaves the commit unclassified, and one ended at its time limit at the commit makes a run without a new finding `infra` (exit 3); none of these is kept | `1` |
 | `error` / `infra` | a usage or pipeline error / git, the snapshot or a tool failed; a run of `testing ci` that gave no verdict of its own names why first: ended at the deadline of one run (60 min, or the profile's `ci.commit_timeouts`), killed by a signal, or no readable document, with the step that was running (`testing ci was ended after 60 min, the deadline of ci commit for one run, during the step web-e2e: ...`), then its last output | `2` / `3` |
 
+A step ended from outside (a signal, or exit code 137) is no result, like one at its time limit. Under Windows a killed
+step reports no signal (`taskkill` ends it with code 1), so there it still looks like a red run.
+
 Several commits (`<a> <b>`, `--range=<a>..<b>`, oldest first, at most 50): one report each, a tally line first, the
 exit code is the worst. A result is kept per commit, profile, base, suite options and runner (the trees of testing.nvim and
 lib.nvim, with their uncommitted changes) (`<state>/testing/<project>/ci-commit/`) and comes back at once
@@ -1032,7 +1035,7 @@ A session says itself who it is (`$CLAUDE_CODE_SESSION_ID`; without it, it is `t
 mistake, not against intent.**
 
 An approval counts as the orchestrator's when its session was the named orchestrator at the time it approved and is it
-now; one given before counts as any session's.
+now; one given before counts as any session's. The same holds for an approval written before the mark noted this: it no longer counts as the orchestrator's.
 
 `revoke` takes all approvals of an entry back, and needs no key. When a push of the entry runs already, or it has landed,
 it says `too late` (exit 1). When the progress of a landing cannot be read, it says that nobody knows (exit 3); the
