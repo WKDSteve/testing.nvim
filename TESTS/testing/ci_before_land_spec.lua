@@ -191,6 +191,36 @@ return function(H)
   eq(r.code, 3, "broken at the base: no result (" .. r.out .. r.err .. ")")
   has(r.out .. r.err, "no verdict for other at the base", "broken at the base: named")
 
+  -- what could not be compared is listed and holds a landing, the rest of the base ran or not
+  turn = 0
+  commit.run_ci = function()
+    turn = turn + 1
+    local finding = { file = "lua/x.lua", text = "unseen at the base" }
+    local other = { name = "other", state = turn == 1 and "red" or "infra", findings = { finding } }
+    local map = { name = "map", state = "red", findings = {} }
+    return turn == 1 and 1 or 3, { steps = { other, map } }, ""
+  end
+  local doc_at = vim.fn.tempname() .. ".json"
+  r = check("--force", "--json=" .. doc_at)
+  local listed = vim.json.decode(table.concat(vim.fn.readfile(doc_at), "\n")).commits[1]
+  os.remove(doc_at)
+  eq(
+    { r.code, listed.late, #listed.new, listed.new[1] and listed.new[1].text },
+    { 3, true, 1, "unseen at the base" },
+    "not compared: listed and holding (" .. r.out .. r.err .. ")"
+  )
+
+  -- a step the base skips is no blind one: its red at the commit is new
+  turn = 0
+  S.commit(root, { ["lua/x.lua"] = "return 32\n" }, "skipped at the base")
+  commit.run_ci = function()
+    turn = turn + 1
+    local other = { name = "other", state = turn == 1 and "red" or "skipped", findings = {} }
+    return turn == 1 and 1 or 0, { steps = { other } }, ""
+  end
+  r = check()
+  eq(r.code, 1, "skipped at the base: new (" .. r.out .. r.err .. ")")
+
   -- a skipped step ran as far as it has to, one that ended in an error did not
   for what, state in pairs({ skipped = 0, error = 3 }) do
     S.commit(root, { ["lua/x.lua"] = ("return %q\n"):format(what) }, what .. " beside green")
@@ -238,15 +268,23 @@ return function(H)
   r = check()
   eq({ r.code, runs }, { 0, {} }, "whole check: its steps count for --before-land")
 
-  -- a step ended at its time limit at the commit and at the base is "known red" to a whole check, not a result
+  -- a step ended at its time limit at the commit, red at the base, is "known red" to a whole check, not a result
   S.commit(root, { ["lua/x.lua"] = "return 4\n" }, "slow twice")
   local late_step =
     { name = "other", state = "red", reason = "timed out after 5 ms", findings = {} }
+  local plain_red = { name = "other", state = "red", findings = {} }
+  local ran = 0
   commit.run_ci = function(_, _, extra)
     runs[#runs + 1] = table.concat(extra, " ")
-    return 1, { profile = "full", steps = { late_step, { name = "suite", state = "green" } } }, ""
+    ran = ran + 1
+    local step = ran == 1 and late_step or plain_red
+    return 1, { profile = "full", steps = { step, { name = "suite", state = "green" } } }, ""
   end
   eq(call(root, "HEAD").code, 0, "whole check: known red")
+  commit.run_ci = function(_, _, extra)
+    runs[#runs + 1] = table.concat(extra, " ")
+    return 1, { steps = { late_step } }, ""
+  end
   r = check()
   eq(
     { r.code, runs },

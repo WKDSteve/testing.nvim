@@ -946,6 +946,29 @@ function M.split_unchecked(new_items, base_doc)
   return compared, unchecked
 end
 
+---The document of the commit without its red steps that the base did not finish (ended at their time limit there).
+---@param head_doc table `testing-ci/1` at the commit.
+---@param base_doc table|nil The one at the base.
+---@return table head_doc
+---@return string[] uncompared The names of the steps taken out.
+function M.split_late(head_doc, base_doc)
+  local blind = {}
+  for _, name in ipairs(require("testing.ci.before_land").late(base_doc)) do
+    blind[name] = true
+  end
+  local uncompared = {}
+  local doc = vim.tbl_extend("force", head_doc, {
+    steps = vim.tbl_filter(function(step)
+      if blind[step.name] and baseline.is_red(step) then
+        uncompared[#uncompared + 1] = step.name
+        return false
+      end
+      return true
+    end, head_doc.steps or {}),
+  })
+  return doc, uncompared
+end
+
 ---Do the suite options select spec files already (`--affected`, `--changed`, `--since`, `--file`, `--only`)?
 ---@param suite_args string[]
 ---@return boolean
@@ -1834,7 +1857,9 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     end
     r.base_run = base_doc or vim.NIL
     r.steps_base = step_states(base_doc)
-    local cls = baseline.classify(head_doc, base_doc)
+    -- a step ended at its time limit at the base found nothing there: what is red in it at the commit is not "known"
+    local ran_head, uncompared = M.split_late(head_doc, base_doc)
+    local cls = baseline.classify(ran_head, base_doc)
     local compared, unverified = M.split_unchecked(cls.new, base_doc)
     local still, flaky = compared, {}
     if base_doc and #compared > 0 then
@@ -1843,6 +1868,11 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
     end
     r.new, r.known, r.fixed, r.flaky, r.exact =
       items_doc(still), items_doc(cls.known), items_doc(cls.fixed), items_doc(flaky), cls.exact
+    if #uncompared > 0 then
+      r.problems[#r.problems + 1] = ("not compared, ended at its time limit at the base: %s"):format(
+        table.concat(uncompared, ", ")
+      )
+    end
     if not base_doc or #broken > 0 then
       r.verdict = "unclassified"
     else
@@ -1854,6 +1884,9 @@ run_check = function(root, sha, args, say, snaps, r, base, mem)
         r.verdict = "unclassified"
         r.problems[#r.problems + 1] =
           "the suite stopped early (-x, --maxfail): the spec files it did not reach were not checked"
+      end
+      if #uncompared > 0 and r.verdict ~= "regression" then
+        r.verdict = "unclassified"
       end
       if #unverified > 0 then
         -- neither new nor known: the base never ran their spec files
@@ -2088,12 +2121,22 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
           c.n
         )
       end
-      if #uncompared > 0 and exit_of(r.verdict) == M.EXIT_OK then
-        r.problems[#r.problems + 1] = ("the quick steps gave no verdict for %s at the base"):format(
+      if #uncompared > 0 then
+        -- its findings are shown, and they hold a landing: nothing says the base has them
+        local apart = vim.tbl_extend("force", ran, {
+          steps = vim.tbl_filter(function(step)
+            return vim.tbl_contains(uncompared, step.name)
+          end, ran.steps),
+        })
+        vim.list_extend(r.new, items_doc(baseline.classify(apart, nil).new))
+        local unseen = ("the quick steps gave no verdict for %s at the base"):format(
           table.concat(uncompared, ", ")
         )
-        r.verdict, r.stage = "infra", "the quick steps at the base"
-        return
+        table.insert(r.problems, 1, unseen)
+        if exit_of(r.verdict) == M.EXIT_OK then
+          r.verdict, r.stage, r.late = "infra", "the quick steps at the base", true
+          return
+        end
       end
     end
     local unrun = {}

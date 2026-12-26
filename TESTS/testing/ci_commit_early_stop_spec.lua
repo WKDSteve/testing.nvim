@@ -72,6 +72,22 @@ return function(H)
   red_step = "gate"
   eq(check("--", "-x").verdict, "known-red", "-x with a green suite: known-red")
 
+  -- a step ended at its time limit at the base found nothing there: the red step at the commit is not "known"
+  commit.run_ci = function(snap)
+    local step = { name = "gate", state = "red", findings = {} }
+    if snap.sha ~= sha then
+      step.reason = "timed out after 5 ms"
+    end
+    return 1, { steps = { step } }, ""
+  end
+  local slow = check("--force")
+  eq({ slow.verdict, #slow.known }, { "unclassified", 0 }, "base at its time limit: not known")
+  ok(
+    table.concat(slow.problems, "\n"):find("time limit at the base: gate", 1, true) ~= nil,
+    "base at its time limit: named: " .. vim.inspect(slow.problems)
+  )
+  eq(slow.exit ~= 0, true, "base at its time limit: not green")
+
   snapshot.create, snapshot.remove = saved.create, saved.remove
   snapshot.parent, snapshot.changed_files = saved.parent, saved.changed
   commit.run_ci, commit.runner_key = saved.run_ci, saved.runner_key
