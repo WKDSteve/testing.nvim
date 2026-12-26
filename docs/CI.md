@@ -1161,7 +1161,9 @@ A run of chosen files (`--file`) keeps its priority: it is the small run somebod
 `BelowNormal` process gets no CPU at all while processes of normal priority fill every core (24 busy editors on 12
 cores: 167 s without a line for a spec of 1.8 s, 64 s at normal priority). So do the runs of the pre-push hook
 (`testing ci hook install`): a push waits for them, and lowered the gate of a vault got no CPU for as long as the load
-lasted (150.9 s for a gate of 9.6 s under 24 busy editors) and ran into the time limit of its step. So do `ci land`
+lasted (150.9 s for a gate of 9.6 s under 24 busy editors) and ran into the time limit of its step. So does
+`ci commit --quick`: the quick lane holds one run at a time, and lowered its holder had 30 s of CPU after 56 minutes
+while every other quick check waited. A full `ci commit` is still lowered. So do `ci land`
 and `ci remote`: they wait on GitHub, and lowered, the `gh auth token` they start got no CPU on a full machine, missed
 its 5 s limit round after round, and a land waited for hours on a check run that had long been green. So does `ci hook`
 (`install`, `remove`, `status`): a few git calls with a 10 s limit each, and lowered on a full machine they ran into it.
