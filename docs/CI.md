@@ -251,6 +251,20 @@ orders heavy runs is the machine-wide queue ([below](#one-heavy-run-at-a-time-th
 come from the load of the machine, not from the checkout (`TESTING_QUEUE_SLOTS=<n>` lets n go at once where the
 machine takes it).
 
+## An old dependency checkout
+
+A local run (`testing run`, the suite of `testing ci`, `ci commit` without WSL) says in one line when a checkout it
+takes a dependency from lies behind what the hosted CI takes: `origin/ci-verified`, else `origin/main`.
+
+```
+testing: note: old dependency checkout: lib.nvim 3 commit(s) behind origin/ci-verified (git -C <dir> pull)
+```
+
+It reads the local refs only, as last fetched (no network), and starts git only for a checkout that is not on that
+commit. It changes neither the verdict nor the exit code nor a cache key. It is silent on CI (`CI` set), for a checkout
+with commits of its own, and in the runs `ci commit` starts (`TESTING_BEHIND=off`; `ci commit` has said it). `--wsl`
+and `--on` have lines of their own.
+
 ## A run
 
 - The profile is `--profile`, else `ci.default`. `--step=a,b` runs only those steps: a **partial** run, which never

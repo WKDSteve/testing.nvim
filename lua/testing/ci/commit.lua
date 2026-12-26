@@ -409,7 +409,7 @@ end
 ---@return table<string, string>
 function M.child_env(root, tree)
   local deps = require("testing.deps")
-  local env = { TESTING_TRUST = "1" }
+  local env = { TESTING_TRUST = "1", [require("testing.behind").ENV] = "off" }
   local own = vim.fs.basename(root)
   for _, name in ipairs(M.dep_names(tree)) do
     local var = deps.env_name(name)
@@ -3756,6 +3756,19 @@ function M.main(argv, sv)
   end
   if total == 0 and not multi then
     return fail(M.EXIT_USAGE, "the range names no commit")
+  end
+  -- said once here; the runs below are silenced (`M.child_env`)
+  local checkouts = {}
+  for _, dir in ipairs(dirs) do
+    for name, checkout in pairs(M.dep_dirs(dir)) do
+      if name ~= vim.fs.basename(dir) then
+        checkouts[name] = checkout
+      end
+    end
+  end
+  local stale = require("testing.behind").note(checkouts, sv.getenv)
+  if stale then
+    err(stale)
   end
 
   ---@param _ string

@@ -1073,6 +1073,21 @@ local function execute(argv, sv)
       deps.use_lib(lib_for_specs.dir)
     end
   end
+  -- One line when a dependency checkout lies behind what the hosted CI takes: it changes nothing but what is said.
+  if args.command ~= "explain" and args.command ~= "verify" then
+    local dirs = {}
+    for _, r in ipairs(resolved) do
+      dirs[r.name] = r.dir
+    end
+    local lib = deps.resolve("lib.nvim", root)
+    if lib and lib.dir and vim.fs.basename(root) ~= "lib.nvim" then
+      dirs["lib.nvim"] = dirs["lib.nvim"] or lib.dir
+    end
+    local note = require("testing.behind").note(dirs, sv.getenv)
+    if note then
+      err(note)
+    end
+  end
   -- Optional dependencies: on the runner's runtimepath when found, nothing when not (docmap.nvim for --changed)
   for _, name in ipairs(plan.project.deps_optional or {}) do
     local found = deps.resolve(name, root)

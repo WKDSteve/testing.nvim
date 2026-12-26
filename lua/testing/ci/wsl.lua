@@ -771,46 +771,18 @@ function M.script(o)
   return table.concat(lines, "\n") .. "\n"
 end
 
----The refs a dependency is compared with, the first that exists: what the hosted CI takes (`ci-verified`), else main.
-M.UPSTREAM_REFS = { "origin/ci-verified", "origin/main" }
-
----Which dependency checkouts stand behind what the hosted CI takes? The mirror follows the HEAD of the Windows checkout,
----so a checkout nobody pulled runs the check with an old dependency, and a finding fixed there looks like a regression.
----Only local refs (as last fetched), no network.
+---Which dependency checkouts stand behind what the hosted CI takes (`testing.behind`)? The mirror follows the HEAD of
+---the Windows checkout, so a checkout nobody pulled runs the check with an old dependency, and a finding fixed there
+---looks like a regression.
 ---@param deps table<string, string> name -> Windows path of the checkout.
 ---@return string[] lines One per checkout that lies behind, sorted by name.
 function M.behind(deps)
-  local function git(dir, ...)
-    local argv = { "git", "-C", dir, ... }
-    local ok, res = pcall(function()
-      return vim.system(argv, { text = true }):wait(10000)
-    end)
-    if not ok or not res or res.code ~= 0 then
-      return nil
-    end
-    return vim.trim(res.stdout or "")
-  end
-  local names = vim.tbl_keys(deps)
-  table.sort(names)
   local lines = {}
-  for _, name in ipairs(names) do
-    local dir = deps[name]
-    local head = git(dir, "rev-parse", "HEAD")
-    for _, ref in ipairs(head and M.UPSTREAM_REFS or {}) do
-      ---@cast head string
-      local tip = git(dir, "rev-parse", "--verify", "--quiet", ref .. "^{commit}")
-      if tip and tip ~= "" then
-        -- behind: HEAD is an ancestor of the tip; a checkout with commits of its own ahead is not ours to judge
-        if tip ~= head and git(dir, "merge-base", "--is-ancestor", head, tip) then
-          local n = git(dir, "rev-list", "--count", head .. ".." .. tip) or "?"
-          lines[#lines + 1] = (
-            "testing: wsl: %s is %s commit(s) behind %s (%s at %s, the checkout at %s): the run uses the old one; "
-            .. "git -C %s pull brings it up"
-          ):format(name, n, ref, ref, tip:sub(1, 7), head:sub(1, 7), dir)
-        end
-        break
-      end
-    end
+  for _, e in ipairs(require("testing.behind").find(deps)) do
+    lines[#lines + 1] = (
+      "testing: wsl: %s is %d commit(s) behind %s (%s at %s, the checkout at %s): the run uses the old one; "
+      .. "git -C %s pull brings it up"
+    ):format(e.name, e.count, e.ref, e.ref, e.tip:sub(1, 7), e.head:sub(1, 7), e.dir)
   end
   return lines
 end
