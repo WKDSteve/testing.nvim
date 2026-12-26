@@ -422,7 +422,13 @@ function M.read_page(lines, page, env, doc)
       end
       local here = context
       local first = line:match("^%s*|%s*`([%w_%.]+)`%s*|")
-      if first and env.by_path[first] and env.by_path[first].table then
+      -- the cell names the table in full, or below the table the heading names
+      local named = first and env.by_path[first]
+      for _, parent in ipairs(first and context or {}) do
+        named = named or env.by_path[parent .. "." .. first]
+      end
+      if named and named.table then
+        first = named.path
         here = vim.list_extend({ first }, context)
         if line:find("table<", 1, true) then
           doc.maps[first] = true

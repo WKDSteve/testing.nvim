@@ -346,6 +346,15 @@ require("goodp").setup({
 
     eq(
       said(
+        "return { project = { guards = { fs = 1, state = 2 } } }\n",
+        "### Keys (`project`)\n\n| `guards` | table `{ fs, state }` |\n"
+      ),
+      {},
+      "a row below a heading names its table without the parent"
+    )
+
+    eq(
+      said(
         "local f = function() end\nreturn { dirs = { home = function() end, up = function() end }, one = 1 }\n",
         "`one` `dirs`\n\n```lua\nsetup({ dirs = { work = f }, one = 1 })\n```\n"
       ),
