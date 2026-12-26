@@ -189,7 +189,7 @@ local function is_module_pattern(v)
   return type(v) == "string" and #v <= 100 and v:match("^[%w_.%-]+%*?$") ~= nil
 end
 
----A check id of the conformance suite: `K1` .. `K15` (the suite itself reports an id it does not know).
+---A check id of the conformance suite: `K1` .. `K17` (the suite itself reports an id it does not know).
 ---@param v any
 ---@return boolean
 local function is_check_id(v)
@@ -586,7 +586,7 @@ local SCHEMA = {
     },
     skip = {
       check = list_of(is_check_id, 0),
-      expect = 'a list of check ids ("K1" .. "K16")',
+      expect = 'a list of check ids ("K1" .. "K17")',
     },
     waivers = {
       check = list_of(is_waiver, 0),
@@ -601,6 +601,15 @@ local SCHEMA = {
     health_env = {
       check = list_of(is_allow_entry, 0),
       expect = 'a list of texts, e.g. { "podman", "picker" } (an ERROR line of `:checkhealth` containing one is the environment, not a defect)',
+    },
+    config_docs = {
+      check = function(v)
+        if type(v) == "string" then
+          return is_safe_relpath(v)
+        end
+        return list_of(is_safe_relpath, 1)(v)
+      end,
+      expect = 'a path relative to the repository or a list of them, e.g. "docs/options.md"',
     },
     timeout_ms = {
       check = function(v)

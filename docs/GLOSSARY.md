@@ -63,7 +63,7 @@ more. All subcommands and options are in [CLI.md](CLI.md).
 | --- | --- | --- |
 | **test sheet** | A live check written as data (`TESTS/sheets/*.sheet.lua`): the machine part runs, the judgement is left to a person. | [SHEETS.md](SHEETS.md) |
 | **feature sheet** | A sheet that checks one functionality the way its user meets it; the functionalities are listed in a catalog. | [SHEETS.md](SHEETS.md#feature-sheets-and-the-catalog-feature-testssheetsfeatureslua) |
-| **conformance** | The checks K1 to K16 that run on every plugin with a `.testing.lua`, without spec code; report only until gated. | [CONFORMANCE.md](CONFORMANCE.md) |
+| **conformance** | The checks K1 to K17 that run on every plugin with a `.testing.lua`, without spec code; report only until gated. | [CONFORMANCE.md](CONFORMANCE.md) |
 | **surface** | What a plugin offers its user (keymaps, commands, autocommands, API, config keys) and how much of it the specs exercised. | [SURFACE.md](SURFACE.md) |
 | **Result-IR** | The result of a run as JSON; every reporter and the cache read it. | [OUTPUT-FORMATS.md](OUTPUT-FORMATS.md#result-ir) |
 | **testing-export** | The versioned documents about a repository or a fleet that other programs read; no absolute paths. | [OUTPUT-FORMATS.md](OUTPUT-FORMATS.md#the-contract-testing-export1) |

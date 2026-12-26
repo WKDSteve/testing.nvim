@@ -1,4 +1,4 @@
-# The conformance suite (K1 .. K16)
+# The conformance suite (K1 .. K17)
 
 The rules of the gates (`NEW_PROJECT`, `RELEASE`, `REVIEW`) that a program can decide are checks that run on
 **every** plugin with a `.testing.lua`, without a line of spec code. The rules that need a reader stay
@@ -18,7 +18,7 @@ run options of [CLI.md](CLI.md). In the editor: `:Testing conformance [<root>] [
 the report. From Lua: `require("testing.conformance").main(argv, services)`, see [Integration](#integration).)
 
 The keys of `.testing.lua` that this suite reads are `conformance.gate`, `skip`, `waivers`, `keymaps_off`,
-`timeout_ms`, `health_env`, `load_budget_ms`, `rules_bridge` (typed and validated by `testing.config.project`, see
+`timeout_ms`, `health_env`, `load_budget_ms`, `rules_bridge`, `config_docs` (typed and validated by `testing.config.project`, see
 [CONFIG.md](CONFIG.md); a bad value is reported with its name and the default stays), and `setup`.
 
 | Option | |
@@ -47,7 +47,7 @@ same repository gives the same bytes unless `--timings` was asked for):
 {
   schema_version = 1, tool = "testing.conformance",
   root = "<REPO>", name = "sessions.nvim", plugin = "sessions", mode = "report" | "gate",
-  checks = { {                       -- K1 .. K16 in order
+  checks = { {                       -- K1 .. K17 in order
       id = "K4", title = "...", kind = "runtime" | "static" | "vault", rules = { "REL-21", "NEW-22" },
       status = "pass" | "fail" | "warn" | "n/a" | "error",
       reason = "...",                -- n/a and error: why
@@ -107,6 +107,7 @@ plugin needs must be listed in `deps`.
 | K14 | `docs/BINDINGS.md` / `docs/commands.md` match the registry | NEW-35, REL-06 | runtime | error / warn | A page that lib.nvim generated is re-rendered in the child and compared (`docs.check`, read-only): a difference is a `warn`. A hand-written document is checked in one direction: every registered command (`:Name`, not as the start of a longer name), keymap (lhs, `<leader>`, `<C-x>`, `<Bslash>` normalized) and autocmd group/event must appear in the text. A key of one character counts only when it is set off as code (a backtick span, a table cell, a fenced line), a longer one as a word of the prose too: the letters `gl` inside `global` document nothing. Commands and keymaps are an `error`, autocmds a `warn`. A command or group whose name the plugin's own sources never spell was registered by a dependency (`:KitPreview` of ui.nvim) and is not compared (a note names them). Independent of that document: every command the plugin owns also needs a `*:Name*` help tag in `doc/*.txt` (wkd reads its core line and `:help` links from those tags only), a missing one is an `error`; a plugin without `doc/*.txt` is exempt. `n/a` without `docs/BINDINGS.md` and without a missing help tag (K15's). |
 | K15 | static rules of the gates | see below | static | by rule | The rules below. One verdict per rule in `rule_status`. |
 | K16 | every test sheet names a task of the vault | – (decision `ALL/entscheidung-regel-live-check-task-hat-testblatt-oder-begrue`) | vault | error / warn | Every `TESTS/sheets/*.sheet.lua` is read through the repository access and loaded as data (`testing.sheet.load_text`, nothing runs). A sheet that does not load is an `error`, one without `task` a `warn`, a task that is neither open nor in its area's Backlog an `error`; a `feature` that the catalog `TESTS/sheets/features.lua` does not know is a `warn` (without a catalog nothing is said), a catalog that does not load an `error`. The tasks are asked from tasks.nvim's engine (`tasks-export/1`: one `call order` for the ids of all open tasks, then every page of `call finished` of each area that still has a task not found; an area the engine does not know or rejects has none), never read from the vault's files. The first answer that is not a document stops the lookup: `error`, and no task reads as missing; a call over the time limit (60 s, a vault slow under load) makes the check `n/a` with the reason `the vault did not answer in 60 s` instead (the sheets' own findings stay), never a failure of the repository. The vault is `$TASKS_VAULT`, else `tasks-vault` beside the repository; without a vault or without tasks.nvim the check is `n/a` (a CI runner has none), never a failure; no reason names a path of this machine (`<VAULT>`, `<TASKS_NVIM>`, `<VAULT@origin/main>`). A task the vault checkout lacks is looked up once more in `origin/main` of the vault when the checkout is behind it (a shared checkout that no session pulls): `testing.sheet.vault_origin` writes the files at the root and the `ROADMAP/` and `Backlog/` of the areas still looked for into the cache of testing.nvim (`stdpath("cache")/testing/vault-origin`, one snapshot per commit and set of areas) through an index file of its own, so the vault's index and files stay as they are, and nothing is fetched; a task found only there is a note, not a finding. The sheets are the ones `testing sheets` runs (4 levels deep; a symbolic link is not followed). The engine is found like a dependency and runs as code of this machine, beside the repository: the same trust as `testing sheets report --tasks`. A sheet is data under an instruction limit, but a string function it calls (`("x"):rep(2^31)`) is not counted: point the suite only at repositories you trust. `n/a` without sheets. |
+| K17 | every option of `DEFAULTS` is on the configuration page | DOKU-08 | static | warn, report-only | See [K17](#k17-options-on-the-configuration-page). |
 
 `n/a` is common and correct: K3, K4, K12 and K13 look at keymaps, and most plugins of this fleet bind none by
 default. A plugin that wants them checked lists its keymaps in `setup` of `.testing.lua`:
@@ -117,6 +118,24 @@ return {
   setup = { keymaps = { save = "<leader>ssa", load = "<leader>slo" } },
 }
 ```
+
+### K17: options on the configuration page
+
+`lua/<plugin>/config/DEFAULTS.lua` and the page are read as text; nothing of the repository is loaded or run. The
+page is `conformance.config_docs` of `.testing.lua` (a path or a list of them), else the first of
+`docs/configuration.md`, `docs/CONFIGURATION.md`, `docs/config.md`, `docs/CONFIG.md`,
+`docs/FEATURES/CONFIGURATION.md` that exists. Options without any page are one finding.
+
+| Finding | When |
+| --- | --- |
+| not documented | an option path of `DEFAULTS.lua` is not named in its table. It counts: a key in a `lua` block (`setup({ .. })`, `opts = { .. }`, a fragment `smart = { .. }`, also commented out), a dotted name in backticks (`smart.limit`, or an ending of at least two parts), or a single name in backticks under a heading that names the table. The same name in another place does not count. A table that is missing whole is one finding. |
+| deviating default | a block that lists defaults writes another value than the code. A block lists defaults when it names at least three quarters of the options, or at least four values of which three quarters are the defaults, so an example that sets another value is left alone. Compared are literals (text, number, also a product like `1024 * 1024`, `true`, `false`, `nil`, lists of those); a call or a variable is not. |
+| unknown documented option | a `setup()` or `opts` block sets a key that is not in `DEFAULTS.lua`, in the root or in a table of named options, and the word appears nowhere in `lua/`. Tables that are empty by default or keyed by data (`["<C-x>"]`), and the blocks of other plugins, are left alone. |
+
+Limits: a computed part of `DEFAULTS.lua` (a call, a loop, another module) is one option without what is below it,
+so it asks for less than the plugin has. A table keyed by data with identifier keys (icons per filetype) reads as
+options: waive it (`check = "K17"`, `text`). The `*.txt` help is not read. A renamed option whose old name is still a
+word of the code is not reported as unknown. At most 20 findings of each kind are listed.
 
 ### K15: the static rules
 
@@ -180,6 +199,7 @@ return {
       { check = "K9", rule = "SEC-22", text = "git", reason = "the status line needs `git` once" },
       { check = "K14", file = "docs/BINDINGS.md", reason = "autocmds are listed in docs/autocmds.md" },
     },
+    config_docs = { "docs/options.md" },             -- K17: the configuration page(s)
     rules_bridge = { rulesets = { "/path/to/Checklists/gates" }, families = { "NEW", "REL" } },
   },
 }
@@ -219,7 +239,7 @@ testing.nvim itself is the pilot (`.testing.lua`, `.github/workflows/ci.yml`).
 * lists the rules that have no `check` in rules.nvim as **manual** (`source = "rules.nvim"`) next to the suite's own;
 * reports **drift**: a rule both sides decide with a different verdict means that testing.nvim's predicate or
   the rule in rules.nvim has gone stale (`bridge.drift`);
-* never changes the verdict of K1 .. K16 or the exit code.
+* never changes the verdict of K1 .. K17 or the exit code.
 
 Without rules.nvim (not on the runtimepath, no sibling checkout) or without a configured ruleset the bridge answers
 `{ available = false, status = "n/a", reason = ... }` and nothing else. The predicates of a ruleset are Lua that
