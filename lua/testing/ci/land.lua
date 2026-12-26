@@ -2409,7 +2409,11 @@ function M.open_mac(args, say, state_dir)
     local mac = type(rec.os) == "table" and rec.os.macos or nil
     local short = tostring(e.sha):sub(1, 7)
     -- `slug` is owner/repo; `repo` is the folder the land ran in, a linked worktree's name there
-    local label = ("%s (%s, landed on %s)"):format(short, tostring(e.slug or e.repo), tostring(e.branch))
+    local label = ("%s (%s, landed on %s)"):format(
+      short,
+      tostring(e.slug or e.repo),
+      tostring(e.branch)
+    )
     local closed_by
     if green(rec) then
       closed_by = "green on every system"
