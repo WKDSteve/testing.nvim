@@ -232,4 +232,6 @@ sends nothing here, and neither do `:Testing terminal`, `:Testing ci commit` and
 
 ## Autocommands
 
-None.
+| Event | Group | Does |
+| --- | --- | --- |
+| `VimEnter`, `User LazyLoad`, `User VeryLazy` | `TestingHoverRegister` | Only while hover.nvim is not loaded yet at `setup()`: register the hover with it once it is (see `:Testing hover` above). The group is removed then. |
