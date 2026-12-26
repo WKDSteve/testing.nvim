@@ -96,6 +96,11 @@ function M.heavy(args)
     if sub == "commit" and vim.tbl_contains(args, "--before-land") then
       return false
     end
+    -- the quick check is the small run the other quick ones wait for, one at a time: lowered on a full machine the
+    -- holder of the lane had 30 s of CPU after 56 min (2026-12-26). The full check stays low.
+    if sub == "commit" and vim.tbl_contains(args, "--quick") then
+      return false
+    end
     return not vim.tbl_contains(M.LIGHT_CI, sub)
   end
   if cmd == "sheets" then

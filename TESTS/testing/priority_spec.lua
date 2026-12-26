@@ -27,7 +27,7 @@ return function(H)
     { "E:/repos/x", "--profile=fast" },
     { "--profile=fast" },
     { "run", "." },
-    { "ci", "commit", "HEAD", "--quick" },
+    { "ci", "commit", "HEAD" },
     { "ci", "--snapshot" },
   }) do
     eq(priority.heavy(args), true, "heavy: " .. table.concat(args, " "))
@@ -60,6 +60,8 @@ return function(H)
     { "ci", "hook", "install" },
     { "ci", "release", "--repos", "--json" },
     { "ci", "commit", "HEAD", "--before-land" },
+    -- the quick lane holds one run at a time and the others wait for it: lowered it starved (30 s of CPU in 56 min)
+    { "ci", "commit", "HEAD", "--quick", "--", "--cached" },
     { "ci", "trust", "--list" },
     { "ci", "runner-guard", "status" },
   }) do
