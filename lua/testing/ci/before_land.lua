@@ -154,13 +154,13 @@ end
 ---@param state_dir string|nil
 ---@param tree string
 ---@param base string
----@param states { name: string, state: string }[] `steps_head` of the result.
+---@param states { name: string, state: string, late?: boolean }[] `steps_head` of the result.
 ---@return boolean kept
 function M.keep(state_dir, tree, base, states)
   local set = M.kept(state_dir, tree, base)
   local before = vim.tbl_count(set)
   for _, s in ipairs(states or {}) do
-    if s.state == "green" or s.state == "red" then
+    if (s.state == "green" or s.state == "red") and not s.late then
       set[s.name] = true
     end
   end

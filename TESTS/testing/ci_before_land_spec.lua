@@ -193,6 +193,60 @@ return function(H)
   r = check()
   eq({ r.code, runs }, { 0, {} }, "whole check: its steps count for --before-land")
 
+  -- a step ended at its time limit at the commit and at the base is "known red" to a whole check, not a result
+  S.commit(root, { ["lua/x.lua"] = "return 4\n" }, "slow twice")
+  local late_step =
+    { name = "other", state = "red", reason = "timed out after 5 ms", findings = {} }
+  commit.run_ci = function(_, _, extra)
+    runs[#runs + 1] = table.concat(extra, " ")
+    return 1, { profile = "full", steps = { late_step, { name = "suite", state = "green" } } }, ""
+  end
+  eq(call(root, "HEAD").code, 0, "whole check: known red")
+  r = check()
+  eq(
+    { r.code, runs },
+    { 3, { "--step=other" } },
+    "a step that timed out is not kept, it runs again"
+  )
+
+  -- a step that could not run does not hide a new red step beside it
+  S.commit(root, { ["lua/x.lua"] = "return 5\n" }, "one broken, one red")
+  local n = 0
+  commit.run_ci = function()
+    n = n + 1
+    if n > 1 then
+      return 0, { steps = { { name = "other", state = "green", findings = {} } } }, ""
+    end
+    local steps = {
+      { name = "other", state = "red", findings = {} },
+      { name = "map", state = "infra", reason = "could not start", findings = {} },
+    }
+    return 3, { steps = steps }, ""
+  end
+  r = check()
+  eq(r.code, 1, "broken beside red: the new finding holds (" .. r.out .. r.err .. ")")
+  has(r.first, "REGRESSION before-land 1 new", "broken beside red: a regression")
+  n = 0
+  commit.run_ci = function()
+    return 3, { steps = { { name = "map", state = "infra", findings = {} } } }, ""
+  end
+  r = check("--force")
+  eq(r.code, 3, "only broken: no result")
+  S.commit(root, { ["lua/x.lua"] = "return 6\n" }, "broken beside green")
+  commit.run_ci = function()
+    local steps = {
+      { name = "other", state = "green", findings = {} },
+      { name = "map", state = "infra", findings = {} },
+    }
+    return 3, { steps = steps }, ""
+  end
+  r = check()
+  eq(r.code, 3, "broken beside green: no result, never clean")
+  commit.run_ci = function()
+    return 0, { steps = { { name = "other", state = "green", findings = {} } } }, ""
+  end
+  eq(check().code, 0, "all of it ran: green")
+
   -- LuaLS last, and only when the quick steps hold nothing
   local land = require("testing.ci.land")
   local saved = {

@@ -80,7 +80,11 @@
       "items": {
         "type": "object",
         "required": ["name", "state"],
-        "properties": { "name": { "type": "string" }, "state": { "type": "string" } }
+        "properties": {
+          "name": { "type": "string" },
+          "state": { "type": "string" },
+          "late": { "type": "boolean", "description": "Ended at its time limit: red, but no result." }
+        }
       }
     },
     "commit": {

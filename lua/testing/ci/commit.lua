@@ -737,9 +737,14 @@ end
 ---@param doc table|nil
 ---@return table[]
 local function step_states(doc)
+  -- a step ended at its time limit is red in the document, but it found nothing: what keeps results must know it
+  local late = {}
+  for _, name in ipairs(require("testing.ci.before_land").late(doc)) do
+    late[name] = true
+  end
   local out = {}
   for _, s in ipairs(doc and doc.steps or {}) do
-    out[#out + 1] = { name = s.name, state = s.state }
+    out[#out + 1] = { name = s.name, state = s.state, late = late[s.name] or nil }
   end
   return out
 end
@@ -1971,6 +1976,15 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
   ---@return boolean ended There is no result: the run was ended, or one of its steps.
   local function no_result(code, doc, tail, ended, at)
     local late = before_land.late(doc)
+    -- a step that could not run does not take the findings of the others with it: what is red is still compared
+    local broken = doc and code ~= M.EXIT_OK and code ~= M.EXIT_FAILED and #late == 0
+    if broken then
+      for _, s in ipairs(doc.steps or {}) do
+        if s.state == "red" then
+          return false
+        end
+      end
+    end
     if #late > 0 then
       r.problems[#r.problems + 1] = ("%s was ended at its time limit at %s (is the machine full?): no result"):format(
         table.concat(late, ", "),
@@ -2002,8 +2016,14 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
     if no_result(code, doc, tail, ended, "the commit") then
       return
     end
-    if code == M.EXIT_FAILED then
-      local red = baseline.classify(doc --[[@as table]], nil).red_steps
+    -- a step that could not run is no finding: it is named, and only what ran is compared
+    local ran = vim.tbl_extend("force", doc --[[@as table]], {
+      steps = vim.tbl_filter(function(step)
+        return step.state ~= "infra" and step.state ~= "error"
+      end, doc.steps or {}),
+    })
+    local red = baseline.classify(ran, nil).red_steps
+    if #red > 0 then
       say(
         ("ci commit %s: red (%s), the same at the base %s"):format(
           short,
@@ -2036,13 +2056,13 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
         )
         if no_result(base_code, base_doc, tail, ended, "the base") then
           -- nothing to compare with: what is red at the commit is shown, and it holds
-          r.new = items_doc(baseline.classify(doc --[[@as table]], nil).new)
+          r.new = items_doc(baseline.classify(ran, nil).new)
           r.verdict, r.late = "unclassified", nil
           return
         end
       end
       r.base_run, r.steps_base = base_doc or vim.NIL, step_states(base_doc)
-      local cls = baseline.classify(doc --[[@as table]], base_doc)
+      local cls = baseline.classify(ran, base_doc)
       r.new, r.known, r.fixed, r.exact =
         items_doc(cls.new), items_doc(cls.known), items_doc(cls.fixed), cls.exact
       r.verdict = #cls.new > 0 and "regression" or #cls.cut > 0 and "unclassified" or "known-red"
@@ -2052,6 +2072,20 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
           c.n
         )
       end
+    end
+    local unrun = {}
+    for _, s in ipairs(r.steps_head) do
+      if s.state ~= "green" and s.state ~= "red" and s.state ~= "skipped" then
+        unrun[#unrun + 1] = s.name
+      end
+    end
+    if #unrun > 0 and exit_of(r.verdict) == M.EXIT_OK then
+      -- nothing new in what ran, but not all of it ran: no result
+      r.problems[#r.problems + 1] = ("the quick steps gave no verdict for %s at the commit"):format(
+        table.concat(unrun, ", ")
+      )
+      r.verdict, r.stage = "infra", "the quick steps at the commit"
+      return
     end
     if tree and exit_of(r.verdict) == M.EXIT_OK then
       before_land.keep(args.state_dir, tree, base, r.steps_head)
