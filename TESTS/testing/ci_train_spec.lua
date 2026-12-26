@@ -179,6 +179,33 @@ return function(H)
   going.run.state = "landed"
   eq(store.state(going, {}), "landed", "what landed is landed")
 
+  -- ── the order of arrival, also within one second ──
+  do
+    local home = vim.fn.tempname()
+    local lane = "0123456789"
+    local function arrived(commit)
+      local s = entry("low", {}).slip
+      s.commit, s.lane = commit, lane
+      s.id = store.id(s)
+      return s
+    end
+    local one, two = arrived(("12"):rep(20)), arrived(("34"):rep(20))
+    -- the one that came first has the id that sorts last, so the id cannot stand in for the arrival
+    if one.id < two.id then
+      one, two = two, one
+    end
+    one.added.order, two.added.order = 1, 2
+    local dir = store.dir(home, one.repo, lane)
+    ok(store.add(dir, two), "the later one is written first")
+    ok(store.add(dir, one), "... then the earlier one")
+    local ids = {}
+    for _, e in ipairs(store.all(home)) do
+      ids[#ids + 1] = e.slip.id
+    end
+    eq(ids, { one.id, two.id }, "the list is in the order of arrival")
+    vim.fn.delete(home, "rf")
+  end
+
   -- ── the command, on real git ──
   local kg = vim.fn.exepath("ssh-keygen")
   if kg == "" then
@@ -304,6 +331,10 @@ return function(H)
     local file = list .. "/" .. id .. ".slip.json"
     local text = table.concat(vim.fn.readfile(file), "\n")
     eq(vim.json.decode(text).base, first, "the base is the common commit with the target")
+    ok(
+      type(vim.json.decode(text).added.order) == "number",
+      "a slip says where it stands in its second"
+    )
     code, said = add(B, second, "risk: low")
     eq(code, train.EXIT_REFUSED, "the same commit again: " .. said)
     eq(table.concat(vim.fn.readfile(file), "\n"), text, "... and the slip is as it was")

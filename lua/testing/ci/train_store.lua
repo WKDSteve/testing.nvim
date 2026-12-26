@@ -56,7 +56,7 @@ M.TERMINAL = "terminal"
 ---@field risk "low"|"normal"|"high"
 ---@field needs { repo: string, sha: string }[]
 ---@field author string The session that made the commit.
----@field added { at: string, by: string }
+---@field added { at: string, by: string, order?: integer } `order`: microseconds, for two of one second.
 ---@field task? string
 ---@field tested? string
 ---@field not_tested? string
@@ -507,7 +507,15 @@ function M.all(home)
       return a.dir < b.dir
     end
     local x, y = tostring(a.slip.added.at), tostring(b.slip.added.at)
-    return x == y and a.slip.id < b.slip.id or x < y
+    if x ~= y then
+      return x < y
+    end
+    -- the time of a slip counts in seconds: of two of one second the microseconds say which came first
+    local m, n = tonumber(a.slip.added.order) or 0, tonumber(b.slip.added.order) or 0
+    if m ~= n then
+      return m < n
+    end
+    return a.slip.id < b.slip.id
   end)
   table.sort(problems)
   return list, problems

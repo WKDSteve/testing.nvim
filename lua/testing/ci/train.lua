@@ -192,6 +192,13 @@ local function now()
   return os.date("!%Y-%m-%dT%H:%M:%SZ") --[[@as string]]
 end
 
+---Microseconds since the epoch: the arrival order of two slips of the same second.
+---@return integer
+local function now_order()
+  local sec, usec = vim.uv.gettimeofday()
+  return sec * 1000000 + usec
+end
+
 ---The session that runs this command.
 ---@return string
 local function session()
@@ -377,7 +384,7 @@ local function add(args, sv)
   slip.id = store.id(slip)
   slip.branch = args.branch
   slip.author = args.author or session()
-  slip.added = { at = now(), by = name_of(args) }
+  slip.added = { at = now(), by = name_of(args), order = now_order() }
   local ok, err = store.add(store.dir(M.deps.home(), slip.repo, slip.lane), slip)
   if not ok then
     sv.err("train add: " .. tostring(err))
