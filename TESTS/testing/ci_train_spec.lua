@@ -179,6 +179,19 @@ return function(H)
   going.run.state = "landed"
   eq(store.state(going, {}), "landed", "what landed is landed")
 
+  -- ── the voluntary fields of a hand-over slip (POOL-03) ──
+  do
+    local s, refused = store.parse_slip(
+      ("repo: x.nvim\ncommit: %s\nmachine: the big one\nagent: w17\nmodel: sonnet"):format(SHA)
+    )
+    ok(s ~= nil, "machine, agent and model are fields: " .. tostring(refused))
+    eq(
+      { s and s.machine, s and s.agent, s and s.model },
+      { "the big one", "w17", "sonnet" },
+      "kept"
+    )
+  end
+
   -- ── the order of arrival, also within one second ──
   do
     local home = vim.fn.tempname()
@@ -298,6 +311,7 @@ return function(H)
     g("update-ref", "refs/remotes/origin/main", first)
     local second = commit("two")
     local third = commit("three")
+    local fourth = commit("four")
     local before = g("for-each-ref") .. g("status", "--porcelain")
 
     local function add(session, sha, more, extra)
@@ -409,6 +423,19 @@ return function(H)
       true,
       false,
     }, "now it is")
+
+    -- an orchestrator that adds without --author is the author, and only the same add with --author corrects that
+    code, said = add(O, fourth, "risk: high\nbase: " .. third)
+    eq(code, 0, "added by the orchestrator: " .. said)
+    has(said, "an author who is not the orchestrator", "... it says what to do")
+    code, said = add(O, fourth, "risk: high\nbase: " .. third)
+    eq(code, train.EXIT_REFUSED, "without --author it stays as it is: " .. said)
+    code, said = add(O, fourth, "risk: high\nbase: " .. third, { "--author=" .. B })
+    eq(code, 0, "corrected: " .. said)
+    ok(not said:find("an author who is not", 1, true), "... and no longer blocked: " .. said)
+    code, said = add(O, fourth, "risk: high\nbase: " .. third, { "--author=" .. C })
+    eq(code, train.EXIT_REFUSED, "an author that is set is not replaced: " .. said)
+    os.remove(("%s/x.nvim-%s-%s.slip.json"):format(list, fourth:sub(1, 12), lane:sub(1, 6)))
 
     -- ── revoke ──
     code, said = call(C, { "revoke", id, "--reason=not yet" })

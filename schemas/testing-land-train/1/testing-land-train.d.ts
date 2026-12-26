@@ -24,6 +24,9 @@ export interface LandTrainEntry {
   not_tested?: string;
   reviewed?: string;
   note?: string;
+  machine?: string;
+  agent?: string;
+  model?: string;
   /** waiting, approved, running, landed, red, conflict, revoked; show an unknown one as it is. */
   state: string;
   /** What it waits for, or why it did not land. */

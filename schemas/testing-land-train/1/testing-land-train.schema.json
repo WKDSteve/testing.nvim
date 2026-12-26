@@ -44,6 +44,9 @@
           "not_tested": { "type": "string" },
           "reviewed": { "type": "string" },
           "note": { "type": "string" },
+          "machine": { "type": "string" },
+          "agent": { "type": "string" },
+          "model": { "type": "string" },
           "state": { "type": "string", "description": "waiting, approved, running, landed, red, conflict, revoked; a reader shows an unknown one as it is." },
           "reason": { "type": "string", "description": "Why: what it waits for, or why it did not land." },
           "approvals": {

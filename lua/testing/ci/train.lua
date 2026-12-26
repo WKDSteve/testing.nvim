@@ -385,7 +385,19 @@ local function add(args, sv)
   slip.branch = args.branch
   slip.author = args.author or session()
   slip.added = { at = now(), by = name_of(args), order = now_order() }
-  local ok, err = store.add(store.dir(M.deps.home(), slip.repo, slip.lane), slip)
+  -- an entry of high risk that was added without --author has the orchestrator as its author when the orchestrator
+  -- added it, and never lands: naming the session that made it corrects that, and nothing else of an entry
+  local orchestrator = M.orchestrator()
+  local function corrects(old)
+    return args.author ~= nil
+      and orchestrator ~= nil
+      and old.author == orchestrator
+      and slip.author ~= orchestrator
+      and old.risk == "high"
+      and slip.risk == "high"
+      and old.commit == slip.commit
+  end
+  local ok, err = store.add(store.dir(M.deps.home(), slip.repo, slip.lane), slip, corrects)
   if not ok then
     sv.err("train add: " .. tostring(err))
     return M.EXIT_REFUSED
@@ -546,6 +558,9 @@ function M.document(entries, problems, orchestrator)
       not_tested = s.not_tested,
       reviewed = s.reviewed,
       note = s.note,
+      machine = s.machine,
+      agent = s.agent,
+      model = s.model,
       state = state,
       reason = reason,
       approvals = approvals,

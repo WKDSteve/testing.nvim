@@ -999,6 +999,9 @@ not_tested: macOS
 reviewed:   yes
 risk:       low | normal | high (or niedrig | hoch)
 note:       what a person has to know
+machine:    a name to show, never an address or a host name (voluntary)
+agent:      the name of the session (voluntary)
+model:      the model that wrote the commit (voluntary)
 ```
 
 Only `repo` and `commit` have to be there. A slip without a risk is high, and `lib.nvim`, `appkit` and `testing.nvim`
@@ -1017,7 +1020,8 @@ depends on the risk:
 | normal | one of a session that is not the author's |
 | high | two of such sessions, one of them the orchestrator |
 
-The author is the session that runs `add`; `--author=<session id>` names another one. The orchestrator is named on the
+The author is the session that runs `add`; `--author=<session id>` names another one. An entry of high risk whose author is
+the orchestrator (it ran `add` without `--author`) is corrected by the same `add` with `--author=`; its approvals stay. The orchestrator is named on the
 machine, in `~/.config/testing/land-train.json` (or below `$XDG_CONFIG_HOME`), as `{ "orchestrator": "<session id>" }`.
 Without that file nothing of high risk gets approved, and `status` says so. The first line of `status` shows the id of
 the session that asks. `approve` also needs a device key: it signs a commit object no branch knows, and the signature has

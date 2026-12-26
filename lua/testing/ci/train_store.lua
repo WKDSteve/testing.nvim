@@ -40,6 +40,9 @@ function M.is_foundation(repo)
   return M.FOUNDATIONS[repo:lower()] == true
 end
 
+---The free texts of a slip.
+M.TEXTS = { "task", "tested", "not_tested", "reviewed", "note", "machine", "agent", "model" }
+
 ---Longest text of one field of a slip.
 M.MAX_TEXT = 600
 ---What a session is called that has no id: a command typed in a terminal.
@@ -62,6 +65,9 @@ M.TERMINAL = "terminal"
 ---@field not_tested? string
 ---@field reviewed? string
 ---@field note? string
+---@field machine? string
+---@field agent? string
+---@field model? string
 
 ---@class Testing.Train.Mark
 ---@field kind "approve"|"revoke"
@@ -91,6 +97,10 @@ local FIELDS = {
   reviewed = true,
   risk = true,
   note = true,
+  -- (voluntary, POOL-03: the name of the machine to show, of the session, and the model that wrote the commit)
+  machine = true,
+  agent = true,
+  model = true,
 }
 
 ---Why a text must not be in the list (it is printed, and read by the apps), or nil: an address of a machine or a
@@ -210,7 +220,7 @@ function M.parse_slip(text)
     return nil, ("risk: niedrig, normal or hoch, not %s"):format(risk:sub(1, 40))
   end
   slip.risk = M.is_foundation(slip.repo) and "high" or M.RISKS[risk:lower()] or "high"
-  for _, key in ipairs({ "task", "tested", "not_tested", "reviewed", "note" }) do
+  for _, key in ipairs(M.TEXTS) do
     local v = raw[key]
     if v and v ~= "" then
       if #v > M.MAX_TEXT then
@@ -349,7 +359,7 @@ local function is_slip(doc)
     and type(doc.added) == "table"
     and type(doc.added.at) == "string"
     and type(doc.added.by) == "string"
-    and texts(doc, { "task", "tested", "not_tested", "reviewed", "note" })
+    and texts(doc, M.TEXTS)
     and doc.id == M.id(doc)
 end
 
@@ -418,13 +428,17 @@ end
 ---Put a new slip on the list.
 ---@param dir string
 ---@param slip Testing.Train.Slip
+---@param replaces? fun(old: table): boolean Whether this slip corrects the one of the same id that is there.
 ---@return boolean ok
 ---@return string|nil problem
-function M.add(dir, slip)
+function M.add(dir, slip, replaces)
   local path = ("%s/%s.slip.json"):format(dir, slip.id)
   local ran, ok, err = M.locked(dir, function()
     if vim.uv.fs_stat(path) then
-      return false, slip.id .. " is on the list already"
+      local old = replaces and read_doc(path)
+      if not (old and replaces and replaces(old)) then
+        return false, slip.id .. " is on the list already"
+      end
     end
     return write_doc(path, slip)
   end)
