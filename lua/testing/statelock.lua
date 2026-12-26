@@ -21,7 +21,10 @@
 ---   run and is taken over, by one waiter at a time: only who created `<path>.lock.takeover` may delete it, and reads
 ---   its age again under that mark, so a waiter that judged the same old file cannot remove the lock another one has
 ---   made since. A mark older than `stale_ms` was left by a crash and is removed.
---- * The lock file holds `<pid> <unix time>` for whoever has to look at a stuck one.
+--- * The lock file holds `<pid> <unix time> <hrtime>`: for whoever has to look at a stuck one, and so that the release
+---   knows its own lock. A holder that ran longer than `stale_ms` may have been taken over from: it deletes the file
+---   only when it still reads its own text there. Another text, or a file that cannot be read, is left alone (it is
+---   taken over once it is stale).
 
 local M = {}
 
@@ -46,14 +49,31 @@ local uv = vim.uv or vim.loop
 ---@param lock string
 ---@return boolean created
 ---@return string|nil err
+---@return string|nil token What was written into the file: how this holder knows it again.
 local function try_create(lock)
   local fd, err = uv.fs_open(lock, "wx", 420)
   if not fd then
     return false, err
   end
-  pcall(uv.fs_write, fd, ("%d %d\n"):format(uv.os_getpid(), os.time()), 0)
+  local token = ("%d %d %.0f\n"):format(uv.os_getpid(), os.time(), uv.hrtime())
+  pcall(uv.fs_write, fd, token, 0)
   uv.fs_close(fd)
-  return true, nil
+  return true, nil, token
+end
+
+---Delete the lock of this holder, and no other: after `stale_ms` the file at this name can be a successor's.
+---@param lock string
+---@param token string
+local function release(lock, token)
+  local fd = uv.fs_open(lock, "r", 438)
+  if not fd then
+    return
+  end
+  local content = uv.fs_read(fd, 128, 0)
+  uv.fs_close(fd)
+  if content == token then
+    pcall(uv.fs_unlink, lock)
+  end
 end
 
 ---@param file string
@@ -102,9 +122,11 @@ function M.with(path, fn, opts)
   local poll = opts.poll_ms or M.POLL_MS
   local grace = opts.grace_ms or M.GRACE_MS
   local started = uv.hrtime()
+  local token
   while true do
-    local created, err = try_create(lock)
+    local created, err, mine = try_create(lock)
     if created then
+      token = mine
       break
     end
     -- EEXIST: held. EBUSY/EPERM/EACCES: a lock file that is there (held), Windows while the holder's delete is
@@ -134,7 +156,7 @@ function M.with(path, fn, opts)
   end
   -- (LuaJIT has no `table.pack`; the callers return at most three values)
   local res = { pcall(fn) }
-  pcall(uv.fs_unlink, lock)
+  release(lock, token)
   if not res[1] then
     error(res[2], 0)
   end

@@ -121,6 +121,35 @@ return function(H)
     uv.fs_unlink(file)
   end
 
+  -- a holder that ran longer than stale_ms was taken over from: when it is done, its successor's lock stays
+  do
+    local file = target .. ".lock"
+    local function content()
+      local h = io.open(file, "rb")
+      if not h then
+        return nil
+      end
+      local text = h:read("*a")
+      h:close()
+      return text
+    end
+    local successor = coroutine.create(function()
+      return lock.with(target, function()
+        coroutine.yield()
+      end, { timeout_ms = 200, stale_ms = 10000, poll_ms = 5 })
+    end)
+    local theirs
+    local got = lock.with(target, function()
+      uv.fs_utime(file, os.time() - 3600, os.time() - 3600)
+      assert(coroutine.resume(successor))
+      theirs = content()
+    end)
+    ok(got and theirs ~= nil, "a second holder took the old lock over while the first still ran")
+    eq(content(), theirs, "the first holder left its successor's lock")
+    assert(coroutine.resume(successor))
+    eq(uv.fs_stat(file), nil, "and the successor released its own")
+  end
+
   -- A directory that cannot be written is no lock held by somebody: the refusal (EACCES on POSIX, EPERM from libuv
   -- on Windows) is reported as it is after a short grace, not as "locked by another run" after the full timeout
   -- (up to 3 s per state file, five files per run). The failure is simulated at the open of the lock file, because a
