@@ -1752,6 +1752,24 @@ return function(H)
       "`testing ci trust " .. login .. "/guard abc`",
       "guard: the own slug is not redacted"
     )
+    -- the same name inside a home path is part of that path, and stays redacted
+    local home = (vim.uv.os_homedir() or ""):gsub("\\", "/")
+    local account = vim.fs.basename(home)
+    local inside = remote.redact_records({
+      {
+        owner = account,
+        repo = "guard",
+        dir = "",
+        note = "at " .. home .. "/guard: `testing ci trust " .. account .. "/guard abc`",
+      },
+    })
+    ok(not inside[1].note:find(home, 1, true), "guard: a home path with the same name is redacted")
+    has(inside[1].note, "<HOME>/guard", "guard: ... as the path it is, not cut up by the slug")
+    has(
+      inside[1].note,
+      "trust " .. account .. "/guard abc",
+      "guard: ... and the command still works"
+    )
     local refused_table = run({ dirs.guard })
     has(
       refused_table.out,

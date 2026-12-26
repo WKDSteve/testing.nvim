@@ -1682,8 +1682,27 @@ local FREE_TEXT = { job = true, name = true, note = true, error = true, message 
 ---A copy of `records` whose free texts are redacted as `testing-export/1` redacts them: the token of the adapter
 ---(whatever its source) is `<TOKEN>`, a secret of the environment `<ENV>`, a path of this machine a placeholder. The
 ---texts of a GitHub answer are not trusted: a job name can hold anything. The record's own `owner/repo` stays as it
----is (it is public in the record anyway): the login of this machine can be the owner's name, and a command of the note
----with `USER/repo` in it is no command.
+---is where it stands as a word of its own (it is public in the record anyway): the login of this machine can be the
+---owner's name, and a command of the note with `USER/repo` in it is no command. Inside a path (`/home/owner/repo`) it
+---is redacted like the rest of the path.
+---@param v string
+---@param slug string
+---@return string v with every stand-alone `slug` replaced by a placeholder that no redaction touches
+local function hide_slug(v, slug)
+  local out, at = {}, 1
+  while true do
+    local from, to = v:find(slug, at, true)
+    if not from then
+      out[#out + 1] = v:sub(at)
+      return table.concat(out)
+    end
+    local before, after = v:sub(from - 1, from - 1), v:sub(to + 1, to + 1)
+    local alone = (from == 1 or not before:find("[%w_./\\]")) and not after:find("^[%w_]")
+    out[#out + 1] = v:sub(at, from - 1) .. (alone and "__testing_slug__" or slug)
+    at = to + 1
+  end
+end
+
 ---@param records table[]
 ---@param token? string
 ---@param state_dir? string
@@ -1702,7 +1721,7 @@ function M.redact_records(records, token, state_dir)
       end
     end
     if slug then
-      v = v:gsub(vim.pesc(slug), "__testing_slug__")
+      v = hide_slug(v, slug)
     end
     local out = overview.clean(v, dir, state_dir) or ""
     return slug and (out:gsub("__testing_slug__", function()
