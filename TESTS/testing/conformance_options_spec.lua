@@ -267,6 +267,7 @@ require("goodp").setup({
     -- tables that hold themselves or each other end at a limit instead of running forever
     local k17 = require("testing.conformance.checks.k17_options")
     local cyclic = lua_tables.returned_table("local M = { a = 1 }\nM.again = M\nreturn M")
+    ---@cast cyclic -nil
     ok(#k17.options(cyclic) <= 2 * lua_tables.MAX_DEPTH, "a table that holds itself")
 
     local shared = { "local a0 = { x = 1 }" }
@@ -275,6 +276,7 @@ require("goodp").setup({
     end
     shared[#shared + 1] = "return a14"
     local twice = lua_tables.returned_table(table.concat(shared, "\n"))
+    ---@cast twice -nil
     eq(#k17.options(twice), k17.MAX_OPTIONS, "shared locals are cut at the limit")
   end)
 end

@@ -91,7 +91,7 @@ function M.tokenize(src)
     local c = src:sub(pos, pos)
     if c:match("%s") then
       local _, j = src:find("^%s+", pos)
-      advance(j)
+      advance(j --[[@as integer]])
     elseif c == "-" and src:sub(pos + 1, pos + 1) == "-" then
       local body, to = long(pos + 2)
       if not body then
@@ -102,7 +102,7 @@ function M.tokenize(src)
       local at = #tokens + 1
       comments[at] = comments[at] or {}
       table.insert(comments[at], body)
-      advance(to)
+      advance(to --[[@as integer]])
     elseif c == "[" and src:match("^%[=*%[", pos) then
       local body, to = long(pos)
       push("str", body, to)
