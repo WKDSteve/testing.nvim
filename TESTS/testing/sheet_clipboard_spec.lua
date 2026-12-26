@@ -333,10 +333,16 @@ return function(H)
     return
   end
   local real = clipboard.backend()
+  -- the saved clipboards lie in a folder of the spec: its own and the one of the run, not in the state of the user
+  local keep_home, kept_in = clipboard.keep_home, vim.fn.tempname() .. "-clip-kept"
+  clipboard.keep_home = function()
+    return kept_in
+  end
   local outer = clipboard.new()
   local kept = outer:save()
   ok(kept == nil, "the real clipboard is kept for the end of this spec: " .. tostring(kept))
   if kept then
+    clipboard.keep_home = keep_home
     return
   end
   local fine, err = pcall(function()
@@ -355,7 +361,8 @@ return function(H)
     if not windows then
       table.insert(steps, 3, { copy = "", html = "<b>fett ä</b>" })
     end
-    local rr = run(multi(steps), nil)
+    -- the environment of this process: the gate of Linux looks at DISPLAY and WAYLAND_DISPLAY
+    local rr = run(multi(steps), nil, vim.uv.os_getenv)
     eq(rr.status, "pass", "the real clipboard: green (" .. table.concat(rr.failures, "; ") .. ")")
     eq(real.read("text"), before, "the real clipboard: the text is back")
     if windows then
@@ -368,4 +375,6 @@ return function(H)
   end)
   ok(fine, "the real part ran: " .. tostring(err))
   ok(outer:restore() == nil, "the real clipboard is put back")
+  clipboard.keep_home = keep_home
+  vim.fn.delete(kept_in, "rf")
 end
