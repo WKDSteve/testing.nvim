@@ -96,6 +96,7 @@ return function(H)
       err = sink,
       color = false,
       getenv = none,
+      behind = true,
       state_dir = tmp .. "/state",
       affected = { provider = false, getenv = function() end },
       stamp = { getenv = function() end },
@@ -106,6 +107,25 @@ return function(H)
   eq(code, 0, "the run is green: " .. out:sub(-800))
   has(out, "old dependency checkout: dep.nvim 2 commit(s) behind", "the run says it")
   eq(select(2, out:gsub("old dependency checkout", "")), 1, "once")
+  -- a library call of `cli.main` (a spec that runs it) is not armed: it says nothing and starts no git
+  local quiet = {}
+  require("testing.cli").main({ "--root=" .. root, "--trust-once" }, {
+    out = function(s)
+      quiet[#quiet + 1] = s
+    end,
+    err = function(s)
+      quiet[#quiet + 1] = s
+    end,
+    color = false,
+    getenv = none,
+    state_dir = tmp .. "/state",
+    affected = { provider = false, getenv = function() end },
+    stamp = { getenv = function() end },
+  })
+  ok(
+    not table.concat(quiet, "\n"):find("old dependency checkout", 1, true),
+    "a library call is silent"
+  )
 
   -- `ci commit` says it once for all its runs, and silences them
   git(root, "init", "-q")
@@ -127,7 +147,7 @@ return function(H)
     "--force",
     "--root=" .. root,
     "--state-dir=" .. tmp .. "/commit-state",
-  }, { out = sink, err = sink, env = {}, getenv = none })
+  }, { out = sink, err = sink, env = {}, getenv = none, behind = true })
   commit.run_ci = saved
   vim.env.TESTING_SNAPSHOT_DIR = snapshots
   ok(passed, tostring(why))

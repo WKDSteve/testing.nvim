@@ -141,6 +141,9 @@ local ok_run, code = pcall(cli.main, arg or {}, {
   metrics = metrics,
   export_after = export_after,
   export_vault = export_vault,
+  -- one line when a dependency checkout is old (testing.behind): armed here only, it starts git, which a library call
+  -- of `cli.main` in a spec must not do (the process guard)
+  behind = true,
 })
 if not ok_run then
   die("testing: internal error: " .. tostring(code))

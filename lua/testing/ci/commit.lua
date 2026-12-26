@@ -3757,18 +3757,20 @@ function M.main(argv, sv)
   if total == 0 and not multi then
     return fail(M.EXIT_USAGE, "the range names no commit")
   end
-  -- said once here; the runs below are silenced (`M.child_env`)
-  local checkouts = {}
-  for _, dir in ipairs(dirs) do
-    for name, checkout in pairs(M.dep_dirs(dir)) do
-      if name ~= vim.fs.basename(dir) then
-        checkouts[name] = checkout
+  -- said once here; the runs below are silenced (`M.child_env`). Armed by the entry only (`scripts/testing.lua`)
+  if sv.behind then
+    local checkouts = {}
+    for _, dir in ipairs(dirs) do
+      for name, checkout in pairs(M.dep_dirs(dir)) do
+        if name ~= vim.fs.basename(dir) then
+          checkouts[name] = checkout
+        end
       end
     end
-  end
-  local stale = require("testing.behind").note(checkouts, sv.getenv)
-  if stale then
-    err(stale)
+    local stale = require("testing.behind").note(checkouts, sv.getenv)
+    if stale then
+      err(stale)
+    end
   end
 
   ---@param _ string

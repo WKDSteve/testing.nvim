@@ -1,4 +1,6 @@
 ---@module 'testing.behind'
+-- @cache-allow env
+-- (what is read here decides whether one line is said, never a result)
 --- Does a dependency checkout stand behind what the hosted CI takes (`origin/ci-verified`, else `origin/main`)? A run
 --- with an old dependency reports findings that are fixed there, and nothing else in the run says why.
 ---

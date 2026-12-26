@@ -1074,7 +1074,11 @@ local function execute(argv, sv)
     end
   end
   -- One line when a dependency checkout lies behind what the hosted CI takes: it changes nothing but what is said.
-  if args.command ~= "explain" and args.command ~= "verify" then
+  if
+    (sv --[[@as table]]).behind
+    and args.command ~= "explain"
+    and args.command ~= "verify"
+  then
     local dirs = {}
     for _, r in ipairs(resolved) do
       dirs[r.name] = r.dir
