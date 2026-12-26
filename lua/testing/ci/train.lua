@@ -456,7 +456,8 @@ local function approve(args, sv)
   local entry, problem = store.mark(seen.dir, seen.slip.id, mark_of(args, "approve", seen), seen)
   if not entry then
     sv.err("train approve: " .. tostring(problem))
-    return M.EXIT_INFRA
+    -- a revocation that came in between is a refusal, not a fault of this machine
+    return tostring(problem):find("revoked meanwhile", 1, true) and M.EXIT_REFUSED or M.EXIT_INFRA
   end
   local missing = store.missing(entry, orchestrator)
   sv.out(
@@ -466,8 +467,15 @@ local function approve(args, sv)
       missing and (", it still lacks: " .. missing) or ", nothing is missing"
     )
   )
-  local _, lifted = store.standing(seen)
-  if lifted then
+  local _, lifted = store.standing(seen, orchestrator)
+  local _, holds = store.standing(entry, orchestrator)
+  if holds then
+    sv.out(
+      ("  the revocation by %s stands: only an approval of the orchestrator lifts it"):format(
+        holds.by
+      )
+    )
+  elseif lifted then
     sv.out(
       ("  this lifts the revocation by %s, %s%s"):format(
         lifted.by,
@@ -540,7 +548,7 @@ function M.document(entries, problems, orchestrator)
     local s = e.slip
     local state, reason = store.state(e, { orchestrator = orchestrator })
     local approvals = {}
-    for _, m in ipairs((store.standing(e))) do
+    for _, m in ipairs((store.standing(e, orchestrator))) do
       approvals[#approvals + 1] =
         { by = m.by, at = m.at, orchestrator = orchestrator ~= nil and m.session == orchestrator }
     end

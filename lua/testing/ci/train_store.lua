@@ -159,7 +159,8 @@ end
 ---@param s string|nil
 ---@return string|nil sha
 local function full_sha(s)
-  local sha = (s or ""):lower():match("^(%x+)$")
+  -- (a slip edited by hand may hold anything)
+  local sha = type(s) == "string" and s:lower():match("^(%x+)$")
   return sha and #sha == 40 and sha or nil
 end
 
@@ -557,7 +558,8 @@ function M.find(home, word)
   if #hits == 0 then
     -- one that is there and cannot be read is not "not there"
     for _, p in ipairs(problems) do
-      if p:lower():find(low, 1, true) then
+      -- (a slip is called by the first 12 digits of its commit, so a full SHA is looked for by those)
+      if p:lower():find(low:match("^%x+$") and low:sub(1, 12) or low, 1, true) then
         return nil, p
       end
     end
@@ -578,17 +580,23 @@ end
 
 -- ------------------------------------------------------------------------------------------------ what follows
 
----The approvals that count: for this commit, after the last revocation, one per session.
+---The approvals that count: for this commit, after the last revocation, one per session. A revocation of the
+---orchestrator is lifted by an approval of the orchestrator alone (POOL-05), any other by any approval.
 ---@param entry Testing.Train.Entry
+---@param orchestrator? string The session named in the configuration of this machine.
 ---@return Testing.Train.Mark[]
 ---@return Testing.Train.Mark|nil revoked The revocation, when nothing came after it.
-function M.standing(entry)
+function M.standing(entry, orchestrator)
   local list, seen, revoked = {}, {}, nil
+  local by_orchestrator = false
   for _, m in ipairs(entry.marks) do
     if m.kind == "revoke" then
       list, seen, revoked = {}, {}, m
+      by_orchestrator = by_orchestrator or (orchestrator ~= nil and m.session == orchestrator)
     elseif m.commit == entry.slip.commit then
-      revoked = nil
+      if not by_orchestrator or m.session == orchestrator then
+        revoked, by_orchestrator = nil, false
+      end
       if not seen[m.session] then
         seen[m.session] = true
         list[#list + 1] = m
@@ -607,7 +615,7 @@ function M.missing(entry, orchestrator)
     return entry.broken
   end
   local slip = entry.slip
-  local list = M.standing(entry)
+  local list = M.standing(entry, orchestrator)
   if slip.risk == "low" then
     return #list == 0 and "an approval" or nil
   end
@@ -649,7 +657,7 @@ function M.state(entry, o)
     ---@cast ended "landed"|"red"|"conflict"
     return ended, run.reason
   end
-  local _, revoked = M.standing(entry)
+  local _, revoked = M.standing(entry, o.orchestrator)
   if M.is_live(entry, o.alive) then
     if run and run.state == "pushing" then
       return "running", revoked and "revoked too late: the push runs" or "the push runs"

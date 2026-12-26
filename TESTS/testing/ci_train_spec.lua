@@ -168,6 +168,20 @@ return function(H)
   local function dead()
     return false
   end
+  -- a revocation of the orchestrator is lifted by the orchestrator alone (POOL-05)
+  for what, c in pairs({
+    ["another's approval"] = { { { B }, { O, "revoke" }, { B } }, "revoked" },
+    ["another's after another's revocation"] = {
+      { { O, "revoke" }, { C, "revoke" }, { B } },
+      "revoked",
+    },
+    ["the orchestrator's approval"] = { { { O, "revoke" }, { O } }, "approved" },
+    ["a revocation of somebody else"] = { { { C, "revoke" }, { B } }, "approved" },
+  }) do
+    local held = entry("normal", c[1])
+    eq(store.state(held, { orchestrator = O }), c[2], "revocation: " .. what)
+  end
+
   local going = entry("low", { { A }, { B, "revoke" } })
   going.run = { v = 1, state = "pushing", pid = 1 }
   eq(
@@ -469,7 +483,7 @@ return function(H)
     end
     code, said = call(B, { "approve", id, "--root=" .. root })
     train.no_key = no_key
-    ok(code ~= 0, "an approval that did not see the revocation is refused: " .. said)
+    eq(code, train.EXIT_REFUSED, "an approval that did not see the revocation is refused: " .. said)
     has(said, "revoked meanwhile, nothing approved", "... and says so")
     eq(doc().entries[1].state, "revoked", "... the revocation stands")
     eq(call(B, { "approve", id, "--root=" .. root }), 0, "the next one has seen it")
@@ -561,6 +575,13 @@ return function(H)
     code, said = call(C, { "revoke", id })
     eq(code, train.EXIT_REFUSED, "a broken slip: nothing to revoke")
     has(said, "the slip cannot be read", "... and it is not called missing")
+    code, said = call(C, { "revoke", second })
+    eq(code, train.EXIT_REFUSED, "a broken slip by its full SHA: " .. said)
+    has(said, "the slip cannot be read", "... also by the full SHA")
+    -- a slip that was edited by hand holds anything: it is named, it ends no command
+    vim.fn.writefile({ (whole:gsub('"commit":"%x+"', '"commit":123')) }, file)
+    d, dcode = doc()
+    eq({ #d.problems, dcode }, { 1, train.EXIT_INFRA }, "a commit that is no text is told")
 
     eq(g("for-each-ref") .. g("status", "--porcelain"), before, "no branch and no file is changed")
     ok(#calls > 0, "the git of the spec was the one asked")

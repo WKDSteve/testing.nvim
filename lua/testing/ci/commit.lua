@@ -2055,9 +2055,8 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
           { normal_priority = true }
         )
         if no_result(base_code, base_doc, tail, ended, "the base") then
-          -- nothing to compare with: what is red at the commit is shown, and it holds
+          -- nothing to compare with, so nothing is called new: no result, and what is red at the commit is shown
           r.new = items_doc(baseline.classify(ran, nil).new)
-          r.verdict, r.late = "unclassified", nil
           return
         end
       end

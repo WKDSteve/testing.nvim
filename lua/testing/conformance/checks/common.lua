@@ -124,6 +124,30 @@ function M.owned(ctx)
   end
 end
 
+---Do the plugin's own sources spell `name` as a word of its own, outside comment lines? `M.owned` takes a part of a
+---longer word too (`Log` in `LogViewer`), which would make a dependency's command an error of this plugin.
+---@param ctx Testing.Conformance.Ctx
+---@return fun(name: string): boolean spelled
+function M.spelled(ctx)
+  local corpus
+  return function(name)
+    if not corpus then
+      local parts = {}
+      for _, dir in ipairs({ "lua", "plugin" }) do
+        for _, src in ipairs(ctx.sources(dir)) do
+          for line in (src.text .. "\n"):gmatch("(.-)\n") do
+            if not line:match("^%s*%-%-") then
+              parts[#parts + 1] = line
+            end
+          end
+        end
+      end
+      corpus = "\n" .. table.concat(parts, "\n") .. "\n"
+    end
+    return corpus:find("%f[%w_]" .. vim.pesc(name) .. "%f[^%w_]") ~= nil
+  end
+end
+
 ---New global keymaps of a facts table without the `<Plug>`/`<SNR>` handles (internal, not user keys).
 ---@param facts table|nil
 ---@return table[]

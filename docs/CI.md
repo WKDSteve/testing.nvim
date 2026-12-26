@@ -1033,7 +1033,8 @@ mistake, not against intent.**
 `revoke` takes all approvals of an entry back, and needs no key. When a push of the entry runs already, or it has landed,
 it says `too late` (exit 1). When the progress of a landing cannot be read, it says that nobody knows (exit 3); the
 revocation stands. An approval after a revocation lifts it, and says whose it was; at risk low that can be the author's
-own, whoever revoked. An approval that did not see the revocation, because it came in between, is refused.
+own, whoever revoked. A revocation of the orchestrator is lifted by an approval of the orchestrator alone. An approval
+that did not see the revocation, because it came in between, is refused (exit 1).
 
 `status` shows what waits and for what; `--json` prints `testing-land-train/1`
 ([schema](../schemas/testing-land-train/1/testing-land-train.schema.json)). Names of sessions are in it, their ids are

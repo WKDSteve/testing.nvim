@@ -299,7 +299,7 @@ function M.run(ctx)
   if not facts then
     return ferr --[[@as Testing.Conformance.Outcome]]
   end
-  vim.list_extend(findings, tag_findings(ctx, facts, own))
+  vim.list_extend(findings, tag_findings(ctx, facts, common.spelled(ctx)))
   if not bindings then
     if generated or #findings > 0 then
       return {

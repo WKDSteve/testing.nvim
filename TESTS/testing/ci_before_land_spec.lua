@@ -161,6 +161,22 @@ return function(H)
   eq(r.code, 1, "new step: red is new")
   eq(runs, { "--step=other" }, "new step: nothing to ask the base")
 
+  -- the base ended at its time limit: nothing to compare with, so no result and nothing called new
+  S.commit(root, { ["lua/x.lua"] = "return 30\n" }, "slow base")
+  local asked = 0
+  commit.run_ci = function()
+    asked = asked + 1
+    if asked == 1 then
+      return 1, { steps = { { name = "other", state = "red", findings = {} } } }, ""
+    end
+    local slow = { name = "other", state = "red", reason = "timed out after 5 ms", findings = {} }
+    return 1, { steps = { slow } }, ""
+  end
+  r = check()
+  eq(r.code, 3, "base at its time limit: exit 3 (" .. r.out .. r.err .. ")")
+  has(r.first, "INFRA", "base at its time limit: no result")
+  commit.run_ci = fake
+
   -- ended at its time limit: no result, nothing kept, never green
   S.commit(root, { ["lua/x.lua"] = "return 3\n" }, "slow machine")
   commit.run_ci = function()

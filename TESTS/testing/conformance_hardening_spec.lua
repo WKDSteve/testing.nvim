@@ -305,6 +305,27 @@ return function(H)
     end
     ok(vim.deep_equal(tag_levels, { "error" }), "the only finding is the tag, as an error")
 
+    -- a dependency's command whose name is a part of a longer word of the sources, or stands in a comment only, is
+    -- not the plugin's own
+    local part = docs_repo .. "/lua/goodp/part.lua"
+    S.write(part, "-- Zorp is what the kit makes\nlocal ZorpViewer = 1\n")
+    local zorp = conformance.run(docs_repo, {
+      only = { "K14" },
+      probe = function(name)
+        if name == "main" then
+          local facts =
+            { leader = " ", commands = { { name = "Zorp" } }, keymaps = {}, autocmds = {} }
+          return { load = { ok = true }, facts1 = facts, guard = { effects = {}, findings = {} } }
+        end
+        return { results = {} }
+      end,
+    })
+    ok(
+      not S.messages(zorp, "K14"):find("has no *:Zorp* tag", 1, true),
+      "a foreign command is no error of this plugin: " .. S.messages(zorp, "K14")
+    )
+    os.remove(part)
+
     -- the line that sums up the rest of many missing tags is an error too, and a waiver still applies
     local many = { "-- Foo01 .. Foo17" }
     local cmds = {}
