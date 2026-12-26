@@ -89,7 +89,7 @@ return function(H)
     [[
 echo "xclip $*" >>"$S/log"
 [ "$1 $2 $3" = "-selection clipboard -t" ] || { echo "usage" >&2; exit 2; }
-if [ "$5" = "-i" ]; then cat >"$S/data"; echo "$4" >"$S/types"; sleep 20 & exit 0; fi
+if [ "$5" = "-i" ]; then awk '{print $5}' /proc/$$/stat >"$S/group"; cat >"$S/data"; echo "$4" >"$S/types"; sleep 20 & exit 0; fi
 [ -s "$S/types" ] || { echo "Error: target $4 not available" >&2; exit 1; }
 if [ "$4" = TARGETS ]; then echo TARGETS; echo TIMESTAMP; cat "$S/types"; exit 0; fi
 grep -qxF "$4" "$S/types" || { echo "Error: target $4 not available" >&2; exit 1; }
@@ -112,6 +112,7 @@ cat "$S/data"
     [[
 echo "wl-copy $*" >>"$S/log"
 if [ "$1" = "--clear" ]; then : >"$S/types"; exit 0; fi
+awk '{print $5}' /proc/$$/stat >"$S/group"
 cat >"$S/data"
 case "$2" in
   text/plain) printf 'text/plain\ntext/plain;charset=utf-8\nTEXT\nSTRING\nUTF8_STRING\n' >"$S/types" ;;
@@ -136,6 +137,10 @@ sleep 20 & exit 0
     return dir
   end
   write(root .. "/a.png", PNG)
+  -- the process group, the third field after the name in /proc/<pid>/stat
+  local mine = assert(io.open("/proc/" .. vim.uv.os_getpid() .. "/stat"))
+  local group = mine:read("*a"):match("%) %S+ %d+ (%d+)")
+  mine:close()
 
   for way, d in pairs({
     x11 = desk(X, { "xclip" }),
@@ -153,6 +158,9 @@ sleep 20 & exit 0
     eq(b.set({ text = "Grüße\nzwei\n" }), nil, at("a text is set"))
     ok(vim.uv.hrtime() - began < 10e9, at("the tool that stays behind is not waited for"))
     eq(b.read("text"), "Grüße\nzwei\n", at("the text, its last newline too"))
+    -- the runner ends the process group of a finished case: what holds the clipboard must not be in it
+    local of_tool = vim.trim(require("lib.nvim.fs.read")(root .. "/store/group") or "")
+    ok(of_tool:match("^%d+$") ~= nil and of_tool ~= group, at("the tool has a group of its own"))
     eq({ b.read("html") }, {}, at("no HTML beside it"))
     eq(b.set({ html = clipboard.cf_html("<b>fett ä</b>") }), nil, at("HTML is set"))
     eq(b.read("html"), "<b>fett ä</b>", at("as itself, without the header of Windows"))
