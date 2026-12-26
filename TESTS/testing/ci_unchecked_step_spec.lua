@@ -18,10 +18,15 @@ return function(H)
     "2026-12-26 [ERROR] failed to acquire advisory database lock",
     "error: failed to fetch advisory database",
     "fatal: unable to access 'https://x/': Could not resolve host: x",
-    "warning: spurious network error (2 tries remaining)",
   }) do
     eq(unchecked.why({ "checking", "  " .. line .. "  " }), line, "a step that did not check")
   end
+  -- cargo warns and tries again: what the step says after it is its result
+  eq(
+    unchecked.why({ "warning: spurious network error (2 tries remaining)", "error: test failed" }),
+    nil,
+    "a retried fetch"
+  )
   eq(unchecked.why({ "error[A001]: 1 vulnerability found", "advisories FAILED" }), nil, "a finding")
 
   -- a step compared as a whole takes its last lines along, into the items and into the report

@@ -24,7 +24,6 @@ local SIGNS = {
   "couldn't resolve host",
   "temporary failure in name resolution",
   "network is unreachable",
-  "spurious network error",
   "getaddrinfo enotfound",
   "getaddrinfo eai_again",
 }
