@@ -114,6 +114,7 @@ M.CREATE_RETRY_MS = 50
 ---@field sleep? fun(ms: integer) How a waiting run sleeps; replaced by specs.
 ---@field meta? table What the run is (`repo`, `sha`, `base`, `profile`): kept in its lock and ticket, so another run
 ---can see it (`M.others`). Plain values only.
+---@field priority? fun(pid: integer): integer|nil The CPU priority of a holder (libuv); replaced by specs.
 ---@field remind_ms? integer How often a waiting run says again what it waits for (default `M.REMIND_MS`).
 ---@field give_up? fun(): string|nil Asked at every look while the run waits: a string ends the wait (the run is
 ---overtaken: `acquire` answers `nil`, that reason and `true`); never asked once the run has its turn.
@@ -857,13 +858,18 @@ function M.acquire(q, what, say, opts)
     -- what it is at when it says so (`M.note`)
     if not waited or now() - last_said >= (opts.remind_ms or M.REMIND_MS) then
       local since = tonumber(cur.started)
+      -- a holder below normal priority gets almost no CPU on a full machine: a waiter sees why it lasts
+      local holder = type(cur.pid) == "number" and math.floor(cur.pid) or nil
+      local got, prio = pcall(opts.priority or uv.os_getpriority, holder or -1)
+      local low = holder ~= nil and got and type(prio) == "number" and prio > 0
       local doing = type(cur.doing) == "string" and cur.doing ~= "" and cur.doing or nil
       say(
-        ("testing: queue: %s %s (pid %s%s)%s%s%s: %d heavy run(s) at a time on this machine"):format(
+        ("testing: queue: %s %s (pid %s%s%s)%s%s%s: %d heavy run(s) at a time on this machine"):format(
           waited and "still waiting for" or "waiting for",
           tostring(cur.what or "another heavy run"),
           tostring(cur.pid),
           since and (", for %d s"):format(math.max(0, M.time() - since)) or "",
+          low and ", at low CPU priority" or "",
           doing and (", now: " .. doing) or "",
           #busy > 1 and (" and %d more"):format(#busy - 1) or "",
           ahead > 0 and (", %d run(s) waiting before this one"):format(ahead) or "",

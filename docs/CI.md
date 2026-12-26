@@ -1092,6 +1092,9 @@ started later): taken over`), its ticket dropped (`the ticket of pid 18536 is le
 cannot be read, the pid alone counts. On 2026-12-13 a dead run's ticket held the queue for 95 minutes because its pid
 had become `RuntimeBroker.exe`.
 
+The line names the holder; when the holder runs below normal priority (`testing.priority`: a suite, a full `ci
+commit`) it says `at low CPU priority`, since on a full machine such a run may hardly move.
+
 A waiting run says again every ten minutes how long the holder has held the slot (`still waiting for ...`), and what it
 is at when the holder says so (`testing.queue.note(handle, text)`, e.g. the repository a fleet run checks now: `...,
 now: markdown.nvim`). A holder that keeps its slot for more than two hours loses it to the runs that wait: they take it

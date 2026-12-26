@@ -947,6 +947,27 @@ return function(H)
       said[1] and not said[1]:find("6206c86", 1, true),
       "line: ... not the lock of the ended run: " .. tostring(said[1])
     )
+    for _, case in ipairs({ { 10, true }, { 0, false } }) do
+      said, tick = {}, 0
+      queue.acquire(q({ legacy = legacy }), "suite N", say, {
+        max_wait_ms = 100,
+        poll_ms = 50,
+        now = function()
+          return tick
+        end,
+        sleep = function(ms)
+          tick = tick + ms
+        end,
+        priority = function()
+          return case[1]
+        end,
+      })
+      eq(
+        said[1] ~= nil and said[1]:find("at low CPU priority", 1, true) ~= nil,
+        case[2],
+        "line: says when the holder runs low: " .. tostring(said[1])
+      )
+    end
     os.remove(legacy)
     os.remove(lock)
     vim.fn.delete(dir, "rf")
