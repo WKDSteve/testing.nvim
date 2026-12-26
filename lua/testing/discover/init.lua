@@ -450,18 +450,31 @@ local function spec_patterns_of(opts)
   return M.DEFAULT_SPEC_PATTERN
 end
 
+---From here on a Lua number may stand for several file numbers (Windows' are often that large).
+local EXACT = 2 ^ 53
+
+---Does the folder hold one entry under both spellings? Asked by listing it (`lib.nvim`'s `is_respelling`); false in
+---doubt, and with a lib.nvim that is too old to tell.
+---@param path string
+---@param other string
+---@return boolean
+local function respelled(path, other)
+  local found, mutate = pcall(require, "lib.nvim.cross.fs.mutate")
+  return found and mutate.is_respelling ~= nil and mutate.is_respelling(path, other)
+end
+
 ---Is the file system that holds `dir` case-insensitive? Probe: the same directory under a swapped-case spelling of
 ---its last segment exists and is the very same directory (equal device and inode where the file system reports
 ---them). Two directories that differ only in case (a case-sensitive file system) are different inodes, so they are
----never merged. Nothing is ever lowercased blindly: the answer only decides whether paths are COMPARED case-folded.
+---never merged; where the number is rounded and both show the same one, the folder is listed instead. Nothing is ever lowercased blindly: the answer only decides whether paths are COMPARED case-folded.
 ---When the directory's own name gives no answer (a mount point: `/repo` of a container lies in the container's
 ---case-sensitive file system, while what is mounted there is a case-insensitive Windows folder), an entry below it
 ---is probed the same way.
 ---@param dir string Existing directory.
 ---A link is no answer (a `tests -> TESTS` link on a case-sensitive file system is one inode under two names), and a
 ---listing that holds both spellings is a case-sensitive file system (a case-insensitive one lists one).
----@param fs? { stat: fun(path: string): table|nil, names: fun(dir: string): string[] } Seams for specs (`stat` does
----not follow links: `type = "link"`).
+---@param fs? { stat: (fun(path: string): table|nil), names: (fun(dir: string): string[]), respelled?: fun(a: string, b: string): boolean }
+---Seams for specs (`stat` does not follow links: `type = "link"`).
 ---@return boolean
 function M.is_case_insensitive(dir, fs)
   fs = fs
@@ -508,8 +521,15 @@ function M.is_case_insensitive(dir, fs)
     if not (a and b) then
       return a and false or nil
     end
-    if (a.ino or 0) ~= 0 and (b.ino or 0) ~= 0 and (a.ino ~= b.ino or a.dev ~= b.dev) then
-      return false
+    if (a.ino or 0) ~= 0 and (b.ino or 0) ~= 0 then
+      if a.ino ~= b.ino or a.dev ~= b.dev then
+        return false
+      end
+      -- negative: the highest bit of the number is set (NTFS)
+      if math.abs(a.ino) >= EXACT then
+        -- two directories can show one rounded number; folding them would leave the specs of one out
+        return (fs.respelled or respelled)(parent .. "/" .. base, parent .. "/" .. swapped)
+      end
     end
     return true
   end
