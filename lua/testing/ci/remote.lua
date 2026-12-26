@@ -1681,7 +1681,9 @@ local FREE_TEXT = { job = true, name = true, note = true, error = true, message 
 
 ---A copy of `records` whose free texts are redacted as `testing-export/1` redacts them: the token of the adapter
 ---(whatever its source) is `<TOKEN>`, a secret of the environment `<ENV>`, a path of this machine a placeholder. The
----texts of a GitHub answer are not trusted: a job name can hold anything.
+---texts of a GitHub answer are not trusted: a job name can hold anything. The record's own `owner/repo` stays as it
+---is (it is public in the record anyway): the login of this machine can be the owner's name, and a command of the note
+---with `USER/repo` in it is no command.
 ---@param records table[]
 ---@param token? string
 ---@param state_dir? string
@@ -1690,7 +1692,7 @@ function M.redact_records(records, token, state_dir)
   local export = require("testing.export")
   local overview = require("testing.ci.overview")
   local secrets = export.secrets()
-  local function clean(v, dir)
+  local function clean(v, dir, slug)
     if type(token) == "string" and #token >= export.SECRET_MIN and v:find(token, 1, true) then
       v = v:gsub(vim.pesc(token), "<TOKEN>")
     end
@@ -1699,20 +1701,29 @@ function M.redact_records(records, token, state_dir)
         v = v:gsub(vim.pesc(sec), "<ENV>")
       end
     end
-    return overview.clean(v, dir, state_dir) or ""
+    if slug then
+      v = v:gsub(vim.pesc(slug), "__testing_slug__")
+    end
+    local out = overview.clean(v, dir, state_dir) or ""
+    return slug and (out:gsub("__testing_slug__", function()
+      return slug
+    end)) or out
   end
-  local function walk(t, dir)
+  local function walk(t, dir, slug)
     for k, v in pairs(t) do
       if type(v) == "table" then
-        walk(v, dir)
+        walk(v, dir, slug)
       elseif type(v) == "string" and FREE_TEXT[k] then
-        t[k] = clean(v, dir)
+        t[k] = clean(v, dir, slug)
       end
     end
   end
   local out = vim.deepcopy(records)
   for _, rec in ipairs(out) do
-    walk(rec, rec.dir or "")
+    local slug = type(rec.owner) == "string"
+      and type(rec.repo) == "string"
+      and (rec.owner .. "/" .. rec.repo)
+    walk(rec, rec.dir or "", slug or nil)
   end
   return out
 end

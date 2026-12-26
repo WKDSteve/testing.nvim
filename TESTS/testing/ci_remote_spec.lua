@@ -1737,6 +1737,21 @@ return function(H)
     )
     has(g.note, "`testing ci trust WKDSteve/guard " .. sha("6") .. "`", "guard: ... in the note")
     has(g.note, "--failed", "guard: ... and how to re-run the refused jobs")
+    -- the login of this machine as the owner's name (WSL: wkdsteve, WKDSteve): the command stays one that works
+    local login = (vim.uv.os_get_passwd().username or ""):upper()
+    local own = remote.redact_records({
+      {
+        owner = login,
+        repo = "guard",
+        dir = "",
+        note = "`testing ci trust " .. login .. "/guard abc`",
+      },
+    })
+    has(
+      own[1].note,
+      "`testing ci trust " .. login .. "/guard abc`",
+      "guard: the own slug is not redacted"
+    )
     local refused_table = run({ dirs.guard })
     has(
       refused_table.out,
