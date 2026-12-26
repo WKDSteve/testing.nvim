@@ -419,10 +419,13 @@ end
 ---@param entry Testing.Train.Entry
 ---@return Testing.Train.Mark
 local function mark_of(args, kind, entry)
-  local orchestrator = kind == "revoke" and M.orchestrator() or nil
   local theirs
-  if orchestrator then
-    theirs = session() == orchestrator
+  if kind == "revoke" then
+    local orchestrator, problem = M.orchestrator()
+    -- not said when the configuration cannot be read: the revocation then holds like the orchestrator's
+    if not problem then
+      theirs = orchestrator ~= nil and session() == orchestrator
+    end
   end
   return {
     kind = kind,

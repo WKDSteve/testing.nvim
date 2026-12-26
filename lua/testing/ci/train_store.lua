@@ -76,7 +76,7 @@ M.TERMINAL = "terminal"
 ---@field session string
 ---@field at string
 ---@field reason? string
----@field orchestrator? boolean On a revocation: its giver was the orchestrator then. Absent: not known, the configuration decides.
+---@field orchestrator? boolean On a revocation: its giver was the orchestrator then. Absent: not known, counts as true.
 
 ---@class Testing.Train.Run
 ---@field state "running"|"pushing"|"landed"|"red"|"conflict"
@@ -597,10 +597,9 @@ function M.standing(entry, orchestrator)
   for _, m in ipairs(entry.marks) do
     if m.kind == "revoke" then
       list, seen = {}, {}
-      local theirs = m.orchestrator
-      if theirs == nil then
-        theirs = orchestrator ~= nil and m.session == orchestrator
-      end
+      -- one that does not say what its giver was counts as the orchestrator's: the configuration of today must
+      -- not decide what an older revocation was
+      local theirs = m.orchestrator ~= false
       -- the one that holds is named: another's revocation after the orchestrator's does not replace it
       if theirs or not by_orchestrator then
         revoked = m
