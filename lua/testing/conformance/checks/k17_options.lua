@@ -55,6 +55,18 @@ M.MAX_OPTIONS = 2000
 ---@field table boolean A table of named options.
 ---@field value? string Canonical literal, when the default is one.
 
+---A table of functions only is a map (named directories, handlers): its keys are the user's to add.
+---@param node Testing.Conformance.LuaNode
+---@return boolean
+local function callbacks(node)
+  for _, e in ipairs(node.entries) do
+    if e.node.t ~= "opaque" or not e.node.func then
+      return false
+    end
+  end
+  return true
+end
+
 ---The option paths of the tree `root`, in the order of the file.
 ---@param root Testing.Conformance.LuaNode
 ---@return Testing.Conformance.Option[] list
@@ -73,7 +85,10 @@ function M.options(root)
       local child = e.node
       if lua_tables.is_identifier(e.key) and e.key:sub(1, 1) ~= "_" then
         local path = prefix .. e.key
-        local named = child.t == "table" and #child.entries > 0 and not child.map
+        local named = child.t == "table"
+          and #child.entries > 0
+          and not child.map
+          and not callbacks(child)
         local option = by_path[path]
         if not option then
           option = { path = path }
@@ -185,6 +200,21 @@ local function anchor(source, i, depth, node, by_path, plugin)
   if known > 0 and known * 2 >= #node.entries then
     return "", false, node
   end
+  if known == 0 and #node.entries >= 3 then
+    for path, option in pairs(by_path) do
+      if option.table then
+        local inside = 0
+        for _, e in ipairs(node.entries) do
+          if by_path[path .. "." .. e.key] then
+            inside = inside + 1
+          end
+        end
+        if inside >= 3 and inside * 3 >= #node.entries * 2 then
+          return path .. ".", false, node
+        end
+      end
+    end
+  end
   return nil
 end
 
@@ -200,6 +230,7 @@ end
 ---@field named table<string, true> Option paths the page names.
 ---@field listed table<string, { line: integer, value: string, page: string }[]> Values of defaults listings.
 ---@field unknown { path: string, key: string, line: integer, page: string }[] Keys of `setup()` blocks that are no option.
+---@field maps table<string, true> Tables the page types as `table<..>`: their keys are data.
 
 ---Read one Lua block into `doc`.
 ---@param code string
@@ -355,7 +386,13 @@ function M.read_page(lines, page, env, doc)
           local shown = uncommented(text)
           if shown then
             -- names only: a commented table is no listing and no `setup()` call
-            read_block(shown, start, page, env, { named = doc.named, listed = {}, unknown = {} })
+            read_block(
+              shown,
+              start,
+              page,
+              env,
+              { named = doc.named, listed = {}, unknown = {}, maps = {} }
+            )
           end
         end
         fence = nil
@@ -387,6 +424,16 @@ function M.read_page(lines, page, env, doc)
       local first = line:match("^%s*|%s*`([%w_%.]+)`%s*|")
       if first and env.by_path[first] and env.by_path[first].table then
         here = vim.list_extend({ first }, context)
+        if line:find("table<", 1, true) then
+          doc.maps[first] = true
+        end
+        -- `{ dex = { keywords } }`: the tables the row names hold the other names
+        for piece in line:gmatch("[%a_][%w_]*") do
+          local child = env.by_path[first .. "." .. piece]
+          if child and child.table then
+            table.insert(here, child.path)
+          end
+        end
       end
       for span in line:gmatch("`([^`]+)`") do
         read_name(span, here, env, doc)
@@ -528,7 +575,7 @@ function M.run(ctx)
     budget = M.MAX_TOKENS,
   }
   ---@type Testing.Conformance.OptionDoc
-  local doc = { named = {}, listed = {}, unknown = {} }
+  local doc = { named = {}, listed = {}, unknown = {}, maps = {} }
   for _, page in ipairs(pages) do
     local lines, lerr = ctx.fs:lines(page)
     if not lines then
@@ -552,7 +599,7 @@ function M.run(ctx)
   local missing, silent = {}, {}
   for _, option in ipairs(list) do
     local parent = option.path:match("^(.*)%.[^%.]+$")
-    if parent and silent[parent] then
+    if parent and (silent[parent] or doc.maps[parent]) then
       silent[option.path] = true
     elseif not reached[option.path] then
       local message
@@ -615,7 +662,8 @@ function M.run(ctx)
     local said = {}
     for _, x in ipairs(doc.unknown) do
       local parent = x.path:match("^(.*)%.[^%.]+$")
-      local eligible = not parent or (by_path[parent] ~= nil and by_path[parent].table)
+      local eligible = not parent
+        or (by_path[parent] ~= nil and by_path[parent].table and not doc.maps[parent])
       if eligible and not words[x.key] and not said[x.path] then
         said[x.path] = true
         unknown[#unknown + 1] = {

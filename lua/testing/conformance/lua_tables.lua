@@ -30,6 +30,7 @@ M.MAX_DEPTH = 40
 ---@field map? boolean The table has keys that are no identifiers: it holds data, not options.
 ---@field last? integer `table`: index of the closing brace.
 ---@field line? integer
+---@field func? boolean `opaque`: it is a function.
 
 local ESCAPES = { n = "\n", t = "\t", r = "\r" }
 
@@ -334,7 +335,7 @@ function M.expr(source, i, depth)
   if n then
     return { t = "lit", v = ("n:%.14g"):format(n) }, stop
   end
-  return { t = "opaque" }, stop
+  return { t = "opaque", func = t.v == "function" }, stop
 end
 
 ---A list of literals is one literal value.

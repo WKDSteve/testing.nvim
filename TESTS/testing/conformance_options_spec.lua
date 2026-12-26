@@ -334,5 +334,32 @@ require("goodp").setup({
       {},
       "a commented-out table names its keys"
     )
+
+    eq(
+      said(
+        "return { rows = { dex = { file = 1, root = 2 } }, map = { a = { x = 1 } } }\n",
+        "| `rows` | `{ dex = { file, root } }` |\n| `map` | `table<string, table>` |\n"
+      ),
+      {},
+      "a row names nested keys, and a table typed `table<..>` needs none"
+    )
+
+    eq(
+      said(
+        "local f = function() end\nreturn { dirs = { home = function() end, up = function() end }, one = 1 }\n",
+        "`one` `dirs`\n\n```lua\nsetup({ dirs = { work = f }, one = 1 })\n```\n"
+      ),
+      {},
+      "a table of functions takes the user's own names"
+    )
+
+    eq(
+      said(
+        "return { file = { jobs = 1, host = 2, roots = 3 } }\n",
+        "```lua\nreturn {\n  jobs = 1,\n  host = 2,\n  roots = 3,\n}\n```\n"
+      ),
+      {},
+      "a listing of one sub-table is about that table"
+    )
   end)
 end

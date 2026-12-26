@@ -12,6 +12,8 @@ testing.nvim has two separate configurations. Do not mix them up.
 A Lua file in the project root that returns a table. Every key is optional; what is not named
 keeps its default. This repository's own [`.testing.lua`](../.testing.lua) is a working example.
 
+### The keys (`project` in `DEFAULTS.lua`)
+
 ```lua
 -- .testing.lua
 return {
