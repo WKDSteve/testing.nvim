@@ -1583,6 +1583,13 @@ return {
 * What it kept lies in a folder of its own below `<state folder>/testing/clipboard-kept` (`$XDG_STATE_HOME`, else
   `~/.local/state`) and is deleted once it is back. When putting it back fails twice, or the harness is killed, the
   folder stays; the failure names it. A sheet that keeps the clipboard later deletes such folders after 7 days.
+* One run of the machine holds the clipboard at a time, from keeping it until it is back: two at once would keep each
+  other's content, and the person's would be lost. A lock file beside the kept clipboards names the holder (pid, host,
+  time). Another sheet waits 30 s and then fails with that line; the lock of a run that was killed is taken over, and so
+  is one that stays unreadable for 10 s. A sheet that is skipped for a missing prerequisite of its helper (node,
+  playwright-core, the browser) keeps nothing; in a multi sheet the clipboard is kept before its targets are asked.
+* A limit that ends early for this names the time it ended after and why
+  (`case exceeded 52000 ms ...; 8000 ms before its 60000 ms limit, kept for putting the clipboard back`).
 * A sheet that `requires` or the gate of a live sheet skips leaves the clipboard alone: it is kept after both, and
   before `files` and `setup`. In a sheet with `requires`, its minimal init, its `app` and the expressions of `requires`
   run before that, so they must not write the clipboard. A multi sheet with `requires` opens its rpc targets first.

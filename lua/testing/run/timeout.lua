@@ -64,6 +64,7 @@ M.HOOK_COUNT = 10000
 ---@field fired_file boolean The file deadline passed.
 ---@field fired_case boolean A case deadline passed since the last `take_case`.
 ---@field stopped boolean
+---@field cuts? table<string, { ms: integer, reason: string }> Deadlines `reserve` moved forward.
 ---@field clock fun(): number
 local Guard = {}
 Guard.__index = Guard
@@ -91,7 +92,17 @@ end
 ---@param what string
 ---@param ms integer
 local function raise(g, what, ms)
-  error_(fmt("%s %s exceeded %d ms (in-process best effort): %s", M.MARKER, what, ms, g.label), 0)
+  -- a deadline `reserve` moved forward: the time named is the one that really ended, and why
+  local cut = g.cuts and g.cuts[what .. "_deadline"]
+  local why = ""
+  if cut then
+    why = fmt("; %d ms before its %d ms limit, %s", cut.ms, ms, cut.reason)
+    ms = ms - cut.ms
+  end
+  error_(
+    fmt("%s %s exceeded %d ms (in-process best effort): %s%s", M.MARKER, what, ms, g.label, why),
+    0
+  )
 end
 
 ---Check every active guard; raises when a deadline has passed. Called by the hook and the wait wrapper.
@@ -235,6 +246,9 @@ function Guard:arm_case()
   self.fired_case = false
   self.case_opened = true
   if self.case_ms and not self.stopped then
+    if self.cuts then
+      self.cuts.case_deadline = nil
+    end
     self.case_deadline = self.clock() + self.case_ms
   end
 end
@@ -299,8 +313,9 @@ end
 ---of the user (the real clipboard of a sheet) needs the time to give it back. The parent of a run in processes of their
 ---own kills one soon after its limit, whatever it is doing. Never more than half of the time a deadline has left.
 ---@param ms integer
+---@param reason? string What the time is kept for, for the message of a limit that ends early.
 ---@return fun() release Puts the deadlines back; one that has raised, or a newer window (`arm_case`), stays as it is.
-function M.reserve(ms)
+function M.reserve(ms, reason)
   local moved = {}
   for _, g in ipairs_(active) do
     local now = g.clock()
@@ -309,6 +324,11 @@ function M.reserve(ms)
       if at and at > now then
         local early = at - math.min(ms, (at - now) / 2)
         g[key] = early
+        g.cuts = g.cuts or {}
+        g.cuts[key] = {
+          ms = math.floor(at - early),
+          reason = reason or "kept for giving something back",
+        }
         moved[#moved + 1] = { g = g, key = key, at = at, early = early }
       end
     end
@@ -317,6 +337,7 @@ function M.reserve(ms)
     for _, m in ipairs_(moved) do
       if m.g[m.key] == m.early and not (m.key == "file_deadline" and m.g.fired_file) then
         m.g[m.key] = m.at
+        m.g.cuts[m.key] = nil
       end
     end
     moved = {}

@@ -12,6 +12,11 @@
 --- `close` puts it back, after an abort and a time limit too (a killed harness cannot). What was saved lies outside the
 --- temp folder of this process (`M.keep_home`) and is deleted only when it is back: else the message names the folder.
 ---
+--- Only one run of this machine holds the clipboard at a time: two at once would save each other's content, and the
+--- one that ends last would leave that behind instead of the person's. From `save` to `restore` a lock file beside the
+--- saved clipboards says who has it (pid, host, since when). Another run waits `M.LOCK_WAIT_MS` and then fails naming
+--- the holder. A lock whose process is gone (a run killed hard) is taken over.
+---
 --- Windows: one `powershell.exe` per operation, with the constant text of `clipboard.ps1` as its command
 --- (`testing.sheet.powershell`). What varies goes through the environment and through files in a folder of the run.
 --- Linux: `wl-copy`/`wl-paste` or `xclip`, one format at a time (`testing.sheet.clipboard_linux`). On macOS the step is a
@@ -27,6 +32,10 @@ M.DEFAULT_WAIT_MS = 5000
 M.RESTORE_MS = 8000
 ---How long a saved clipboard that never came back stays on the disk (days): it may hold a password.
 M.KEEP_DAYS = 7
+---How long `save` waits for another run to give the clipboard back (ms): half of a case's default limit.
+M.LOCK_WAIT_MS = 30000
+---A lock nobody can read (its writer was killed between making and writing it) is taken over after this long (s).
+M.LOCK_UNREADABLE_S = 10
 
 ---@class Testing.Sheet.ClipboardBackend
 ---@field save fun(dir: string): string|nil Everything the clipboard holds into `dir`; an error or nil.
@@ -221,20 +230,113 @@ function M.with_error(err, why)
   return why and (tostring(err) .. "\n" .. why) or err
 end
 
+---The lock file of this machine in `home`. The host is in the name: a state folder on a share holds the locks of
+---several machines, and each has a clipboard of its own.
+---@param home string
+---@return string
+function M.lock_path(home)
+  return ("%s/lock-%s"):format(home, (vim.uv.os_gethostname():gsub("[^%w._-]", "_")))
+end
+
+---Who holds the lock at `path`: nil when nobody does (no file, its process is gone, or it stayed unreadable), else a
+---sentence that names the holder, and its pid when it is known.
+---@param path string
+---@return string|nil holder, integer|nil pid
+local function holder_of(path)
+  local st = vim.uv.fs_stat(path)
+  if not st then
+    return nil
+  end
+  local ok, doc = pcall(vim.json.decode, read_file(path) or "")
+  if not ok or type(doc) ~= "table" or type(doc.pid) ~= "number" then
+    if os.time() - st.mtime.sec > M.LOCK_UNREADABLE_S then
+      return nil
+    end
+    return "a run that is just taking it"
+  end
+  if not require("testing.queue").alive(doc.pid, doc.at) then
+    return nil
+  end
+  return ("the run with pid %d on %s, since %s"):format(
+    doc.pid,
+    tostring(doc.host),
+    os.date("%H:%M:%S", doc.at)
+  ),
+    doc.pid
+end
+
+---Remove a lock nobody holds. One waiter at a time (a guard file beside it), and it is judged again inside: a second
+---waiter would else delete the lock the first has just made.
+---@param path string
+local function take_over(path)
+  local create = require("lib.nvim.fs.create_exclusive")
+  local guard = path .. ".takeover"
+  if create(guard, "") then
+    if not holder_of(path) then
+      pcall(vim.uv.fs_unlink, path)
+    end
+    pcall(vim.uv.fs_unlink, guard)
+    return
+  end
+  local st = vim.uv.fs_stat(guard)
+  if st and os.time() - st.mtime.sec > M.LOCK_UNREADABLE_S then
+    pcall(vim.uv.fs_unlink, guard)
+  end
+end
+
+---@param home string
+---@param wait_ms integer
+---@return string|nil lock The lock file, nil when it was not got.
+---@return string|nil err
+local function acquire(home, wait_ms)
+  local create = require("lib.nvim.fs.create_exclusive")
+  local path = M.lock_path(home)
+  local mine = vim.json.encode({
+    pid = vim.uv.os_getpid(),
+    host = vim.uv.os_gethostname(),
+    at = os.time(),
+  })
+  local deadline = vim.uv.hrtime() + wait_ms * 1e6
+  while true do
+    local made, err = create(path, mine)
+    if made then
+      return path
+    end
+    local holder, pid = holder_of(path)
+    if pid == vim.uv.os_getpid() then
+      -- waiting would block the very sheet that has to give it back
+      return nil, "another sheet of this editor holds it"
+    end
+    if vim.uv.hrtime() >= deadline then
+      return nil,
+        holder and ("%s holds it (waited %d s; %s)"):format(holder, wait_ms / 1000, path)
+          or ("the lock cannot be made: %s (%s)"):format(tostring(err), path)
+    end
+    if not holder then
+      take_over(path)
+    end
+    vim.wait(50)
+  end
+end
+
 ---@class Testing.Sheet.Clipboard
+---@field lock string|nil The lock file this run holds.
+---@field lock_wait_ms integer
 ---@field backend Testing.Sheet.ClipboardBackend
 ---@field keep_in string The folder the saved clipboard gets a folder of its own in.
 ---@field dir string|nil Where the saved clipboard lies until `restore`.
 local Clip = {}
 Clip.__index = Clip
 
----@param opts? { backend?: Testing.Sheet.ClipboardBackend, keep_in?: string } A stand-in keeps in the temp folder.
+---@param opts? { backend?: Testing.Sheet.ClipboardBackend, keep_in?: string, lock_wait_ms?: integer } A stand-in
+---keeps in the temp folder.
 ---@return Testing.Sheet.Clipboard
 function M.new(opts)
   opts = opts or {}
   return setmetatable({
     backend = opts.backend or M.backend(),
     keep_in = opts.keep_in or (opts.backend and vim.fn.tempname() .. "-clip-kept" or M.keep_home()),
+    lock_wait_ms = opts.lock_wait_ms or M.LOCK_WAIT_MS,
   }, Clip)
 end
 
@@ -252,7 +354,15 @@ local function forget_old(home)
   end
 end
 
----Keep what the clipboard holds now.
+---Give the lock back, when this run holds it.
+function Clip:unlock()
+  if self.lock then
+    pcall(vim.uv.fs_unlink, self.lock)
+    self.lock = nil
+  end
+end
+
+---Keep what the clipboard holds now. The clipboard is this run's alone from here until `restore`.
 ---@return string|nil err
 function Clip:save()
   forget_old(self.keep_in)
@@ -267,8 +377,15 @@ function Clip:save()
   if not made then
     return tostring(merr)
   end
+  local lock, lerr = acquire(self.keep_in, self.lock_wait_ms)
+  if not lock then
+    vim.fn.delete(dir, "rf")
+    return lerr
+  end
+  self.lock = lock
   local ran, err = pcall(self.backend.save, dir)
   if not ran or err then
+    self:unlock()
     -- the clipboard still holds it all: half of it is worth nothing
     vim.fn.delete(dir, "rf")
     if not ran then
@@ -294,10 +411,12 @@ function Clip:restore()
     local ran, err = pcall(self.backend.restore, dir)
     if ran and not err then
       vim.fn.delete(dir, "rf")
+      self:unlock()
       return nil
     end
     why = tostring(err)
   end
+  self:unlock()
   return ("%s; what it held lies in %s (deleted after %d days)"):format(why, dir, M.KEEP_DAYS)
 end
 

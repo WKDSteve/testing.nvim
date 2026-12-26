@@ -223,8 +223,10 @@ function Session:_prepare()
     local serr = self.clipboard:save()
     err = serr and ("the clipboard could not be saved, nothing ran: " .. serr)
     if not serr then
-      self.release_limits =
-        require("testing.run.timeout").reserve(require("testing.sheet.clipboard").RESTORE_MS)
+      self.release_limits = require("testing.run.timeout").reserve(
+        require("testing.sheet.clipboard").RESTORE_MS,
+        "kept for putting the clipboard back"
+      )
     end
   end
   if not err and self.windows then

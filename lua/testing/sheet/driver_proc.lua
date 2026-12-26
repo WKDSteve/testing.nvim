@@ -79,19 +79,35 @@ function M.new(s, opts, ctx, how)
     end
   end
 
-  ---@return string|nil skip_reason, string|nil failure_reason
-  local function start()
+  local resolved ---@type string[]|nil
+  ---The command of the helper process, once: what says whether it can run here at all. Asked before `ctx.prepare`, so a
+  ---sheet that is skipped for a missing prerequisite has saved and touched nothing.
+  ---@return string[]|nil argv, string|nil skip_reason, string|nil failure_reason
+  local function resolve()
+    if resolved then
+      return resolved
+    end
     local argv = opts.driver_argv
     if not argv then
       local prepared, skip_why, fail_why = how.prepare()
       if not prepared then
-        return skip_why, fail_why
+        return nil, skip_why, fail_why
       end
       argv = prepared
     end
     local lacking = how.lacks and how.lacks(argv)
     if lacking then
-      return lacking, nil
+      return nil, lacking
+    end
+    resolved = argv
+    return argv
+  end
+
+  ---@return string|nil skip_reason, string|nil failure_reason
+  local function start()
+    local argv, skip_why, fail_why = resolve()
+    if not argv then
+      return skip_why, fail_why
     end
     local ok, obj = pcall(vim.system, argv, {
       stdin = true,
@@ -194,6 +210,15 @@ function M.new(s, opts, ctx, how)
         return { skip = why, skip_ci = kind == "ci" or nil }
       end
       mask = live.masker(live.values(s, getenv))
+    end
+    if not proc then
+      local argv, skip_why, fail_why = resolve()
+      if not argv then
+        if skip_why then
+          return { skip = skip_why }
+        end
+        return { failure = mask(("%s: %s"):format(tag, tostring(fail_why))) }
+      end
     end
     local why = ctx.prepare and ctx.prepare()
     if why then
