@@ -2016,8 +2016,9 @@ function M.quick_steps(root, sha, base, snap, args, say, r, snaps)
     if no_result(code, doc, tail, ended, "the commit") then
       return
     end
+    ---@cast doc table
     -- a step that could not run is no finding: it is named, and only what ran is compared
-    local ran = vim.tbl_extend("force", doc --[[@as table]], {
+    local ran = vim.tbl_extend("force", doc, {
       steps = vim.tbl_filter(function(step)
         return step.state ~= "infra" and step.state ~= "error"
       end, doc.steps or {}),
