@@ -376,8 +376,15 @@ return function(H)
     seeded.specs[1].key ~= plain.specs[1].key and seeded.specs[1].key ~= other.specs[1].key,
     "the seed is part of the key it explains"
   )
-  local bare = run({ "explain", "--all", "--json" })
-  ok(bare.code == 0 or bare.code == 2 or bare.code == 3, "a missing root does not raise")
+  -- without a root it is the working directory: that of the fixture project, not the checkout this suite runs in
+  -- (which it explained file by file, a minute of the run)
+  local outer_cwd = vim.uv.cwd()
+  assert(vim.uv.chdir(root))
+  local went, bare = pcall(run, { "explain", "--all", "--json" })
+  assert(vim.uv.chdir(outer_cwd))
+  ok(went, "a missing root does not raise (" .. tostring(bare) .. ")")
+  eq(bare.code, 0, "a missing root is the working directory")
+  has(bare.out, "a_spec.lua", "whose specs are explained")
 
   -- ---------------------------------------------------------------- unit: the explanation comes from ONE call of key
   local calls = 0
