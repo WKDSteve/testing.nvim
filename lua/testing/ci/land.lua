@@ -64,6 +64,8 @@ M.ROUNDS = 3
 ---Minutes a macOS job may wait for a runner before a land with `mac_later` goes on without it (`--mac-wait`,
 ---`ci.workflow.land.mac_wait`; decided 2026-12-24).
 M.MAC_WAIT_MIN = require("testing.ci.workflow").MAC_WAIT_MIN
+---Seconds a land with macOS open waits for the branch's own run to show its macOS job before it leaves the check run be.
+M.MAC_RUN_S = 300
 
 ---The job of the generated workflow that moves `ci-verified`. It never runs on a check branch: there it is skipped, or
 ---cancelled without a runner when the run is cancelled (testing.nvim, run 51549810548), which says nothing.
@@ -366,6 +368,26 @@ M.deps = {
       return vim
         .system(
           { "gh", "run", "rerun", tostring(id), "--failed", "-R", ("%s/%s"):format(owner, repo) },
+          { text = true }
+        )
+        :wait(60000)
+    end)
+    if not ok or not res then
+      return 127, tostring(res)
+    end
+    return res.code or 1, (res.stderr or "") .. (res.stdout or "")
+  end,
+  ---Cancel a run (`gh run cancel <id>`): the check run whose macOS job is made up on the branch anyway.
+  ---@param owner string
+  ---@param repo string
+  ---@param id any
+  ---@return integer code
+  ---@return string err
+  cancel = function(owner, repo, id)
+    local ok, res = pcall(function()
+      return vim
+        .system(
+          { "gh", "run", "cancel", tostring(id), "-R", ("%s/%s"):format(owner, repo) },
           { text = true }
         )
         :wait(60000)
@@ -1011,6 +1033,72 @@ end
 ---@field queue_wait_s? number Seconds `M.run` waited for its turn (set by it; not part of `duration_s` of the metrics line).
 ---@field state_dir? string
 ---@field help boolean
+
+---After a land with macOS open two runs wait for a macOS runner for the same commit: the check branch's and the one
+---the push of the branch started. The check run is cancelled once the branch's run shows a macOS job of its own, and
+---only while nothing but that job is open in it (a macOS job that has its runner stays). `ci remote` and `--open-mac`
+---read the newest run of the commit, the branch's, so the cancelled one is not a red. The open entry then names the
+---branch's run.
+---@param d table `M.deps`
+---@param say fun(s: string)
+---@param ctx { root: string, state_dir: string, sha: string, check: string, branch: string, workflow: string|nil, token: string|nil, entry: table }
+function M.cancel_check_run(d, say, ctx)
+  local deadline = d.now() + M.MAC_RUN_S
+  local token = ctx.token
+  local main
+  while true do
+    local rec
+    rec, token = d.remote(ctx.root, ctx.sha, ctx.state_dir, ctx.workflow, token, ctx.branch)
+    local mac = type(rec.os) == "table" and rec.os.macos or nil
+    if type(rec.run) == "table" and rec.run.id ~= nil and mac and mac.state ~= "skipped" then
+      main = rec
+      break
+    end
+    if d.now() >= deadline then
+      say(
+        ("land: %s has no run with a macOS job yet: the check run %s stays"):format(
+          ctx.branch,
+          tostring(ctx.entry.run_id)
+        )
+      )
+      return
+    end
+    d.sleep(M.POLL_S)
+  end
+  local check = d.remote(ctx.root, ctx.sha, ctx.state_dir, ctx.workflow, token, ctx.check)
+  -- only the run this land waited for, and only one that still waits for nothing but a macOS runner
+  if
+    type(check.run) ~= "table"
+    or check.run.id ~= ctx.entry.run_id
+    or check.run.id == main.run.id
+    or not (M.mac_waits(check) or (M.mac_only(check) and check.run.status ~= "completed"))
+  then
+    return
+  end
+  local code, err = d.cancel(check.owner, check.repo, check.run.id)
+  if code ~= 0 then
+    say(
+      ("land: the check run %s could not be cancelled (%s): its macOS job waits beside the one of %s"):format(
+        tostring(check.run.id),
+        vim.trim(err or ""),
+        ctx.branch
+      )
+    )
+    return
+  end
+  say(
+    ("land: the check run %s is cancelled: its macOS job is made up by run %s on %s"):format(
+      tostring(check.run.id),
+      tostring(main.run.id),
+      ctx.branch
+    )
+  )
+  ctx.entry.run_id, ctx.entry.run_url = main.run.id, main.run.url
+  local ok, rerr = d.mac.record(ctx.state_dir, ctx.entry)
+  if not ok then
+    say("land: the open macOS entry keeps the cancelled run: " .. tostring(rerr))
+  end
+end
 
 local VALUED = {
   root = true,
@@ -2270,6 +2358,18 @@ local function land_once(args, say, state_dir)
     say(
       "land: the push of the commit to the branch runs the legs again, so macOS is made up there; `ci-verified` moves only when it is green too; `testing ci land --open-mac` lists what is open; a tag or release needs macOS green"
     )
+    if check then
+      M.cancel_check_run(d, say, {
+        root = root,
+        state_dir = state_dir,
+        sha = sha,
+        check = check,
+        branch = args.branch,
+        workflow = workflows[1] or nil,
+        token = token,
+        entry = mac_entry,
+      })
+    end
   else
     say(
       ("land: %s landed on %s (green on the hosted CI%s)"):format(

@@ -798,6 +798,12 @@ everything above holds. With it the narrow case below lands, nothing else:
   fails, or a macOS job that gets its runner, changes nothing else: no verdict as before, or an ordinary landing.
 - it ends with `land: <sha> landed on <branch>, macOS OPEN: Linux and Windows are green, the macOS job got no runner in
   <n> min (run <id>, <url>)` and exit `0`. A rebased round goes the same way, with its own run.
+- two runs would now wait for a macOS runner for the same commit (the check branch's and `<branch>`'s), so `land`
+  cancels the check run (`gh run cancel <id>`) once the run of `<branch>` shows a macOS job of its own (it looks for
+  up to 5 minutes, holding its place in the land queue): only the run it waited for, and only while nothing but that
+  waiting job is open in it (a job that has its runner stays). The open entry then names the run of `<branch>`, which
+  is also what `ci remote` and `--open-mac` read, so the cancelled run is no red. Without such a run, or when the
+  cancel is refused, the check run stays.
 - nothing is forgotten: the entry is written to `<state dir>/testing/land-open-mac/<sha12>-<owner>_<repo>.json` (one
   file each, so lands of two repositories at once lose none) **before** `<branch>` moves; when it cannot be written,
   `land` does not land (`not landed, the check branch stays`, exit `3`), and when the push then fails the entry is taken

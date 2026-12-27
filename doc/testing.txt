@@ -404,7 +404,9 @@ macOS job got no runner: it waited `--mac-wait={min}` minutes in vain (default
 30, or `mac_wait` beside `mac_later`), or was cancelled without one twice (land
 starts it once more itself); a job that runs is waited for, a red one holds.
 A second land of the same commit waits for a run that still goes. The macOS
-check is made up on the branch, `ci land --open-mac` lists what is open
+check is made up on the branch; once that run shows its macOS job, the check
+run's waiting one is cancelled, so only one waits for a runner.
+`ci land --open-mac` lists what is open
 (`--rerun` starts runs without a macOS runner again; a macOS job that ran and is
 red shows as RED). It says where it
 differs from the hosted stage: the LuaLS version, and a worktree (docs/CI.md).

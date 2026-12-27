@@ -144,7 +144,14 @@ return function(H)
     -- `o.left` (`o.left_also[name]`): the answers for the run of a check branch an earlier land left, one per look (the
     -- looks at that branch before this land pushed it; default no run)
     w.left_looks = {}
+    -- `o.main_states`: the answers for the run of the branch itself, asked after a land with macOS open
+    w.main_looks, w.cancels = 0, {}
     local function land_remote(_, sha, _, wf, branch)
+      if branch == "main" then
+        w.main_looks = w.main_looks + 1
+        local list = o.main_states or { { overall = "no_run" } }
+        return list[math.min(w.main_looks, #list)]
+      end
       if branch and not w.checked[sha] then
         local list = wf and (o.left_also or {})[wf]
           or not wf and o.left
@@ -165,6 +172,10 @@ return function(H)
         w.wf_looks[wf] = (w.wf_looks[wf] or 0) + 1
         local list = assert(o.also_states and o.also_states[wf], "no states for " .. wf)
         return list[math.min(w.wf_looks[wf], #list)]
+      end
+      -- `o.check_after`: what the check run shows once the land has seen the branch's own run
+      if o.check_after and w.main_looks > 0 then
+        return o.check_after
       end
       w.looks = w.looks + 1
       w.asked = sha
@@ -216,6 +227,13 @@ return function(H)
         w.kept[#w.kept + 1] = { sha, onto, done.sha }
       end,
     }
+    land.deps.cancel = function(_, _, id)
+      w.cancels[#w.cancels + 1] = id
+      if o.cancel_fail then
+        return 1, "HTTP 403"
+      end
+      return 0, ""
+    end
     land.deps.rerun = function(_, _, id)
       w.reruns[#w.reruns + 1] = id
       if o.rerun_fail then
@@ -1801,7 +1819,52 @@ return function(H)
     has(w.text, "macOS OPEN", "mac wait over: open")
     eq(#w.mac_records, 1, "mac wait over: written down")
     eq(w.reruns, {}, "mac wait over: no rerun")
-    local looks = w.looks
+    eq(w.cancels, {}, "mac wait over, the branch shows no run: nothing is cancelled")
+    has(w.text, "has no run with a macOS job yet", "... and it says that the check run stays")
+
+    -- the branch has its own run with a macOS job: the waiting rest of the check run is cancelled
+    local function branch_run(mac)
+      return {
+        overall = "queued",
+        os = { macos = { state = mac or "queued" } },
+        run = { id = 91, url = "https://x/run/91", status = "queued" },
+        owner = "WKDSteve",
+        repo = "x",
+      }
+    end
+    local over = {
+      mac_later = true,
+      states = { going_run("queued") },
+      attempts = { jobs3("success", waiting(AT_900)) },
+      main_states = { { overall = "no_run" }, branch_run("skipped"), branch_run() },
+    }
+    w = scenario(over)
+    eq(w.code, 0, "branch run there: landed")
+    eq(w.cancels, { 90 }, "branch run there: the check run is cancelled, once")
+    eq(w.main_looks, 3, "... not before the branch shows a macOS job of its own")
+    has(w.text, "the check run 90 is cancelled", "... and it is said")
+    eq(w.mac_records[#w.mac_records].run_id, 91, "... the open entry names the run of the branch")
+
+    w = scenario(vim.tbl_extend("force", over, { cancel_fail = true }))
+    eq(w.code, 0, "cancel refused: still landed")
+    has(w.text, "could not be cancelled", "... and it is said")
+    eq(w.mac_records[#w.mac_records].run_id, 90, "... the entry keeps the run")
+
+    -- the macOS job of the check run got its runner in between: it stays
+    w = scenario(vim.tbl_extend("force", over, { check_after = going_run("running") }))
+    eq({ w.code, w.cancels }, { 0, {} }, "a macOS job that runs is not cancelled")
+    -- something besides macOS is open in the check run again: it stays
+    local reopened = going_run("queued")
+    reopened.os.ubuntu = { state = "running" }
+    w = scenario(vim.tbl_extend("force", over, { check_after = reopened }))
+    eq({ w.code, w.cancels }, { 0, {} }, "another open system: not cancelled")
+    -- another run of the check branch than the one this land waited for: not its own, it stays
+    local foreign = going_run("queued")
+    foreign.run.id = 77
+    w = scenario(vim.tbl_extend("force", over, { check_after = foreign }))
+    eq({ w.code, w.cancels }, { 0, {} }, "a run this land did not wait for is not cancelled")
+
+    local looks = 1
     w = scenario({
       mac_later = true,
       mac_wait = 60,
