@@ -131,6 +131,13 @@ return function(H)
     print("n/a  node is not installed (or macOS): the runner is not run")
     return
   end
+  -- The program itself, not a launcher on the PATH (nvm for Windows, Volta): that one starts the real node as its child,
+  -- so the stand-in driver would sit one level below the pid the runner knows, unlike a real msedgedriver.
+  local real = vim.system({ node, "-p", "process.execPath" }, { text = true }):wait(30000)
+  local real_path = vim.trim(real.stdout or "")
+  if real.code == 0 and vim.uv.fs_stat(real_path) then
+    node = real_path
+  end
 
   -- Windows: the runner starts msedgedriver itself (the stand-in plays it), elsewhere tauri-driver
   local WIN = require("testing.platform").is_windows()
