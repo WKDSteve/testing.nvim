@@ -265,6 +265,7 @@ function M.new(s, opts, ctx, how)
         prepare_only = how.driver_starts_app,
         -- from before the app's start on: what it starts at once is seen too
         watch = wants_procs and not how.driver_starts_app and watch_app or nil,
+        first_exit = s.steps and s.steps[1] and s.steps[1].exit,
       })
       if skip then
         return { skip = skip }

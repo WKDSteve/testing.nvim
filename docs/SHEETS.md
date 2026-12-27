@@ -1415,7 +1415,9 @@ return {
   it does. After it only what is not in the app's window can be checked (`close`, a `wait` with `window`); with several
   `sizes` the next size starts the app anew. An app that a signal ended (Linux, macOS) has the code 128 and the signal.
 * `ended_early` in the app's entry is the text of a skip for a program that ends at once with success, like a second
-  instance that hands over to a running one. Without it that is a failure. "At once" is 1.5 s after the start on a
+  instance that hands over to a running one. Without it that is a failure, except for an app without a window
+  (`window = false`) whose sheet starts with an `exit` step of exactly this code (a start from a link that puts a hub in
+  the background and ends): there the step judges the end and the sheet goes on. "At once" is 1.5 s after the start on a
   machine without load; behind the starter of `start = "link"` the watch grows with the load (the starter's own time to
   the pid, against about 0.1 s without load), up to 15 s, since on a loaded machine a program that hands over takes
   seconds to end too.

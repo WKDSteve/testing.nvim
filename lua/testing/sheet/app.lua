@@ -607,7 +607,9 @@ end
 ---`link_start.lua`, which becomes the program's parent), so that a watch of that process and all below it sees what
 ---the program's start does; a skip or an error of it ends the start before the program ran. Elsewhere it gets the
 ---pid of the running program.
----@param opts? { prepare_only?: boolean, watch?: Testing.Sheet.AppWatch, cancelled?: fun(): boolean }
+---`first_exit` is the code the sheet's first step waits for (an `exit` step): an app without a window (`window = false`)
+---that ends at once with exactly this code did what the sheet asks and is no failed start, the step judges it.
+---@param opts? { prepare_only?: boolean, first_exit?: integer, watch?: Testing.Sheet.AppWatch, cancelled?: fun(): boolean }
 ---@return Testing.Sheet.App|nil app, string|nil err, string|nil skip Why the sheet is a skip, not a failure.
 function M.start(name, root, opts)
   opts = opts or {}
@@ -882,8 +884,12 @@ function M.start(name, root, opts)
     vim.wait(M.early_window_ms(starter_ms), function()
       return exit_code ~= nil
     end, 20)
-    if exit_code ~= nil then
-      local skip = ended_early()
+    local skip = ended_early()
+    local wanted = spec.window == false
+      and not skip
+      and exit_code == opts.first_exit
+      and (exit_signal or 0) == 0
+    if exit_code ~= nil and not wanted then
       stop()
       return nil,
         ("it ended (exit %d) %s: %s"):format(

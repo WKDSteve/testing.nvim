@@ -67,6 +67,10 @@ if code then os.exit(code) end
     second = app_entry("handover", { ended_early = "it runs already" }),
     second_silent = app_entry("handover"),
     crashes = app_entry("crash", { ended_early = "it runs already" }),
+    launcher = app_entry("handover", { window = false }),
+    launcher_link = app_entry("handover", { window = false, start = "link" }),
+    launcher_second = app_entry("handover", { window = false, ended_early = "it runs already" }),
+    launcher_crash = app_entry("crash", { window = false }),
   }) .. " } }\n")
   local fake = write(
     "fake_driver.lua",
@@ -486,6 +490,33 @@ end
       end
     end
     eq(seen, { steps[1], steps[2], steps[3], steps[5] }, "its steps go as they stand, no exit")
+
+    -- a launcher ends at once, and the sheet's first step waits for just that: the steps behind it run
+    local after_exit = { { exit = 0 }, { tray = "demo", count = 0 } }
+    for _, name in ipairs({ "launcher", "launcher_link" }) do
+      vim.fn.delete(log)
+      local run = sheet.run(desktop(name, after_exit), opts(4))
+      eq({ run.status, run.failures }, { "pass", {} }, name .. ": an end the first step waits for")
+      local said = table.concat(vim.fn.readfile(log), "\n")
+      has(said, '"count":0', name .. ": the step after it reached the driver")
+    end
+    local crash = sheet.run(desktop("launcher_crash", after_exit), opts(4))
+    eq(crash.status, "fail", "another code at once stays a failure")
+    has(crash.failures[1], "it ended (exit 1) at once", "... of the start")
+    eq(
+      sheet.run(desktop("launcher_crash", { { exit = 1 } }), opts(4)).status,
+      "pass",
+      "a code other than 0 can be what the first step waits for"
+    )
+    local late = sheet.run(desktop("launcher", { { tray = "demo" }, { exit = 0 } }), opts(4))
+    eq(late.status, "fail", "an exit step further down does not excuse an end at once")
+    has(late.failures[1], "it ended (exit 0) at once", "... of the start")
+    local handed = sheet.run(desktop("launcher_second", after_exit), opts(4))
+    eq(
+      { handed.status, handed.skipped },
+      { "skip", "it runs already" },
+      "ended_early still says it is a skip"
+    )
 
     for _, step in ipairs({ { tray = "demo" }, { notice = "demo" } }) do
       vim.fn.delete(log)
