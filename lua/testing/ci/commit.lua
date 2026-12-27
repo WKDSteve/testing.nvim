@@ -56,6 +56,8 @@ M.MAX_COMMITS = 50
 ---The deadline of one child run (the pipeline of a whole repository): the default; a profile of `.testing.lua` can name
 ---its own (`ci.commit_timeouts`, `M.timeout_ms`).
 M.TIMEOUT_MS = 60 * 60 * 1000
+---How long the output of a child run is waited for after the child itself is gone (a process it started can hold it).
+M.PIPE_GRACE_MS = 30 * 1000
 
 ---The preset names of the suite step and of the surface gate that reads the suite's hits (`testing.ci.presets`).
 M.SUITE_STEP, M.SURFACE_STEP = "suite", "surface"
@@ -450,6 +452,42 @@ function M.driver(tree)
   return require("testing.bindings.child").driver()
 end
 
+---The result of a child process, without waiting for its output longer than `M.PIPE_GRACE_MS` after it is gone.
+---`SystemObj:wait` waits until the pipes are closed, which a process the child started can prevent for as long as it
+---lives (and a run at its `timeout` is then waited for a second time): a dead run held the slot of heavy runs.
+---@param obj table What `vim.system` gave.
+---@param deadline integer The `timeout` the child was started with, in ms.
+---@return vim.SystemCompleted|nil
+function M.finish(obj, deadline)
+  local state = obj._state
+  if not (state and state.handle and state.stdout) then
+    return obj:wait() -- a stand-in of a spec
+  end
+  local uv = vim.uv or vim.loop
+  local gone ---@type integer?
+  vim.wait(deadline + M.PIPE_GRACE_MS, function()
+    if state.result then
+      return true
+    end
+    if not gone and state.handle:is_closing() then
+      gone = uv.now()
+    end
+    return gone ~= nil and uv.now() - gone >= M.PIPE_GRACE_MS
+  end, 100, true)
+  if not state.result then
+    -- closing our ends is what lets the result form, with what was read so far
+    for _, pipe in ipairs({ state.stdout, state.stderr }) do
+      if not pipe:is_closing() then
+        pipe:close()
+      end
+    end
+    vim.wait(M.PIPE_GRACE_MS, function()
+      return state.result ~= nil
+    end, 50, true)
+  end
+  return state.result
+end
+
 ---Replaced by a spec: run `testing ci` on a snapshot and return its exit code and `testing-ci/1` document.
 ---@param snap Testing.Ci.Snapshot
 ---@param root string The real repository.
@@ -497,21 +535,21 @@ function M.run_ci(snap, root, extra, suite_args, o)
     env[require("testing.priority").ENV] = "normal"
   end
   local ok, res = pcall(function()
-    return snapshot
-      .system(argv, {
+    return M.finish(
+      snapshot.system(argv, {
         cwd = snap.tree,
         text = true,
         env = env,
         timeout = deadline,
-      })
-      :wait()
+      }),
+      deadline
+    )
   end)
   if not ok then
     return M.EXIT_INFRA, nil, "", nil, "testing ci could not be started: " .. tostring(res)
   end
   if not res then
-    -- `wait` gives nil when the run is killed at the deadline but a process it started keeps its pipes open: the
-    -- verdict read `INFRA nil` (2026-12-16)
+    -- no result although the output was closed: said as one, the verdict read `INFRA nil` (2026-12-16)
     return M.EXIT_INFRA,
       nil,
       "",

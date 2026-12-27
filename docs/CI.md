@@ -50,6 +50,9 @@ commit being checked, applies only to the profile it names (an unknown profile o
 pipeline) and is not part of the pipeline hash, since it changes no verdict. The default is never raised by the tool:
 a repository sets it on purpose.
 
+A run at its deadline, or one that ended with a process still holding its output open, gives its verdict and frees
+the slot of heavy runs 30 seconds after the run itself is gone (`ci commit` closes its end of the output).
+
 `ci.reads = { "ui.nvim", "tasks.nvim" }` (optional) names the repositories a step reads below `$REPOS_DIR` beyond the
 dependencies (`deps`), by folder name: a site that takes its pages from the checkouts of the plugins, a build that
 bundles an engine. Only a check in WSL2 needs it, which mirrors these and no others
