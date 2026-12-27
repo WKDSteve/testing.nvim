@@ -79,15 +79,44 @@ local function parent_channel()
   return nil
 end
 
+---The files Neovim itself watches for 'autoread' (0.13+, `plugin/autoread.lua`): one `fs_event` handle per loaded
+---file, there for as long as the buffer is, so no sign that anything is still going on.
+---`_watched_path` is internal to Neovim: an answer that is no string, or an error, leaves the handle counted.
+---@return table<string, boolean>
+local function autoread_paths()
+  local paths = {}
+  local autoread = package.loaded["nvim.autoread"]
+  if autoread and autoread._watched_path then
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      local answered, path = pcall(autoread._watched_path, buf)
+      if answered and type(path) == "string" then
+        paths[vim.fs.normalize(path, { expand_env = false })] = true
+      end
+    end
+  end
+  return paths
+end
+
 ---Active libuv handles by type.
 ---@return table<string, integer>
 local function handle_counts()
   local counts = {}
+  local watched = autoread_paths()
   uv.walk(function(h)
     if uv.is_closing(h) or not uv.is_active(h) then
       return
     end
     local t = uv.handle_get_type(h)
+    if t == "fs_event" and next(watched) then
+      ---@cast h uv.uv_fs_event_t
+      local path = h:getpath()
+      path = path and vim.fs.normalize(path, { expand_env = false })
+      if path and watched[path] then
+        -- one per file: a second watcher on it belongs to somebody else and counts
+        watched[path] = nil
+        return
+      end
+    end
     if t and not IGNORED_TYPES[t] then
       counts[t] = (counts[t] or 0) + 1
     end
