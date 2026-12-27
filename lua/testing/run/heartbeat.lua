@@ -10,6 +10,9 @@
 --- It runs on a libuv timer, so it speaks while the run waits in the event loop (`vim.wait` for the children of an
 --- isolated run, the queue). A spec that runs in this process and keeps Lua busy holds the timer back as well: that
 --- run is not silent by waiting, it is busy.
+---
+--- With `file` (`testing ci --state-dir`) the phase and the running files are also written there, at every start and
+--- end of a file: a run that stands, or was killed, says what it stood in. A run that ends removes the file.
 
 local M = {}
 
@@ -30,10 +33,11 @@ M.TICK_MS = 1000
 ---@field what string the phase
 ---@field files table<string, number> running file -> when it started
 ---@field timer? table the libuv timer
+---@field file? string where the phase and the running files are written
 local H = {}
 H.__index = H
 
----@param opts? table `after_s`, `every_s`, `now` (seconds), `write` (one line)
+---@param opts? table `after_s`, `every_s`, `now` (seconds), `write` (one line), `file` (path of the running files)
 ---@return Testing.Heartbeat
 function M.new(opts)
   opts = opts or {}
@@ -52,6 +56,7 @@ function M.new(opts)
     last = t,
     what = "starting",
     files = {},
+    file = opts.file,
   }, H)
 end
 
@@ -60,23 +65,46 @@ function H:beat()
   self.last = self.now()
 end
 
+---Write the phase and the running files with the time each started (UTC) into `self.file`. What cannot be written is
+---left out: the run does not depend on it.
+function H:record()
+  if not self.file then
+    return
+  end
+  local running = {}
+  for rel, since in pairs(self.files) do
+    local started = os.time() - math.floor(self.now() - since)
+    running[#running + 1] = ("%s\tsince %s"):format(rel, os.date("!%Y-%m-%dT%H:%M:%SZ", started))
+  end
+  table.sort(running)
+  table.insert(running, 1, self.what)
+  local f = io.open(self.file, "wb")
+  if f then
+    f:write(table.concat(running, "\n"), "\n")
+    f:close()
+  end
+end
+
 ---The phase of the run (`discovering spec files`, `running specs`, ...); also an event.
 ---@param what string
 function H:phase(what)
   self.what = what
   self:beat()
+  self:record()
 end
 
 ---@param rel string
 function H:file_start(rel)
   self.files[rel] = self.now()
   self:beat()
+  self:record()
 end
 
 ---@param rel string
 function H:file_done(rel)
   self.files[rel] = nil
   self:beat()
+  self:record()
 end
 
 ---The line for a quiet run, or nil while it is not quiet long enough.
@@ -124,8 +152,11 @@ function H:start()
   end)
 end
 
----Stop the timer (idempotent).
+---Stop the timer and remove the file of the running files: the run is over (idempotent).
 function H:stop()
+  if self.file then
+    os.remove(self.file)
+  end
   if self.timer then
     pcall(self.timer.stop, self.timer)
     pcall(self.timer.close, self.timer)

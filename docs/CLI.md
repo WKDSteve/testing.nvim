@@ -291,6 +291,10 @@ TESTS/x_spec.lua (42 s)`, then again every 30 s while it stays quiet. It comes f
 waits for its children (isolated files, the default); a spec that runs in this process (`--isolated=none`) and keeps
 Lua busy holds it back until it is done.
 
+`testing ci --state-dir=<dir>` also writes the phase and the running spec files, with the time each started, to
+`<dir>/running.txt` while the suite runs; `ci commit` gives its inner run such a directory inside the snapshot. A run
+that ends removes the file, so one that stands or was ended leaves it behind.
+
 ### `testing budget`
 
 ```sh

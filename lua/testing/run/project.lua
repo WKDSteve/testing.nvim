@@ -60,7 +60,8 @@ M.NOTHING_AFFECTED_LINE = "no spec file is affected by the changes"
 ---@field queue? Testing.Queue One heavy run at a time per machine (`testing.queue`); set by the command-line entry only.
 ---@field cache_dir? string Overrides `stdpath('cache')` (the result cache, specs).
 ---@field cache? table Replaces `testing.cache` (specs).
----@field heartbeat? fun(): Testing.Heartbeat Replaces `testing.run.heartbeat.new` (specs).
+---@field heartbeat? fun(opts?: table): Testing.Heartbeat Replaces `testing.run.heartbeat.new` (specs).
+---@field running_file? string Where the running spec files are written (`testing ci --state-dir`).
 ---@field audit_salt? string Fixes which hits a fractional `--cache-audit` picks (specs).
 ---@field affected? Testing.Run.AffectedSeams Replaces single seams of the affected selection (specs).
 ---@field color? boolean Overrides the colour decision of the terminal reporter.
@@ -1616,7 +1617,7 @@ function M.execute_run(plan, sv, run_opts, err, ev)
     phase:begin()
   end
   -- a run that is quiet for a while says what it waits for (`testing.run.heartbeat`): the files still running
-  local hb = (sv.heartbeat or require("testing.run.heartbeat").new)()
+  local hb = (sv.heartbeat or require("testing.run.heartbeat").new)({ file = sv.running_file })
   hb:phase(("running %d spec file(s)"):format(#prep.run_files))
   do
     local prev_start, prev_case, prev_done =

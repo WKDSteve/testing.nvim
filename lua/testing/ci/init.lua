@@ -77,6 +77,7 @@ M.USAGE = table.concat({
   "  --junit=<file>    write a JUnit report there (one testsuite per step)",
   "  --state-dir=<dir> where the document (ci.json) and the suite's stamp go (default: stdpath('state'));",
   "                    a wrapper that isolates the suite's state passes the real one here",
+  "                    while the suite runs, running.txt there names the spec files that are running",
   "  --events=<file>   the events of the run (NDJSON: run_start, step_start, step_end, run_done) for a UI",
   "  --suite-events=<file>  the suite step writes its events (NDJSON, docs/OUTPUT-FORMATS.md) there, for a UI",
   "  --root=<dir>      the project root (default: the current directory)",
@@ -1854,6 +1855,11 @@ function M.main(argv, sv)
   local function quiet(_) end
   local say = agent and quiet or out
   local step_sv = agent and vim.tbl_extend("force", sv, { out = quiet, err = quiet }) or sv
+  -- a suite that stands names its spec under the state directory the caller gave (`testing.run.heartbeat`)
+  if state_dir then
+    vim.fn.mkdir(state_dir, "p")
+    step_sv = vim.tbl_extend("force", step_sv, { running_file = state_dir .. "/running.txt" })
+  end
   -- asked for now, before the suite step points the state directory at a scratch directory: the stamp must outlive it
   local stamp_out = require("testing.stamp").path(root, { state_dir = state_dir })
 

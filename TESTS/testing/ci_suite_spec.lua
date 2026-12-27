@@ -613,6 +613,29 @@ return function(H)
       "state-dir: not in the services' state directory"
     )
 
+    -- while the suite runs, running.txt in the state directory names the spec: the spec reads it itself
+    local named = tmp .. "/named-state"
+    local reader = (
+      "return function(H) local f = io.open(%q, 'rb'); local s = f and f:read('*a') or 'no file'; "
+      .. "if f then f:close() end; H.ok(s:find('TESTS/a_spec.lua', 1, true) ~= nil, s) end\n"
+    ):format(named .. "/running.txt")
+    local reading = project(
+      "running-file",
+      "{ profiles = { full = { 'suite' } } }",
+      { ["TESTS/a_spec.lua"] = reader }
+    )
+    res = run(reading, "--state-dir=" .. named)
+    eq(
+      res.code,
+      0,
+      "state-dir: the running spec is named in running.txt (" .. res.out .. res.err .. ")"
+    )
+    eq(
+      vim.uv.fs_stat(named .. "/running.txt"),
+      nil,
+      "state-dir: the file is gone when the run is over"
+    )
+
     -- options after -- that run no suite are refused
     eq(run(root, "--", "--cache-clear").code, 2, "-- --cache-clear: exit 2")
     eq(run(root, "--", "--cache-stats").code, 2, "-- --cache-stats: exit 2")

@@ -44,6 +44,30 @@ return function(H)
   t = 170
   eq(hb:check(), nil, "an event: quiet again from zero")
 
+  -- with `file` the phase and the running files are on disk, and gone when the run is over
+  do
+    local file = vim.fs.normalize(vim.fn.tempname()) .. "-running.txt"
+    local function text()
+      local f = io.open(file, "rb")
+      local s = f and f:read("*a") or nil
+      if f then
+        f:close()
+      end
+      return s
+    end
+    local written = hb_mod.new({ file = file })
+    written:phase("running 2 spec file(s)")
+    has(text(), "running 2 spec file(s)", "the file has the phase")
+    written:file_start("TESTS/a_spec.lua")
+    has(text(), "TESTS/a_spec.lua\tsince 2", "... and the running file with its start")
+    written:file_start("TESTS/b_spec.lua")
+    written:file_done("TESTS/a_spec.lua")
+    ok(not text():find("a_spec", 1, true), "a finished file is no longer in it")
+    has(text(), "TESTS/b_spec.lua", "... the other one is")
+    written:stop()
+    eq(text(), nil, "a run that is over leaves no file")
+  end
+
   -- a real isolated run whose child sleeps past a threshold of one second: the run says so on the way
   local dir = vim.fs.dirname(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p"))
   local S = dofile(dir .. "/child_support.lua")
