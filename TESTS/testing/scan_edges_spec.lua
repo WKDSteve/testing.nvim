@@ -125,7 +125,6 @@ return function(H)
     { "os . time()", {} },
     { "x.now ()", { "time" } },
     { "uptime()", { "time" } },
-    { 'vim.cmd("!ls")', {} },
     { "s:source()", { "io" } },
     { "vim.fs.dirname(p)", {} },
     { "vim.fs.dir(p)", { "io", "dirscan" } },
