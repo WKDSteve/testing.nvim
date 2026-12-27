@@ -504,13 +504,12 @@ function M.main(argv, sv)
         }
       end
     end
-    local f = io.open(args.json, "wb")
-    if not f then
-      sv.err(("testing inventory: cannot write %s"):format(args.json))
+    -- atomic: the file that was there stays whole when the write fails (a full disk)
+    local ok, werr = require("lib.nvim.fs.write.atomic")(args.json, vim.json.encode(doc))
+    if not ok then
+      sv.err(("testing inventory: cannot write %s: %s"):format(args.json, tostring(werr)))
       return M.EXIT_FAILED
     end
-    f:write(vim.json.encode(doc))
-    f:close()
     sv.out(("  json: %s"):format(args.json))
   end
   return M.EXIT_OK
