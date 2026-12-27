@@ -38,7 +38,7 @@ testing migrate [dry-run|apply] [<path>] [--json] [--markdown] [--check] [--flee
 | | |
 | --- | --- |
 | `dry-run` (default) | Writes nothing. Prints the plan. |
-| `apply` | Writes the plan. Refuses when the working tree has uncommitted changes (tracked or untracked), when `<path>` is not a git repository (it cannot tell), when a file changed after the plan was made, or when a target is a symlink. Nothing is written when anything is refused. |
+| `apply` | Writes the plan. Refuses when the working tree has uncommitted changes (tracked or untracked), when `<path>` is not a git repository (it cannot tell), when a file changed after the plan was made, when a file it would replace or delete is in no commit because git ignores it, or when a target is a symlink. Nothing is written when anything is refused. |
 | `--json` | The plan as JSON (sorted keys, the same plan is the same bytes). |
 | `--markdown` | Markdown instead of terminal text. |
 | `--check` | Exit code 1 while the plan is not empty: a CI gate "is this repository migrated?". |

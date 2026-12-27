@@ -6,6 +6,7 @@
 ---   * it does nothing unless `opts.apply == true` (a dry run is the default everywhere);
 ---   * it refuses a repository with uncommitted changes (tracked or untracked), and a directory whose
 ---     state git cannot report: a migration must be one reviewable commit;
+---   * it replaces or deletes no file that no commit has because git ignores it;
 ---   * every operation is validated BEFORE the first byte is written: the path stays below the root
 ---     (also after resolving symlinks), no symlink is followed or replaced, a `create` target does not
 ---     exist, and a `modify` / `delete` target still has exactly the text the plan was made from;
@@ -35,13 +36,49 @@ function M.git_dirty(root)
   if not uv.fs_stat(root .. "/.git") then
     return nil, "not a git repository"
   end
-  local map, err = git.status_porcelain({ dir = root })
+  local map, err = require("testing.git_env").own_repo(function()
+    return git.status_porcelain({ dir = root })
+  end)
   if not map then
     return nil, tostring(err)
   end
   local paths = vim.tbl_keys(map)
   table.sort(paths)
   return #paths > 0, nil, vim.list_slice(paths, 1, 10)
+end
+
+---The files of `rels` whose text no commit has: ignored ones, which the clean tree does not show (and untracked ones,
+---whatever `status.showUntrackedFiles` says). `nil, err` when that cannot be told. Nobody was asked to trust the root, so no
+---program it names runs (`testing.git_safe`).
+---@param root string
+---@param rels string[]
+---@return string[]|nil lines The lines of `git status --porcelain`.
+---@return string|nil err
+function M.git_unlisted(root, rels)
+  local argv = require("testing.git_safe").argv({
+    "--literal-pathspecs",
+    "-C",
+    root,
+    "status",
+    "--porcelain",
+    "--untracked-files=all", -- each file by its name, not the ignored folder it is in
+    "--ignored",
+    "--",
+  })
+  vim.list_extend(argv, rels)
+  local ok, res = pcall(function()
+    return require("testing.git_env").own_repo(function()
+      return vim.system(argv, { text = true }):wait()
+    end)
+  end)
+  if not ok or res.code ~= 0 then
+    return nil, ok and vim.trim(res.stderr or "") or tostring(res)
+  end
+  local lines = {}
+  for line in (res.stdout or ""):gmatch("[^\r\n]+") do
+    lines[#lines + 1] = line
+  end
+  return lines
 end
 
 ---Nearest existing ancestor of `path` (a directory), resolved.
@@ -160,6 +197,34 @@ function M.apply(plan, opts)
     end
     if #result.errors > 0 then
       return
+    end
+
+    -- the clean tree of step 1 says nothing about a file git does not list: replaced or deleted, it would be gone
+    local replaced = {}
+    for _, op in ipairs(plan.ops) do
+      if op.action ~= "create" then
+        replaced[#replaced + 1] = op.path
+      end
+    end
+    -- a plan for a directory without git comes with `opts.is_dirty` only (specs): there is nothing to ask
+    if #replaced > 0 and uv.fs_stat(root .. "/.git") then
+      local lines, uerr = M.git_unlisted(root, replaced)
+      if not lines then
+        fail(
+          ("cannot tell whether git has these files (%s): refusing"):format(text.show(uerr, 200))
+        )
+        return
+      end
+      for _, line in ipairs(lines) do
+        fail(
+          ("%s: no commit has its text (ignored or untracked): commit it or move it away"):format(
+            text.show(line:sub(4), 200)
+          )
+        )
+      end
+      if #lines > 0 then
+        return
+      end
     end
 
     -- 3. write
