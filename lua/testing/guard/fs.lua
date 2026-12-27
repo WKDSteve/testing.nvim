@@ -115,6 +115,8 @@ end
 ---@field allowed string[] resolved allowed roots
 ---@field cache table<string, table> verdicts per path string
 ---@field seen table<string, boolean> paths the wrappers already named in this case
+---@field granted table<string, integer> folders testing.nvim holds open for its own work, with how often
+---@field was_granted table<string, boolean> what was held open in this case: the tree walk at its end keeps quiet on it
 ---@field group? integer
 local G = {}
 G.__index = G
@@ -123,7 +125,50 @@ G.__index = G
 ---@param cfg table
 ---@return Testing.Guard.Fs
 function M.new(h, cfg)
-  return setmetatable({ h = h, cfg = cfg, allowed = {}, cache = {}, seen = {}, truncated = {} }, G)
+  return setmetatable({
+    h = h,
+    cfg = cfg,
+    allowed = {},
+    cache = {},
+    seen = {},
+    truncated = {},
+    granted = {},
+    was_granted = {},
+  }, G)
+end
+
+---Allow writes below `dir` until the returned function is called (once). For what testing.nvim itself keeps outside
+---the temp folders while a case runs; a write beside `dir` stays a finding.
+---@param dir string
+---@return fun() release
+function G:grant(dir)
+  local k = resolve(dir)
+  if not k then
+    return function() end
+  end
+  self.granted[k] = (self.granted[k] or 0) + 1
+  self.was_granted[k] = true
+  self:refresh_roots()
+  local held = true
+  return function()
+    if not held then
+      return
+    end
+    held = false
+    self.granted[k] = self.granted[k] > 1 and self.granted[k] - 1 or nil
+    self:refresh_roots()
+  end
+end
+
+---@param k string resolved key
+---@return boolean
+function G:held_open(k)
+  for root in pairs(self.was_granted) do
+    if within(k, root) then
+      return true
+    end
+  end
+  return false
 end
 
 ---@param list any
@@ -155,6 +200,9 @@ function G:refresh_roots()
   add(M.sandbox_base())
   for _, p in ipairs(self.cfg.allow) do
     add(p)
+  end
+  for k in pairs(self.granted) do
+    roots[#roots + 1] = k
   end
   if not IS_WIN then
     roots[#roots + 1] = "/dev"
@@ -515,6 +563,10 @@ end
 function G:snapshot(opts)
   self:refresh_roots()
   self.seen = {}
+  self.was_granted = {}
+  for k in pairs(self.granted) do
+    self.was_granted[k] = true
+  end
   if not opts.heavy or not self.cfg.snapshot then
     return { trees = nil }
   end
@@ -583,7 +635,7 @@ function G:check(snap, ctx)
     local shown = 0
     for _, c in ipairs(changes) do
       local k = fold(root .. "/" .. c[1])
-      if not self:is_allowed(k) and not self.seen[k] then
+      if not self:is_allowed(k) and not self.seen[k] and not self:held_open(k) then
         shown = shown + 1
         if shown <= 10 then
           local full = root .. "/" .. c[1]

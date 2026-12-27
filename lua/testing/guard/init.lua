@@ -74,6 +74,25 @@ function M.take_unrestored()
   return out
 end
 
+---Let the fs guard of every installed layer accept writes below `dir` until the returned function is called. Like
+---`suspended`, for testing.nvim's own work inside a case; not for spec code.
+---@param dir string
+---@return fun() release
+function M.allow_dir(dir)
+  local releases = {}
+  for h in pairs(LIVE) do
+    local g = h.guards.fs
+    if g then
+      releases[#releases + 1] = g:grant(dir)
+    end
+  end
+  return function()
+    for _, release in ipairs(releases) do
+      release()
+    end
+  end
+end
+
 ---Number of guard layers that are installed (and not yet uninstalled) in this editor.
 ---@return integer
 function M.live_count()

@@ -325,6 +325,7 @@ end
 ---@field backend Testing.Sheet.ClipboardBackend
 ---@field keep_in string The folder the saved clipboard gets a folder of its own in.
 ---@field dir string|nil Where the saved clipboard lies until `restore`.
+---@field release? fun() Gives the grant of the fs guard back (`hold_open`).
 local Clip = {}
 Clip.__index = Clip
 
@@ -360,11 +361,25 @@ function Clip:unlock()
     pcall(vim.uv.fs_unlink, self.lock)
     self.lock = nil
   end
+  if self.release then
+    self.release()
+    self.release = nil
+  end
+end
+
+---A run of a suite is watched by the fs guard, and `keep_home` is in the state folder of the user: this one folder is
+---held open from `save` until the clipboard is back. A folder of the caller's own (`keep_in`) is not.
+function Clip:hold_open()
+  local guard = package.loaded["testing.guard"] --[[@as table|nil]]
+  if guard and not self.release and self.keep_in == M.keep_home() then
+    self.release = guard.allow_dir(self.keep_in)
+  end
 end
 
 ---Keep what the clipboard holds now. The clipboard is this run's alone from here until `restore`.
 ---@return string|nil err
 function Clip:save()
+  self:hold_open()
   forget_old(self.keep_in)
   local dir = ("%s/clip-%d-%d-%d"):format(
     self.keep_in,
@@ -375,11 +390,13 @@ function Clip:save()
   -- for this user alone
   local made, merr = pcall(vim.fn.mkdir, dir, "p", tonumber("700", 8))
   if not made then
+    self:unlock()
     return tostring(merr)
   end
   local lock, lerr = acquire(self.keep_in, self.lock_wait_ms)
   if not lock then
     vim.fn.delete(dir, "rf")
+    self:unlock()
     return lerr
   end
   self.lock = lock

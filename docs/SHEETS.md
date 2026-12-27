@@ -1596,6 +1596,8 @@ return {
 * What it kept lies in a folder of its own below `<state folder>/testing/clipboard-kept` (`$XDG_STATE_HOME`, else
   `~/.local/state`) and is deleted once it is back. When putting it back fails twice, or the harness is killed, the
   folder stays; the failure names it. A sheet that keeps the clipboard later deletes such folders after 7 days.
+  In a suite the fs guard lets writes into this one folder pass while such a sheet holds the clipboard; a write
+  beside it stays a finding.
 * One run of the machine holds the clipboard at a time, from keeping it until it is back: two at once would keep each
   other's content, and the person's would be lost. A lock file beside the kept clipboards names the holder (pid, host,
   time). Another sheet waits 30 s and then fails with that line; the lock of a run that was killed is taken over, and so
