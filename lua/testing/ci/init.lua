@@ -1468,6 +1468,52 @@ local function state_dir_after_sub(argv)
   return rest
 end
 
+---Words `testing ci trust` would ignore: a second repository or commit, a commit or repository its action does not
+---take, two actions at once, a note that nothing records. `testing.ci.runner_guard` keeps the last of two and drops the
+---rest, so the check is here, before it reads the list. Nil: nothing to refuse (also for what it refuses itself).
+---@param argv string[] The arguments after `trust`.
+---@return string|nil problem
+local function trust_surplus(argv)
+  local rg = require("testing.ci.runner_guard")
+  local a = rg.parse_trust(argv)
+  if not a then
+    return nil
+  end
+  local repos, shas = 0, 0
+  for _, p in ipairs(a.positional) do
+    if rg.repo_key(p) then
+      repos = repos + 1
+    else
+      shas = shas + 1
+    end
+  end
+  if repos > 1 then
+    return "two repositories"
+  end
+  if shas > 1 then
+    return "two commit ids"
+  end
+  local actions = {}
+  for _, name in ipairs({ "list", "show", "revoke", "pushed", "mode" }) do
+    if a[name] then
+      actions[#actions + 1] = "--" .. name
+    end
+  end
+  if #actions > 1 then
+    return "one of them at a time: " .. table.concat(actions, ", ")
+  end
+  if (a.list or a.pushed) and #a.positional > 0 then
+    return actions[1] .. " takes no repository and no commit id"
+  end
+  if a.mode and shas > 0 then
+    return "--mode takes no commit id"
+  end
+  if a.note and (a.list or a.revoke or a.pushed or a.mode) then
+    return "--note goes with a release, not with " .. actions[1]
+  end
+  return nil
+end
+
 ---`testing ci ...`.
 ---@param argv string[] The arguments after `ci`.
 ---@param sv table `out`, `err` (sinks), `env`, `script`; `state_dir` (specs).
@@ -1534,7 +1580,14 @@ function M.main(argv, sv)
     return require("testing.ci.runner_guard").main(vim.list_slice(argv, 2), sv)
   end
   if argv[1] == "trust" then
-    return require("testing.ci.runner_guard").trust_main(vim.list_slice(argv, 2), sv)
+    local rest = vim.list_slice(argv, 2)
+    local surplus = trust_surplus(rest)
+    if surplus then
+      sv.err("testing ci trust: " .. surplus .. "; nothing done")
+      sv.err(require("testing.ci.runner_guard").USAGE)
+      return M.EXIT_USAGE
+    end
+    return require("testing.ci.runner_guard").trust_main(rest, sv)
   end
   -- the word of `testing ci land` to the pre-push hook (`ci verify` answers `landed`) is for the hook alone: a run the
   -- hook starts (its profile, on a snapshot or in the tree) and every spec in it must never see it

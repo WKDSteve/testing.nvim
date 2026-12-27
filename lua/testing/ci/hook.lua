@@ -526,6 +526,8 @@ function M.parse(argv)
     all = false,
     repos_roots = {},
   }
+  -- the options of `install` that were given: `remove` does not know them
+  local install_only
   for i, a in ipairs(argv) do
     local key, value = a:match("^%-%-([%w%-]+)=(.*)$")
     if a == "-h" or a == "--help" then
@@ -536,10 +538,13 @@ function M.parse(argv)
     then
       args.action = a
     elseif a == "--auto-trust" then
+      install_only = install_only or a
       args.auto_trust = true
     elseif a == "--snapshot" then
+      install_only = install_only or a
       args.snapshot = true
     elseif a == "--no-snapshot" then
+      install_only = install_only or a
       args.snapshot = false
     elseif a == "--all" then
       args.all = true
@@ -555,6 +560,9 @@ function M.parse(argv)
       if key ~= "root" and not safe_word(value) then
         return nil, ("--%s: '%s' is not a profile name"):format(key, value)
       end
+      if key ~= "root" then
+        install_only = install_only or a
+      end
       args[key] = value
     else
       return nil, ("unknown argument %s"):format(a)
@@ -562,6 +570,10 @@ function M.parse(argv)
   end
   if not args.action and not args.help then
     return nil, "say install, remove, status, guard or main-red"
+  end
+  if args.action == "remove" and install_only and not args.help then
+    return nil,
+      ("remove does not know %s (it takes --root=<dir> only); nothing done"):format(install_only)
   end
   if args.all and args.action and args.action ~= "install" and args.action ~= "status" then
     return nil, "--all goes with install or status"

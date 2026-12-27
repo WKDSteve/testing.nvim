@@ -890,6 +890,13 @@ end
 ---@return string|nil problem
 function M.check_combination(args)
   local given = args.given
+  -- neither reads paths below the root: a word too many would be dropped, and the baseline or the cache changed anyway
+  if #args.paths > 0 and (args.command == "budget" or args.cache_clear) then
+    return ("%s takes the root only, got also '%s'; nothing done"):format(
+      args.command == "budget" and "budget" or "--cache-clear",
+      (args.paths[1]:sub(1, 80):gsub("%c", "?"))
+    )
+  end
   if args.command == "budget" then
     return nil
   end
