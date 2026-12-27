@@ -544,7 +544,10 @@
               "day": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
               "n": { "$ref": "#/$defs/count" },
               "green": { "$ref": "#/$defs/count" },
-              "red": { "$ref": "#/$defs/count" }
+              "red": { "$ref": "#/$defs/count" },
+              "full_n": { "description": "The whole runs of the suite among them (kind run, scope full).", "$ref": "#/$defs/count" },
+              "full_green": { "$ref": "#/$defs/count" },
+              "full_red": { "$ref": "#/$defs/count" }
             },
             "additionalProperties": false
           }
@@ -555,7 +558,11 @@
           "items": {
             "type": "object",
             "required": ["id", "n"],
-            "properties": { "id": { "type": "string" }, "n": { "$ref": "#/$defs/count" } },
+            "properties": {
+              "id": { "type": "string" },
+              "n": { "$ref": "#/$defs/count" },
+              "n_full": { "description": "How many of the n were whole runs of the suite.", "$ref": "#/$defs/count" }
+            },
             "additionalProperties": false
           }
         },
@@ -589,28 +596,68 @@
               "runs": { "$ref": "#/$defs/count" },
               "minutes": { "type": "number", "minimum": 0 },
               "green": { "$ref": "#/$defs/count" },
-              "red": { "$ref": "#/$defs/count" }
+              "red": { "$ref": "#/$defs/count" },
+              "wait_minutes": { "description": "Minutes the runs of the day waited in the queue of heavy runs.", "type": "number", "minimum": 0 },
+              "waited": { "$ref": "#/$defs/count" },
+              "verdicts": { "description": "How often each verdict, sorted, without the narrow runs (suite-partial).", "type": "array", "items": { "$ref": "#/$defs/metrics_verdict" } }
             },
             "additionalProperties": false
           }
         },
         "cache": {
-          "description": "The spec files of the suite runs (suite, suite-partial): selected, taken from the cache, run. hit_rate in percent, null without a selected file.",
+          "description": "The spec files of the whole runs (suite, and the suite step of ci, ci-commit, ci-commit-quick): selected, taken from the cache, run. hit_rate in percent, null without a selected file. by_kind: the same per kind of run, also suite-partial, which the sums leave out.",
           "type": "object",
           "required": ["selected", "cached", "ran", "hit_rate"],
           "properties": {
             "selected": { "$ref": "#/$defs/count" },
             "cached": { "$ref": "#/$defs/count" },
             "ran": { "$ref": "#/$defs/count" },
-            "hit_rate": { "oneOf": [{ "type": "null" }, { "type": "number", "minimum": 0, "maximum": 100 }] }
+            "hit_rate": { "oneOf": [{ "type": "null" }, { "type": "number", "minimum": 0, "maximum": 100 }] },
+            "by_kind": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["kind", "selected", "cached", "ran"],
+                "properties": {
+                  "kind": { "enum": ["suite", "suite-partial", "ci", "ci-commit", "ci-commit-quick"] },
+                  "selected": { "$ref": "#/$defs/count" },
+                  "cached": { "$ref": "#/$defs/count" },
+                  "ran": { "$ref": "#/$defs/count" }
+                },
+                "additionalProperties": false
+              }
+            }
           },
           "additionalProperties": false
+        },
+        "steps": {
+          "description": "Machine minutes per step of the checks (lines of ci, ci-commit, ci-commit-quick that name their steps), sorted by step. A step name that is no short word is other.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["step", "minutes", "runs"],
+            "properties": {
+              "step": { "type": "string" },
+              "minutes": { "type": "number", "minimum": 0 },
+              "runs": { "$ref": "#/$defs/count" }
+            },
+            "additionalProperties": false
+          }
         },
         "pushes": {
           "description": "Pushes of main since the day of the first run (the reflog of origin/main of this checkout); null: not known.",
           "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/count" }]
         },
         "runs_per_push": { "oneOf": [{ "type": "null" }, { "type": "number", "minimum": 0 }] }
+      },
+      "additionalProperties": false
+    },
+    "metrics_verdict": {
+      "type": "object",
+      "required": ["verdict", "n"],
+      "properties": {
+        "verdict": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+        "n": { "$ref": "#/$defs/count" }
       },
       "additionalProperties": false
     },
@@ -627,15 +674,7 @@
         "verdicts": {
           "description": "How often each verdict, sorted. other: a verdict that is no short word.",
           "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["verdict", "n"],
-            "properties": {
-              "verdict": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
-              "n": { "$ref": "#/$defs/count" }
-            },
-            "additionalProperties": false
-          }
+          "items": { "$ref": "#/$defs/metrics_verdict" }
         }
       },
       "additionalProperties": false

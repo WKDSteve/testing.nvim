@@ -208,6 +208,24 @@ local function cut(path, say)
   end, { stale_ms = M.CUT_STALE_MS })
 end
 
+---The spec files of the suite steps of a `testing-ci/1` document (or its list of steps), as a line records them; nil
+---when no step says any (an older runner, a pipeline without the suite).
+---@param steps any
+---@return { selected: integer, cached: integer, ran: integer }|nil
+function M.files_of(steps)
+  local sum
+  for _, s in ipairs(type(steps) == "table" and steps or {}) do
+    local f = type(s) == "table" and s.files
+    if type(f) == "table" then
+      sum = sum or { selected = 0, cached = 0, ran = 0 }
+      for _, key in ipairs({ "selected", "cached", "ran" }) do
+        sum[key] = sum[key] + (tonumber(f[key]) or 0)
+      end
+    end
+  end
+  return sum
+end
+
 ---Append one run. Never raises and never fails the run: a line that cannot be written is lost.
 ---@param m Testing.Metrics|nil nil: not armed (a library call), nothing happens.
 ---@param entry table `kind`, `repo`, `duration_s`, `verdict` and what else there is (see the module's description).

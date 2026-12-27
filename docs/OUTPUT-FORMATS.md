@@ -466,9 +466,16 @@ At most 5000 files, the red ones first, and none with a path over 500 bytes; `sp
 version does not know is `other`, a verdict that is no short word is `other`: the file is untrusted),
 `days[{ day, runs, minutes, green, red }]` (the days with a run of the 90 days that end at the last run; `green` counts
 the runs with a verdict `green`, `green-partial`, `clean` or `landed`, `red` those with `red` or `regression`, every
-other verdict neither; both optional in the schema, an export before 2026-12-08 has neither), `cache = { selected,
-cached, ran, hit_rate }` (the spec files of the suite runs; `hit_rate` in percent or `null`), `pushes` (pushes of main
-since the day of the first run, from the checkout's reflog of `origin/main`; `null`: not known) and `runs_per_push`.
+other verdict neither; both optional in the schema, an export before 2026-12-08 has neither). A day also carries
+`wait_minutes` and `waited` (the wait in the queue) and `verdicts[{ verdict, n }]` without the narrow runs
+(`suite-partial`), optional as well. `cache = { selected, cached, ran, hit_rate, by_kind[{ kind, selected, cached,
+ran }] }` counts the spec files of the whole runs: `suite` and the suite step of `ci`, `ci-commit` and
+`ci-commit-quick` (`hit_rate` in percent or `null`); a `suite-partial` run (`--file`, a filter) is listed in `by_kind`
+and left out of the sums. `steps[{ step, minutes, runs }]` sums the steps of the checks (a name that is no short word
+is `other`). `pushes` is the number of pushes of main since the day of the first run, from the checkout's reflog of
+`origin/main` (`null`: not known), and `runs_per_push`.
+In `history.stats` a day carries `full_n`, `full_green` and `full_red` (the whole runs among its runs) and an entry of
+`red_top` carries `n_full` (how many of its `n` were whole runs); both optional.
 Like `history` it ends at the last run and the first day, not at the clock: an export without a new run or push is the
 same bytes. `null`: no run recorded for it, or `local_read` is false. Which file: `$TESTING_METRICS_FILE`, else the
 user's data folder; `TESTING_METRICS=off` exports none (a suite's children have it, so a spec never reads the user's

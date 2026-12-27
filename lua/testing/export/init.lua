@@ -2099,7 +2099,7 @@ local function history_of(dir, opts)
     flaky[i] = clean(id)
   end
   for i, r in ipairs(s.red_top) do
-    red_top[i] = { id = clean(r.id), n = r.n }
+    red_top[i] = { id = clean(r.id), n = r.n, n_full = r.n_full }
   end
   return {
     runs = runs,

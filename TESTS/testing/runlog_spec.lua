@@ -423,7 +423,18 @@ return function(H)
     eq(s.ms_median, 200, "the median of the whole runs")
     eq(s.ms_p90, 300, "and the 90th percentile")
     eq(s.flaky, { "flaky" }, "red in one whole run of a commit and not in another of the same")
-    eq(s.red_top[1], { id = "always", n = 2 }, "most often red first")
+    eq(s.red_top[1], { id = "always", n = 2, n_full = 2 }, "most often red first")
+    local newest = s.days[#s.days]
+    eq(
+      { newest.full_n <= newest.n, newest.full_green + newest.full_red <= newest.full_n },
+      { true, true },
+      "the whole runs of a day are part of its runs"
+    )
+    local narrow = 0
+    for _, d in ipairs(s.days) do
+      narrow = narrow + d.n - d.full_n
+    end
+    ok(narrow > 0, "a selection and a ci run are no whole runs")
     eq(s.red_since, nil, "the last whole run was green")
     eq(#s.days, 4, "the days with a run")
     eq(s.days[#s.days].day, os.date("!%Y-%m-%d", NOW), "the last one is the newest")

@@ -69,12 +69,26 @@ return function(H)
     { "2026-11-01", "2026-11-02" },
     "the days end at the last run"
   )
-  eq(part.days[1], { day = "2026-11-01", runs = 2, minutes = 4, green = 1, red = 1 }, "a day")
-  eq(
-    part.days[2],
-    { day = "2026-11-02", runs = 1, minutes = 1, green = 0, red = 0 },
-    "a verdict that is no word counts in neither green nor red"
-  )
+  eq(part.days[1], {
+    day = "2026-11-01",
+    runs = 2,
+    minutes = 4,
+    green = 1,
+    red = 1,
+    wait_minutes = 0.1,
+    waited = 1,
+    verdicts = { { verdict = "green", n = 1 }, { verdict = "red", n = 1 } },
+  }, "a day")
+  eq(part.days[2], {
+    day = "2026-11-02",
+    runs = 1,
+    minutes = 1,
+    green = 0,
+    red = 0,
+    wait_minutes = 0,
+    waited = 0,
+    verdicts = { { verdict = "other", n = 1 } },
+  }, "a verdict that is no word counts in neither green nor red")
 
   -- green and red of a day: which verdicts count; any other is in neither, green + red <= runs
   local mixed = {}
@@ -118,7 +132,47 @@ return function(H)
     "suite: the verdicts"
   )
   eq(part.kinds[2].verdicts, { { verdict = "other", n = 1 } }, "a verdict that is no word")
-  eq(part.cache, { selected = 10, cached = 7, ran = 3, hit_rate = 70 }, "the cache")
+  eq(part.cache, {
+    selected = 10,
+    cached = 7,
+    ran = 3,
+    hit_rate = 70,
+    by_kind = { { kind = "suite", selected = 10, cached = 7, ran = 3 } },
+  }, "the cache")
+  eq(part.steps, {}, "no line with steps")
+
+  -- the suite of a check counts, a narrow run does not; the steps of the checks are summed, a name that is no word is
+  -- `other`, and a selected run is in no verdict of the day
+  local checks = stats.export_part({
+    line("2026-11-03T10:00:00Z", "ci-commit", {
+      files = { selected = 4, cached = 3, ran = 1 },
+      steps = { suite = 120000, ["C:\\x"] = 6000 },
+    }),
+    line("2026-11-03T11:00:00Z", "ci", { steps = { suite = 60000 } }),
+    line("2026-11-03T12:00:00Z", "suite-partial", {
+      verdict = "red",
+      files = { selected = 100, cached = 0, ran = 100 },
+      steps = { suite = 60000 },
+    }),
+  }, "r")
+  eq(
+    { checks.cache.selected, checks.cache.cached, checks.cache.hit_rate },
+    { 4, 3, 75 },
+    "whole runs"
+  )
+  eq(
+    vim.tbl_map(function(k)
+      return { k.kind, k.selected }
+    end, checks.cache.by_kind),
+    { { "ci-commit", 4 }, { "suite-partial", 100 } },
+    "a narrow run is listed, not counted"
+  )
+  eq(
+    checks.steps,
+    { { step = "other", minutes = 0.1, runs = 1 }, { step = "suite", minutes = 3, runs = 2 } },
+    "the steps of the checks"
+  )
+  eq(checks.days[1].verdicts, { { verdict = "green", n = 2 } }, "no narrow run in the verdicts")
   eq(part.pushes, 2, "pushes from the day of the first run on (the one of May 31 is left out)")
   eq(part.runs_per_push, 2, "runs per push")
 
@@ -159,11 +213,13 @@ return function(H)
   }, "r")
   eq(broken.minutes, 0, "broken durations count 0")
   eq(broken.kinds[1].wait_minutes, 0, "a negative wait counts 0")
-  eq(
-    broken.cache,
-    { selected = 4, cached = 4, ran = 2, hit_rate = 100 },
-    "file counts: whole and finite, never more cached than selected"
-  )
+  eq(broken.cache, {
+    selected = 4,
+    cached = 4,
+    ran = 2,
+    hit_rate = 100,
+    by_kind = { { kind = "suite", selected = 4, cached = 4, ran = 2 } },
+  }, "file counts: whole and finite, never more cached than selected")
   local okj, text = pcall(require("lib.nvim.json.canonical").encode, broken)
   ok(okj, "the part of broken lines encodes: " .. tostring(text))
 end

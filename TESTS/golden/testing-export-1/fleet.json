@@ -14,7 +14,7 @@
     "checked": true,
     "problem": null
   },
-  "digest": "sha256:1f829fc44f314c0c",
+  "digest": "sha256:317362095ef5bb71",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -33,10 +33,24 @@
   "metrics": {
     "backfilled": 1,
     "cache": {
-      "cached": 45,
-      "hit_rate": 64.3,
+      "by_kind": [
+        {
+          "cached": 35,
+          "kind": "suite",
+          "ran": 25,
+          "selected": 60
+        },
+        {
+          "cached": 10,
+          "kind": "suite-partial",
+          "ran": 0,
+          "selected": 10
+        }
+      ],
+      "cached": 35,
+      "hit_rate": 58.3,
       "ran": 25,
-      "selected": 70
+      "selected": 60
     },
     "days": [
       {
@@ -44,21 +58,53 @@
         "green": 1,
         "minutes": 10,
         "red": 0,
-        "runs": 1
+        "runs": 1,
+        "verdicts": [
+          {
+            "n": 1,
+            "verdict": "clean"
+          }
+        ],
+        "wait_minutes": 0,
+        "waited": 0
       },
       {
         "day": "2026-10-30",
         "green": 1,
         "minutes": 2,
         "red": 0,
-        "runs": 1
+        "runs": 1,
+        "verdicts": [
+          {
+            "n": 1,
+            "verdict": "green"
+          }
+        ],
+        "wait_minutes": 0,
+        "waited": 0
       },
       {
         "day": "2026-10-31",
         "green": 3,
         "minutes": 7,
         "red": 0,
-        "runs": 4
+        "runs": 4,
+        "verdicts": [
+          {
+            "n": 1,
+            "verdict": "green"
+          },
+          {
+            "n": 1,
+            "verdict": "landed"
+          },
+          {
+            "n": 1,
+            "verdict": "other"
+          }
+        ],
+        "wait_minutes": 0.5,
+        "waited": 1
       }
     ],
     "first": "2026-10-29T09:00:00Z",
@@ -138,7 +184,8 @@
     "minutes": 19,
     "pushes": 1,
     "runs": 6,
-    "runs_per_push": 6
+    "runs_per_push": 6,
+    "steps": []
   },
   "plugin": "testing.nvim",
   "remote": {

@@ -604,6 +604,7 @@ end
 ---@field matched? integer Process steps: every distinct finding the error format matched, also those a `keep`
 ---dropped.
 ---@field partial? boolean The suite's own verdict was `green-partial`.
+---@field files? { selected: integer, cached: integer, ran: integer } The spec files of the suite step.
 ---@field unrun? integer Spec files the suite selected and did not run (`--time-budget`, `--maxfail`).
 ---@field incomplete? string[] Spec files the suite did not run to the end (stopped, partial or sharded runs only).
 ---@field left_out? integer Spec files without a cache key the suite left out on purpose (`--skip-uncacheable`).
@@ -1111,6 +1112,10 @@ local function run_inprocess(planned, root, suite_args, sv, o)
         verdict = type(v) == "table" and v.kind or nil
         local unrun = type(v) == "table" and type(v.files) == "table" and tonumber(v.files.unrun)
         result.unrun = unrun and unrun > 0 and unrun or nil
+        if is_suite and type(v) == "table" and type(v.files) == "table" then
+          local cached, ran = tonumber(v.files.cached) or 0, tonumber(v.files.ran) or 0
+          result.files = { selected = cached + ran, cached = cached, ran = ran }
+        end
         local left = type(v) == "table"
           and type(v.files) == "table"
           and tonumber(v.files.deliberate)
@@ -1987,6 +1992,7 @@ function M.main(argv, sv)
       volatile = r.volatile or nil,
       unrun = r.unrun,
       left_out = r.left_out,
+      files = r.files,
       incomplete = r.incomplete,
       errors = r.errors,
       output = r.output,
@@ -2100,6 +2106,7 @@ function M.main(argv, sv)
     verdict = doc.verdict,
     profile = profile,
     steps = step_seconds,
+    files = require("testing.metrics").files_of(steps_doc),
   })
   return exit
 end

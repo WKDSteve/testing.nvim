@@ -258,6 +258,30 @@ return function(H)
     eq(res.code, 0, "suite: green (" .. res.err .. ")")
     eq(res.last, ci.SENTINEL, "suite: the sentinel")
 
+    -- the spec files of the suite step reach the result document and the line of `testing stats`
+    do
+      local mfile = { path = state_dir .. "/suite-metrics.jsonl", host = "spec" }
+      cli.main({ "ci", "--root=" .. root }, {
+        out = function() end,
+        err = function() end,
+        state_dir = state_dir,
+        cache_dir = cache_dir,
+        color = false,
+        affected = { provider = false, getenv = no_env },
+        stamp = { getenv = no_env },
+        metrics = mfile,
+      })
+      package.loaded["proj.mod"] = nil
+      local step = doc_of(root).steps[1]
+      eq(step.files and step.files.selected, 1, "suite: the step says its spec files")
+      local lines = require("testing.metrics").read(mfile.path)
+      eq(
+        lines[1] and lines[1].files and lines[1].files.selected,
+        1,
+        "suite: the metrics line of the pipeline counts them"
+      )
+    end
+
     -- --suite-events: the suite writes its events there (a UI shows the run from them), and the run stays complete
     do
       local evfile = tmp .. "/suite-events.ndjson"

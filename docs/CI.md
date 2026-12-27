@@ -1337,8 +1337,9 @@ Whether a cadence saves anything is a question of numbers, not of impressions. E
 appends one JSON line to `metrics.jsonl` (`testing.metrics`): its kind (`suite`, `suite-partial`, `ci`, `ci-commit`,
 `ci-commit-quick`, `land`, `sheet`: one line per sheet that ran in `testing sheets run`, with its id as `profile` and no
 text of it), repository, commit, machine, system, duration, the wait in the queue (whole milliseconds), the verdict, the
-duration of each step (`ci`, `ci-commit`) and for a suite the spec files selected, from the cache and run. No secret,
-no environment value, no path. `testing stats` sums them up (docs/CLI.md); `--json` gives `testing-stats/1`. A push needs no line of its own: with
+duration of each step (`ci`, `ci-commit`) and, for a suite and for the suite step of a check, the spec files selected,
+from the cache and run. The hit rate counts whole runs (`suite`, `ci`, `ci-commit`, `ci-commit-quick`); a
+`suite-partial` run is listed per kind and left out of it. No secret, no environment value, no path. `testing stats` sums them up (docs/CLI.md); `--json` gives `testing-stats/1`. A push needs no line of its own: with
 `--repos-root=<dir>` the stats read each checkout's reflog of `origin/main` (one "update by push" entry per push,
 `testing ci land` too) and show the runs per push, the number the CI cadence (one full run per push) is about.
 `--pushes` (with `--repos-root`) checks the rule itself: for each push of the period, was the state it pushed run fully

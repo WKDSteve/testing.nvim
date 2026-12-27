@@ -578,7 +578,7 @@ function M.stats(entries, days, now)
   for day, d in pairs(days or {}) do
     by_day[day] = { n = d.n, green = d.green, red = d.red }
   end
-  local red_count = {}
+  local red_count, red_full, full_day = {}, {}, {}
   -- by commit: the cases that were red in a run of it, and the whole runs of it
   local commits = {}
   for _, e in ipairs(entries) do
@@ -602,8 +602,13 @@ function M.stats(entries, days, now)
     end
     if e.ts >= from then
       count(by_day, e)
+      local full = e.kind == "run" and e.scope == "full"
+      if full then
+        count(full_day, e)
+      end
       for _, id in ipairs(e.red) do
         red_count[id] = (red_count[id] or 0) + 1
+        red_full[id] = (red_full[id] or 0) + (full and 1 or 0)
       end
     end
   end
@@ -620,7 +625,7 @@ function M.stats(entries, days, now)
   table.sort(flaky)
   local red_top = {}
   for id, n in pairs(red_count) do
-    red_top[#red_top + 1] = { id = id, n = n }
+    red_top[#red_top + 1] = { id = id, n = n, n_full = red_full[id] or 0 }
   end
   table.sort(red_top, function(a, b)
     if a.n ~= b.n then
@@ -634,7 +639,16 @@ function M.stats(entries, days, now)
     local day = day_of(now - i * DAY)
     local d = by_day[day]
     if d then
-      day_list[#day_list + 1] = { day = day, n = d.n, green = d.green, red = d.red }
+      local f = full_day[day] or { n = 0, green = 0, red = 0 }
+      day_list[#day_list + 1] = {
+        day = day,
+        n = d.n,
+        green = d.green,
+        red = d.red,
+        full_n = f.n,
+        full_green = f.green,
+        full_red = f.red,
+      }
     end
   end
   local median, p90 = spread(ms)

@@ -62,6 +62,45 @@ local function round1(x)
   return math.floor(x * 10 + 0.5) / 10
 end
 
+---@param map table<string, any>
+---@return string[]
+local function sorted_keys(map)
+  local keys = vim.tbl_keys(map)
+  table.sort(keys)
+  return keys
+end
+
+---The kinds whose spec files make the hit rate: whole runs of the suite, alone or as a step of a check. A
+---`suite-partial` line (a file, a filter, a selection) is listed by kind and left out of it.
+M.CACHE_KINDS = { suite = true, ci = true, ["ci-commit"] = true, ["ci-commit-quick"] = true }
+
+---@param by table<string, { selected: integer, cached: integer, ran: integer }>
+---@param kind string
+---@param selected integer
+---@param cached integer
+---@param ran integer
+local function add_files(by, total, kind, selected, cached, ran)
+  local k = by[kind] or { selected = 0, cached = 0, ran = 0 }
+  by[kind] = k
+  for _, into in ipairs(M.CACHE_KINDS[kind] and { k, total } or { k }) do
+    into.selected, into.cached, into.ran =
+      into.selected + selected, into.cached + cached, into.ran + ran
+  end
+end
+
+---@param by table<string, { selected: integer, cached: integer, ran: integer }>
+---@return table[]
+local function by_kind_list(by)
+  local list = {}
+  for _, kind in ipairs(sorted_keys(by)) do
+    local k = by[kind]
+    list[#list + 1] = { kind = kind, selected = k.selected, cached = k.cached, ran = k.ran }
+  end
+  return list
+end
+
+-- ── the part `metrics` of testing-export/1 ───────────────────────────────────
+
 ---Sum up the lines.
 ---@param entries table[] The lines of `testing.metrics.read`.
 ---@param opts? { since?: string, repo?: string }
@@ -72,6 +111,7 @@ function M.aggregate(entries, opts)
   local first, last
   local n = 0
   local cache = { selected = 0, cached = 0, ran = 0 }
+  local cache_kinds = {}
   local sheets
   for _, e in ipairs(entries) do
     local day = type(e.ts) == "string" and e.ts:sub(1, 10) or "?"
@@ -125,10 +165,15 @@ function M.aggregate(entries, opts)
       local rr = repos[repo] or { runs = 0, seconds = 0 }
       rr.runs, rr.seconds = rr.runs + 1, rr.seconds + d
       repos[repo] = rr
-      if (e.kind == "suite" or e.kind == "suite-partial") and type(e.files) == "table" then
-        cache.selected = cache.selected + files_n(e.files.selected)
-        cache.cached = cache.cached + files_n(e.files.cached)
-        cache.ran = cache.ran + files_n(e.files.ran)
+      if type(e.files) == "table" and (M.CACHE_KINDS[e.kind] or e.kind == "suite-partial") then
+        add_files(
+          cache_kinds,
+          cache,
+          e.kind,
+          files_n(e.files.selected),
+          files_n(e.files.cached),
+          files_n(e.files.ran)
+        )
       end
     end
   end
@@ -147,6 +192,7 @@ function M.aggregate(entries, opts)
       cached = cache.cached,
       ran = cache.ran,
       hit_rate = cache.selected > 0 and round1(100 * cache.cached / cache.selected) or vim.NIL,
+      by_kind = by_kind_list(cache_kinds),
     },
   }
   local total = 0
@@ -456,16 +502,6 @@ function M.add_pushes(doc, root, since, git)
   doc.runs_per_push = total > 0 and round1(runs / total) or vim.NIL
 end
 
----@param map table<string, any>
----@return string[]
-local function sorted_keys(map)
-  local keys = vim.tbl_keys(map)
-  table.sort(keys)
-  return keys
-end
-
--- ── the part `metrics` of testing-export/1 ───────────────────────────────────
-
 ---The kinds of run a document names; a line of another kind counts as `other` (the file is untrusted).
 ---@type table<string, true>
 M.EXPORT_KINDS = {
@@ -523,6 +559,16 @@ M.GREEN_VERDICTS = { green = true, ["green-partial"] = true, clean = true, lande
 ---neither count, so green + red is at most the runs of the day.
 M.RED_VERDICTS = { red = true, regression = true }
 
+---A step name as a document names it: the repository chose it, so a short plain word, else `other`.
+---@param name any
+---@return string
+local function step_word(name)
+  if type(name) == "string" and #name <= 40 and name:match("^[%w][%w%._ %-]*$") then
+    return name
+  end
+  return "other"
+end
+
 ---@param map table<string, integer>
 ---@param name string
 ---@return { [string]: any }[]
@@ -575,6 +621,7 @@ function M.export_part(entries, name, pushes)
   local cut = os.date("!%Y-%m-%d", noon - (M.EXPORT_DAYS - 1) * 86400) --[[@as string]]
   local kinds, days = {}, {}
   local cache = { selected = 0, cached = 0, ran = 0 }
+  local cache_kinds, step_sum = {}, {}
   local total, backfilled = 0, 0
   for _, e in ipairs(mine) do
     local kind = M.EXPORT_KINDS[e.kind] and e.kind or "other"
@@ -596,8 +643,16 @@ function M.export_part(entries, name, pushes)
     total = total + dur
     local day = e.ts:sub(1, 10)
     if day >= cut then
-      local dd = days[day] or { runs = 0, seconds = 0, green = 0, red = 0 }
+      local dd = days[day]
+        or { runs = 0, seconds = 0, green = 0, red = 0, wait = 0, waited = 0, verdicts = {} }
       dd.runs, dd.seconds = dd.runs + 1, dd.seconds + dur
+      if wait > 0 then
+        dd.wait, dd.waited = dd.wait + wait, dd.waited + 1
+      end
+      -- what the checks said, without the narrow runs: a red file of a developer at work is no red check
+      if kind ~= "suite-partial" then
+        dd.verdicts[v] = (dd.verdicts[v] or 0) + 1
+      end
       if M.GREEN_VERDICTS[v] then
         dd.green = dd.green + 1
       elseif M.RED_VERDICTS[v] then
@@ -605,12 +660,28 @@ function M.export_part(entries, name, pushes)
       end
       days[day] = dd
     end
-    if (kind == "suite" or kind == "suite-partial") and type(e.files) == "table" then
+    if type(e.files) == "table" and (M.CACHE_KINDS[kind] or kind == "suite-partial") then
       -- never more from the cache than selected: the hit rate stays a percentage
       local selected = export_files(e.files.selected)
-      cache.selected = cache.selected + selected
-      cache.cached = cache.cached + math.min(export_files(e.files.cached), selected)
-      cache.ran = cache.ran + export_files(e.files.ran)
+      add_files(
+        cache_kinds,
+        cache,
+        kind,
+        selected,
+        math.min(export_files(e.files.cached), selected),
+        export_files(e.files.ran)
+      )
+    end
+    if
+      (kind == "ci" or kind == "ci-commit" or kind == "ci-commit-quick")
+      and type(e.steps) == "table"
+    then
+      for step_name, ms in pairs(e.steps) do
+        local step = step_word(step_name)
+        local st = step_sum[step] or { seconds = 0, runs = 0 }
+        st.seconds, st.runs = st.seconds + export_seconds((tonumber(ms) or 0) / 1000), st.runs + 1
+        step_sum[step] = st
+      end
     end
     if type(e.note) == "string" and e.note:find("^backfilled") then
       backfilled = backfilled + 1
@@ -638,7 +709,15 @@ function M.export_part(entries, name, pushes)
       minutes = round1(dd.seconds / 60),
       green = dd.green,
       red = dd.red,
+      wait_minutes = round1(dd.wait / 60),
+      waited = dd.waited,
+      verdicts = counted(dd.verdicts, "verdict"),
     }
+  end
+  local step_list = {}
+  for _, step in ipairs(sorted_keys(step_sum)) do
+    local st = step_sum[step]
+    step_list[#step_list + 1] = { step = step, minutes = round1(st.seconds / 60), runs = st.runs }
   end
   ---@type integer|vim.NIL
   local n_push = vim.NIL
@@ -665,7 +744,9 @@ function M.export_part(entries, name, pushes)
       cached = cache.cached,
       ran = cache.ran,
       hit_rate = cache.selected > 0 and round1(100 * cache.cached / cache.selected) or vim.NIL,
+      by_kind = by_kind_list(cache_kinds),
     },
+    steps = step_list,
     pushes = n_push,
     runs_per_push = (n_push ~= vim.NIL and n_push > 0) and round1(#mine / n_push) or vim.NIL,
   }
@@ -756,7 +837,7 @@ function M.lines(doc)
   if doc.cache.selected > 0 then
     add("")
     add(
-      ("suites: %d spec file(s) selected, %d from the cache (%.1f %%), %d ran"):format(
+      ("suites and checks: %d spec file(s) selected, %d from the cache (%.1f %%), %d ran"):format(
         doc.cache.selected,
         doc.cache.cached,
         doc.cache.hit_rate,

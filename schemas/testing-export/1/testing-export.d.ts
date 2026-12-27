@@ -264,16 +264,39 @@ export interface Metrics {
     minutes: number;
     green?: Count;
     red?: Count;
+    /**
+     * Minutes the runs of the day waited in the queue of heavy runs.
+     */
+    wait_minutes?: number;
+    waited?: Count;
+    /**
+     * How often each verdict, sorted, without the narrow runs (suite-partial).
+     */
+    verdicts?: MetricsVerdict[];
   }[];
   /**
-   * The spec files of the suite runs (suite, suite-partial): selected, taken from the cache, run. hit_rate in percent, null without a selected file.
+   * The spec files of the whole runs (suite, and the suite step of ci, ci-commit, ci-commit-quick): selected, taken from the cache, run. hit_rate in percent, null without a selected file. by_kind: the same per kind of run, also suite-partial, which the sums leave out.
    */
   cache: {
     selected: Count;
     cached: Count;
     ran: Count;
     hit_rate: null | number;
+    by_kind?: {
+      kind: "suite" | "suite-partial" | "ci" | "ci-commit" | "ci-commit-quick";
+      selected: Count;
+      cached: Count;
+      ran: Count;
+    }[];
   };
+  /**
+   * Machine minutes per step of the checks (lines of ci, ci-commit, ci-commit-quick that name their steps), sorted by step. A step name that is no short word is other.
+   */
+  steps?: {
+    step: string;
+    minutes: number;
+    runs: Count;
+  }[];
   /**
    * Pushes of main since the day of the first run (the reflog of origin/main of this checkout); null: not known.
    */
@@ -296,10 +319,11 @@ export interface MetricsKind {
   /**
    * How often each verdict, sorted. other: a verdict that is no short word.
    */
-  verdicts: {
-    verdict: string;
-    n: Count;
-  }[];
+  verdicts: MetricsVerdict[];
+}
+export interface MetricsVerdict {
+  verdict: string;
+  n: Count;
 }
 export interface RemoteInfo {
   asked: boolean;
@@ -463,11 +487,21 @@ export interface HistoryStats {
     n: Count;
     green: Count;
     red: Count;
+    /**
+     * The whole runs of the suite among them (kind run, scope full).
+     */
+    full_n?: number;
+    full_green?: Count;
+    full_red?: Count;
   }[];
   flaky: string[];
   red_top: {
     id: string;
     n: Count;
+    /**
+     * How many of the n were whole runs of the suite.
+     */
+    n_full?: number;
   }[];
   red_since: TimeOrNull;
 }

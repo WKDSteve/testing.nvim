@@ -53,7 +53,7 @@
   ],
   "cases_omitted": 0,
   "cases_red": 2,
-  "digest": "sha256:3d302228c19b77e2",
+  "digest": "sha256:188c1ca2e839f80c",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -135,6 +135,9 @@
       "days": [
         {
           "day": "2026-10-31",
+          "full_green": 1,
+          "full_n": 2,
+          "full_red": 1,
           "green": 1,
           "n": 3,
           "red": 2
@@ -158,7 +161,8 @@
       "red_top": [
         {
           "id": "TESTS/x_spec.lua::x::reads a file",
-          "n": 2
+          "n": 2,
+          "n_full": 1
         }
       ]
     }
@@ -168,10 +172,24 @@
   "metrics": {
     "backfilled": 1,
     "cache": {
-      "cached": 40,
-      "hit_rate": 80,
+      "by_kind": [
+        {
+          "cached": 30,
+          "kind": "suite",
+          "ran": 10,
+          "selected": 40
+        },
+        {
+          "cached": 10,
+          "kind": "suite-partial",
+          "ran": 0,
+          "selected": 10
+        }
+      ],
+      "cached": 30,
+      "hit_rate": 75,
       "ran": 10,
-      "selected": 50
+      "selected": 40
     },
     "days": [
       {
@@ -179,14 +197,38 @@
         "green": 1,
         "minutes": 10,
         "red": 0,
-        "runs": 1
+        "runs": 1,
+        "verdicts": [
+          {
+            "n": 1,
+            "verdict": "clean"
+          }
+        ],
+        "wait_minutes": 0,
+        "waited": 0
       },
       {
         "day": "2026-10-31",
         "green": 3,
         "minutes": 7,
         "red": 0,
-        "runs": 4
+        "runs": 4,
+        "verdicts": [
+          {
+            "n": 1,
+            "verdict": "green"
+          },
+          {
+            "n": 1,
+            "verdict": "landed"
+          },
+          {
+            "n": 1,
+            "verdict": "other"
+          }
+        ],
+        "wait_minutes": 0.5,
+        "waited": 1
       }
     ],
     "first": "2026-10-29T09:00:00Z",
@@ -266,7 +308,8 @@
     "minutes": 17,
     "pushes": 1,
     "runs": 5,
-    "runs_per_push": 5
+    "runs_per_push": 5,
+    "steps": []
   },
   "notes": [],
   "plugin": "testing.nvim",

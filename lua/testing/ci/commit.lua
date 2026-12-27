@@ -382,6 +382,19 @@ function M.own_dir()
   return vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(here))))
 end
 
+---The seconds each step of a `testing-ci/1` document took, as a line of the metrics records them.
+---@param head any
+---@return table<string, number>
+function M.step_seconds(head)
+  local out = {}
+  for _, s in ipairs(type(head) == "table" and head.steps or {}) do
+    if type(s.name) == "string" and type(s.ms) == "number" then
+      out[s.name] = math.floor(s.ms / 100 + 0.5) / 10
+    end
+  end
+  return out
+end
+
 ---The dependency names the commit declares: `deps` of its `.testing.lua`, `DEPS` of its `TESTS/minimal_init.lua`
 ---(read as text: the commit's own files are not executed here), the runner and lib.nvim.
 ---@param tree string
@@ -1619,13 +1632,8 @@ local function check(root, sha, args, say, snaps)
     error(res, 0)
   end
   -- one line of `testing stats` per commit that ran (a kept result ran nothing)
-  local steps = {}
   local head = type(res.head) == "table" and res.head or {}
-  for _, s in ipairs(head.steps or {}) do
-    if type(s.name) == "string" and type(s.ms) == "number" then
-      steps[s.name] = math.floor(s.ms / 100 + 0.5) / 10
-    end
-  end
+  local steps = M.step_seconds(head)
   require("testing.metrics").record(args.metrics, {
     kind = res.before_land and "ci-before-land" or res.quick and "ci-commit-quick" or "ci-commit",
     repo = require("testing.metrics").repo_name(root),
@@ -1635,6 +1643,7 @@ local function check(root, sha, args, say, snaps)
     verdict = res.verdict,
     profile = type(res.profile) == "string" and res.profile or nil,
     steps = steps,
+    files = require("testing.metrics").files_of(head.steps),
   })
   return res
 end
@@ -3516,6 +3525,8 @@ function M.main_wsl(argv, args, sv, machine)
         lock_wait_s = lock_ms and lock_ms / 1000 / math.max(1, #commits) or nil,
         verdict = r.verdict,
         profile = type(r.profile) == "string" and r.profile or nil,
+        steps = M.step_seconds(r.head),
+        files = require("testing.metrics").files_of(type(r.head) == "table" and r.head.steps),
       })
     end
   end
