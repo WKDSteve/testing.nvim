@@ -1850,6 +1850,10 @@ return function(H)
     has(w.text, "could not be cancelled", "... and it is said")
     eq(w.mac_records[#w.mac_records].run_id, 90, "... the entry keeps the run")
 
+    -- the branch's macOS job was cancelled (a newer push overtook it): it makes nothing up, the check run stays
+    w = scenario(vim.tbl_extend("force", over, { main_states = { branch_run("cancelled") } }))
+    eq({ w.code, w.cancels }, { 0, {} }, "the branch's macOS job is cancelled: not cancelled here")
+
     -- the macOS job of the check run got its runner in between: it stays
     w = scenario(vim.tbl_extend("force", over, { check_after = going_run("running") }))
     eq({ w.code, w.cancels }, { 0, {} }, "a macOS job that runs is not cancelled")

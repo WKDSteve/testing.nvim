@@ -1050,7 +1050,9 @@ function M.cancel_check_run(d, say, ctx)
     local rec
     rec, token = d.remote(ctx.root, ctx.sha, ctx.state_dir, ctx.workflow, token, ctx.branch)
     local mac = type(rec.os) == "table" and rec.os.macos or nil
-    if type(rec.run) == "table" and rec.run.id ~= nil and mac and mac.state ~= "skipped" then
+    -- only a job that still checks something: one that was cancelled or got no runner there makes nothing up
+    local live = mac and (mac.state == "queued" or mac.state == "running" or mac.state == "success")
+    if type(rec.run) == "table" and rec.run.id ~= nil and live then
       main = rec
       break
     end
