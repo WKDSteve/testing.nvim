@@ -110,6 +110,9 @@ is not the gate yet (no lookup in the four places) is replaced by it, carrying o
 runtimepath, as `testing migrate` does. The new `TESTS/minimal_init.lua` is formatted with the repository's
 `stylua.toml`.
 
+The generated `TESTS/minimal_init.lua` runs a `TESTS/isolate.lua` of the repository, when there is one, after the
+dependencies are found and before the plugin is on the runtimepath; an error in it ends the run with exit `1`.
+
 **Your own lines, kept for good.** Put them between two marker lines and `--update` carries the block over unchanged
 and `--check` does not count it: in `scripts/test.sh`
 

@@ -193,6 +193,35 @@ return function(H)
   eq(m5.code, 1, "minimal_init: a plain checkout without dependencies is exit 1")
   has(m5.stderr, "(not a worktree)", "minimal_init: and says it is not a worktree")
 
+  -- 7. a TESTS/isolate.lua of the repository is run before the plugin is on the runtimepath; an error in it ends
+  -- the run loudly (after an error in `-u` the editor would go on and the specs would see the machine's data)
+  local root7 = tmp .. "-isolate"
+  vim.fn.mkdir(root7, "p")
+  stub_deps(root7)
+  local main7 = project_with_worktree(root7)
+  local function isolated()
+    return run({
+      vim.v.progpath,
+      "-n",
+      "-i",
+      "NONE",
+      "--headless",
+      "-u",
+      "TESTS/minimal_init.lua",
+      "+lua io.stdout:write('isolated=' .. tostring(vim.env.SPEC_ISOLATED))",
+      "+qa!",
+    }, main7, { SPEC_ISOLATED = "" })
+  end
+  vim.fn.writefile({ 'vim.env.SPEC_ISOLATED = "yes"' }, main7 .. "/TESTS/isolate.lua")
+  local i1 = isolated()
+  eq(i1.code, 0, "minimal_init with an isolate.lua: " .. tostring(i1.stderr))
+  has(i1.stdout, "isolated=yes", "and runs it")
+  vim.fn.writefile({ 'error("boom in isolate")' }, main7 .. "/TESTS/isolate.lua")
+  local i2 = isolated()
+  eq(i2.code, 1, "a failing isolate.lua ends the run")
+  has(i2.stderr, "TESTS/isolate.lua failed", "and says which file")
+  has(i2.stderr, "boom in isolate", "and why")
+
   for _, d in ipairs({ root1, root2, repos2, root3, tmp .. "-plain" }) do
     vim.fn.delete(d, "rf")
   end

@@ -127,6 +127,18 @@ if #failures > 0 then
   os.exit(1)
 end
 
+-- nothing of the machine reaches a spec from here on (the lookup above may use an installed dependency)
+if vim.uv.fs_stat(root .. "/TESTS/isolate.lua") then
+  -- a failing isolation must end the run: after an error in `-u` the editor would go on with the machine's data
+  local ok, err = xpcall(function()
+    dofile(root .. "/TESTS/isolate.lua")
+  end, debug.traceback)
+  if not ok then
+    io.stderr:write("error: TESTS/isolate.lua failed: " .. tostring(err) .. "\n")
+    os.exit(1)
+  end
+end
+
 ---A directory called `$NAME`: behind a backslash `runtimepath` takes it as written (not on Windows).
 ---@param dir string
 ---@return string
