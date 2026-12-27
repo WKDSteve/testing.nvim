@@ -56,7 +56,10 @@ local REQUIRED_LIB = {
   { "lib.nvim.cross.shell_quote.single", "quoting a word of the generated scaffold script" },
   { "lib.nvim.system.job", "process execution (runner)" },
   { "lib.lua.config", "the setup() configuration" },
-  { "lib.nvim.cross.executable", "finding the tools of a testing ci step" },
+  {
+    "lib.nvim.cross.executable",
+    "finding the tools of a testing ci step, never starting a program of the current folder",
+  },
   { "lib.nvim.json.canonical", "canonical JSON of the testing ci events and digests" },
   { "lib.nvim.progress", "the progress of :Testing ci" },
   { "lib.nvim.ui.kit", "the matrix view of :Testing surface --matrix" },

@@ -461,6 +461,11 @@ end
 
   -- 4. the helper programs and the guard of a suite ---------------------------------------------------------------------
   local real_system = vim.system
+  -- the names as they are written, whichever lib.nvim answers (planted_program_spec has the lookup)
+  local real_start_argv = package.loaded["testing.start_argv"]
+  package.loaded["testing.start_argv"] = function(argv)
+    return argv
+  end
   local started, killed = {}, 0
   ---@param wait fun(): table
   local function stub(wait)
@@ -547,5 +552,6 @@ end
     ok(not went and timeout.is_timeout(got), u[1] .. ": the limit goes on: " .. tostring(got))
     eq(killed, 1, u[1] .. ": the helper is killed")
   end
+  package.loaded["testing.start_argv"] = real_start_argv
   vim.fn.delete(root, "rf")
 end

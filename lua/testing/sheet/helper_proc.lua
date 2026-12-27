@@ -18,14 +18,14 @@ function M.unguarded(fn)
   return fn()
 end
 
----`vim.system` for a helper.
+---`vim.system` for a helper, never with a program of the current folder (`testing.start_argv`).
 ---@param argv string[]
 ---@param opts table
 ---@return boolean ok
 ---@return vim.SystemObj|any obj The process, or the error.
 function M.start(argv, opts)
   return M.unguarded(function()
-    return pcall(vim.system, argv, opts)
+    return pcall(vim.system, require("testing.start_argv")(argv), opts)
   end)
 end
 

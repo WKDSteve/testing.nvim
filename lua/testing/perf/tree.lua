@@ -116,7 +116,8 @@ local function start_windows(T, root, interval)
     stdio = { nil, stdout, stderr },
     hide = true,
   }
-  local handle, pid = uv.spawn("powershell", spawn_opts --[[@as uv.spawn.options]], function()
+  local program = require("testing.start_argv")({ "powershell" }, { uv = true })[1]
+  local handle, pid = uv.spawn(program, spawn_opts --[[@as uv.spawn.options]], function()
     T.done = true
   end)
   if not handle then

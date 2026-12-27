@@ -1011,7 +1011,7 @@ end
 ---@type Testing.Child.Exec
 local function exec_sync(argv, ms, cb)
   local ok, res = pcall(function()
-    return vim.system(argv, { text = true }):wait(ms)
+    return vim.system(require("testing.start_argv")(argv), { text = true }):wait(ms)
   end)
   cb(ok and type(res) == "table" and res or nil)
 end
@@ -1020,11 +1020,15 @@ end
 ---@type Testing.Child.Exec
 local function exec_async(argv, ms, cb)
   local started = pcall(unguarded, function()
-    return vim.system(argv, { text = true, timeout = ms }, function(res)
-      vim.schedule(function()
-        cb(res)
-      end)
-    end)
+    return vim.system(
+      require("testing.start_argv")(argv),
+      { text = true, timeout = ms },
+      function(res)
+        vim.schedule(function()
+          cb(res)
+        end)
+      end
+    )
   end)
   if not started then
     vim.schedule(function()

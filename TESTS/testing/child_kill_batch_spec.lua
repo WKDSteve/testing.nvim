@@ -77,8 +77,14 @@ return function(H)
     local was_windows, was_winproc = child.platform.windows, child.winproc
     -- the PowerShell table and taskkill (the way without the native functions of testing.child.winproc)
     child.platform.windows, child.winproc = true, false
+    -- the names as they are written, whichever lib.nvim answers (planted_program_spec has the lookup)
+    local real_start_argv = package.loaded["testing.start_argv"]
+    package.loaded["testing.start_argv"] = function(argv)
+      return argv
+    end
     return calls,
       function()
+        package.loaded["testing.start_argv"] = real_start_argv
         child.platform.windows, child.winproc = was_windows, was_winproc
         vim.system, vim.uv.process_kill, vim.uv.kill = real_system, real_process_kill, real_kill
       end
