@@ -2360,7 +2360,7 @@ local function land_once(args, say, state_dir)
     say(
       "land: the push of the commit to the branch runs the legs again, so macOS is made up there; `ci-verified` moves only when it is green too; `testing ci land --open-mac` lists what is open; a tag or release needs macOS green"
     )
-    if check then
+    if check and mac_entry then
       M.cancel_check_run(d, say, {
         root = root,
         state_dir = state_dir,
