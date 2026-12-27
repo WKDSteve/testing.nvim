@@ -262,8 +262,12 @@ local function keep_bytes(path, machine)
   if not w then
     return ("%s: %s"):format(path, tostring(err))
   end
-  w:write((text ~= "" and text:sub(-1) ~= "\n") and "\n" or "", want, "\n")
-  w:close()
+  -- a full disk may show at the write or only when the buffer goes out at the close
+  local written, werr = w:write((text ~= "" and text:sub(-1) ~= "\n") and "\n" or "", want, "\n")
+  local closed, cerr = w:close()
+  if not written or not closed then
+    return ("%s: %s"):format(path, tostring(werr or cerr))
+  end
   return nil
 end
 
