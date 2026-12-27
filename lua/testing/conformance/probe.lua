@@ -526,6 +526,8 @@ function M.audit()
           path = table.concat(r.path or {}, " "),
           ok = r.ok == true,
           err = r.err ~= nil and str(r.err):sub(1, 300) or nil,
+          -- an older lib.nvim has no `hint`: nil, and K5 says nothing
+          hint = r.hint ~= nil and str(r.hint):sub(1, 300) or nil,
         }
       end
     end

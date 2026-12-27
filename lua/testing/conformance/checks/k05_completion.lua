@@ -8,6 +8,9 @@
 ---     only free text to go without), so this is a WARNING: the author decides, or waives it with a reason.
 ---   * `composer.check_all()`: a route of a compound command (`:Cmd sub ...`) whose pre-flight check
 ---     fails (its `run` cannot be resolved, its `check()` says no) is an ERROR.
+---   * the `hint` of such a route (lib.nvim: a `bang` or delete/remove/save/rename route that drops
+---     surplus words silently) is an INFO of its own rule DROP-01, whether the route passes or not. It
+---     never changes the status of the check. An older lib.nvim has no `hint`.
 
 local util = require("testing.conformance.util")
 local common = require("testing.conformance.checks.common")
@@ -15,7 +18,7 @@ local common = require("testing.conformance.checks.common")
 local M = {
   id = "K5",
   title = "every user command has completion",
-  rules = { "REL-22", "UI-22", "NEW-26" },
+  rules = { "REL-22", "UI-22", "NEW-26", "DROP-01" },
   kind = "runtime",
   level = "warn",
 }
@@ -54,8 +57,14 @@ function M.run(ctx)
       )
     end
   end
-  local failed = 0
+  local failed, hinted = 0, 0
   for _, r in ipairs(routes) do
+    if r.hint then
+      hinted = hinted + 1
+      local label = r.path ~= "" and (r.verb .. " " .. r.path) or r.verb
+      findings[#findings + 1] =
+        util.finding("K5", "DROP-01", "info", (":%s: %s"):format(label, r.hint))
+    end
     if not r.ok then
       failed = failed + 1
       findings[#findings + 1] = util.finding(
@@ -69,7 +78,12 @@ function M.run(ctx)
   return {
     findings = findings,
     notes = {
-      ("%d user command(s), %d composer route(s) (%d failing)"):format(#cmds, #routes, failed),
+      ("%d user command(s), %d composer route(s) (%d failing, %d with a hint)"):format(
+        #cmds,
+        #routes,
+        failed,
+        hinted
+      ),
     },
   }
 end
