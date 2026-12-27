@@ -1,5 +1,5 @@
 -- TESTS/testing/conformance_composer_hint_spec.lua -- the `hint` of a composer route (lib.nvim: a route that drops
--- surplus words silently) reaches K5 as an info finding of rule DROP-01 and changes no status and no verdict. The
+-- surplus words silently) reaches K5 as an info finding of rule PRIN-20 and changes no status and no verdict. The
 -- real child editor gets `composer.check_all` replaced, so the case does not depend on the lib.nvim version; a
 -- second case uses a real route and expects whatever that lib.nvim says.
 
@@ -51,8 +51,8 @@ return function(H)
       { verb = "Fx", path = "show", ok = true },
     })
     eq(findings(report), {
-      "info DROP-01 :Fx delete: says 'delete': dropped",
-      "info DROP-01 :FxSave: says 'save': dropped",
+      "info PRIN-20 :Fx delete: says 'delete': dropped",
+      "info PRIN-20 :FxSave: says 'save': dropped",
     }, "a passing route with a hint is an info")
     eq(S.check(report, "K5").status, "pass", "an info does not change the status")
     eq(report.verdict, "pass", "nor the verdict")
@@ -60,7 +60,7 @@ return function(H)
 
     report = k5({ { verb = "Fx", path = "delete", ok = false, err = "gone", hint = "takes !" } })
     eq(findings(report), {
-      "info DROP-01 :Fx delete: takes !",
+      "info PRIN-20 :Fx delete: takes !",
       "error REL-22 :Fx delete fails its pre-flight check: gone",
     }, "a failing route keeps its error and has the hint too")
     eq(S.check(report, "K5").status, "fail", "the error decides")
@@ -80,7 +80,7 @@ return function(H)
     report = conformance.run(stub, { only = { "K5" } })
     eq(
       findings(report),
-      { "info DROP-01 :Stubbed set delete: stub hint" },
+      { "info PRIN-20 :Stubbed set delete: stub hint" },
       "probe: hint taken over"
     )
     eq(report.verdict, "pass", "probe: the verdict stays")
