@@ -10,8 +10,8 @@
 ---   `t` kind filter, `e` export). The keys come from `surface_view.keys` of `setup()`; the winbar legend, the
 ---   `?` cheatsheet and the keymaps are built from that one list by the viewer (UI-20).
 ---
---- Cells are cleaned by the renderer (control characters are `?`); the paths a jump opens are escaped with
---- `fnameescape`, never handed to a command line as text.
+--- Cells are cleaned by the renderer (control characters are `?`); a jump opens its path with `M.edit`:
+--- `nvim_cmd` without file expansion, never handed to a command line as text.
 
 local testing_paths = require("testing.paths")
 local M = {}
@@ -221,6 +221,14 @@ function M.target(model, idx, col, root)
   return { path = resolve(path, root), line = tonumber(line) or 1 }
 end
 
+---`:edit` a file by its literal name, without the command line's expansion. `fnameescape` is not enough on Windows:
+---behind a backslash a name that starts with a backtick, `&`, `(`, `)`, `;` or `^` loses the separator, and `:edit`
+---opens an empty buffer for a file that does not exist.
+---@param path string
+function M.edit(path)
+  vim.api.nvim_cmd({ cmd = "edit", args = { path }, magic = { file = false, bar = false } }, {})
+end
+
 ---The filtered table as tab separated text (`render.tsv`: the same format as `--matrix --csv`).
 ---@param model Testing.Surface.ViewModel
 ---@param shown integer[]
@@ -350,7 +358,7 @@ function M.open(model, opts)
           return
         end
         view.close()
-        local ok, eerr = pcall(vim.cmd.edit, vim.fn.fnameescape(where.path))
+        local ok, eerr = pcall(M.edit, where.path)
         if not ok then
           notify.error(("cannot open %s: %s"):format(where.path, tostring(eerr)))
           return
