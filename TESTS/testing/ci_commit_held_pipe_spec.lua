@@ -84,6 +84,35 @@ os.exit(1)
   end
 
   local okr, err = pcall(function()
+    -- a child that outlives the TERM of its deadline is killed (Windows ends it at once, so a stand-in shows it)
+    do
+      local killed, state = {}, {}
+      local function handle_of()
+        local closing = false
+        return {
+          is_closing = function()
+            return closing
+          end,
+          close = function()
+            closing = true
+          end,
+        }
+      end
+      state.handle, state.stdout, state.stderr = handle_of(), handle_of(), handle_of()
+      local obj = {
+        _state = state,
+        kill = function(_, signal)
+          killed[#killed + 1] = signal
+          state.handle:close()
+          state.result = { code = 124, signal = signal, stdout = "kept" }
+        end,
+      }
+      commit.PIPE_GRACE_MS = 50
+      local res = commit.finish(obj, 50)
+      ok(killed[1] == 9, "a child still alive past its deadline is killed")
+      ok(res ~= nil and res.stdout == "kept", "... and its result is taken")
+    end
+
     -- the child ends by itself, the deadline is far away
     local code, stdout, why, ms = run("exit", 60000)
     ok(ms < 10000, ("the result comes soon after the child is gone, took %d ms"):format(ms))

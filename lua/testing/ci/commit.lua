@@ -474,6 +474,14 @@ function M.finish(obj, deadline)
     end
     return gone ~= nil and uv.now() - gone >= M.PIPE_GRACE_MS
   end, 100, true)
+  if not state.result and not gone and not state.handle:is_closing() then
+    -- still there past its deadline: the TERM of `timeout` waits for the event loop of a child stuck in a blocking
+    -- call (Linux); KILL cannot be held off
+    obj:kill(9)
+    vim.wait(M.PIPE_GRACE_MS, function()
+      return state.result ~= nil or state.handle:is_closing()
+    end, 50, true)
+  end
   if not state.result then
     -- closing our ends is what lets the result form, with what was read so far
     for _, pipe in ipairs({ state.stdout, state.stderr }) do
