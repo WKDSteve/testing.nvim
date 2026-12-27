@@ -807,6 +807,37 @@ return function(H)
       "worktree_of: the shared repository"
     )
 
+    -- a dependency without .git (an unpacked archive) is named before anything runs, with its variable
+    do
+      local plain = vim.fs.normalize(vim.fn.tempname()) .. "-archive"
+      vim.fn.mkdir(plain .. "/lua", "p")
+      local saved_bash, saved_env = wsl.run_bash, vim.env.LIB_NVIM_DIR
+      local ran = false
+      wsl.run_bash = function()
+        ran = true
+        return 3, "", "fake"
+      end
+      vim.env.LIB_NVIM_DIR = plain
+      local doc, problem = wsl.run(main_dir, {}, { ["lib.nvim"] = plain })
+      vim.env.LIB_NVIM_DIR = saved_env
+      local _, unnamed = wsl.run(main_dir, {}, { ["other.nvim"] = plain })
+      wsl.run_bash = saved_bash
+      eq(doc, nil, "no checkout: no document")
+      eq(ran, false, "no checkout: nothing is started, no wait for the lock")
+      has(problem, plain, "no checkout: the folder")
+      has(problem, "from $LIB_NVIM_DIR", "no checkout: the variable that pointed there")
+      has(problem, "has no .git", "no checkout: what is missing")
+      eq(
+        unnamed:find("from $", 1, true),
+        nil,
+        "no checkout: no variable is blamed that did not point there"
+      )
+      has(unnamed, "$OTHER_NVIM_DIR", "no checkout: the variable to point at a checkout")
+      eq(wsl.no_checkout("lib.nvim", main_dir), nil, "no checkout: a checkout is one")
+      eq(wsl.no_checkout("lib.nvim", linked), nil, "no checkout: a linked worktree too")
+      vim.fn.delete(plain, "rf")
+    end
+
     -- wsl.run hands the worktree to the script
     local saved = wsl.run_bash
     local got

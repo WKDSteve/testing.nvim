@@ -199,6 +199,32 @@ function M.worktree_of(path)
   return { src = testing_paths.norm((common:gsub("\\", "/"))), head = head }
 end
 
+---Why the mirror cannot take `path`, or nil: it clones every dependency with git, so a folder without `.git` (an
+---unpacked archive, a copy) ends the run only after the wait for the lock, with git's own words. Named here instead,
+---with the variable that pointed there.
+---@param name string
+---@param path string Windows path of the dependency.
+---@return string|nil problem
+function M.no_checkout(name, path)
+  -- a `.git` folder (checkout) or file (linked worktree); what git cannot read in it is told by `M.worktree_of`
+  if vim.uv.fs_stat(path .. "/.git") or vim.fn.isdirectory(path) ~= 1 then
+    return nil
+  end
+  local var = require("testing.deps").env_name(name)
+  local set = vim.env[var]
+  local from = set
+      and set ~= ""
+      and testing_paths.norm((set:gsub("\\", "/"))):lower() == testing_paths
+        .norm((path:gsub("\\", "/")))
+        :lower()
+      and (", from $" .. var)
+    or ""
+  return (
+    "testing: wsl: %s (%s%s) is no git checkout, it has no .git: the run in WSL clones its dependencies with git. "
+    .. "Point $%s at a checkout or worktree, unset it, or check with --no-wsl"
+  ):format(path, name, from, var)
+end
+
 ---A Windows path as WSL sees it (`E:/repos/x` -> `/mnt/e/repos/x`).
 ---@param path string
 ---@return string
@@ -813,6 +839,14 @@ function M.run(root, argv, deps)
           M.repos_dir() or "not set"
         )
       )
+    end
+  end
+  local dep_names = vim.tbl_keys(deps)
+  table.sort(dep_names)
+  for _, name in ipairs(dep_names) do
+    local problem = name ~= repo and M.no_checkout(name, deps[name]) or nil
+    if problem then
+      return nil, problem
     end
   end
   local worktrees = {}

@@ -416,7 +416,7 @@ checkout whose HEAD lies behind `origin/ci-verified` (else `origin/main`, as las
 (`testing: wsl: lib.nvim is 3 commit(s) behind origin/ci-verified ...: git -C <dir> pull brings it up`): the mirror
 follows that HEAD, and an old dependency makes findings fixed there look like regressions. A checkout that is a linked worktree
 (`git worktree add`, one per parallel session) is mirrored from the shared repository at the worktree's HEAD: its
-`.git` file names a Windows path git in WSL cannot follow; when WSL cannot reach that repository, one line says so. The
+`.git` file names a Windows path git in WSL cannot follow; when WSL cannot reach that repository, one line says so. A dependency folder without any `.git` (an unpacked archive) ends the run before the wait for the mirror, naming the folder and its `$<NAME>_DIR`. The
 workspace trust is checked on the Windows side first, as without `--wsl` (the root, and the `.testing.lua` each checked
 commit carries; `--trust`/`--trust-once` work the same): an untrusted repository ends with the refusal, exit 2, before
 anything goes to WSL2, whose mirror runs as trusted (WSL2 sees `/mnt/c`, it is no boundary). The revisions
