@@ -46,6 +46,9 @@ function M.find(getenv)
   if pwsh == "" then
     return nil, "app-proc-watch needs PowerShell 7 (pwsh) on the PATH"
   end
+  -- `exepath` finds a pwsh.exe of the current folder first
+  local safe = require("testing.start_argv")({ "pwsh" })[1]
+  pwsh = safe ~= "pwsh" and safe or pwsh
   return { pwsh, "-NoProfile", "-NonInteractive", "-File", script }, nil
 end
 

@@ -224,7 +224,13 @@ return function(H)
           end,
         },
       }
+      -- the names as they are written, whichever lib.nvim answers (planted_program_spec has the lookup)
+      local real_start_argv = package.loaded["testing.start_argv"]
+      package.loaded["testing.start_argv"] = function(argv)
+        return argv
+      end
       local pok, err = pcall(child.kill_tree, handle)
+      package.loaded["testing.start_argv"] = real_start_argv
       child.platform.windows, child.winproc = was_windows, was_winproc
       vim.system, vim.uv.process_kill = real_system, real_process_kill
       ok(pok, "kill_tree does not raise: " .. tostring(err))
