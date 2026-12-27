@@ -541,6 +541,11 @@ sheet exists, 3 no vault or engine, the task could not be read, the file not wri
 
 ## Running sheets
 
+For every `testing sheets` command an option that takes one value, given twice with two values (`--task a --task b`),
+or followed by the next option instead of its value (`--out --dry-run`), is exit `2` and nothing is written or started;
+`--root`, `--sheet`, `--from` of `report` and `--break` may repeat. `report` with `--out` or `--tasks` refuses a
+`<root>` that is no directory.
+
 Each sheet is one case of an ordinary spec, named `sheet:<id>`; the report finds its last result by that
 name in `testing.state`. A busted style spec:
 

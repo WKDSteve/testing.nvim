@@ -88,7 +88,7 @@ the winbar legend and the `?` cheatsheet are built from the same table.
 A word a command does not know refuses the whole call, and nothing is done (`unexpected argument`): `act`,
 `assistant`, `budget`, `cache clear`, `ci`, `ci hook install`, `ci hook remove`, `ci repos`, `export`, `init`,
 `migrate`, `release`, `sheet step`, `watch` and `watch stop`, the commands that remove or change something or start what
-does.
+does. `sheet step` also refuses `--root` or `--delay` given twice with two values.
 
 `:Testing` is one compound command (`lib.nvim.bindings.usercmd.composer`):
 subcommands, `--flags` and their values are completed with `<Tab>`, and a wrong

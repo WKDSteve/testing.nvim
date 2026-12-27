@@ -1633,6 +1633,7 @@ return function(H)
         return root:find("untrusted", 1, true) and "not trusted" or nil
       end,
     }
+    vim.fn.mkdir(tmp .. "/untrusted", "p") -- a root that is no directory is refused before the trust gate
     eq(perf.main({ tmp .. "/untrusted" }, sv), 2, "every root refused: exit 2")
     has(table.concat(lines, "\n"), "not trusted", "the refusal is said")
     local priority = require("testing.priority")

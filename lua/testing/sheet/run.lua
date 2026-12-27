@@ -358,6 +358,22 @@ function M.main(argv, sv, deps)
   local roots = {}
   -- `--sheet <id>` (repeatable): these sheets of the roots, by id or file name, as `--all` runs them
   local wanted, wanted_list = {}, {}
+  local dropped = require("testing.optspec").dropped(argv, {
+    ["--task"] = "once",
+    ["--root"] = "many",
+    ["--tasks"] = "once",
+    ["--tasks-cli"] = "once",
+    ["--json"] = "once",
+    ["--engine"] = "once",
+    ["--sheet"] = "many",
+    ["--repeat"] = "once",
+    ["--list"] = "once",
+    ["--state-dir"] = "once",
+  })
+  if dropped then
+    sv.err("testing sheets: " .. dropped .. "\n" .. M.USAGE)
+    return 2
+  end
   local i = 1
   while i <= #argv do
     local a = argv[i]

@@ -124,6 +124,14 @@ end
 ---Options as `{ key = value }` plus the repeated `--root`.
 ---@return table|nil o, string[]|nil roots, string|nil err
 local function parse(argv, keys)
+  local takes = {}
+  for name, key in pairs(keys) do
+    takes[name] = key == "root" and "many" or "once"
+  end
+  local dropped = require("testing.optspec").dropped(argv, takes)
+  if dropped then
+    return nil, nil, dropped
+  end
   local o, roots, i = {}, {}, 1
   while i <= #argv do
     local key = keys[argv[i]]

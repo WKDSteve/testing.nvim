@@ -734,6 +734,16 @@ function M.main(argv, sv, deps)
   end
   local roots, out_file, cases = {}, nil, nil
   local vault, tasks_cli, dry_run, live_checks = nil, nil, false, false
+  local dropped = require("testing.optspec").dropped(argv, {
+    ["--out"] = "once",
+    ["--from"] = "many",
+    ["--tasks"] = "once",
+    ["--tasks-cli"] = "once",
+  })
+  if dropped then
+    sv.err("testing sheets: " .. dropped .. "\n" .. M.USAGE)
+    return 2
+  end
   local i = 2
   while i <= #argv do
     local a = argv[i]
@@ -782,6 +792,15 @@ function M.main(argv, sv, deps)
         .. M.USAGE
     )
     return 2
+  end
+  -- a root that is none would add nothing, without a word, while the report or the task blocks are written
+  if out_file or vault then
+    for _, r in ipairs(roots) do
+      if vim.fn.isdirectory(require("testing.paths").root(r)) ~= 1 then
+        sv.err("testing sheets: " .. r .. " is not a directory; nothing done")
+        return 2
+      end
+    end
   end
   local entries = M.collect(roots, { cases = cases })
   local code_out = 0

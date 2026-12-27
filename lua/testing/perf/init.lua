@@ -22,6 +22,19 @@ M.USAGE = "usage: testing perf [<root>...] [--all <dir>] [--sheet <id>]... [--fe
 ---@param argv string[]
 ---@return table|nil opts, string|nil err
 function M.parse(argv)
+  local dropped = require("testing.optspec").dropped(argv, {
+    ["--all"] = "once",
+    ["--sheet"] = "many",
+    ["--feature"] = "many",
+    ["--real"] = "once",
+    ["--interval"] = "once",
+    ["--json"] = "once",
+    ["--markdown"] = "once",
+    ["--baseline"] = "once",
+  })
+  if dropped then
+    return nil, dropped
+  end
   local o = { roots = {}, sheets = {}, features = {} }
   local i = 1
   local function value(flag)
@@ -153,8 +166,25 @@ function M.main(argv, sv)
   end
   local run = require("testing.perf.run")
   local roots = vim.deepcopy(o.roots)
+  -- decided before anything starts: a root that is none would be a word without effect beside the ones that run, and
+  -- `--all` with nothing below would leave the current folder to run instead of the fleet that was named
+  for _, r in ipairs(roots) do
+    if vim.fn.isdirectory(testing_paths.root(r)) ~= 1 then
+      sv.err("testing perf: " .. r .. " is not a directory; nothing done")
+      return 2
+    end
+  end
   if o.all then
-    vim.list_extend(roots, run.roots_below(o.all))
+    if vim.fn.isdirectory(testing_paths.root(o.all)) ~= 1 then
+      sv.err("testing perf: --all " .. o.all .. " is not a directory; nothing done")
+      return 2
+    end
+    local below = run.roots_below(o.all)
+    if #below == 0 then
+      sv.err("testing perf: --all " .. o.all .. ": no root with sheets below; nothing done")
+      return 2
+    end
+    vim.list_extend(roots, below)
   end
   if #roots == 0 then
     roots = { vim.fn.getcwd() }

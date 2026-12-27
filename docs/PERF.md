@@ -28,6 +28,8 @@ testing perf scan [<root>]        the spawn sites of a repository, nothing runs
 | `--keep-traces` | keep the trace files of the children (one JSON line per start) and print where |
 
 Exit codes: `0` done, `2` bad usage or every root refused (workspace trust, [CONFIG.md](CONFIG.md)), `3` no sheet ran.
+Bad usage, before anything starts: a `<root>` that is no directory, `--all <dir>` with no root below (it does not fall
+back to the current folder), an option that takes one value given twice with two values, or without its value.
 On the workstation (`NVIM_MACHINE_ROLE=workstation`) the command is refused like every run. It lowers its own CPU
 priority like the other heavy runs (`TESTING_PRIORITY=normal` keeps it).
 

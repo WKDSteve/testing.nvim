@@ -711,6 +711,15 @@ end
 function M.sheet_step(ctx)
   local root = M.resolve_root(ctx.flags.root, vim.api.nvim_buf_get_name(0))
   local say = require("testing.notify").get()
+  -- the composer keeps the last of two: the other sheet or delay would be dropped, and the steps start
+  local dropped = require("testing.optspec").dropped(
+    ctx.raw and ctx.raw.fargs or {},
+    { ["--root"] = "once", ["--delay"] = "once" }
+  )
+  if dropped then
+    say.error("testing sheet step: " .. dropped)
+    return
+  end
   local delay = ctx.flags.delay and tonumber(ctx.flags.delay) or nil
   if ctx.flags.delay and not delay then
     say.error("testing sheet step: --delay takes milliseconds")

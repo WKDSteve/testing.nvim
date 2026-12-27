@@ -348,6 +348,17 @@ end
 ---@param argv string[]
 ---@return table|nil options, string|nil err
 local function parse(argv)
+  local dropped = require("testing.optspec").dropped(argv, {
+    ["--root"] = "once",
+    ["--tasks"] = "once",
+    ["--tasks-cli"] = "once",
+    ["--delay"] = "once",
+    ["--break"] = "many",
+    ["--format"] = "once",
+  })
+  if dropped then
+    return nil, dropped
+  end
   local o = { breaks = {}, break_list = {} }
   local i = 1
   while i <= #argv do

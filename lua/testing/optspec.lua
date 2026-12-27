@@ -29,6 +29,43 @@ function M.show(s)
   return (s:sub(1, 60):gsub("%c", "?"))
 end
 
+---What a hand-written parser of `argv` drops without a word: a value option given twice with two values (the last one
+---wins), and one whose value is the next option (`--out --dry-run` writes a file `--dry-run` and drops the option).
+---For the commands that write or start something (`sheets`, `perf`).
+---@param argv string[]
+---@param takes table<string, "once"|"many"> The options that take a value (`--name value` or `--name=value`).
+---@return string|nil problem
+function M.dropped(argv, takes)
+  local seen = {}
+  local i = 1
+  while i <= #argv do
+    local name, value = argv[i]:match("^(%-%-[%w%-]+)=(.*)$")
+    name = name or argv[i]
+    local kind = takes[name]
+    if kind then
+      if not value then
+        i = i + 1
+        value = argv[i]
+        if value and value:sub(1, 2) == "--" then
+          return name .. " needs a value"
+        end
+      end
+      if kind == "once" and value then
+        if seen[name] and seen[name] ~= value then
+          return ("%s given twice (%s, %s); nothing done"):format(
+            name,
+            M.show(seen[name]),
+            M.show(value)
+          )
+        end
+        seen[name] = value
+      end
+    end
+    i = i + 1
+  end
+  return nil
+end
+
 ---Walk `argv` along `specs`. What is no listed option goes to `positional(a, arg, index)`, which returns an error
 ---text or nothing; the default treats a word starting with `-` as an unknown option and anything else as an error.
 ---@param argv string[]

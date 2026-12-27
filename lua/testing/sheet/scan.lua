@@ -177,6 +177,14 @@ function M.parse(argv)
     ["--root"] = "root",
     ["--out"] = "out",
   }
+  local takes = {}
+  for name in pairs(keys) do
+    takes[name] = "once"
+  end
+  local dropped = require("testing.optspec").dropped(argv, takes)
+  if dropped then
+    return nil, dropped
+  end
   local i = 1
   while i <= #argv do
     local a = argv[i]

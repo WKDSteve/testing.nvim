@@ -166,6 +166,18 @@ end
 ---@return integer
 function M.main(argv, sv, deps)
   deps = deps or {}
+  local dropped = require("testing.optspec").dropped(argv, {
+    ["--from-task"] = "once",
+    ["--feature"] = "once",
+    ["--repo"] = "once",
+    ["--vault"] = "once",
+    ["--tasks-cli"] = "once",
+    ["--name"] = "once",
+  })
+  if dropped then
+    sv.err("testing sheets: " .. dropped .. "\n" .. M.USAGE)
+    return 2
+  end
   local o = {}
   local i = 1
   while i <= #argv do

@@ -78,6 +78,14 @@ end
 ---@param keys table<string, string>
 ---@return table|nil o, string|nil err
 local function parse(argv, keys)
+  local takes = {}
+  for name in pairs(keys) do
+    takes[name] = "once"
+  end
+  local dropped = require("testing.optspec").dropped(argv, takes)
+  if dropped then
+    return nil, dropped
+  end
   local o, i = {}, 1
   while i <= #argv do
     local key = keys[argv[i]]
