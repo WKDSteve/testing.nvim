@@ -78,7 +78,11 @@ return function(H)
       }, "\n")
     )
     report = conformance.run(stub, { only = { "K5" } })
-    eq(findings(report), { "info DROP-01 :Stubbed set delete: stub hint" }, "probe: hint taken over")
+    eq(
+      findings(report),
+      { "info DROP-01 :Stubbed set delete: stub hint" },
+      "probe: hint taken over"
+    )
     eq(report.verdict, "pass", "probe: the verdict stays")
 
     -- ── a real route, with the lib.nvim of this run ──────────────────────────────────────────────────
