@@ -1,7 +1,7 @@
 ---@module 'testing.sheet.link_start'
 ---@brief Starts the program of a sheet's app the way a link or a double click does (`start = "link"`).
 ---@description
---- Not a module: `nvim --clean -l link_start.lua <program> <arg>...`, started by `testing.sheet.app` as a detached
+--- Not a module: `nvim --clean -l link_start.lua [--gate <file> [--pipe]] <program> <arg>...`, started by `testing.sheet.app` as a detached
 --- process (no console of its own). A program started from a link gets no standard handles and its parent has no
 --- console; a window program of appkit then has nobody to write to and shows its errors in a message box. libuv cannot
 --- start a process like that (it gives NUL to a stream it is told to ignore), so this script does it with
@@ -9,6 +9,11 @@
 --- program gets a console without a window; a window program does not look at the flag). It writes `pid <n>` on its
 --- stdout, waits for the program and ends with its exit code, so whoever started it ends the program with its tree.
 --- Windows only; elsewhere `testing.sheet.app` starts the program itself.
+---
+--- `--gate <file>`: it says `<file>.ready` and starts the program only once `<file>` is there, so that a watch of
+--- this process (a `procs` step) sees everything from the program's start on: the program is its descendant.
+--- With `--pipe` (an app without `start = "link"`) the program gets this script's standard handles, and its pid goes
+--- to `<file>.pid` instead of the stdout it shares.
 
 -- Only as the script of `nvim -l`: loaded by `require` (inside a run whose own script is another one) it does nothing.
 if not (_G.arg and type(_G.arg[0]) == "string" and _G.arg[0]:find("link_start%.lua$")) then
@@ -76,10 +81,67 @@ local argv = {}
 for i = 1, #_G.arg do
   argv[i] = _G.arg[i]
 end
+local gate, pipe
+if argv[1] == "--gate" then
+  gate = argv[2]
+  table.remove(argv, 1)
+  table.remove(argv, 1)
+  if argv[1] == "--pipe" then
+    pipe = true
+    table.remove(argv, 1)
+  end
+end
 if #argv == 0 then
   io.stderr:write("link_start: no program\n")
   os.exit(2)
 end
+---@param path string
+---@param text string
+local function put(path, text)
+  -- under another name first: a reader never sees half of it
+  local f = assert(io.open(path .. ".new", "wb"))
+  f:write(text)
+  f:close()
+  assert(vim.uv.fs_rename(path .. ".new", path))
+end
+
+if gate then
+  put(gate .. ".ready", "ready")
+  -- whoever does not open the gate ends this process; the bound is for one that is gone
+  local open = vim.wait(120000, function()
+    return vim.uv.fs_stat(gate) ~= nil
+  end, 10)
+  if not open then
+    io.stderr:write("link_start: the gate was never opened\n")
+    os.exit(2)
+  end
+end
+
+if pipe then
+  local ended
+  -- as `testing.sheet.app.spawn`: only a console is hidden, a window is shown as from a link
+  ---@diagnostic disable-next-line: missing-fields
+  local handle, pid = vim.uv.spawn(argv[1], {
+    args = vim.list_slice(argv, 2),
+    stdio = { 0, 1, 2 },
+    hide_console = true,
+    hide_gui = false,
+  }, function(code, signal)
+    ended = signal ~= 0 and code == 0 and 128 + signal or code
+  end)
+  if not handle then
+    io.stderr:write(("link_start: %s did not start (%s)\n"):format(argv[1], tostring(pid)))
+    os.exit(2)
+  end
+  put(gate .. ".pid", tostring(pid))
+  while not ended do
+    vim.wait(60000, function()
+      return ended ~= nil
+    end, 20)
+  end
+  os.exit(ended)
+end
+
 local parts = {}
 for i, a in ipairs(argv) do
   parts[i] = quote(a)

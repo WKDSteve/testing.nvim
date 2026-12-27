@@ -1369,8 +1369,12 @@ return {
   the step is red. Whether the file opened in the *right* program is the machine's default program: the sheet sees only
   that a window with that title came (`{ wait = { name = ..., window = "clip.mkv" } }` or the `close` itself).
 * A sheet with a `procs` step runs its app under app-proc-watch, a PowerShell 7 tool named by `$TESTING_PROC_WATCH`
-  (the path of `app-proc-watch.ps1`; the author's tasks-vault, `TOOLS/scripts/app-proc-watch/`), in attach mode from
-  the app's start on, before the driver acts in its window. Without the tool, pwsh or Windows, and on the
+  (the path of `app-proc-watch.ps1`; the author's tasks-vault, `TOOLS/scripts/app-proc-watch/`), in attach mode. A
+  desktop sheet's app is watched from before it runs: the starter (`lua/testing/sheet/link_start.lua`, for every such
+  app, not only with `start = "link"`) waits until the watch is on it and then starts the app, so a shell or console
+  window of the app's very start is found too, also of a launcher that is gone after seconds. The app is a descendant
+  of what is watched, so an app that is a shell itself counts. A webview sheet watches its driver process, which starts
+  the app. A later `procs` step watches the app's own process. Without the tool, pwsh or Windows, and on the
   workstation (`NVIM_MACHINE_ROLE=workstation`: process snapshots there can read as an attack), the sheet is a
   reported skip. Attach mode polls every 10 ms: a child that starts and ends between two scans is not seen; what the
   app opens through the shell (Explorer, a player) is not its descendant and does not count.

@@ -166,9 +166,10 @@ function M.new(s, opts, ctx, how)
     wants_procs = wants_procs or st.procs ~= nil
   end
 
-  ---Watches the app's processes from now on.
+  ---Watches the app's processes from now on; `of` names another process to watch with all below it.
+  ---@param of? integer
   ---@return string|nil skip, string|nil failure
-  local function watch_app()
+  local function watch_app(of)
     local pw = require("testing.sheet.proc_watch")
     local argv, skip = opts.proc_watch_argv, nil
     if not argv then
@@ -179,7 +180,7 @@ function M.new(s, opts, ctx, how)
     end
     -- the driver starts the app (webview: tauri-driver under the runner): the driver process is watched, the app is
     -- one of its descendants
-    local pid = how.driver_starts_app and proc and proc.pid or (app and app.pid)
+    local pid = of or (how.driver_starts_app and proc and proc.pid or (app and app.pid))
     if not pid then
       return nil, "a procs step needs an app this harness starts (its process)"
     end
@@ -254,11 +255,17 @@ function M.new(s, opts, ctx, how)
     end
     -- one app for all sizes, as one browser (but a new one after an `exit` step)
     if s.app and not app then
-      local started, aerr, skip = require("testing.sheet.app").start(
-        s.app,
-        ctx.root,
-        { cancelled = ctx.cancelled, prepare_only = how.driver_starts_app }
-      )
+      -- the watch of an app that then did not start
+      if watch and not how.driver_starts_app then
+        watch.stop()
+        watch = nil
+      end
+      local started, aerr, skip = require("testing.sheet.app").start(s.app, ctx.root, {
+        cancelled = ctx.cancelled,
+        prepare_only = how.driver_starts_app,
+        -- from before the app's start on: what it starts at once is seen too
+        watch = wants_procs and not how.driver_starts_app and watch_app or nil,
+      })
       if skip then
         return { skip = skip }
       end
@@ -266,8 +273,8 @@ function M.new(s, opts, ctx, how)
         return { failure = ("%s: the app %s did not start: %s"):format(tag, s.app, tostring(aerr)) }
       end
       app = started
-      -- from the app's start on, before the driver acts in its window
-      if wants_procs then
+      -- the driver starts this app itself: watched is the driver, before it acts
+      if wants_procs and how.driver_starts_app then
         local skip_why, fail_why = watch_app()
         if skip_why then
           return { skip = skip_why }

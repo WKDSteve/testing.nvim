@@ -442,12 +442,13 @@ end
 ---its own, which says the pid of the program on its stdout. Elsewhere the program itself.
 ---@param argv string[]
 ---@return string[] argv, boolean through Whether the starter stands between.
-local function link_argv(argv)
+local function link_argv(argv, flags)
   if not require("testing.platform").is_windows() then
     return argv, false
   end
   local starter = M.starter()
   local out = { vim.v.progpath, "--clean", "-l", starter }
+  vim.list_extend(out, flags or {})
   vim.list_extend(out, argv)
   return out, true
 end
@@ -594,12 +595,19 @@ function M.spawn(argv, o, on_exit)
   }
 end
 
+---Starts a watch of a process: nil when it runs, else why the sheet is skipped, or second why it failed.
+---@alias Testing.Sheet.AppWatch fun(pid: integer): string|nil, string|nil
+
 ---Build and start an app, wait until it is ready.
 ---@param name string
 ---@param root string
 ---With `prepare_only` the app is built and its argv and env are filled in, but another program starts it (the webview
 ---engine: tauri-driver starts the app it drives); `stop` then only removes the folder of the run.
----@param opts? { prepare_only?: boolean, cancelled?: fun(): boolean }
+---`watch` is called with the pid of a process that has not started the program yet (Windows: the starter of
+---`link_start.lua`, which becomes the program's parent), so that a watch of that process and all below it sees what
+---the program's start does; a skip or an error of it ends the start before the program ran. Elsewhere it gets the
+---pid of the running program.
+---@param opts? { prepare_only?: boolean, watch?: Testing.Sheet.AppWatch, cancelled?: fun(): boolean }
 ---@return Testing.Sheet.App|nil app, string|nil err, string|nil skip Why the sheet is a skip, not a failure.
 function M.start(name, root, opts)
   opts = opts or {}
@@ -743,8 +751,17 @@ function M.start(name, root, opts)
 
   -- `start = "link"`: the starter stands between, detached so that the program finds no console of a parent
   local through = false
+  -- with a watch the starter waits at a gate until the watch is on it
+  local gate
+  if opts.watch and require("testing.platform").is_windows() then
+    gate = testing_paths.norm(vim.fn.tempname()) .. "-gate"
+  end
   if spec.start == "link" then
-    argv, through = link_argv(argv)
+    argv, through = link_argv(argv, gate and { "--gate", gate } or nil)
+  elseif gate then
+    local program = vim.fn.exepath(argv[1])
+    argv[1] = program ~= "" and program or argv[1]
+    argv = link_argv(argv, { "--gate", gate, "--pipe" })
   end
 
   local lines, partial, stderr = {}, "", {}
@@ -795,24 +812,56 @@ function M.start(name, root, opts)
   proc = obj
   local pid = proc.pid
 
-  if through then
+  if gate then
+    vim.wait(M.LINK_MS, function()
+      return exit_code ~= nil or vim.uv.fs_stat(gate .. ".ready") ~= nil
+    end, 20)
+    starter_ms = (vim.uv.hrtime() - started) / 1e6
+    local skip, werr = opts.watch(pid)
+    if skip or werr then
+      stop()
+      return nil, werr, skip
+    end
+    local f = io.open(gate, "w")
+    if f then
+      f:close()
+    end
+  end
+
+  if through or gate then
     local said
     vim.wait(M.LINK_MS, function()
-      for _, line in ipairs(lines) do
-        said = said or tonumber(line:match("^pid (%d+)%s*$"))
+      if through then
+        for _, line in ipairs(lines) do
+          said = said or tonumber(line:match("^pid (%d+)%s*$"))
+        end
+      else
+        local f = io.open(gate .. ".pid", "r")
+        if f then
+          said = tonumber(f:read("*a"))
+          f:close()
+        end
       end
       return said ~= nil or exit_code ~= nil
     end, 20)
     if not said then
       stop()
       return nil,
-        ("its starter (start = link) said no pid%s: %s"):format(
+        ("its starter%s said no pid%s: %s"):format(
+          through and " (start = link)" or "",
           exit_code and (" (exit %d)"):format(exit_code) or "",
           vim.trim(table.concat(stderr)):sub(1, 300)
         )
     end
     pid = said
-    starter_ms = (vim.uv.hrtime() - started) / 1e6
+    starter_ms = starter_ms or (vim.uv.hrtime() - started) / 1e6
+  end
+  if opts.watch and not gate then
+    local skip, werr = opts.watch(pid)
+    if skip or werr then
+      stop()
+      return nil, werr, skip
+    end
   end
 
   -- a program that hands over to one already running ends at once with success: `ended_early` says what that means

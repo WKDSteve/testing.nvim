@@ -33,7 +33,10 @@ return function(H)
     return p
   end
   local nvim = vim.v.progpath:gsub("\\", "/")
-  write("fake_app.lua", "vim.wait(120000)\n")
+  write(
+    "fake_app.lua",
+    ('assert(io.open(%q, "wb")):close()\nvim.wait(120000)\n'):format(root .. "/app.started")
+  )
   write(".testing.lua", "return { sheets = { apps = " .. vim.inspect({
     window = { run = { nvim, "--headless", "-u", "NONE", "-l", "fake_app.lua" }, window = "demo" },
   }) .. " } }\n")
@@ -61,7 +64,10 @@ for i = 1, #_G.arg do
 end
 local root = vim.fs.dirname(vim.fs.normalize(debug.getinfo(1, "S").source:sub(2)))
 local function put(p, s) local f = assert(io.open(p, "wb")); f:write(s); f:close() end
-local log = assert(io.open(root .. "/watch.log", "ab")); log:write(a["-ProcessId"], "\n"); log:close()
+-- (when the watch attaches: had the app run by then?)
+vim.wait(500)
+local ran = vim.uv.fs_stat(root .. "/app.started") and "after" or "before"
+local log = assert(io.open(root .. "/watch.log", "ab")); log:write(a["-ProcessId"], " ", ran, "\n"); log:close()
 put(a["-ReadyFile"], a["-ProcessId"])
 vim.wait(60000, function() return vim.uv.fs_stat(a["-StopFile"]) ~= nil end, 20)
 local found = io.open(root .. "/watch.finds", "rb")
@@ -190,6 +196,7 @@ put(a["-OutDir"] .. "/procs.json", "\239\187\191" .. vim.json.encode({ verdict =
   do
     os.remove(root .. "/watch.log")
     os.remove(root .. "/watch.finds")
+    os.remove(root .. "/app.started")
     local s = desktop({ { wait = "a" }, { procs = "clean" }, { click = "b" }, { procs = "clean" } })
     local res = sheet.run(s, opts())
     eq({ res.status, res.failures }, { "pass", {} }, "a clean watch: green")
@@ -200,8 +207,15 @@ put(a["-OutDir"] .. "/procs.json", "\239\187\191" .. vim.json.encode({ verdict =
       2,
       "a watch from the start, one more after a procs step with another after it, none after the last"
     )
-    ok(tonumber(pids[1]) and tonumber(pids[1]) > 0, "... of the app's process")
-    eq(pids[2], pids[1], "... the same process each time")
+    local first, ran = (pids[1] or ""):match("^(%d+) (%a+)$")
+    local second = (pids[2] or ""):match("^(%d+) ")
+    ok(tonumber(first) and tonumber(second), "... of a process each time")
+    if require("testing.platform").is_windows() then
+      eq(ran, "before", "the first watch is on before the app runs")
+      ok(first ~= second, "... on the app's parent, a later one on the app itself")
+    else
+      eq(second, first, "... the app's process each time")
+    end
 
     write("watch.finds", "shell")
     res = sheet.run(s, opts())
@@ -238,6 +252,9 @@ put(a["-OutDir"] .. "/procs.json", "\239\187\191" .. vim.json.encode({ verdict =
     eq({ res.status, res.failures }, { "pass", {} }, "a webview sheet takes a procs step: green")
     local log = root .. "/watch.log"
     local pids = vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}
+    pids = vim.tbl_map(function(line)
+      return line:match("^%d+")
+    end, pids)
     local driver_pid = vim.fn.filereadable(root .. "/driver.pid") == 1
         and vim.fn.readfile(root .. "/driver.pid")[1]
       or "none"
@@ -284,6 +301,32 @@ put(a["-OutDir"] .. "/procs.json", "\239\187\191" .. vim.json.encode({ verdict =
     has(red, "shell cmd.exe", "a child that runs cmd /c: red, cmd named")
     local green = judged(wait .. "Start-Sleep 60")
     eq(green, nil, "a child that runs no shell: clean")
+
+    -- what an app starts at once, as a launcher does that is gone after seconds: seen from the app's start on
+    local app = require("testing.sheet.app")
+    local launcher = { vim.fn.exepath("cmd"), "/c", "ping -n 3 127.0.0.1 > nul" }
+    for _, how in ipairs({ { start = "link" }, {} }) do
+      local tag = how.start or "plain"
+      write(".testing.lua", "return { sheets = { apps = " .. vim.inspect({
+        launcher = vim.tbl_extend("force", { run = launcher }, how),
+      }) .. " } }\n")
+      local w
+      local started, err = app.start("launcher", root, {
+        watch = function(pid)
+          local werr
+          w, werr = pw.start(argv, pid)
+          return nil, werr
+        end,
+      })
+      ok(started ~= nil and w ~= nil, tag .. ": started under the watch: " .. tostring(err))
+      if started then
+        vim.wait(15000, started.ended, 50)
+        local reason, verr = w.verdict()
+        started.stop()
+        eq(verr, nil, tag .. ": the real tool wrote its verdict")
+        has(reason, "shell cmd.exe", tag .. ": a start over cmd /c is found, though it has ended")
+      end
+    end
   end
 
   vim.fn.delete(root, "rf")
