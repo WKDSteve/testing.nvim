@@ -153,7 +153,9 @@ obfuscated code or by instructions written into it.)
 
 Other commands: `testing ci trust --list`; `--revoke [<repo>] [<sha>]` (one commit, or all of the repository);
 `--mode=auto|always|off|solo <repo>`; `--note=<text>`. The list is `<runners>/reviewed.json`, at most 50 commits per
-repository.
+repository. A word `testing ci trust` would ignore is exit `2` and nothing is done: a second repository or commit id, a
+repository or commit id with `--list` or `--pushed`, a commit id with `--mode`, two of `--list`, `--show`, `--revoke`,
+`--pushed`, `--mode`, or `--note` with anything but a release.
 
 ## Your own devices: signed commits
 

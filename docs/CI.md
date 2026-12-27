@@ -1528,6 +1528,8 @@ testing ci hook guard [--root=<dir>]     # the hook's own first step (the refs o
 testing ci hook main-red [--root=<dir>]  # the step of the hook of `testing init --hooks` (docs/HOOKS.md): names a red origin/main
 ```
 
+`remove` takes `--root` only: another word, or an option of `install`, is exit `2` and the hook stays.
+
 `install --all --repos-root=<dir>` (repeatable) installs the hook in every repository below the root whose `.testing.lua` has a `ci`
 section (the ones `testing ci --repos` finds) and prints one line per repository: `installed`, `unchanged` (the same hook was
 there), `replaced` (the hook of `:MyPlugins ci`) or `skipped: <why>` (a hook that is not ours is never touched, a profile the

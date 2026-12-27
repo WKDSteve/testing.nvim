@@ -85,6 +85,11 @@ the winbar legend and the `?` cheatsheet are built from the same table.
 | `:Testing config` | none | Show the effective configuration. |
 | `:Testing doctor [<root>]` | none | Show the project's resolved `.testing.lua` and where each dependency was found (or all four places that were searched). |
 
+A word a command does not know refuses the whole call, and nothing is done (`unexpected argument`): `act`,
+`assistant`, `budget`, `cache clear`, `ci`, `ci hook install`, `ci hook remove`, `ci repos`, `export`, `init`,
+`migrate`, `release`, `sheet step`, `watch` and `watch stop`, the commands that remove or change something or start what
+does.
+
 `:Testing` is one compound command (`lib.nvim.bindings.usercmd.composer`):
 subcommands, `--flags` and their values are completed with `<Tab>`, and a wrong
 subcommand prints the usage. The lists are computed when you press the key:

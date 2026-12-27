@@ -308,7 +308,8 @@ testing budget [<root>] [--baseline <file>] [--factor <x>] [--runs <n>] [--filte
 
 Exit codes: `0` every case within its limit (or the baseline was written), `1` a case exceeded its limit, `2` no
 baseline (write one with `--update`), no case matches, or a measured case has **no baseline entry** (a renamed case, a
-corrupted entry, a new one: the gate compared nothing; `--allow-new` accepts it), `3` a case could not be measured
+corrupted entry, a new one: the gate compared nothing; `--allow-new` accepts it) or a word beside `<root>` (nothing is
+measured), `3` a case could not be measured
 (never a pass). Baseline entries that nobody measures any more are listed (not with `--filter`). The `machine` of the
 baseline file is printed as plain, bounded text: the file is committed and a pull request can edit it. The check
 is meant for a nightly or manual job, not for a merge gate: a CI runner is a different machine than the one that
@@ -348,6 +349,8 @@ testing . --cache-refresh   # run everything and store the green results, never 
 testing . --cache-clear     # delete the cache of this project and exit
 testing . --cache-stats     # print its entries, size and folder and exit
 ```
+
+`--cache-clear` takes the root only: a path beside it is exit `2` and nothing is deleted.
 
 A spec file runs only when something it depends on changed: its own content, the files it `require`s
 (transitively, also in lib.nvim and the other checkouts on the runtime path), the files it reads, the runner,

@@ -1060,6 +1060,51 @@ M.ask = function(question, choices, cb)
   end)
 end
 
+---The routes that remove or change something (or start what does): a word they do not know refuses the whole call.
+---The composer hands such words over in `ctx.rest` and would otherwise drop them. `ci commit` and `lint` are not here:
+---their further words are commits and checks.
+---@type table<string, true>
+M.NO_SURPLUS = {
+  ["act"] = true,
+  ["assistant"] = true,
+  ["budget"] = true,
+  ["cache clear"] = true,
+  ["ci"] = true,
+  ["ci hook install"] = true,
+  ["ci hook remove"] = true,
+  ["ci repos"] = true,
+  ["export"] = true,
+  ["init"] = true,
+  ["migrate"] = true,
+  ["release"] = true,
+  ["sheet step"] = true,
+  ["watch"] = true,
+  ["watch stop"] = true,
+}
+
+---Wrap the `run` of the routes of `M.NO_SURPLUS`.
+---@param routes table[]
+---@return table[]
+local function refuse_surplus(routes)
+  for _, route in ipairs(routes) do
+    local name = table.concat(route.path, " ")
+    if M.NO_SURPLUS[name] then
+      local run = route.run
+      route.run = function(ctx)
+        if ctx.rest and #ctx.rest > 0 then
+          local words = table.concat(ctx.rest, " "):sub(1, 80):gsub("%c", "?")
+          require("testing.notify")
+            .get()
+            .error(("testing %s: unexpected argument %s; nothing done"):format(name, words))
+          return
+        end
+        return run(ctx)
+      end
+    end
+  end
+  return routes
+end
+
 ---The route tree of `:Testing`.
 ---@return table[]
 function M.routes()
@@ -1067,7 +1112,7 @@ function M.routes()
     return require("testing.notify").get()
   end
 
-  return {
+  return refuse_surplus({
     {
       path = { "run" },
       desc = "Run the spec files of the project (headless child nvim)",
@@ -1793,7 +1838,7 @@ function M.routes()
         start("doctor", { root = M.resolve_root(ctx.args.root) })
       end,
     },
-  }
+  })
 end
 
 ---Register the argument types (live completion) with the composer.
