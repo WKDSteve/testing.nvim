@@ -1087,7 +1087,7 @@ local function execute(argv, sv)
     if lib and lib.dir and vim.fs.basename(root) ~= "lib.nvim" then
       dirs["lib.nvim"] = dirs["lib.nvim"] or lib.dir
     end
-    local note = require("testing.behind").note(dirs, sv.getenv)
+    local note = require("testing.behind").note(dirs, (sv --[[@as Testing.Cli.Services]]).getenv)
     if note then
       err(note)
     end

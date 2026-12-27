@@ -213,7 +213,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field native_host? { name: string, path: string } The extension's native messaging host for the run: a program of
 ---the project, registered before Chromium starts and removed after (`testing.sheet.native_host`).
 ---@field prompts? "cancel"|"real" rpc: `confirm()`, `input()`, `inputlist()` from Lua answer "cancelled" at once (default) or show their prompt (`"real"`, for a `prompt` step).
----@field fakes? table<integer|string, string|Testing.FakeProgram> Programs the child finds first on its `PATH` as recording stand-ins (`testing.fake_programs`): names, and `name = { stdout, stderr, exit_code, sleep_ms }`; rpc and pty.
+---@field fakes? table<integer|string, string|Testing.FakeProgram|false> Programs the child finds first on its `PATH` as recording stand-ins (`testing.fake_programs`): names, and `name = { stdout, stderr, exit_code, sleep_ms }`; rpc and pty.
 ---@field args? string[] The child's command line after its own (`+cmd`, `-c cmd`, `--cmd cmd`, a file): rpc only.
 ---@field limits? { wait?: integer, lua?: integer, settle?: integer, expect?: integer } rpc: the default limits of the steps (ms); a step's `timeout` goes first, `settle` waits at least this long.
 ---@field perf? "cli" the sheet measures a headless way (a CLI in the editor) whose waiting is meant (`testing perf`)

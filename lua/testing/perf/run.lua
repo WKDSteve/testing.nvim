@@ -55,9 +55,10 @@ end
 ---@field reaches? { kind: string, stack: string[] }[] lines that ran without a process of their own (`vim.lsp.start`)
 
 ---Which of a list of fake programs stay stand-ins under `real`.
----@param fakes table<integer|string, string|Testing.FakeProgram>|nil As a sheet has them: names, and names with an answer.
+---@param fakes table<integer|string, string|Testing.FakeProgram|false>|nil As a sheet has them: names, and names with an
+---answer (`pwsh = false`: `fake_programs.with_pwsh`).
 ---@param real string[]|nil
----@return table<integer|string, string|Testing.FakeProgram>|nil kept, string[] made_real
+---@return table<integer|string, string|Testing.FakeProgram|false>|nil kept, string[] made_real
 function M.split_fakes(fakes, real)
   if not fakes then
     return nil, {}

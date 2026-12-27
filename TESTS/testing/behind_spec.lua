@@ -133,9 +133,9 @@ return function(H)
   git(root, "commit", "-q", "-m", "init")
   local commit = require("testing.ci.commit")
   local saved = commit.run_ci
-  commit.run_ci = function()
+  rawset(commit, "run_ci", function()
     return 0, { profile = "full", steps = { { name = "suite", state = "green" } } }, ""
-  end
+  end)
   local said = {}
   local function sink(s)
     said[#said + 1] = s
@@ -148,7 +148,7 @@ return function(H)
     "--root=" .. root,
     "--state-dir=" .. tmp .. "/commit-state",
   }, { out = sink, err = sink, env = {}, getenv = none, behind = true })
-  commit.run_ci = saved
+  rawset(commit, "run_ci", saved)
   vim.env.TESTING_SNAPSHOT_DIR = snapshots
   ok(passed, tostring(why))
   has(table.concat(said, "\n"), "dep.nvim 2 commit(s) behind", "ci commit says it")

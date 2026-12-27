@@ -240,14 +240,16 @@ function M.with_pwsh(fakes, is_windows)
   if is_windows == nil then
     is_windows = HOST_WINDOWS
   end
-  local specs, real = {}, false
+  local specs = {} ---@type table<string, Testing.FakeProgram>
+  local real = false
   for k, v in pairs(fakes) do
     if type(k) == "number" then
-      specs[v] = specs[v] or {}
+      local name = v --[[@as string]]
+      specs[name] = specs[name] or {}
     elseif v == false then
       real = real or k == "pwsh" or k == "pwsh.exe"
     else
-      specs[k] = v
+      specs[k] = v --[[@as Testing.FakeProgram]]
     end
   end
   if real then
