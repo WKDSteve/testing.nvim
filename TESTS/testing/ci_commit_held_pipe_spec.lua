@@ -69,7 +69,7 @@ os.exit(1)
     commit.PIPE_GRACE_MS = 500
     local t0 = uv.hrtime()
     local code, _, _, stdout, why = commit.run_ci(
-      { tree = dir, state = dir .. "/state" },
+      { root = dir, sha = "0000000", dir = dir, tree = dir, state = dir .. "/state" },
       dir,
       {},
       {}
