@@ -540,11 +540,11 @@ function M.targets(args, sv, state_dir)
   return M.EXIT_OK
 end
 
----`testing call ...`.
----@param argv string[] The arguments after `call`.
----@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, env?: table<string, string|nil>, stdin?: fun(): string|nil } `stdin` replaces the read of the parameters (specs).
+---What `M.main` does, with the arguments after `call`.
+---@param argv string[]
+---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, env?: table<string, string|nil>, stdin?: fun(): string|nil }
 ---@return integer exit_code
-function M.main(argv, sv)
+local function answer(argv, sv)
   local args, problem = M.parse(argv)
   if not args then
     sv.err("testing call: " .. tostring(problem))
@@ -696,6 +696,17 @@ function M.main(argv, sv)
   end
   sv.out(text)
   return M.EXIT_OK
+end
+
+---`testing call ...`.
+---@param argv string[] The arguments after `call`.
+---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, env?: table<string, string|nil>, stdin?: fun(): string|nil } `stdin` replaces the read of the parameters (specs).
+---@return integer exit_code
+function M.main(argv, sv)
+  -- every question of a call is about the directory it names, whatever `GIT_DIR` says
+  return require("testing.git_env").own_repo(function()
+    return answer(argv, sv)
+  end)
 end
 
 return M

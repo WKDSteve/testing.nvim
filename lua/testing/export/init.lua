@@ -2249,6 +2249,19 @@ local function protect(fn)
   return res, err, kind
 end
 
+---`protect` for a build that asks git about the directories it was given: a `GIT_DIR` of the environment would
+---answer for another repository, one the data classes may not release (`testing.git_env`).
+---@generic T
+---@param fn fun(): T|nil, string|nil, string|nil
+---@return T|nil
+---@return string|nil err
+---@return string|nil kind
+local function build(fn)
+  return require("testing.git_env").own_repo(function()
+    return protect(fn)
+  end)
+end
+
 ---Run `fn` with the secrets of the environment read once (the redaction of a document built by another module).
 ---@param fn fun()
 function M.with_secrets(fn)
@@ -2271,7 +2284,7 @@ M.REFUSED = "refused"
 ---@return table|nil doc
 ---@return string|nil err
 function M.fleet(opts)
-  return protect(function()
+  return build(function()
     local dirs, info = M.resolve(opts)
     if not dirs then
       return nil, tostring(info)
@@ -2309,7 +2322,7 @@ end
 ---@return string|nil err
 ---@return string|nil kind `M.REFUSED`: refused by the data classes.
 function M.repo(dir, opts)
-  return protect(function()
+  return build(function()
     dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
     if vim.fn.isdirectory(dir) ~= 1 then
       return nil, ("%s is not a directory"):format(dir)
@@ -2573,7 +2586,7 @@ end
 ---@return Testing.Export.Bundle|nil bundle
 ---@return string|nil err
 function M.export(opts)
-  return protect(function()
+  return build(function()
     local o = vim.tbl_extend("force", {}, opts or {}, { form = "export" })
     local dirs, info = M.resolve(o)
     if not dirs then
@@ -2636,7 +2649,7 @@ end
 ---@return string|nil err
 ---@return string|nil kind `M.WHOLE`: `err` is why the folder has to be exported as a whole.
 function M.update(opts)
-  return protect(function()
+  return build(function()
     local o = vim.tbl_extend("force", {}, opts, { form = "export", clones = true })
     ---@param why string
     local function whole(why)

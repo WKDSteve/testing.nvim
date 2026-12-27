@@ -79,17 +79,6 @@ local function plain_file(name)
     or name:match("^LICENSE[%w%.]*$") ~= nil
 end
 
----Variables that point git at another repository (a run started by a hook has them).
-local GIT_PLACE = {
-  GIT_DIR = true,
-  GIT_WORK_TREE = true,
-  GIT_INDEX_FILE = true,
-  GIT_PREFIX = true,
-  GIT_COMMON_DIR = true,
-  GIT_OBJECT_DIRECTORY = true,
-  GIT_NAMESPACE = true,
-}
-
 ---Replaced by the specs.
 M.deps = {
   ---@return string
@@ -135,8 +124,9 @@ end
 ---@return Testing.Export.Mirror.Git
 local function git_of(dir)
   local env = {}
+  local place = require("testing.git_env").PLACE -- a run started by a hook has them
   for name, value in pairs(vim.fn.environ()) do
-    if not GIT_PLACE[name:upper()] then
+    if not place[name:upper()] then
       env[name] = value
     end
   end
