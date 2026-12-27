@@ -1463,6 +1463,10 @@ local function input_lines(file_info, spec_info, ctx, hasher, agg, force_tree)
         return ("input %s: %s"):format(rel, tostring(why))
       end
       lines[#lines + 1] = ("input %s/=%s"):format(rel, dig)
+      -- `testing.sheet.files` of a `sheets` folder also runs the editor cases next to it, so they are inputs too
+      if vim.fs.basename(abs) == "sheets" then
+        return add((rel:gsub("sheets$", "cases")), false)
+      end
     end
     return nil
   end
