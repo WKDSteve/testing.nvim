@@ -29,7 +29,7 @@ local M = {}
 ---Version of the analysis. Bump it whenever `analyze` can answer differently for the same text: the index
 ---of the cache (`testing.cache.hash`) keeps analyses with the hashes and drops the ones of another version.
 ---@type integer
-M.VERSION = 14
+M.VERSION = 15
 
 ---Largest file read by `index`/`read_text` (a bigger file is reported as unreadable, never cut).
 ---@type integer
@@ -611,12 +611,307 @@ local function looks_at_line_endings(text)
   return false
 end
 
+---Ex modifiers: what follows is a command of its own (`silent !x`, `vert term`, `silent! make`).
+---@type table<string, true>
+local EX_MODIFIERS = {}
+for w in
+  ([[sil silent uns unsilent verb verbose vert vertical hor horizontal bo botright to topleft lefta leftabove
+rightb rightbelow abo aboveleft bel belowright tab conf confirm san sandbox hid hide bro browse noa noautocmd
+noswap noswapfile keepa keepalt keepj keepjumps keepma keepmarks keepp keeppatterns lockm lockmarks bufdo windo
+tabdo argdo cdo cfdo ldo lfdo]]):gmatch("%a+")
+do
+  EX_MODIFIERS[w] = true
+end
+
+---Ex commands that always start a program (`grepprg`, `makeprg`, `shell`).
+---@type table<string, true>
+local SHELL_COMMANDS = {}
+for w in
+  ([[mak make lmak lmake gr gre grep lgr lgre lgrep grepa grepad grepadd lgrepa lgrepad lgrepadd
+ter term termi termin termina terminal sh she shel shell]]):gmatch("%a+")
+do
+  SHELL_COMMANDS[w] = true
+end
+
+---Ex commands that run a program when the argument begins with `!` (`r !date`, `w !sort`).
+---@type table<string, "read"|"write">
+local FILTER_COMMANDS = {
+  r = "read",
+  re = "read",
+  rea = "read",
+  read = "read",
+  w = "write",
+  wr = "write",
+  wri = "write",
+  writ = "write",
+  write = "write",
+}
+
+---Ex commands that keep a command for later: its `!` runs when the mapping, autocommand or command is used.
+---@type table<string, true>
+local DEFINING_COMMANDS = {}
+for w in
+  ([[au autocmd com command map nmap vmap xmap smap omap imap cmap lmap tmap no noremap nn nnoremap vn vnoremap
+xn xnoremap snor snoremap ono onoremap ino inoremap cno cnoremap ln lnoremap tno tnoremap]]):gmatch(
+    "%a+"
+  )
+do
+  DEFINING_COMMANDS[w] = true
+end
+
+---Does one ex command (no line break, no `|`) start a program? `pos` walks over it, so a long line is read once.
+---@param line string
+---@return boolean shell
+---@return boolean stop The rest of the line is an argument of this command, not another command.
+local function shell_command(line)
+  local pos = 1
+  ---@param pattern string Anchored.
+  local function skip(pattern)
+    local _, e = line:find(pattern, pos)
+    if e and e >= pos then
+      pos = e + 1
+      return true
+    end
+    return false
+  end
+  while true do
+    skip("^[%s:]+")
+    -- the range in front of a filter: `%!sort`, `1,5!fmt`, `'<,'>!x`, `.,$!x`, `/a/,/b/!x`
+    while
+      skip("^[%%%$%.,;%d%+%-%s]+")
+      or skip("^'[%a<>%[%]'`\"^.]")
+      or skip("^/[^/]*/")
+      or skip("^%?[^?]*%?")
+    do
+    end
+    if line:find("^!", pos) then
+      return not line:find("^![=~]", pos), true
+    end
+    local from, e, word = line:find("^(%a+)", pos)
+    if not from then
+      return false, false
+    end
+    pos = e + 1
+    if EX_MODIFIERS[word] then
+      skip("^!")
+    elseif word:find("^exe") and ("execute"):sub(1, #word) == word then
+      -- `exe "silent !make"`: the command is in the string
+      if not skip("^%s*\\?[\"']") then
+        return false, false
+      end
+    elseif SHELL_COMMANDS[word] then
+      return true, true
+    elseif FILTER_COMMANDS[word] then
+      -- `r!date` runs `date`; `w!date` writes the file `date`, `w !date` runs it
+      local filter = FILTER_COMMANDS[word] == "read" and "^!?%s*!" or "^%s+!"
+      local runs = line:find(filter, pos) ~= nil
+      return runs, runs
+    elseif DEFINING_COMMANDS[word] then
+      local rest = line:sub(pos)
+      return (
+        rest:find(":%s*![^=~]")
+        or rest:find("<[Cc][Mm][Dd]>%s*!")
+        or rest:find("%*%s+!%a")
+        or rest:find("sil%a?%a?%a?!?%s+![^=~]")
+      ) ~= nil,
+        true
+    else
+      -- `normal! !!` presses keys, any other command takes the rest as its argument
+      return false, word:find("^norm") ~= nil
+    end
+  end
+end
+
+---Does the text of an ex command (or a script of several lines) start a program? `continued`: the literal is appended
+---to something (`name .. "!"`), so its first command is the tail of another one.
+---@param content string
+---@param continued boolean
+---@return boolean
+local function shell_text(content, continued)
+  -- `system(...)` and `jobstart(...)` of Vimscript (`call system('ls')`)
+  if
+    content:find("system%s*%(")
+    or content:find("systemlist%s*%(")
+    or content:find("jobstart%s*%(")
+    or content:find("termopen%s*%(")
+  then
+    return true
+  end
+  local first = true
+  -- a quoted literal writes its line breaks as `\n`
+  for line in (content:gsub("\\n", "\n")):gmatch("[^\r\n]+") do
+    if not line:find('^%s*"') then
+      -- `a || b` and `\|` are no command separators
+      for part in (line:gsub("||", "  "):gsub("\\|", "  ")):gmatch("[^|]+") do
+        if not (first and continued) then
+          local shell, stop = shell_command(part)
+          if shell then
+            return true
+          end
+          if stop then
+            break
+          end
+        end
+        first = false
+      end
+    end
+    first = false
+  end
+  return false
+end
+
+---Words one of which a command string holds when it can start a program.
+---@type string[]
+local SHELL_WORDS = { "!", "make", "mak", "gr", "ter", "sh", "system", "jobstart", "termopen" }
+
+---The call that takes the literal at `at` as a command: `"ex"` (with the member of `vim.cmd.<member>`), `"keys"`
+---(typed into the editor), `"expression"` (`nvim_eval`), or nil.
+---@param code string Text without comments and string contents (same offsets as the literal).
+---@param at integer Offset of the opening delimiter of the literal.
+---@return "ex"|"keys"|"expression"|nil kind
+---@return string|nil member
+local function command_call(code, at)
+  ---@param head string The text in front of the opening parenthesis (or of the literal).
+  ---@return "ex"|"keys"|"expression"|nil
+  ---@return string|nil
+  local function classify(head)
+    local member = head:match("cmd%s*%.%s*([%a_][%w_]*)%s*$")
+    if member then
+      return "ex", member
+    end
+    -- `vim.cmd["make"]`: the literal is the member
+    if head:find("cmd%s*%[%s*$") then
+      return "ex"
+    end
+    local callee = head:match("([%a_][%w_]*)%s*$")
+    if not callee then
+      return nil
+    end
+    if callee == "nvim_cmd" or ENV_EX_COMMAND[callee] then
+      return "ex"
+    end
+    if callee == "feedkeys" or callee == "nvim_feedkeys" or callee == "nvim_input" then
+      return "keys"
+    end
+    if callee == "eval" or callee == "nvim_eval" then
+      return "expression"
+    end
+    return nil
+  end
+  local near = code:sub(math.max(1, at - 60), at - 1)
+  local kind, member = classify(near)
+  if kind then
+    return kind, member
+  end
+  -- `pcall(vim.cmd, "!ls")`: the command is handed on with its argument
+  local handed = near:match("pcall%s*%(%s*([%a_][%w_%.]*)%s*,%s*$")
+  if handed then
+    return classify(handed)
+  end
+  -- only the FIRST argument of a call is the command (`cmd("Name", "grep in it")` is a helper of its own)
+  local depth, braces, later = 0, 0, false
+  for i = at - 1, math.max(1, at - ENV_CALL_REACH), -1 do
+    local ch = code:byte(i)
+    if ch == 41 then -- )
+      depth = depth + 1
+    elseif ch == 40 then -- (
+      if depth == 0 then
+        kind, member = classify(code:sub(math.max(1, i - 60), i - 1))
+        if kind then
+          if later then
+            return nil
+          end
+          return kind, member
+        end
+        later = false
+      else
+        depth = depth - 1
+      end
+    elseif depth == 0 then
+      if ch == 125 then -- }
+        braces = braces + 1
+      elseif ch == 123 then -- {
+        if braces > 0 then
+          braces = braces - 1
+        else
+          later = false -- the commas seen so far separate the entries of this table
+        end
+      elseif ch == 44 and braces == 0 then -- ,
+        later = true
+      end
+    end
+  end
+  return nil
+end
+
+---Line of the first string literal that is a command which starts a program: `vim.cmd("!ls")`,
+---`nvim_command("make")`, `nvim_exec2([[ ... r !date ]], {})`, `vim.cmd.write("!sort")`. Only an argument of such a
+---call is read, so `"done!"` elsewhere is text; a command kept in a variable first is not followed (`docs/CACHE.md`).
+---@param raw string The text as it is (with comments).
+---@param code string `raw` without comments and string contents, same offsets.
+---@param strs Testing.LuaText.String[] The string literals of the text without comments (same ones, same order).
+---@return integer|nil line
+local function shell_line(raw, code, strs)
+  if
+    not (
+      has(code, "cmd")
+      or has(code, "exec")
+      or has(code, "eval")
+      or has(code, "feedkeys")
+      or has(code, "nvim_input")
+      or has(code, "nvim_command")
+    )
+  then
+    return nil
+  end
+  -- the offsets of `strs` are not those of `code` (removed comments shorten the text): the ones of `raw` are
+  local placed
+  for index, str in ipairs(strs) do
+    local c = str.content
+    local candidate = false
+    for _, word in ipairs(SHELL_WORDS) do
+      if c:find(word, 1, true) then
+        candidate = true
+        break
+      end
+    end
+    if candidate then
+      -- judged without the callee first: the walk back to the call is only made for a literal that could count
+      if shell_text(c, false) or c:find("^%s*!") then
+        placed = placed or lua_text.strings(raw)
+        local at = placed[index].s
+        local before = raw:sub(math.max(1, at - 40), at - 1)
+        local continued = before:find("%.%.%s*$") ~= nil
+        -- `bang and "!" or ""`: the `!` of a command name, filled into it
+        local filled = c == "!" and (before:find("%f[%w_]and%s*$") or before:find("%f[%w_]or%s*$"))
+        local plain = not filled and shell_text(c, continued)
+        local kind, member = command_call(code, at)
+        local hit = false
+        if kind == "ex" and not filled then
+          hit = member and shell_text(member .. " " .. c, false) or (not member and plain)
+        elseif kind == "keys" then
+          hit = plain and c:find("^%s*:") ~= nil
+        elseif kind == "expression" then
+          hit = c:find("system%s*%(") ~= nil
+            or c:find("systemlist%s*%(") ~= nil
+            or c:find("jobstart%s*%(") ~= nil
+        end
+        if hit then
+          return select(2, raw:sub(1, at - 1):gsub("\n", "")) + 1
+        end
+      end
+    end
+  end
+  return nil
+end
+
 ---@param code string Text without comments and string contents.
 ---@param text string Text without comments.
+---@param raw string The text as it is.
 ---@return Testing.Scan.Markers
 ---@return string[] outside_paths
 ---@return table<string, integer> where
-local function scan_markers(code, text)
+local function scan_markers(code, text, raw)
   local where = {}
   ---@type table<string, boolean> Answers for `code` (`dirscan` and `dynload` ask again what `io` has asked).
   local seen = {}
@@ -708,7 +1003,10 @@ local function scan_markers(code, text)
       "vim%.fn%.system",
       "vim%.fn%.systemlist",
       "%.spawn%s*%(",
-      "vim%.cmd%s*%(?%s*%[?[\"']?%s*!",
+      -- `vim.cmd.make()`, `vim.cmd.terminal()`: the shell commands that are written as a member
+      "vim%.cmd%.l?make%f[^%w_]",
+      "vim%.cmd%.l?grep%a*%f[^%w_]",
+      "vim%.cmd%.term%a*%f[^%w_]",
       "start_blocking",
       "%.start%s*%(%s*{%s*command",
       "vim%.fn%.jobstart",
@@ -808,6 +1106,12 @@ local function scan_markers(code, text)
     })
   local outside_paths = {}
   local strs = lua_text.strings(text)
+  -- shell commands written as text (`vim.cmd("!ls")`): their contents are not part of `code`
+  local line = shell_line(raw, code, strs)
+  if line then
+    m.spawn = true
+    where.spawn = math.min(where.spawn or line, line)
+  end
   -- ex commands and paths inside strings (`vim.cmd("runtime plugin/x.lua")`, `:luafile`, `:edit a.txt`):
   -- the contents of strings are not part of `code`
   for _, str in ipairs(strs) do
@@ -1160,7 +1464,7 @@ function M.analyze(text)
   local nocomment = lua_text.strip_comments(text)
   local code = lua_text.code_only(text)
   local reqs, prefs, dynamic = scan_requires(nocomment)
-  local markers, outside_paths, where = scan_markers(code, nocomment)
+  local markers, outside_paths, where = scan_markers(code, nocomment, text)
   return {
     requires = uniq_sorted(reqs),
     prefixes = uniq_sorted(prefs),

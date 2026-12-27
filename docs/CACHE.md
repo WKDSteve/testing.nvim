@@ -348,7 +348,12 @@ example one that runs a program that writes CRLF itself, or one that reads a fil
 - a spec that reads the clock (`os.time`, `hrtime`, `os.date`, `.now()`, an aliased `os`, ...) or random numbers,
 - a spec that starts a process or touches the network (`vim.system`, `jobstart`, `io.popen`, `curl`, ...); a process of
   `bash`, `git` or `nvim` can be vouched for with `-- @cache-allow spawn` (the key then holds the tools and the dependency
-  checkouts, see "A spec that starts processes"),
+  checkouts, see "A spec that starts processes"). A shell command written as text counts as well: `vim.cmd("!ls")`
+  (also in a `[[ ]]` script of several lines, behind `silent`, a range or `|`), `nvim_command`, `nvim_exec`,
+  `nvim_exec2`, `vim.fn.execute`, `:r !cmd`, `:w !cmd`, `make`, `grep`, `terminal`, `shell`, `vim.cmd.make`,
+  `nvim_cmd`, `system()` in a Vimscript string, a command line that is typed and entered, and a mapping or autocommand
+  that runs one. `!` elsewhere is text (`q!`, `silent!`, `autocmd!`, `normal! x`, `!=`, a message). Known limit: only
+  a literal that is an argument of such a call is read, not one kept in a variable first,
 - a spec that reads an environment variable that is not part of the key (and does not declare it with `-- @cache-env`) or
   computes the name; a project module that computes a name or reads the whole environment without declaring it,
 - a spec or project module that reads files and names an EXISTING place outside the project,
