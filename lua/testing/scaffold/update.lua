@@ -961,10 +961,14 @@ function M.apply(plan, opts)
   local check = opts.git or uncommitted
   for _, f in ipairs(plan.files) do
     local dirty, filter
-    if f.changed and f.before ~= nil and not opts.force then
+    -- not lifted by --force: it says "my file may go", not "a file somewhere else may"
+    local out = f.changed and scaffold.outside_root(plan.root, plan.root .. "/" .. f.rel)
+    if f.changed and f.before ~= nil and not opts.force and not out then
       dirty, filter = check(plan.root, f.rel)
     end
-    if f.changed and not opts.force and #f.risks > 0 then
+    if out then
+      held[#held + 1] = { rel = f.rel, why = out }
+    elseif f.changed and not opts.force and #f.risks > 0 then
       held[#held + 1] = { rel = f.rel, why = "it has a risk (see above); --force writes it anyway" }
     elseif f.changed and not opts.force and not opts.force_comments and #f.lost_comments > 0 then
       held[#held + 1] = {

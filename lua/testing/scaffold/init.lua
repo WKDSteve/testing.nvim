@@ -489,14 +489,38 @@ local function show(path, root)
   return path:sub(#root + 2)
 end
 
+---Where an existing `path` really is, when that is not below `root`: a link (the file itself, or a folder above it)
+---that leads out of the repository. A write would replace a file there, which no check of this repository sees. A link
+---to nothing counts too: the write would make its target, wherever that is.
+---@param root string Absolute, the directory of the repository.
+---@param path string Absolute, below `root`.
+---@return string|nil why nil: the path is inside, or nothing is there.
+function M.outside_root(root, path)
+  local uv = vim.uv
+  local st = uv.fs_lstat(path)
+  local real = uv.fs_realpath(path)
+  if not real then
+    return st and st.type == "link" and "it is a link to nothing: not written through" or nil
+  end
+  local root_real = uv.fs_realpath(root)
+  if root_real then
+    local under = testing_paths.norm(root_real):gsub("/+$", "") .. "/"
+    if vim.startswith(testing_paths.norm(real), under) then
+      return nil
+    end
+  end
+  return ("a link leads outside the repository (%s): not written"):format(testing_paths.norm(real))
+end
+
 ---Write one file. Returns what happened: "created", "skipped" or nil plus an error.
 ---@param path string Absolute.
 ---@param text string
 ---@param spec Testing.Scaffold.FileSpec
 ---@param force boolean
+---@param root string Absolute; no existing file outside it is replaced.
 ---@return "created"|"replaced"|"skipped"|nil outcome
 ---@return string|nil err
-local function write_file(path, text, spec, force)
+local function write_file(path, text, spec, force, root)
   local uv = vim.uv
   local mode = spec.exec and tonumber("755", 8) or tonumber("644", 8)
   local existing = uv.fs_lstat(path)
@@ -505,6 +529,10 @@ local function write_file(path, text, spec, force)
   end
   if existing and existing.type == "directory" then
     return nil, "a directory is in the way"
+  end
+  local out = existing and M.outside_root(root, path)
+  if out then
+    return nil, out
   end
 
   local made, merr = require("lib.nvim.fs.mkdirp")(vim.fs.dirname(path))
@@ -666,7 +694,7 @@ function M.init(root, opts)
 
     for _, item in ipairs(planned) do
       local outcome, werr =
-        write_file(item.path, item.text, item.spec, opts.force == true and not opts.hooks)
+        write_file(item.path, item.text, item.spec, opts.force == true and not opts.hooks, abs)
       if outcome == "created" then
         result.created[#result.created + 1] = show(item.path, abs)
       elseif outcome == "replaced" then

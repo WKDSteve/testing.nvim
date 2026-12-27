@@ -81,7 +81,8 @@ diff; `--write` writes the files that changed, `--check` only reports (exit `1` 
 for a CI step: a comment of the repository's own is no drift). `--write` holds a file back, with its diff, when its
 plan has a risk (a block that could not be carried over, a dependency it cannot read) or when it has uncommitted
 changes (they would be gone for good; also a file git does not list, untracked under `status.showUntrackedFiles=no`
-or ignored); `--force` writes it anyway. Filters of the repository are not run for this check
+or ignored); `--force` writes it anyway. A file that a link leads outside the repository is never replaced, with
+`--force` neither (the same for `testing init --force`). Filters of the repository are not run for this check
 (nobody was asked to trust it), so a file with one can be held back although nothing changed: the line says so. `.testing.lua`, the CI job and the lint
 configuration are never touched.
 
