@@ -226,6 +226,24 @@ function M.files_of(steps)
   return sum
 end
 
+---Does the file end in the middle of a line? A write that was cut off (a killed run, a full disk) leaves one, and what
+---is appended to it is lost with it: the next line has to start with a newline.
+---@param path string
+---@return boolean
+function M.cut_off(path)
+  local f = io.open(path, "rb")
+  if not f then
+    return false
+  end
+  local size = f:seek("end")
+  local last = "\n"
+  if size and size > 0 and f:seek("set", size - 1) then
+    last = f:read(1)
+  end
+  f:close()
+  return last ~= "\n"
+end
+
 ---Append one run. Never raises and never fails the run: a line that cannot be written is lost.
 ---@param m Testing.Metrics|nil nil: not armed (a library call), nothing happens.
 ---@param entry table `kind`, `repo`, `duration_s`, `verdict` and what else there is (see the module's description).
@@ -255,7 +273,8 @@ function M.record(m, entry)
     end
     -- a cut that fails costs no line
     pcall(cut, m.path, m.say)
-    local wrote, err = require("lib.nvim.fs.write.append")(m.path, vim.json.encode(line) .. "\n")
+    local text = (M.cut_off(m.path) and "\n" or "") .. vim.json.encode(line) .. "\n"
+    local wrote, err = require("lib.nvim.fs.write.append")(m.path, text)
     if not wrote then
       error(err)
     end

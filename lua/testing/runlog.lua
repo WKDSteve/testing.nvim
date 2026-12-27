@@ -378,14 +378,16 @@ function M.append(root, entry, opts)
   end
   local locked, ok, err = require("testing.statelock").with(path, function()
     vim.fn.mkdir(vim.fs.dirname(path), "p")
+    local lead = require("testing.metrics").cut_off(path) and "\n" or ""
     local f, oerr = io.open(path, "ab")
     if not f then
       return false, tostring(oerr)
     end
-    local wrote, werr = f:write(encoded, "\n")
-    f:close()
-    if not wrote then
-      return false, tostring(werr)
+    local wrote, werr = f:write(lead, encoded, "\n")
+    -- a buffered write fails on close (a full disk)
+    local closed, cerr = f:close()
+    if not wrote or not closed then
+      return false, tostring(werr or cerr)
     end
     local now = (opts and opts.now) or os.time()
     local stat = vim.uv.fs_stat(path)
