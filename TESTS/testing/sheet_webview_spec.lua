@@ -133,9 +133,9 @@ return function(H)
   end
   -- The program itself, not a launcher on the PATH (nvm for Windows, Volta): that one starts the real node as its child,
   -- so the stand-in driver would sit one level below the pid the runner knows, unlike a real msedgedriver.
-  local real = vim.system({ node, "-p", "process.execPath" }, { text = true }):wait(30000)
-  local real_path = vim.trim(real.stdout or "")
-  if real.code == 0 and vim.uv.fs_stat(real_path) then
+  local node_said = vim.system({ node, "-p", "process.execPath" }, { text = true }):wait(30000)
+  local real_path = vim.trim(node_said.stdout or "")
+  if node_said.code == 0 and vim.uv.fs_stat(real_path) then
     node = real_path
   end
 
