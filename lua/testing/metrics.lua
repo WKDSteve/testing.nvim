@@ -273,8 +273,17 @@ function M.record(m, entry)
     end
     -- a cut that fails costs no line
     pcall(cut, m.path, m.say)
-    local text = (M.cut_off(m.path) and "\n" or "") .. vim.json.encode(line) .. "\n"
-    local wrote, err = require("lib.nvim.fs.write.append")(m.path, text)
+    local json = vim.json.encode(line) .. "\n"
+    local function append()
+      local text = (M.cut_off(m.path) and "\n" or "") .. json
+      return require("lib.nvim.fs.write.append")(m.path, text)
+    end
+    -- one writer at a time: on Windows two appends at once overwrite each other, and lines are lost
+    local locked, wrote, err = require("testing.statelock").with(m.path, append)
+    if not locked then
+      -- a lock that cannot be had costs no line
+      wrote, err = append()
+    end
     if not wrote then
       error(err)
     end
