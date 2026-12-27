@@ -141,7 +141,16 @@ end
 ---@return string|nil
 function M.hold_reason(dir, system, path)
   path = path or require("testing.ci.workflow").PATH
-  local code, out, err = git(system, dir, { "status", "--porcelain", "--", path, ".testing.lua" })
+  -- untracked and ignored files are named whatever `status.showUntrackedFiles` says: no commit has their text
+  local code, out, err = git(system, dir, {
+    "status",
+    "--porcelain",
+    "--untracked-files=normal",
+    "--ignored",
+    "--",
+    path,
+    ".testing.lua",
+  })
   if code ~= 0 then
     return "git status failed: " .. vim.trim(err ~= "" and err or out)
   end

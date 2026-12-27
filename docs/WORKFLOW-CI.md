@@ -307,7 +307,8 @@ testing init --workflow=public --fleet --write --sig=<sig>    # also the own dif
   `.testing.lua` changed without generating the file again) and is left alone unless `--sig=<sig>` names it.
 - **`--write`** replaces `ci.yml` of each `template` repository with the generated one and commits only that path there
   (`git commit -- .github/workflows/ci.yml`: what another session has staged stays out of the commit and staged). It
-  holds back a repository whose `ci.yml` or `.testing.lua` has uncommitted changes, or whose HEAD is detached, and
+  holds back a repository whose `ci.yml` or `.testing.lua` has uncommitted changes (untracked and ignored count, too),
+  or whose HEAD is detached, and
   pushes nothing: push each repository as usual, then watch its CI.
 - **`linked-tmp.yml`** has a line of its own in the repositories with `ci.workflow.linked_tmp = true`, and only there:
   compared, signed and written like `ci.yml` in a commit of its own; `--write` also creates it where it is missing. One
