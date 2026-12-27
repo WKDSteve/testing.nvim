@@ -885,7 +885,8 @@ function M.plan(root, opts)
   return plan
 end
 
----Uncommitted changes of `rel` (modified, staged or untracked): what `apply` would destroy for good. Nil outside a
+---Uncommitted changes of `rel` (modified, staged, untracked or ignored, whatever `status.showUntrackedFiles` of the
+---configuration lists): what `apply` would destroy for good. Nil outside a
 ---git work tree, or when git cannot answer (then nothing can be told, and nothing is held for it). Nobody was asked to
 ---trust the root, so no program it names runs (`testing.git_safe`): a filter of the repository is off, and git may
 ---call a file changed that is not.
@@ -897,7 +898,19 @@ local function uncommitted(root, rel)
   local git_safe = require("testing.git_safe")
   local ok, res = pcall(function()
     return vim
-      .system(git_safe.argv({ "-C", root, "status", "--porcelain", "--", rel }), { text = true })
+      .system(
+        git_safe.argv({
+          "-C",
+          root,
+          "status",
+          "--porcelain",
+          "--untracked-files=normal",
+          "--ignored",
+          "--",
+          rel,
+        }),
+        { text = true }
+      )
       :wait()
   end)
   if not ok or not res or res.code ~= 0 then
@@ -915,6 +928,9 @@ end
 ---@param filter? string
 ---@return string
 local function dirty_reason(line, filter)
+  if line:sub(1, 2) == "!!" then
+    return ("git ignores it (%s), so no commit has its text; keep a copy, or --force"):format(line)
+  end
   if not filter then
     return ("it has uncommitted changes (%s); commit them first, or --force"):format(line)
   end
