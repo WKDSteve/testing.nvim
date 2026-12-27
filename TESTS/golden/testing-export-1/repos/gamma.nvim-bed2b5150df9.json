@@ -13,7 +13,7 @@
   "cases": [],
   "cases_omitted": 0,
   "cases_red": 0,
-  "digest": "sha256:c42fd3cab641612c",
+  "digest": "sha256:1c1a6479ba4b547a",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -67,16 +67,13 @@
     "days": [
       {
         "day": "2026-10-30",
+        "flaky": 0,
         "green": 1,
+        "known_red": 0,
         "minutes": 2,
+        "new_red": 0,
         "red": 0,
         "runs": 1,
-        "verdicts": [
-          {
-            "n": 1,
-            "verdict": "green"
-          }
-        ],
         "wait_minutes": 0,
         "waited": 0
       }

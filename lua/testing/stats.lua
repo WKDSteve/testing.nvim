@@ -513,6 +513,8 @@ M.EXPORT_KINDS = {
   land = true,
 }
 
+---The most steps the part `metrics` names; the rest is `other`.
+M.EXPORT_MAX_STEPS = 20
 ---Days of the part `metrics` (ending at the last run, not at the clock).
 M.EXPORT_DAYS = 90
 
@@ -567,6 +569,33 @@ local function step_word(name)
     return name
   end
   return "other"
+end
+
+---The steps that cost the most, by name; what is beyond `EXPORT_MAX_STEPS` is added up as `other` (every repository
+---names its own steps, so a fleet has many).
+---@param sums table<string, { seconds: number, runs: integer }>
+---@return table[]
+local function step_rows(sums)
+  local names = sorted_keys(sums)
+  table.sort(names, function(a, b)
+    if sums[a].seconds ~= sums[b].seconds then
+      return sums[a].seconds > sums[b].seconds
+    end
+    return a < b
+  end)
+  local kept = {}
+  for i, step in ipairs(names) do
+    local into = (i <= M.EXPORT_MAX_STEPS and step ~= "other") and step or "other"
+    local k = kept[into] or { seconds = 0, runs = 0 }
+    k.seconds, k.runs = k.seconds + sums[step].seconds, k.runs + sums[step].runs
+    kept[into] = k
+  end
+  local list = {}
+  for _, step in ipairs(sorted_keys(kept)) do
+    local k = kept[step]
+    list[#list + 1] = { step = step, minutes = round1(k.seconds / 60), runs = k.runs }
+  end
+  return list
 end
 
 ---@param map table<string, integer>
@@ -644,14 +673,30 @@ function M.export_part(entries, name, pushes)
     local day = e.ts:sub(1, 10)
     if day >= cut then
       local dd = days[day]
-        or { runs = 0, seconds = 0, green = 0, red = 0, wait = 0, waited = 0, verdicts = {} }
+        or {
+          runs = 0,
+          seconds = 0,
+          green = 0,
+          red = 0,
+          wait = 0,
+          waited = 0,
+          new_red = 0,
+          known_red = 0,
+          flaky = 0,
+        }
       dd.runs, dd.seconds = dd.runs + 1, dd.seconds + dur
       if wait > 0 then
         dd.wait, dd.waited = dd.wait + wait, dd.waited + 1
       end
       -- what the checks said, without the narrow runs: a red file of a developer at work is no red check
       if kind ~= "suite-partial" then
-        dd.verdicts[v] = (dd.verdicts[v] or 0) + 1
+        if M.RED_VERDICTS[v] then
+          dd.new_red = dd.new_red + 1
+        elseif v == "known-red" then
+          dd.known_red = dd.known_red + 1
+        elseif v == "flaky" then
+          dd.flaky = dd.flaky + 1
+        end
       end
       if M.GREEN_VERDICTS[v] then
         dd.green = dd.green + 1
@@ -711,14 +756,12 @@ function M.export_part(entries, name, pushes)
       red = dd.red,
       wait_minutes = round1(dd.wait / 60),
       waited = dd.waited,
-      verdicts = counted(dd.verdicts, "verdict"),
+      new_red = dd.new_red,
+      known_red = dd.known_red,
+      flaky = dd.flaky,
     }
   end
-  local step_list = {}
-  for _, step in ipairs(sorted_keys(step_sum)) do
-    local st = step_sum[step]
-    step_list[#step_list + 1] = { step = step, minutes = round1(st.seconds / 60), runs = st.runs }
-  end
+  local step_list = step_rows(step_sum)
   ---@type integer|vim.NIL
   local n_push = vim.NIL
   local push_list = pushes and pushes() or nil

@@ -270,9 +270,17 @@ export interface Metrics {
     wait_minutes?: number;
     waited?: Count;
     /**
-     * How often each verdict, sorted, without the narrow runs (suite-partial).
+     * Runs of the day with a verdict red or regression, without the narrow runs (suite-partial).
      */
-    verdicts?: MetricsVerdict[];
+    new_red?: number;
+    /**
+     * The same for known-red.
+     */
+    known_red?: number;
+    /**
+     * The same for flaky.
+     */
+    flaky?: number;
   }[];
   /**
    * The spec files of the whole runs (suite, and the suite step of ci, ci-commit, ci-commit-quick): selected, taken from the cache, run. hit_rate in percent, null without a selected file. by_kind: the same per kind of run, also suite-partial, which the sums leave out.
@@ -290,7 +298,7 @@ export interface Metrics {
     }[];
   };
   /**
-   * Machine minutes per step of the checks (lines of ci, ci-commit, ci-commit-quick that name their steps), sorted by step. A step name that is no short word is other.
+   * Machine minutes per step of the checks (lines of ci, ci-commit, ci-commit-quick that name their steps), sorted by step. At most 20 steps, those that cost the most; the rest, and a step name that is no short word, is other.
    */
   steps?: {
     step: string;
@@ -319,11 +327,10 @@ export interface MetricsKind {
   /**
    * How often each verdict, sorted. other: a verdict that is no short word.
    */
-  verdicts: MetricsVerdict[];
-}
-export interface MetricsVerdict {
-  verdict: string;
-  n: Count;
+  verdicts: {
+    verdict: string;
+    n: Count;
+  }[];
 }
 export interface RemoteInfo {
   asked: boolean;

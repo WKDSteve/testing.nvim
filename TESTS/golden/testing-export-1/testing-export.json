@@ -10,7 +10,7 @@
     "repo",
     "spec_files"
   ],
-  "digest": "sha256:a8639eeca31197bc",
+  "digest": "sha256:bf73f4f909b73751",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -38,9 +38,9 @@
       "sha256": "2eea1de07a7f1b72df5a967a68219a585e1e18cf5c417247c5d54a0a88d91312"
     },
     {
-      "bytes": 9315,
+      "bytes": 9036,
       "path": "fleet.json",
-      "sha256": "a9d84ec3712330e431d11d22da5f0b40b594ee798c778e1cc1011d1349ea0f43"
+      "sha256": "15ae96b7f475f515e3fefe8f029342806732f74fa2435d0825dca2c9af58ed95"
     },
     {
       "bytes": 1097,
@@ -53,20 +53,20 @@
       "sha256": "c4d6503ade7f8c5d6b000001a414d40787301dfa42611b67bea9e7cf17de3a5f"
     },
     {
-      "bytes": 8760,
+      "bytes": 8523,
       "path": "repos/beta.nvim-ac6d3a4ece7f.json",
-      "sha256": "bcb49537ea433e30d77c4dad8e37a7a5792320bcbac95a2dfd2637dfee6670e0"
+      "sha256": "9700fd8f3482367f15e658e324a3112bfe5e3e25f3402a5f1a9d02f35a053ffe"
     },
     {
-      "bytes": 2629,
+      "bytes": 2587,
       "path": "repos/gamma.nvim-bed2b5150df9.json",
-      "sha256": "1607c6b743e41a1847c9ef1362fa8bf3964c25aea4afed88a58607ab4786bcf0"
+      "sha256": "7a17340e60a1f4e9cdf3009be4c697f88b3c935d71834337a1625d500ea16c6b"
     }
   ],
   "form": "export",
   "generated_at": "2026-10-31T12:00:00Z",
   "kind": "manifest",
   "plugin": "testing.nvim",
-  "rev": "rev:54f6bf",
+  "rev": "rev:0feeae",
   "schema": "testing-export/1"
 }

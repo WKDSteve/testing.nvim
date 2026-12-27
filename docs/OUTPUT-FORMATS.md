@@ -467,12 +467,12 @@ version does not know is `other`, a verdict that is no short word is `other`: th
 `days[{ day, runs, minutes, green, red }]` (the days with a run of the 90 days that end at the last run; `green` counts
 the runs with a verdict `green`, `green-partial`, `clean` or `landed`, `red` those with `red` or `regression`, every
 other verdict neither; both optional in the schema, an export before 2026-12-08 has neither). A day also carries
-`wait_minutes` and `waited` (the wait in the queue) and `verdicts[{ verdict, n }]` without the narrow runs
-(`suite-partial`), optional as well. `cache = { selected, cached, ran, hit_rate, by_kind[{ kind, selected, cached,
+`wait_minutes` and `waited` (the wait in the queue) and `new_red` (`red` or `regression`), `known_red` and `flaky`,
+these three without the narrow runs (`suite-partial`), optional as well. `cache = { selected, cached, ran, hit_rate, by_kind[{ kind, selected, cached,
 ran }] }` counts the spec files of the whole runs: `suite` and the suite step of `ci`, `ci-commit` and
 `ci-commit-quick` (`hit_rate` in percent or `null`); a `suite-partial` run (`--file`, a filter) is listed in `by_kind`
-and left out of the sums. `steps[{ step, minutes, runs }]` sums the steps of the checks (a name that is no short word
-is `other`). `pushes` is the number of pushes of main since the day of the first run, from the checkout's reflog of
+and left out of the sums. `steps[{ step, minutes, runs }]` sums the steps of the checks (the 20 that cost the most; the
+rest, and a name that is no short word, is `other`). `pushes` is the number of pushes of main since the day of the first run, from the checkout's reflog of
 `origin/main` (`null`: not known), and `runs_per_push`.
 In `history.stats` a day carries `full_n`, `full_green` and `full_red` (the whole runs among its runs) and an entry of
 `red_top` carries `n_full` (how many of its `n` were whole runs); both optional.

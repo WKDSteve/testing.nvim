@@ -77,7 +77,9 @@ return function(H)
     red = 1,
     wait_minutes = 0.1,
     waited = 1,
-    verdicts = { { verdict = "green", n = 1 }, { verdict = "red", n = 1 } },
+    new_red = 1,
+    known_red = 0,
+    flaky = 0,
   }, "a day")
   eq(part.days[2], {
     day = "2026-11-02",
@@ -87,7 +89,9 @@ return function(H)
     red = 0,
     wait_minutes = 0,
     waited = 0,
-    verdicts = { { verdict = "other", n = 1 } },
+    new_red = 0,
+    known_red = 0,
+    flaky = 0,
   }, "a verdict that is no word counts in neither green nor red")
 
   -- green and red of a day: which verdicts count; any other is in neither, green + red <= runs
@@ -172,7 +176,16 @@ return function(H)
     { { step = "other", minutes = 0.1, runs = 1 }, { step = "suite", minutes = 3, runs = 2 } },
     "the steps of the checks"
   )
-  eq(checks.days[1].verdicts, { { verdict = "green", n = 2 } }, "no narrow run in the verdicts")
+  eq(checks.days[1].new_red, 0, "no narrow run among the reds")
+  eq({ day.new_red, day.known_red, day.flaky }, { 2, 1, 1 }, "new red, known red and flaky apart")
+
+  local many = {}
+  for i = 1, 30 do
+    many[("s%02d"):format(i)] = i * 60000
+  end
+  local capped = stats.export_part({ line("2026-11-04T10:00:00Z", "ci", { steps = many }) }, "r")
+  eq(#capped.steps, stats.EXPORT_MAX_STEPS + 1, "the costliest steps and one row for the rest")
+  eq(capped.steps[1], { step = "other", minutes = 55, runs = 10 }, "the rest: steps 1 to 10")
   eq(part.pushes, 2, "pushes from the day of the first run on (the one of May 31 is left out)")
   eq(part.runs_per_push, 2, "runs per push")
 

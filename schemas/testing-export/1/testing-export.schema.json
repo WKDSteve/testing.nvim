@@ -599,7 +599,9 @@
               "red": { "$ref": "#/$defs/count" },
               "wait_minutes": { "description": "Minutes the runs of the day waited in the queue of heavy runs.", "type": "number", "minimum": 0 },
               "waited": { "$ref": "#/$defs/count" },
-              "verdicts": { "description": "How often each verdict, sorted, without the narrow runs (suite-partial).", "type": "array", "items": { "$ref": "#/$defs/metrics_verdict" } }
+              "new_red": { "description": "Runs of the day with a verdict red or regression, without the narrow runs (suite-partial).", "$ref": "#/$defs/count" },
+              "known_red": { "description": "The same for known-red.", "$ref": "#/$defs/count" },
+              "flaky": { "description": "The same for flaky.", "$ref": "#/$defs/count" }
             },
             "additionalProperties": false
           }
@@ -631,7 +633,7 @@
           "additionalProperties": false
         },
         "steps": {
-          "description": "Machine minutes per step of the checks (lines of ci, ci-commit, ci-commit-quick that name their steps), sorted by step. A step name that is no short word is other.",
+          "description": "Machine minutes per step of the checks (lines of ci, ci-commit, ci-commit-quick that name their steps), sorted by step. At most 20 steps, those that cost the most; the rest, and a step name that is no short word, is other.",
           "type": "array",
           "items": {
             "type": "object",
@@ -652,15 +654,6 @@
       },
       "additionalProperties": false
     },
-    "metrics_verdict": {
-      "type": "object",
-      "required": ["verdict", "n"],
-      "properties": {
-        "verdict": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
-        "n": { "$ref": "#/$defs/count" }
-      },
-      "additionalProperties": false
-    },
     "metrics_kind": {
       "type": "object",
       "required": ["kind", "runs", "minutes", "median_s", "wait_minutes", "waited", "verdicts"],
@@ -674,7 +667,15 @@
         "verdicts": {
           "description": "How often each verdict, sorted. other: a verdict that is no short word.",
           "type": "array",
-          "items": { "$ref": "#/$defs/metrics_verdict" }
+          "items": {
+            "type": "object",
+            "required": ["verdict", "n"],
+            "properties": {
+              "verdict": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,31}$" },
+              "n": { "$ref": "#/$defs/count" }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

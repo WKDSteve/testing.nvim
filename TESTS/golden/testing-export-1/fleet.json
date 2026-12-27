@@ -14,7 +14,7 @@
     "checked": true,
     "problem": null
   },
-  "digest": "sha256:317362095ef5bb71",
+  "digest": "sha256:c4ecbe07bbf88f53",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
@@ -55,54 +55,37 @@
     "days": [
       {
         "day": "2026-10-29",
+        "flaky": 0,
         "green": 1,
+        "known_red": 0,
         "minutes": 10,
+        "new_red": 0,
         "red": 0,
         "runs": 1,
-        "verdicts": [
-          {
-            "n": 1,
-            "verdict": "clean"
-          }
-        ],
         "wait_minutes": 0,
         "waited": 0
       },
       {
         "day": "2026-10-30",
+        "flaky": 0,
         "green": 1,
+        "known_red": 0,
         "minutes": 2,
+        "new_red": 0,
         "red": 0,
         "runs": 1,
-        "verdicts": [
-          {
-            "n": 1,
-            "verdict": "green"
-          }
-        ],
         "wait_minutes": 0,
         "waited": 0
       },
       {
         "day": "2026-10-31",
+        "flaky": 0,
         "green": 3,
+        "known_red": 0,
         "minutes": 7,
+        "new_red": 0,
         "red": 0,
         "runs": 4,
-        "verdicts": [
-          {
-            "n": 1,
-            "verdict": "green"
-          },
-          {
-            "n": 1,
-            "verdict": "landed"
-          },
-          {
-            "n": 1,
-            "verdict": "other"
-          }
-        ],
         "wait_minutes": 0.5,
         "waited": 1
       }
