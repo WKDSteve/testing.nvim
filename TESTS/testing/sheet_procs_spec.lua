@@ -261,6 +261,36 @@ put(a["-OutDir"] .. "/procs.json", "\239\187\191" .. vim.json.encode({ verdict =
     eq(pids, { driver_pid }, "... one watch, of the driver process")
   end
 
+  if require("testing.platform").is_windows() then
+    -- the gate's files are gone with the app, also when the watch did not start and the app never ran
+    local app = require("testing.sheet.app")
+    local function gates()
+      return vim.fn.glob(
+        vim.fs.dirname(vim.fs.normalize(vim.fn.tempname())) .. "/*-gate*",
+        true,
+        true
+      )
+    end
+    for _, how in ipairs({ { start = "link" }, {} }) do
+      local tag = how.start or "plain"
+      write(".testing.lua", "return { sheets = { apps = " .. vim.inspect({
+        gated = vim.tbl_extend("force", { run = { nvim, "--clean", "-l", "fake_app.lua" } }, how),
+      }) .. " } }\n")
+      for _, fails in ipairs({ false, true }) do
+        local started, err = app.start("gated", root, {
+          watch = function()
+            return nil, fails and "no watch" or nil
+          end,
+        })
+        eq(started ~= nil, not fails, tag .. ": started behind the gate: " .. tostring(err))
+        if started then
+          started.stop()
+        end
+        eq(gates(), {}, tag .. ": no gate file is left")
+      end
+    end
+  end
+
   -- 4. the real tool on a real process (only where it is named) ----------------------------------------------------------
   local argv, skip = pw.find()
   if not argv then
@@ -302,8 +332,8 @@ put(a["-OutDir"] .. "/procs.json", "\239\187\191" .. vim.json.encode({ verdict =
     local green = judged(wait .. "Start-Sleep 60")
     eq(green, nil, "a child that runs no shell: clean")
 
-    -- what an app starts at once, as a launcher does that is gone after seconds: seen from the app's start on
     local app = require("testing.sheet.app")
+    -- what an app starts at once, as a launcher does that is gone after seconds: seen from the app's start on
     local launcher = { vim.fn.exepath("cmd"), "/c", "ping -n 3 127.0.0.1 > nul" }
     for _, how in ipairs({ { start = "link" }, {} }) do
       local tag = how.start or "plain"

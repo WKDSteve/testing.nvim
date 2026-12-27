@@ -683,6 +683,8 @@ function M.start(name, root, opts)
   local proc
   local exit_code, exit_signal
   local stopped = false
+  -- with a watch the starter waits at a gate until the watch is on it
+  local gate
 
   local function stop()
     if stopped then
@@ -710,6 +712,12 @@ function M.start(name, root, opts)
       pcall(run_prepare, spec.cleanup, root, vars, "cleanup", M.CLEANUP_MS)
     end
     pcall(vim.fn.delete, temp, "rf")
+    -- what the starter and the gate left, also a half written file of a starter that was ended
+    if gate then
+      for _, tail in ipairs({ "", ".ready", ".ready.new", ".pid", ".pid.new" }) do
+        os.remove(gate .. tail)
+      end
+    end
   end
 
   local argv, aerr = expand_all(spec.run, vars)
@@ -751,8 +759,6 @@ function M.start(name, root, opts)
 
   -- `start = "link"`: the starter stands between, detached so that the program finds no console of a parent
   local through = false
-  -- with a watch the starter waits at a gate until the watch is on it
-  local gate
   if opts.watch and require("testing.platform").is_windows() then
     gate = testing_paths.norm(vim.fn.tempname()) .. "-gate"
   end
