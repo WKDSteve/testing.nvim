@@ -510,6 +510,15 @@ function M.main(plan, sv, over)
       sv.err("testing: budget: the baseline was NOT written: a case could not be measured")
       return M.EXIT_INFRA
     end
+    -- the cases a filter left out are kept from the old file: one that does not read would lose them all
+    if not old and args.filter and #args.filter > 0 and vim.uv.fs_stat(path) then
+      sv.err(
+        ("testing: budget: %s; the baseline was NOT written: with --filter the cases not measured would be lost (repair the file, or run --update without --filter)"):format(
+          tostring(why)
+        )
+      )
+      return M.EXIT_INFRA
+    end
     local ok, err = M.write_baseline(path, results, {
       runs = args.budget_runs,
       machine = over.machine,

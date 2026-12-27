@@ -308,7 +308,7 @@ testing budget [<root>] [--baseline <file>] [--factor <x>] [--runs <n>] [--filte
 
 | Option | Meaning |
 | --- | --- |
-| `--update` | Measure and write the result as the new baseline (`budget.baseline`, default `TESTS/bench/baseline.json`). Cases that were not measured (`--filter`) keep their old entry; nothing is written when a case cannot be measured. |
+| `--update` | Measure and write the result as the new baseline (`budget.baseline`, default `TESTS/bench/baseline.json`). Cases that were not measured (`--filter`) keep their old entry; nothing is written when a case cannot be measured, or when `--filter` is given and the old file does not read (its other cases would be lost). |
 | `--baseline <file>` | Another baseline file. |
 | `--factor <x>` | A case fails when its median is above baseline x `<x>` (1..1000; default `budget.factor` = 2.0). It also has to be more than 1 ms slower: below a millisecond the clock decides. |
 | `--runs <n>` | Timed runs per case (default 5, 3 for a case that starts a process). |
