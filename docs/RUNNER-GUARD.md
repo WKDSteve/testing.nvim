@@ -155,7 +155,8 @@ Other commands: `testing ci trust --list`; `--revoke [<repo>] [<sha>]` (one comm
 `--mode=auto|always|off|solo <repo>`; `--note=<text>`. The list is `<runners>/reviewed.json`, at most 50 commits per
 repository. A word `testing ci trust` would ignore is exit `2` and nothing is done: a second repository or commit id, a
 repository or commit id with `--list` or `--pushed`, a commit id with `--mode`, two of `--list`, `--show`, `--revoke`,
-`--pushed`, `--mode`, or `--note` with anything but a release.
+`--pushed`, `--mode`, or `--note` with anything but a release. Also refused, as the bare command is: options without a
+repository, a commit id and one of these actions (`testing ci trust --runners=<dir>`).
 
 ## Your own devices: signed commits
 

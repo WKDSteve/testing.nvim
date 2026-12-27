@@ -1470,7 +1470,9 @@ end
 
 ---Words `testing ci trust` would ignore: a second repository or commit, a commit or repository its action does not
 ---take, two actions at once, a note that nothing records. `testing.ci.runner_guard` keeps the last of two and drops the
----rest, so the check is here, before it reads the list. Nil: nothing to refuse (also for what it refuses itself).
+---rest, so the check is here, before it reads the list. Also options without a repository, a commit id or an action
+---(`--runners=<dir>`): a release of the default branch tip that nobody named, which the bare `ci trust` refuses.
+---Nil: nothing to refuse (also for what it refuses itself).
 ---@param argv string[] The arguments after `trust`.
 ---@return string|nil problem
 local function trust_surplus(argv)
@@ -1510,6 +1512,10 @@ local function trust_surplus(argv)
   end
   if a.note and (a.list or a.revoke or a.pushed or a.mode) then
     return "--note goes with a release, not with " .. actions[1]
+  end
+  -- the bare `ci trust` (no argument at all) is refused by `trust_main` itself
+  if #argv > 0 and #a.positional == 0 and #actions == 0 then
+    return "no repository and no commit id: this would trust the default branch tip, unasked"
   end
   return nil
 end

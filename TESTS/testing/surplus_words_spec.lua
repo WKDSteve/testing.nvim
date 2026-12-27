@@ -230,6 +230,10 @@ return function(H)
       { "--pushed", "--revoke" },
       { "--revoke", "a/b", "--note=why" },
       { "--mode=off", "a/b", "--note=why" },
+      -- no repository and no commit id: the runner folder alone (or a note) would release the default branch tip of
+      -- whatever repository the current folder names, which the bare `ci trust` refuses
+      {},
+      { "--note=why" },
     }) do
       local label = "ci trust " .. table.concat(words, " ")
       reached = nil
@@ -260,6 +264,14 @@ return function(H)
       { "--pushed" },
       { "--mode=off", "a/b" },
       { "--mode=solo", "--all" },
+      { "--list", runners },
+      { "--revoke", runners },
+      { "--mode=off", runners },
+      { "--pushed", runners },
+      -- records nothing
+      { "--show", runners },
+      { "a/b", runners },
+      { sha, runners },
     }) do
       reached = nil
       ci.main(vim.list_extend({ "trust" }, words), sink().sv)
