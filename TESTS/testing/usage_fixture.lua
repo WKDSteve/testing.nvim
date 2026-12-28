@@ -10,10 +10,16 @@ M.GOLDEN = vim.fs.normalize(here .. "/../golden/testing-usage-1/usage.json")
 M.ROOT = "/fixture/demo.nvim"
 M.HOST = "fixture-here"
 M.OTHER = "fixture-there"
+---The calls only the export of another plugin has.
+M.FOREIGN_CALLS = 7340033
 
 ---Noon in UTC: the same day in nearly every time zone.
-local NOON =
-  { ["2026-10-01"] = 1790856000, ["2026-10-31"] = 1793448000, ["2026-11-30"] = 1796040000 }
+local NOON = {
+  ["2026-10-01"] = 1790856000,
+  ["2026-10-31"] = 1793448000,
+  ["2026-11-30"] = 1796040000,
+  ["2026-12-10"] = 1796904000,
+}
 
 ---@param path string
 ---@param text string
@@ -186,6 +192,16 @@ function M.build(base)
   -- this machine again, under another spelling: its store wins
   export("here/2026-11-30", M.HOST:upper(), "2026-11-30", other, "runtime-telemetry-export/1")
   export("next/2026-11-30", "fixture-next", "2026-11-30", other, "runtime-telemetry-export/2")
+  -- a newer export of the same machine, of another plugin: the same keys, numbers that are not this repository's
+  local foreign = vim.deepcopy(other)
+  foreign.functions["math.sub"].calls = M.FOREIGN_CALLS
+  write_json(tel .. "/there/2026-12-10/other.nvim.json", {
+    schema = "runtime-telemetry-export/1",
+    host = M.OTHER,
+    exported_at = NOON["2026-12-10"],
+    namespace = "other.nvim",
+    data = foreign,
+  })
   write_json(tel .. "/there/raw/demo.nvim.json", { saved_at = 1, data = mine })
   return { root = root, state = state, telemetry = tel, store = store }
 end
