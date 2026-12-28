@@ -11,7 +11,7 @@
 --- does. A name that nobody spells (put together at run time) stays a finding.
 ---
 --- A global that a Lua module of the editor's own runtime makes while it loads is a note too (Neovim 0.13: `vim.health`
---- and `vim.net` load one that makes two). What counts is the file that made it (`probe.facts`), never the name: the
+--- and `vim.pack` load one that makes two). What counts is the file that made it (`probe.facts`), never the name: the
 --- same name made by the plugin, or given another value by it, is a finding. Do not spell those names in `lua/`:
 --- testing.nvim is on the child's runtimepath, and `dependency_of` would take it for the source of them.
 
