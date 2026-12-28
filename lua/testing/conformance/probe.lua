@@ -29,7 +29,7 @@ local function own_group(name)
   return type(name) == "string" and (name:sub(1, 5) == "nvim." or name:sub(1, 5) == "nvim_")
 end
 
----@type { keymaps: table<string, table>, commands: table<string, table>, autocmds: table<string, integer>, globals: table<string, boolean>, plugin_files: table[] }|nil
+---@type { keymaps: table<string, table>, commands: table<string, table>, autocmds: table<string, integer>, globals: table<string, boolean>, plugin_files: table[], runtime_dirs: string[] }|nil
 local base
 
 -- =========================================================
@@ -147,6 +147,61 @@ local function read_globals()
   return out
 end
 
+---The new globals by who made them: the value and the file whose main chunk assigned it (nil: a function, a
+---string of code, C).
+---@type table<string, { value: any, file: string|nil }>
+local writers = {}
+
+---Remember who creates a global from here on. A metatable that is already there is left alone, and so is what goes
+---past the metatable (`rawset`): such a global has no known writer, and the caller blames the plugin as before.
+local function watch_globals()
+  writers = {}
+  if getmetatable(_G) ~= nil then
+    return
+  end
+  setmetatable(_G, {
+    __newindex = function(t, key, value)
+      local info = debug.getinfo(2, "S")
+      local file = info and info.what == "main" and info.source:match("^@(.+)$") or nil
+      writers[tostring(key)] = { value = value, file = file }
+      rawset(t, key, value)
+    end,
+  })
+end
+
+---The Lua module folder of the editor's own runtime, as it is spelled and with its links resolved.
+---@return string[]
+local function runtime_dirs()
+  local dir = vim.env.VIMRUNTIME
+  if not dir or dir == "" then
+    return {}
+  end
+  local out = { testing_paths.norm(dir .. "/lua") .. "/" }
+  local real = uv.fs_realpath(dir .. "/lua")
+  if real then
+    out[2] = testing_paths.norm(real) .. "/"
+  end
+  return out
+end
+
+---Did a Lua module of the editor's own runtime make the global `name` while it loaded, and is it still the value
+---that module gave it? A global that somebody else made first, or put another value into, is not the runtime's.
+---@param name string
+---@param dirs string[] `runtime_dirs()`
+---@return string|nil module_file Below the runtime's `lua/`.
+local function runtime_writer(name, dirs)
+  local w = writers[name]
+  if not w or not w.file or not rawequal(rawget(_G, name), w.value) then
+    return nil
+  end
+  local file = testing_paths.norm(w.file)
+  for _, dir in ipairs(dirs) do
+    if file:sub(1, #dir) == dir then
+      return file:sub(#dir + 1)
+    end
+  end
+end
+
 -- =========================================================
 -- Baseline and facts
 -- =========================================================
@@ -196,7 +251,9 @@ function M.begin()
     autocmds = counts,
     globals = read_globals(),
     plugin_files = {},
+    runtime_dirs = runtime_dirs(),
   }
+  watch_globals()
   return {
     keymaps = vim.tbl_count(base.keymaps),
     commands = vim.tbl_count(base.commands),
@@ -397,10 +454,11 @@ function M.facts()
     end
   end
   local cur_g = read_globals()
-  local globals = {}
+  local globals, runtime_globals = {}, {}
   for _, name in ipairs(sorted_keys(cur_g)) do
     if not b.globals[name] then
       globals[#globals + 1] = name
+      runtime_globals[name] = runtime_writer(name, b.runtime_dirs)
     end
   end
 
@@ -424,6 +482,7 @@ function M.facts()
     commands = commands,
     autocmds = autocmds,
     globals = globals,
+    runtime_globals = runtime_globals,
     sigs = sigs,
     leader = vim.g.mapleader or "\\",
     registry = registry_sigs(),

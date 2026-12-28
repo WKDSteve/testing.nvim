@@ -9,6 +9,11 @@
 --- A global that a dependency creates (lib.nvim keeps the guards of its autocommands in one, so that they outlive a
 --- reload) is a note, not a finding: the plugin never names it and the source of lib.nvim or of one of its `deps`
 --- does. A name that nobody spells (put together at run time) stays a finding.
+---
+--- A global that a Lua module of the editor's own runtime makes while it loads is a note too (Neovim 0.13: `vim.health`
+--- and `vim.net` load one that makes two). What counts is the file that made it (`probe.facts`), never the name: the
+--- same name made by the plugin, or given another value by it, is a finding. Do not spell those names in `lua/`:
+--- testing.nvim is on the child's runtimepath, and `dependency_of` would take it for the source of them.
 
 local util = require("testing.conformance.util")
 local testing_paths = require("testing.paths")
@@ -61,9 +66,15 @@ function M.run(ctx)
   end
   local findings, notes = {}, {}
   local own = common.owned(ctx)
+  local by_runtime = facts.runtime_globals or {}
   for _, name in ipairs(facts.globals or {}) do
-    local dep = not own(name) and dependency_of(ctx, name)
-    if dep then
+    local dep = not by_runtime[name] and not own(name) and dependency_of(ctx, name)
+    if by_runtime[name] then
+      notes[#notes + 1] = ("`_G.%s` is a global of Neovim's own runtime (%s)"):format(
+        name,
+        by_runtime[name]
+      )
+    elseif dep then
       notes[#notes + 1] = ("`_G.%s` is a global of the dependency %s"):format(name, dep)
     else
       findings[#findings + 1] = util.finding(

@@ -300,6 +300,46 @@ return function(H)
     expect(report, "K11", "_G.goodp_built", "a name put together at run time")
     vim.env.K11DEP_NVIM_DIR = dep_env
 
+    -- a global that a module of Neovim's own runtime makes is a note (0.13 loads `coxpcall` with `vim.health`; every
+    -- version ships the file); the same names are findings when the plugin makes them
+    local function k11_of(lines, own_module)
+      local repo = S.new_repo()
+      S.write(repo .. "/lua/goodp/init.lua", table.concat(lines, "\n") .. "\nreturn {}\n")
+      if own_module then
+        S.write(repo .. "/lua/coxpcall.lua", own_module)
+      end
+      local r = conformance.run(repo, { only = { "K11" } })
+      return r, table.concat(S.check(r, "K11").notes or {}, "\n")
+    end
+    local loads = { 'require("coxpcall")' }
+    if pcall(require, "vim.async") then
+      loads[2] = 'require("vim.health")'
+    end
+    for _, load in ipairs(loads) do
+      local r, notes = k11_of({ load })
+      eq(status(r, "K11"), "pass", load .. ": " .. S.messages(r, "K11"))
+      for _, name in ipairs({ "copcall", "coxpcall" }) do
+        local said = "`_G." .. name .. "` is a global of Neovim's own runtime (coxpcall.lua)"
+        ok(notes:find(said, 1, true) ~= nil, load .. ": noted: " .. notes)
+      end
+    end
+    for what, lines in pairs({
+      ["made by the plugin"] = { "_G.copcall = pcall" },
+      ["made with rawset"] = { 'rawset(_G, "copcall", pcall)' },
+      ["made before the runtime's"] = { "_G.copcall = pcall", 'require("coxpcall")' },
+      ["another value after the runtime's"] = {
+        'require("coxpcall")',
+        "_G.copcall = function() end",
+      },
+    }) do
+      expect((k11_of(lines)), "K11", "_G.copcall", what)
+    end
+    local shipped = k11_of(loads, "_G.copcall = pcall\nreturn {}\n")
+    expect(shipped, "K11", "_G.copcall", "a coxpcall.lua of the plugin's own")
+    local beside = k11_of({ 'require("coxpcall")', "_G.goodp_leak = 1" })
+    expect(beside, "K11", "_G.goodp_leak", "a leak beside the runtime's globals")
+    eq(#S.check(beside, "K11").findings, 1, "and nothing else is blamed")
+
     -- a dependency of .testing.lua that is not found is said, once
     local nodep = S.new_repo()
     report =
