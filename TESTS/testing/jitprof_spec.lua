@@ -175,9 +175,16 @@ return function(H)
   do
     set_env("1")
     local a = assert_mod.new()
-    local done = a.run_case({ file = "TESTS/x_spec.lua", name = "hot" }, function()
-      burn(80)
-    end)
+    -- the sampler may take none in one short burst (a loaded runner): burn longer until it did
+    local done
+    for round = 1, 6 do
+      done = a.run_case({ file = "TESTS/x_spec.lua", name = "hot" }, function()
+        burn(80 * round * round)
+      end)
+      if done.jit and done.jit.samples > 0 then
+        break
+      end
+    end
     set_env(nil)
     ok(done.jit ~= nil and done.jit.samples > 0, "the case carries jit: " .. vim.inspect(done.jit))
     has(
