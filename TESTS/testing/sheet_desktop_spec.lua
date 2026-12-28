@@ -509,6 +509,10 @@ end
     end
     eq(seen, { steps[1], steps[2], steps[3], steps[5] }, "its steps go as they stand, no exit")
 
+    -- the fake launcher is an editor that ends at once: a long watch for it, as for the second instance below
+    local app = require("testing.sheet.app")
+    local early = app.EARLY_MS
+    app.EARLY_MS = 30000
     -- a launcher ends at once, and the sheet's first step waits for just that: the steps behind it run
     local after_exit = { { exit = 0 }, { tray = "demo", count = 0 } }
     for _, name in ipairs({ "launcher", "launcher_link" }) do
@@ -535,6 +539,7 @@ end
       { "skip", "it runs already" },
       "ended_early still says it is a skip"
     )
+    app.EARLY_MS = early
 
     for _, step in ipairs({ { tray = "demo" }, { notice = "demo" } }) do
       vim.fn.delete(log)
