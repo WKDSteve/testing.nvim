@@ -161,6 +161,7 @@ end
       { notice = "hub-desktop", title = "Run failed", text = "3 of", timeout = 8000 },
       { exit = 0 },
       { exit = 4294967295, timeout = 3000 },
+      { pause = 2500 },
     })
     eq(s.sizes, { { rows = 700, cols = 1000 } }, "its default size is a window in pixels")
     for _, c in ipairs({
@@ -197,6 +198,11 @@ end
       { { exit = 1.5 }, "a whole number from 0 to 4294967295" },
       { { exit = 4294967296 }, "a whole number from 0 to 4294967295" },
       { { exit = 0, press = "a" }, "two actions" },
+      { { pause = "1" }, "pause must be a number" },
+      { { pause = 0 }, "a whole number from 1 to 60000" },
+      { { pause = 1.5 }, "a whole number from 1 to 60000" },
+      { { pause = 60001 }, "a whole number from 1 to 60000" },
+      { { pause = 10, timeout = 10 }, "timeout belongs to" },
       {
         { click = "a", timeout = 10 },
         "timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard, window, tray or notice step",
@@ -404,6 +410,18 @@ end
     )
     ok(#pids == 2 and pids[1] ~= pids[2], "after an exit the next size has an app of its own")
     ok(gone(pids[2]), "... which is gone too")
+
+    -- a pause is waited here, not by the driver
+    vim.fn.delete(log)
+    local began = vim.uv.hrtime()
+    local paused = sheet.run(desktop("window", { { pause = 700 } }), opts())
+    local took = (vim.uv.hrtime() - began) / 1e6
+    eq({ paused.status, paused.failures }, { "pass", {} }, "a pause passes")
+    ok(took >= 700, ("... and waits its time (%d ms)"):format(took))
+    for _, doc in ipairs((commands())) do
+      ok(doc.cmd ~= "step", "... without the driver")
+    end
+    eq(sheet._describe({ pause = 700 }), "pause 700", "the line names the intent")
 
     local other = sheet.run(desktop("window", { { press = "F12" }, { exit = 0 } }), opts())
     eq(other.failures, {

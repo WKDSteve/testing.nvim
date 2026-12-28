@@ -23,6 +23,8 @@ M.MAX_MS = 10 * 60 * 1000
 M.MAX_RUNS = 20
 ---The highest exit code of an `exit` step (Windows: 32 bits, `0xC0000005` is an access violation).
 M.MAX_EXIT = 4294967295
+---The longest `pause` step (ms): a fixed wait is for one poll or debounce, not a way to sit a run out.
+M.MAX_PAUSE_MS = 60 * 1000
 ---The most icons a `tray` step counts.
 M.MAX_ICONS = 20
 
@@ -441,6 +443,21 @@ M.STEPS = {
         summary = "the exit code (0: success)",
       },
       ms("timeout", "how long it may take to end (default 5000)"),
+    },
+  },
+  {
+    action = "pause",
+    engines = { "desktop" },
+    summary = "wait a fixed time: for what must not change while the app polls or draws again",
+    fields = {
+      {
+        name = "pause",
+        type = "ms",
+        required = true,
+        min = 1,
+        max = M.MAX_PAUSE_MS,
+        summary = "how long (ms)",
+      },
     },
   },
   {

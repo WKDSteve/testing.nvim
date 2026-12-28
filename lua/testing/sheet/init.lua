@@ -307,6 +307,7 @@ local STEP_KEYS = {
   title = "string",
   text = "string",
   exit = "number",
+  pause = "number",
   procs = "string",
   control = "string",
   at = "string",
@@ -959,6 +960,9 @@ local function check_step(step, i, engine)
     then
       return at .. '.state: "visible", "front" or "minimized"'
     end
+  end
+  if action == "pause" and not pos_int(step.pause, catalog.MAX_PAUSE_MS) then
+    return ("%s.pause: milliseconds, a whole number from 1 to %d"):format(at, catalog.MAX_PAUSE_MS)
   end
   local serr = M.check_shell_step(step, action, at)
   if serr then

@@ -364,6 +364,13 @@ function M.new(s, opts, ctx, how)
     if step.exit then
       return run_exit(step)
     end
+    -- a fixed wait is not the driver's: nothing is to be looked at, the app only goes on by itself
+    if step.pause then
+      vim.wait(step.pause, function()
+        return ctx.cancelled()
+      end, 10)
+      return ctx.cancelled() and { reason = "aborted" } or {}
+    end
     if step.procs then
       if not watch then
         return { reason = "no watch of the app's processes runs" }
