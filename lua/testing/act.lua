@@ -278,7 +278,7 @@ end
 ---@param file string
 ---@return string
 function M.claude_command(file)
-  return ('claude "Read %s: a finding of testing.nvim (wkd-intent/1, ai.handoff). Explain the failure and propose a fix; change nothing before I confirm."'):format(
+  return ('claude "Read %s: a finding of testing.nvim (wkd-intent/1, ai.handoff). Explain the failure and propose a fix; change nothing before I confirm. Record a choice I might want otherwise with tasks decision add."'):format(
     file
   )
 end
