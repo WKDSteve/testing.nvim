@@ -346,6 +346,13 @@ return function(H)
     clipboard.keep_home = keep_home
     return
   end
+  -- the run below is a sheet of this editor too: with the lock of the outer one it would be refused, so it gets a
+  -- folder (and a lock) of its own
+  local inner_in = kept_in .. "-inner"
+  ---@diagnostic disable-next-line: duplicate-set-field
+  clipboard.keep_home = function()
+    return inner_in
+  end
   local fine, err = pcall(function()
     local before = "testing_sheet_clipboard_spec_before_" .. tostring(vim.uv.hrtime())
     -- the tools of Linux hold one format at a time: the text there, and the HTML in a copy of its own
@@ -378,4 +385,5 @@ return function(H)
   ok(outer:restore() == nil, "the real clipboard is put back")
   clipboard.keep_home = keep_home
   vim.fn.delete(kept_in, "rf")
+  vim.fn.delete(inner_in, "rf")
 end
