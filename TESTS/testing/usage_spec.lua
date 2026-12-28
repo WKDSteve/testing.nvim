@@ -269,7 +269,9 @@ return function(H)
   for _, part in ipairs({ "100 calls", "2026-10-01 to 2026-10-20", "4 sessions", "max 0.5 ms" }) do
     has(f.excerpt, part, "the text has the number and its period")
   end
-  has(f.excerpt, vim.uv.os_gethostname() .. ", 2026-10-01", "and the machine by its name")
+  -- the text bounds a name to 64 characters: the macOS runners of the hosted CI have longer ones
+  local host = vim.uv.os_gethostname():gsub("[^%w._%-]", "_"):sub(1, 64)
+  has(f.excerpt, host .. ", 2026-10-01", "and the machine by its name")
   local odd = vim.deepcopy(by.mul)
   odd.machines[1].host = "C:/Users/x y" .. string.rep("z", 100)
   local odd_text = finding.build(finding.from_usage(odd), {
