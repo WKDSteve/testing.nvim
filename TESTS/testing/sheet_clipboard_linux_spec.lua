@@ -77,6 +77,19 @@ return function(H)
   }))
   eq(gtk.read("text"), "one\ntwo\n", "a text of a GTK program keeps its line ends")
 
+  -- X11 refuses a program without the authority file: the message names what a suite needs
+  local locked = linux.backend(vim.tbl_extend("force", desk(X, { "xclip" }), {
+    run = function()
+      return {
+        code = 1,
+        stdout = "",
+        stderr = "Authorization required, but no authorization protocol specified",
+      }
+    end,
+  }))
+  local _, denied = locked.read("text")
+  has(denied, "XAUTHORITY only when the project's env_allow names it", "no X authority: what helps")
+
   if not clipboard.is_linux() then
     print("n/a  the tools of a Linux desktop: this is another system")
     return

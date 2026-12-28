@@ -179,11 +179,16 @@ function M.backend(opts)
           return {}
         end
       end
+      local hint = way == "x11"
+          and done.stderr:find("Authorization required", 1, true)
+          and " (a child of a suite gets XAUTHORITY only when the project's env_allow names it)"
+        or ""
       return nil,
-        ("%s: exit %d: %s"):format(
+        ("%s: exit %d: %s%s"):format(
           way == "wayland" and "wl-paste" or "xclip",
           done.code,
-          vim.trim(done.stderr):sub(1, 300)
+          vim.trim(done.stderr):sub(1, 300),
+          hint
         )
     end
     local out = {}
