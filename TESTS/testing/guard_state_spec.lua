@@ -17,9 +17,11 @@ return function(H)
       { categories = { autocmds = "error", buffers = "error" } }
     )
     local get = vim.api.nvim_get_autocmds
+    ---@diagnostic disable-next-line: duplicate-set-field
     vim.api.nvim_get_autocmds = function(opts)
       local list = get(opts)
       for _, a in ipairs(list) do
+        ---@diagnostic disable-next-line: inject-field
         a.buf, a.buffer = a.buf or a.buffer, nil
       end
       return list

@@ -64,10 +64,12 @@ return function(H)
   local BUF_KEY = vim.fn.has("nvim-0.13") == 1 and "buf" or "buffer"
   local given = {}
   local set, create = vim.keymap.set, vim.api.nvim_create_autocmd
+  ---@diagnostic disable-next-line: duplicate-set-field
   vim.keymap.set = function(mode, lhs, rhs, opts)
     given[#given + 1] = opts
     return set(mode, lhs, rhs, opts)
   end
+  ---@diagnostic disable-next-line: duplicate-set-field
   vim.api.nvim_create_autocmd = function(event, opts)
     given[#given + 1] = opts
     return create(event, opts)
@@ -205,14 +207,17 @@ return function(H)
     local real_system = vim.system
     local columns = vim.o.columns
     vim.o.columns = 200
+    ---@diagnostic disable-next-line: duplicate-set-field
     vim.api.nvim_list_uis = function()
       return { {} }
     end
     if vim.api.nvim_win_resize then
+      ---@diagnostic disable-next-line: duplicate-set-field
       vim.api.nvim_win_set_width = function()
         error("nvim_win_set_width is deprecated here")
       end
     end
+    ---@diagnostic disable-next-line: duplicate-set-field
     vim.system = function()
       error("no process: only the window is looked at")
     end

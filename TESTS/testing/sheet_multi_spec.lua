@@ -324,6 +324,7 @@ return function(H)
   do
     local notices = {}
     local deprecate = vim.deprecate
+    ---@diagnostic disable-next-line: duplicate-set-field
     vim.deprecate = function(name)
       notices[#notices + 1] = name
     end
