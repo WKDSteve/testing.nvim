@@ -145,6 +145,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---`.` (`inputs.1.peak_db`).
 ---@field value? number|string What a `set` step sets.
 ---@field fill? string|table The target of a `fill` step (a selector, or a target of the engine).
+---@field pause? integer desktop: ms to wait without looking at anything
 ---@field ask? string A question to a person: asked in a stepped run, a `judge` criterion in any other.
 ---@field masks? (string|table)[]
 ---@field cursor? boolean
