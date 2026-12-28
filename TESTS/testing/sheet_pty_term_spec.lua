@@ -155,7 +155,8 @@ return function(H)
   do
     local real_kill, real_stop, forks = vim.uv.kill, vim.fn.jobstop, term.FORKS
     ---@param prepare? fun(tc: table) Runs between open and close.
-    local function closed_by(prepare)
+    ---@param windows? boolean Close as on Windows, where nothing is forked.
+    local function closed_by(prepare, windows)
       local tc = assert(
         term.open({ argv = { vim.v.progpath, "--clean", "-n", "-i", "NONE" }, cols = 40, rows = 8 })
       )
@@ -163,7 +164,7 @@ return function(H)
         prepare(tc)
       end
       local calls = {}
-      term.FORKS = true
+      term.FORKS = not windows
       ---@diagnostic disable-next-line: duplicate-set-field
       vim.uv.kill = function(pid, sig)
         calls[#calls + 1] = ("kill %s %s"):format(
@@ -191,18 +192,21 @@ return function(H)
       { "kill pid sigkill" },
       "a forked program that wrote nothing is killed, not hung up"
     )
+    local function wrote(tc)
+      ok(
+        vim.wait(20000, function()
+          return tc.bytes > 0
+        end, 5),
+        "the program writes to the terminal"
+      )
+    end
     eq(
-      closed_by(function(tc)
-        ok(
-          vim.wait(20000, function()
-            return tc.bytes > 0
-          end, 5),
-          "the program writes to the terminal"
-        )
-      end),
+      closed_by(wrote),
       { "jobstop" },
       "a program that wrote to the terminal is stopped by jobstop"
     )
+    -- jobstop on Windows also ends strangers: every process whose parent pid is the program's
+    eq(closed_by(wrote, true), { "kill pid sigkill" }, "on Windows never by jobstop")
     -- a program that does not answer the hangup is ended by Neovim 2 s later: close waits for that. Windows has the
     -- case above: the first bytes there are ConPTY's own, and the program is still starting
     if forks then

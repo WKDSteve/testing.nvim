@@ -642,7 +642,14 @@ function Term:close()
     return
   end
   self.closed = true
-  if self.job and not self.exited and M.FORKS and not self.ran and self.pid then
+  if self.job and not self.exited and not M.FORKS and self.pid then
+    -- Windows: Neovim's `jobstop` ends every process whose parent pid is the program's, without comparing start times,
+    -- so also a stranger's whose dead parent had that pid before. What runs on the console ends with it.
+    pcall(vim.uv.kill, self.pid, "sigkill")
+    vim.wait(M.STOP_WAIT_MS, function()
+      return self.exited ~= nil
+    end, 20)
+  elseif self.job and not self.exited and not self.ran and self.pid then
     -- A program that has not shown that it runs may still be this editor's fork before its exec, with this editor's
     -- signal handlers: `jobstop` closes the pty master, the hangup sends that fork SIGHUP, and libuv's handler in the
     -- fork writes it into this editor's signal pipe, so this editor dies of "Caught deadly signal 'SIGHUP'". SIGKILL
