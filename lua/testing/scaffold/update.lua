@@ -896,7 +896,8 @@ end
 ---@return string|nil filter The filter that was off for the file.
 local function uncommitted(root, rel)
   local git_safe = require("testing.git_safe")
-  local ok, res = pcall(function()
+  -- about `root`, whatever `GIT_DIR` says: another repository's "clean" would let `apply` overwrite the file
+  local ok, res = pcall(require("testing.git_env").own_repo, function()
     return vim
       .system(
         git_safe.argv({
