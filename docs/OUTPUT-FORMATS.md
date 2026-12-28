@@ -586,7 +586,9 @@ run keeps them in the state directory of the project (`<state>/testing/<project>
 repository; `--state-dir` / `params.state_dir` replace `stdpath('state')`, and `testing sheets run --state-dir <dir>`
 keeps them there), so a hub shows them after a restart; a later
 run replaces the result of each case it ran and keeps the others. A case that never ran is not listed. An engine before
-this field leaves it out. `hello` names it as the capability `cases`. Golden:
+this field leaves it out. `features` is the catalog `TESTS/sheets/features.lua` in its order, each with `id` and `title`,
+for the choice of the field `feature`; it is missing when the repository has none or it does not load (then stderr says
+why). `hello` names the document as the capability `cases`. Golden:
 `TESTS/golden/testing-export-1-cases/cases.json`.
 
 ### The export folder (`testing export --out`)

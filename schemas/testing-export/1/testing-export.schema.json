@@ -969,6 +969,22 @@
             },
             "additionalProperties": false
           }
+        },
+        "features": {
+          "description": "The functionalities a case can name in its field `feature`: the catalog `TESTS/sheets/features.lua` in its order. Missing when the repository has none, when it does not load, or in documents of an engine that does not say it.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "title"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "title": {
+                "description": "What the functionality is, one line; redacted as every free text of the export form.",
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
         }
       },
       "additionalProperties": false

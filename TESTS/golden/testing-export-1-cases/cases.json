@@ -10,12 +10,22 @@
     "repo",
     "spec_files"
   ],
-  "digest": "sha256:bd4e79a134b5cef4",
+  "digest": "sha256:23f6de53e5f31dd2",
   "engine": {
     "git": "fixture",
     "nvim": "0.0.0",
     "version": "0.1.0-dev"
   },
+  "features": [
+    {
+      "id": "sign-in",
+      "title": "Signs in with a known user"
+    },
+    {
+      "id": "checkout",
+      "title": "Pays what is in the basket"
+    }
+  ],
   "files": [
     {
       "file": "flows/checkout.case.json",
@@ -60,6 +70,6 @@
       "ts": "2026-10-31T11:59:00Z"
     }
   ],
-  "rev": "rev:764311",
+  "rev": "rev:cb2aac",
   "schema": "testing-export/1"
 }

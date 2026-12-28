@@ -67,6 +67,12 @@ M.CASE_RESULTS = {
   },
 }
 
+---The feature catalog the golden `cases` names, in its own order.
+M.CASE_FEATURES = {
+  { id = "sign-in", title = "Signs in with a known user" },
+  { id = "checkout", title = "Pays what is in the basket" },
+}
+
 M.NOW_ISO = "2026-10-31T12:00:00Z"
 M.ENGINE = { version = "0.1.0-dev", git = "fixture", nvim = "0.0.0" }
 M.TS = 1793448000 -- 2026-10-31T12:00:00Z

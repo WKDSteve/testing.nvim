@@ -141,6 +141,30 @@ return function(H)
     ok(valid, "cases is valid against the schema: " .. table.concat(problems or {}, "; "))
     ok(not r.out[1]:find(base, 1, true), "no absolute path in the document")
 
+    -- the feature catalog a case names one of: none, one, one that does not load
+    eq(r.doc.features, nil, "no catalog: the field is missing")
+    local catalog = repo .. "/TESTS/sheets/features.lua"
+    fixture.write(
+      catalog,
+      ('return { { id = "b.two", title = "Reads %s/x", docs = "d" }, { id = "a", title = "Ä" } }\n'):format(
+        repo
+      )
+    )
+    local f = call({ "cases", repo })
+    eq(f.code, 0, "with a catalog: exit 0: " .. f.err)
+    eq(#f.doc.features, 2, "each functionality")
+    eq(f.doc.features[2], { id = "a", title = "Ä" }, "id and title, in the order of the catalog")
+    eq(f.doc.features[1].id, "b.two", "the first stays the first")
+    ok(not f.out[1]:find(base, 1, true), "no absolute path in a title: " .. f.out[1])
+    ok(export.validate(f.out[1]), "valid against the schema")
+    ok(f.doc.rev ~= r.doc.rev, "a new catalog is a new revision")
+    fixture.write(catalog, "return { { id = 1 } }\n")
+    local broken = call({ "cases", repo })
+    eq(broken.code, 0, "a catalog that does not load takes nothing else away")
+    eq(broken.doc.features, nil, "it is left out")
+    has(broken.err, "the feature catalog is left out", "and stderr says why")
+    vim.fn.delete(repo .. "/TESTS/sheets", "rf")
+
     -- the same answer from a hub: the key of the request, the repositories root in the environment
     local hub = call({ "cases", "--params=-" }, {
       env = { TESTING_REPOS_ROOT = base },

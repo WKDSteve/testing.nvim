@@ -117,7 +117,8 @@ M.USAGE = table.concat({
   "                      with --params one document instead (kind findings), also when there is no finding",
   "  cases               the files of TESTS/cases that differ from the last commit: modified, new, deleted",
   "                      (kind cases; git status, read-only; outside git an empty list), and the last result",
-  "                      of each case that testing sheets run ran (results; from the state directory)",
+  "                      of each case that testing sheets run ran (results; from the state directory);",
+  "                      features: the catalog TESTS/sheets/features.lua, when there is one",
   "  targets             the functions, methods and classes of a Lua repository (document testing-targets/1):",
   "                      file, line, parameters, public or internal, the specs that touch each and their last",
   "                      result. Needs docmap.nvim. --root=<dir> (default: the current directory); reads only",
@@ -538,7 +539,8 @@ function M.finding(args, state_dir, sv, as_document)
 end
 
 ---`testing call cases [<dir>]`: the files of `TESTS/cases` that differ from the last commit (`testing.export.cases`)
----and the last result of each case that `testing sheets run` ran (`results`, `testing.sheet.results`), one document
+---and the last result of each case that `testing sheets run` ran (`results`, `testing.sheet.results`), with the feature
+---catalog of the repository (`features`, `testing.sheet.features`) when it has one; one document
 ---whether it came by argument or by `--params`. Read-only (`git status`, the state folder), runs nothing of the
 ---repository.
 ---@param args Testing.Export.Call.Args
@@ -573,7 +575,16 @@ function M.cases(args, sv, state_dir)
   for _, r in ipairs(results) do
     r.message = r.message and export.clean(r.message, dir, state_dir) or nil
   end
-  local text, eerr = export.encode(export.cases(key, files, results))
+  -- the functionalities a case can name (`feature`), so that an editor offers them
+  local catalog, cerr = require("testing.sheet.features").load(dir)
+  if cerr then
+    sv.err("testing call: the feature catalog is left out: " .. tostring(cerr))
+  end
+  local features = catalog
+    and vim.tbl_map(function(f)
+      return { id = f.id, title = export.clean(f.title, dir, state_dir) }
+    end, catalog)
+  local text, eerr = export.encode(export.cases(key, files, results, features))
   if not text then
     sv.err("testing call: " .. tostring(eerr))
     return M.EXIT_INFRA

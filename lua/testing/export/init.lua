@@ -1244,8 +1244,9 @@ end
 ---@param files { file: string, state: string }[] `M.deps.case_changes`, sorted by `file`.
 ---@param results? { file: string, id: string, status: string, ts: string, message?: string, duration_ms: integer }[]
 ---The last result of each case that `testing sheets run` ran (`testing.sheet.results.cases`), sorted by `file`.
+---@param features? { id: string, title: string }[] The feature catalog in its order; nil: the repository has none.
 ---@return table
-function M.cases(key, files, results)
+function M.cases(key, files, results, features)
   local doc = head("cases", "export")
   doc.repo = key
   doc.files = files
@@ -1264,6 +1265,12 @@ function M.cases(key, files, results)
         tostring(r.duration_ms),
         r.message or "",
       }, " ")
+    end
+  end
+  if features then
+    doc.features = features
+    for _, f in ipairs(features) do
+      lines[#lines + 1] = "feature " .. f.id .. " " .. f.title
     end
   end
   return seal(doc, lines)

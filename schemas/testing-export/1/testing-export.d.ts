@@ -635,6 +635,16 @@ export interface CasesDoc {
      */
     duration_ms: number;
   }[];
+  /**
+   * The functionalities a case can name in its field `feature`: the catalog `TESTS/sheets/features.lua` in its order. Missing when the repository has none, when it does not load, or in documents of an engine that does not say it.
+   */
+  features?: {
+    id: string;
+    /**
+     * What the functionality is, one line; redacted as every free text of the export form.
+     */
+    title: string;
+  }[];
 }
 /**
  * The tasks that name the findings of an export folder (`links.json`). The vault is the source: this is what it said at the last whole export.

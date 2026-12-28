@@ -42,7 +42,8 @@ local cases, cerr = require("testing.export").encode(
   require("testing.export").cases(
     require("testing.export").deps.key(fx.beta),
     vim.deepcopy(fixture.CASE_CHANGES),
-    vim.deepcopy(fixture.CASE_RESULTS)
+    vim.deepcopy(fixture.CASE_RESULTS),
+    vim.deepcopy(fixture.CASE_FEATURES)
   ),
   { indent = 2 }
 )
