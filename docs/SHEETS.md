@@ -1634,6 +1634,11 @@ return {
   * a clipboard that holds several formats when the sheet starts (what a browser copies is a text and its HTML) could
     not be put back: the sheet fails before anything runs, with the formats it found. Copy a plain text first;
   * an empty clipboard comes back empty under Wayland; under X11 as an empty text (`xclip` cannot give it up).
+  * an image a GTK program copied is offered as many formats (`image/png`, `image/jpeg`, ...), and is refused too;
+  * what was put back stays with the harness: one `xclip` (or `wl-copy`) process serves it until the next copy;
+  * under X11 a sheet in a suite runs in a child editor, which gets `DISPLAY` but `XAUTHORITY` only when the project
+    names it (`env_allow = { "XAUTHORITY" }`); without it the X server refuses `xclip` where the authority file is not
+    `~/.Xauthority`.
 * **macOS:** not built yet, a skip that says so.
 
 ## Windows of other programs (`window`, `close`)
