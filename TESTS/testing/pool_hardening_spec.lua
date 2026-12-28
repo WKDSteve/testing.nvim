@@ -238,5 +238,22 @@ end
     has(found[1].message, A, "and the file")
   end
 
+  -- 8. Windows names the source of a runtime function with backslashes: such a function, made on first
+  -- use, is not a stub either. The chunk name stands for the Windows path, so every system can check it
+  do
+    local rep = run({
+      [A] = [==[
+return function(H)
+  local make = assert(loadstring("return function() end", "@C:\\nvim\\runtime\\lua\\vim\\lazy.lua"))
+  vim.testing_lazy_probe = make()
+  H.ok(true, "a makes a function whose source is a runtime file with a Windows path")
+end
+]==],
+      [B] = 'return function(H) H.ok(true, "b") end\n',
+    }, { A, B })
+    eq(S.statuses(rep), { A .. ":pass", B .. ":pass" }, "Windows runtime source: both pass")
+    eq(rep.pool.discarded, 0, "and the member is not discarded for it")
+  end
+
   S.cleanup()
 end

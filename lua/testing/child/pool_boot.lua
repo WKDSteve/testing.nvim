@@ -270,7 +270,7 @@ local function identity_diff()
           local runtime = src == "=[C]"
             or src == fn_source
             or src:find("/lua/vim/", 1, true) ~= nil
-            or src:find("lua\vim\\", 1, true) ~= nil
+            or src:find("lua\\vim\\", 1, true) ~= nil
             or src:find("^@vim[/]") ~= nil
           if info and not runtime then
             out[#out + 1] = ("%s.%s was replaced"):format(name, tostring(k))
