@@ -17,8 +17,9 @@ M.CALL_MS = 10000
 ---How long a write may take until another program reads it back (ms).
 M.LAND_MS = 5000
 
----The names of a plain text, the best first: what a read takes.
-M.TEXT_TYPES = { "text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING" }
+---The names of a plain text, the best first: what a read takes. `UTF8_STRING` leads: a GTK program gives the lines
+---of its `text/plain` names with CR LF, and what was kept must come back as it was.
+M.TEXT_TYPES = { "UTF8_STRING", "text/plain;charset=utf-8", "text/plain", "TEXT", "STRING" }
 
 ---Targets that are questions to the owner of an X selection, no formats.
 local META = {

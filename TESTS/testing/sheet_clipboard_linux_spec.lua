@@ -65,6 +65,18 @@ return function(H)
   eq(linux.png_size(PNG), "258x3", "the size of a PNG")
   eq(linux.png_size("GIF89a" .. ("x"):rep(30)), nil, "no PNG")
 
+  -- what a GTK program offers: its `text/plain` names have CR LF, `UTF8_STRING` is the text as it is
+  local gtk = linux.backend(vim.tbl_extend("force", desk(X, { "xclip" }), {
+    run = function(argv)
+      local t = argv[5]
+      local out = t == "TARGETS" and "UTF8_STRING\ntext/plain;charset=utf-8\ntext/plain\n"
+        or t == "UTF8_STRING" and "one\ntwo\n"
+        or "one\r\ntwo\r\n"
+      return { code = 0, stdout = out, stderr = "" }
+    end,
+  }))
+  eq(gtk.read("text"), "one\ntwo\n", "a text of a GTK program keeps its line ends")
+
   if not clipboard.is_linux() then
     print("n/a  the tools of a Linux desktop: this is another system")
     return
