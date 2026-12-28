@@ -63,14 +63,27 @@ return function(H)
     { role = "list" },
     { role = "listitem", text = "Ünïcode & more!" },
     { role = "button", name = "!!!" },
+    { role = "button", name = "Save draft", testid = "294061392" },
+    { role = "edit", testid = "294061393" },
+    { role = "row", testid = "row-7" },
   }
   scan.suggest(els)
   eq(
     vim.tbl_map(function(e)
       return e.suggested
     end, els),
-    { "save", "save_2", "user_name", "list", "uenicode_more", "button" },
-    "suggest: from test id, name, text, role; unique; only [a-z0-9_]"
+    {
+      "save",
+      "save_2",
+      "user_name",
+      "list",
+      "uenicode_more",
+      "button",
+      "save_draft",
+      "edit",
+      "row_7",
+    },
+    "suggest: from test id (no bare number), name, text, role; unique; only [a-z0-9_]"
   )
   local long = {
     { role = "text", text = "Dieser Tab ist nicht mit dem Hub gekoppelt, bitte neu verbinden" },

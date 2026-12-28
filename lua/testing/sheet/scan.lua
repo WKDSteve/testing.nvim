@@ -132,6 +132,8 @@ function M.slug(s, words)
 end
 
 ---Give each element a `suggested` name, unique within the document: from its test id, its name, its text, else its role.
+---A test id of digits alone is a number and no name: a WinForms control without a `Name` has its window handle there,
+---another one in every run.
 ---@param elements table[]
 function M.suggest(elements)
   local seen = {}
@@ -139,6 +141,9 @@ function M.suggest(elements)
     local base = ""
     -- not ipairs: a missing test id (nil) would end the loop before the name
     local froms = { e.testid, e.name, e.text, e.role }
+    if type(e.testid) == "string" and e.testid:match("^%d+$") then
+      froms[1] = nil
+    end
     for k = 1, 4 do
       local from = froms[k]
       if type(from) == "string" and from ~= "" then
