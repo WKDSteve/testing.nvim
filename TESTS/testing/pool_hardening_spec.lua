@@ -190,12 +190,14 @@ end
     has(found[1].message, "guard layer is still installed", "it names the guard layer")
   end
 
-  -- 6. a function the runtime creates by itself on first use (`vim.uri_from_fname`, `vim.fn.x`) is not a stub
+  -- 6. a function the runtime creates by itself on first use (`vim.show_pos`, `vim.fn.x`) is not a stub
   do
     local rep = run({
       [A] = [==[
 return function(H)
-  H.ok(vim.uri_from_fname("/tmp/x") ~= nil, "a touches lazily created functions")
+  H.ok(rawget(vim, "show_pos") == nil, "not there before the first use")
+  H.ok(type(vim.show_pos) == "function", "a touches lazily created functions")
+  H.ok(rawget(vim, "show_pos") ~= nil, "and it stays on `vim`")
   H.ok(vim.fn.fnamemodify("x", ":p") ~= nil, "and vim.fn ones")
 end
 ]==],
