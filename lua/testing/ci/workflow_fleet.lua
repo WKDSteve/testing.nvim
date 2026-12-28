@@ -51,11 +51,13 @@ M.GIT_WAIT_MS = 30000
 ---@return string stdout
 ---@return string stderr
 local function git(system, dir, args)
-  local ok, obj = pcall(
-    system,
-    vim.list_extend({ "git", "-C", dir }, args),
-    { text = true, env = { LC_ALL = "C", LANGUAGE = "C" } }
-  )
+  -- `GIT_DIR` would win over `-C`: `--write` would commit into the repository it names
+  local ok, obj = pcall(require("testing.git_env").own_repo, function()
+    return system(
+      vim.list_extend({ "git", "-C", dir }, args),
+      { text = true, env = { LC_ALL = "C", LANGUAGE = "C" } }
+    )
+  end)
   if not ok then
     return -1, "", tostring(obj)
   end
