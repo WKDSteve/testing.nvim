@@ -199,6 +199,20 @@ return function(H)
     end
     eq(count, 6, "sink: a second flush of the same state writes nothing")
 
+    -- a buffer-local autocmd given as `buf` (the name from 0.12 on; 0.11 knows `buffer` only)
+    c.lua("T:begin_case({ id = 'b_spec.lua::buf', file = 'b_spec.lua' })")
+    c.lua([==[
+      local key = vim.fn.has("nvim-0.12") == 1 and "buf" or "buffer"
+      vim.api.nvim_create_augroup("bufkey", { clear = true })
+      vim.api.nvim_create_autocmd("User", { group = "bufkey", [key] = 0, callback = function() end })
+      vim.api.nvim_exec_autocmds("User", { group = "bufkey" })
+    ]==])
+    local bk = c.lua("return T:end_case()")
+    ok(
+      vim.tbl_contains(bk.hit, "autocmd:bufkey:User:buf"),
+      "it is tracked as buffer-local: " .. vim.inspect(bk.hit)
+    )
+
     -- ================================================================ uninstall restores
     local before = c.lua([==[
       return {

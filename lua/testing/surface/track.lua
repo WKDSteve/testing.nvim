@@ -364,7 +364,8 @@ local function patch_autocmds(h)
           event = event,
           group = gname,
           pattern = opts.pattern,
-          buffer = opts.buffer,
+          -- the plugin may name it "buf" (0.12 on) or "buffer"
+          buffer = opts.buf or opts.buffer,
         })
         if not made_ok then
           cell.key = nil
