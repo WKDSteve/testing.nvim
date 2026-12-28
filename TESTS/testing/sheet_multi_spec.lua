@@ -317,6 +317,24 @@ return function(H)
   f:write("vim.o.swapfile = false\n")
   f:close()
   local page_file = root .. "/doc.html"
+
+  -- `vim.uri_from_fname` is deprecated in 0.13 and `vim.uri.from_fname` is not there before it. The
+  -- chunks run in a child editor, where no guard sees the notice, so the name is looked at here too
+  local URI_FROM_FNAME = "(vim.uri and vim.uri.from_fname or vim.uri_from_fname)"
+  do
+    local notices = {}
+    local deprecate = vim.deprecate
+    vim.deprecate = function(name)
+      notices[#notices + 1] = name
+    end
+    local done, uri = pcall(assert(loadstring(("return %s(%q)"):format(URI_FROM_FNAME, page_file))))
+    vim.deprecate = deprecate
+    ok(
+      done and tostring(uri):find("^file://") ~= nil,
+      "the child chunks name the page: " .. tostring(uri)
+    )
+    ok(#notices == 0, "... with no deprecation notice: " .. table.concat(notices, ", "))
+  end
   local function real_run(want)
     return sheet.run(
       assert(sheet.validate({
@@ -337,7 +355,7 @@ return function(H)
             on = "editor",
             lua = ([[local file = %q
             vim.fn.writefile({ '<!doctype html><p id="t">' .. vim.fn.getline(1) .. '</p>' }, file)
-            return vim.uri_from_fname(file)]]):format(page_file),
+            return %s(file)]]):format(page_file, URI_FROM_FNAME),
             as = "link",
             note = "the editor writes the page and names it",
           },
@@ -349,7 +367,7 @@ return function(H)
           },
           {
             on = "editor2",
-            expect = ("'${link}' == vim.uri_from_fname(%q)"):format(page_file),
+            expect = ("'${link}' == %s(%q)"):format(URI_FROM_FNAME, page_file),
             note = "a second editor child knows the page by its name",
           },
           { on = "editor", expect = "vim.fn.getline(1) == 'hello from the editor'" },
