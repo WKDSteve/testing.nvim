@@ -28,6 +28,7 @@ return {
   -- decision of `scripts/test.sh` (`TESTING_TRUST=1`); on CI the built-in `CI` does the same (docs/CONFIG.md).
   -- FILETREE_NVIM_DIR, UI_NVIM_DIR: where the tree drive spec finds filetree.nvim and what it needs.
   -- DOCMAP_NVIM_DIR: where targets_spec finds docmap.nvim in a checkout that has none beside it (a worktree).
+  -- RUNTIME_ANALYSIS_NVIM_DIR: where usage_spec finds runtime-analysis.nvim, the same way.
   -- TERMINAL_NVIM_DIR: where the sheet testing.terminal-run finds terminal.nvim, the same way.
   -- TESTING_PROC_WATCH: app-proc-watch for the real part of sheet_procs_spec (a note where it is not named).
   -- TESTING_NOWIN_POSITIVE=1: the positive case of fleet_no_window_spec (a window for a second) off CI too.
@@ -38,6 +39,7 @@ return {
     "TESTING_TRUST",
     "FILETREE_NVIM_DIR",
     "DOCMAP_NVIM_DIR",
+    "RUNTIME_ANALYSIS_NVIM_DIR",
     "UI_NVIM_DIR",
     "TERMINAL_NVIM_DIR",
     "TESTING_PROC_WATCH",
@@ -174,6 +176,11 @@ return {
           repo = "WKDSteve/docmap.nvim",
           ref = "ci-verified",
           why = "testing call targets reads Lua sources through docmap.nvim; targets_spec is n/a without it.",
+        },
+        {
+          repo = "WKDSteve/runtime-analysis.nvim",
+          ref = "ci-verified",
+          why = "testing call usage reads the store of runtime-analysis.nvim; usage_spec is n/a without it.",
         },
       },
       publish = { why = "Every repository of the fleet checks testing.nvim out at ci-verified." },

@@ -111,11 +111,20 @@ local function params_of(fn)
   return out
 end
 
----The specs of a repository with what each one requires and names.
+---The files below `start` that docmap.nvim's walk includes; none when it cannot read them.
 ---@param root string
----@param walk fun(root: string, start: string): string[]
+---@param start string
+---@return string[]
+local function walk(root, start)
+  local ok, files = pcall(require("docmap.core.scan").walk_included, root, start)
+  return ok and files or {}
+end
+
+---The specs of a repository with what each one requires and names (docmap.nvim is loaded: `M.load_docmap`).
+---@param root string
+---@param every? boolean Every Lua file of the spec folders (helpers too), not only `*_spec.lua` (`testing.usage`).
 ---@return { file: string, requires: table<string, true>, names: table<string, boolean> }[]
-local function specs_of(root, walk)
+function M.specs_of(root, every)
   local spec_scan = require("docmap.core.spec_scan")
   local out, seen = {}, {}
   for _, dir in ipairs(M.SPEC_DIRS) do
@@ -126,7 +135,7 @@ local function specs_of(root, walk)
         -- `TESTS` and `tests` are one folder on a case-insensitive file system
         local real = vim.uv.fs_realpath(path) or path
         local key = require("testing.platform").is_windows() and real:lower() or real
-        if path:match("_spec%.lua$") and not seen[key] then
+        if path:match(every and "%.lua$" or "_spec%.lua$") and not seen[key] then
           seen[key] = true
           local f = io.open(path, "rb")
           local src = f and f:read("*a") or ""
@@ -158,7 +167,7 @@ end
 ---@param st table
 ---@param file string
 ---@return table|nil
-local function last_of(state, st, file)
+function M.last_of(state, st, file)
   local sum = state.file_summary(st, file)
   if not sum then
     return nil
@@ -170,7 +179,7 @@ end
 ---Put docmap.nvim on the runtimepath: `$DOCMAP_NVIM_DIR`, else the checkout beside this runner. Never a path below
 ---the repository that is looked at: its `.deps/docmap.nvim` would run code of that repository.
 ---@return boolean ok, string|nil err
-local function load_docmap()
+function M.load_docmap()
   if package.loaded["docmap.core.functions"] then
     return true
   end
@@ -199,7 +208,7 @@ function M.document(root, opts)
   if opts.docmap == false then
     return nil, "testing call targets needs docmap.nvim, which is not there"
   end
-  local ok, why = load_docmap()
+  local ok, why = M.load_docmap()
   if not ok then
     return nil, "testing call targets needs docmap.nvim: " .. tostring(why)
   end
@@ -207,23 +216,18 @@ function M.document(root, opts)
     return nil, ("testing call targets: no lua/ folder in %s (Lua repositories only)"):format(root)
   end
   local functions = require("docmap.core.functions")
-  local scan = require("docmap.core.scan")
   local state = require("testing.state")
-  local function walk(base, start)
-    local oks, files = pcall(scan.walk_included, base, start)
-    return oks and files or {}
-  end
 
   local st = state.load(root, { state_dir = opts.state_dir })
   -- one summary per spec file: `file_summary` walks every case of the state
   local lasts = {}
   local function last(file)
     if lasts[file] == nil then
-      lasts[file] = last_of(state, st, file) or false
+      lasts[file] = M.last_of(state, st, file) or false
     end
     return lasts[file] or nil
   end
-  local specs = specs_of(root, walk)
+  local specs = M.specs_of(root)
   local targets = {}
 
   local files = {}

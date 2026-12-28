@@ -86,6 +86,7 @@ M.HELLO_CAPABILITIES = {
   "spec_files",
   "steps",
   "targets",
+  "usage",
 }
 
 ---The words of `ci_remote.guard_why`: those of the runner guard (`testing.ci.runner_guard.WHY`), `other` and

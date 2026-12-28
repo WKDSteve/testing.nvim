@@ -1,6 +1,6 @@
 ---@module 'testing.export.call'
 ---@brief `testing call fleet|repo`: print a document of the contract `testing-export/1` on stdout (`targets`: of
---- `testing-targets/1`).
+--- `testing-targets/1`, `usage`: of `testing-usage/1`).
 ---@description
 --- ```
 --- testing call fleet [<repo>...] [--repos-root=<dir>] [--include=<names>] [--exclude=<names>]
@@ -8,6 +8,8 @@
 --- testing call repo [<dir>] [--export] [--remote] [--state-dir=<dir>]
 --- testing call cases [<dir>]
 --- testing call targets [--root=<dir>] [--state-dir=<dir>]
+--- testing call usage [--root=<dir>] [--telemetry=<dir>] [--namespace=<name>] [--only=unnamed|unnamed-strict]
+---                    [--finding=<id>] [--state-dir=<dir>]
 --- ```
 ---
 --- One line of canonical JSON (keys sorted, no whitespace) on stdout, nothing else; a problem is one line on stderr.
@@ -45,6 +47,7 @@ M.METHODS = {
   hello = true,
   steps = true,
   targets = true,
+  usage = true,
 }
 
 ---The variable that names the repositories root of a call without one (the hub sets it for its child).
@@ -64,9 +67,16 @@ M.REMOTE_MAX_AGE_MAX = 86400
 M.PARAMS = {
   state_dir = {
     type = "string",
-    methods = { fleet = true, repo = true, finding = true, cases = true, targets = true },
+    methods = {
+      fleet = true,
+      repo = true,
+      finding = true,
+      cases = true,
+      targets = true,
+      usage = true,
+    },
   },
-  areas = { type = "string", methods = { fleet = true, repo = true, finding = true } },
+  areas = { type = "string", methods = { fleet = true, repo = true, finding = true, usage = true } },
   metrics = { type = "string", methods = { fleet = true, repo = true } },
   export = { type = "boolean", methods = { fleet = true, repo = true } },
   remote = { type = "boolean", methods = { fleet = true, repo = true } },
@@ -75,8 +85,12 @@ M.PARAMS = {
   sha = { type = "string", methods = { repo = true } },
   repo = {
     type = "string",
-    methods = { repo = true, finding = true, cases = true, targets = true },
+    methods = { repo = true, finding = true, cases = true, targets = true, usage = true },
   },
+  telemetry = { type = "string", methods = { usage = true } },
+  namespace = { type = "string", methods = { usage = true } },
+  only = { type = "string", methods = { usage = true } },
+  finding = { type = "string", methods = { usage = true } },
   fp = { type = "string", methods = { finding = true } },
   include = { type = "names", methods = { fleet = true } },
   exclude = { type = "names", methods = { fleet = true } },
@@ -89,9 +103,11 @@ M.USAGE = table.concat({
   "       testing call finding [<dir>] [--fp=<16 hex>] [--state-dir=<dir>]",
   "       testing call cases [<dir>]",
   "       testing call targets [--root=<dir>] [--state-dir=<dir>]",
+  "       testing call usage [--root=<dir>] [--telemetry=<dir>] [--namespace=<name>]",
+  "                          [--only=unnamed|unnamed-strict] [--finding=<id>] [--state-dir=<dir>]",
   "       testing call hello",
   "       testing call steps",
-  "       testing call fleet|repo|finding|cases|targets --params=-|<json>",
+  "       testing call fleet|repo|finding|cases|targets|usage --params=-|<json>",
   "  hello               what this engine is: its build, the versions of the contract, what it answers",
   "  steps               the steps of a sheet per engine, with their fields (document testing-sheet-steps/1)",
   "  fleet               one row per repository (document testing-export/1, kind fleet)",
@@ -105,6 +121,12 @@ M.USAGE = table.concat({
   "  targets             the functions, methods and classes of a Lua repository (document testing-targets/1):",
   "                      file, line, parameters, public or internal, the specs that touch each and their last",
   "                      result. Needs docmap.nvim. --root=<dir> (default: the current directory); reads only",
+  "  usage               how often each function ran, per machine (runtime-analysis.nvim), and which specs name",
+  "                      it (document testing-usage/1), the most called per session first. --telemetry=<dir>:",
+  "                      also the newest export of every other machine below <dir>; --only=unnamed: called, and",
+  "                      no file of the spec folders names it; unnamed-strict: no spec requires its module and",
+  "                      names it; --finding=<id>: the finding of that function instead (testing-finding/1).",
+  "                      Without telemetry available is false (exit 0); needs docmap.nvim; reads only",
   "  --repos-root=<dir>  the repositories below <dir> (workflows or a .testing.lua; no vault; repeatable)",
   "  --include=<names>   also these directory names below --repos-root (besides lib.nvim)",
   "  --exclude=<names>   leave these directory names out",
@@ -114,7 +136,8 @@ M.USAGE = table.concat({
   "  --state-dir=<dir>   the state directory (default: stdpath('state'))",
   "  --params=-|<json>   the request as one JSON object (on stdin with -), alone, in place of the options:",
   "                      state_dir, areas (the areas.json of the data classes), export, remote, include, exclude",
-  "                      (fleet), repo (a key of fleet below $TESTING_REPOS_ROOT; repo, finding, cases), fp (finding),",
+  "                      (fleet), repo (a key of fleet below $TESTING_REPOS_ROOT; repo, finding, cases, targets,",
+  "                      usage), fp (finding), telemetry, namespace, only, finding (usage),",
   "                      metrics (the metrics.jsonl of the heavy runs; fleet, repo);",
   "                      with remote also github_token (on stdin only), remote_max_age (whole seconds) and",
   "                      sha (repo: ci_remote is about this commit, 7 to 40 hex digits, not the head of origin)",
@@ -142,6 +165,10 @@ M.USAGE = table.concat({
 ---@field areas? string `params.areas`: the `areas.json` of the data classes.
 ---@field metrics? string `params.metrics`: the metrics file of the heavy runs (`testing.metrics`), for the part `metrics`.
 ---@field repo? string `params.repo`: the key of a repository below the repositories root.
+---@field telemetry? string `usage`: a folder with exports of runtime-analysis.nvim.
+---@field namespace? string `usage`: the telemetry namespace.
+---@field only? string `usage`: `all`, `unnamed` or `unnamed-strict`.
+---@field finding? string `usage`: the id of the function whose finding is asked for.
 
 local VALUED = {
   ["repos-root"] = true,
@@ -150,7 +177,27 @@ local VALUED = {
   ["state-dir"] = true,
   fp = true,
   root = true,
+  telemetry = true,
+  namespace = true,
+  only = true,
+  finding = true,
 }
+local USAGE_ONLY = { telemetry = true, namespace = true, only = true, finding = true }
+
+---What is wrong with a value of `--only`, `--namespace` or `--finding`, or nil.
+---@param key string
+---@param value string
+---@return string|nil problem
+local function usage_problem(key, value)
+  if key == "only" and not require("testing.usage").ONLY[value] then
+    return "only must be all, unnamed or unnamed-strict"
+  end
+  if value == "" or value:find("%c") then
+    return key .. " is empty or has a control character"
+  end
+  return nil
+end
+
 local FLEET_ONLY = { ["repos-root"] = true, include = true, exclude = true }
 
 ---@param argv string[] The arguments after `call`.
@@ -175,7 +222,9 @@ function M.parse(argv)
   end
   if not M.METHODS[first] then
     return nil,
-      ("unknown method %s (fleet, repo, finding, cases, hello, steps, targets)"):format(first)
+      ("unknown method %s (fleet, repo, finding, cases, hello, steps, targets, usage)"):format(
+        first
+      )
   end
   args.method = first
   -- `hello` takes nothing; `--params` stands alone (the request is the whole of it, not added to switches)
@@ -203,14 +252,19 @@ function M.parse(argv)
       args.params = value
     elseif args.method == "hello" or args.method == "steps" then
       return nil, ("%s takes no arguments (got %s)"):format(args.method, a)
+    elseif (key == "export" or key == "remote") and args.method == "usage" then
+      return nil, "usage has no --" .. key .. ": its numbers and machine names stay on this machine"
     elseif (key == "export" or key == "remote") and value == nil then
       args[key] = true
     elseif key and VALUED[key] then
       if key == "fp" and args.method ~= "finding" then
         return nil, "--fp is an option of finding"
       end
-      if key == "root" and args.method ~= "targets" then
-        return nil, "--root is an option of targets"
+      if key == "root" and args.method ~= "targets" and args.method ~= "usage" then
+        return nil, "--root is an option of targets and usage"
+      end
+      if USAGE_ONLY[key] and args.method ~= "usage" then
+        return nil, ("--%s is an option of usage, not of %s"):format(key, args.method)
       end
       if FLEET_ONLY[key] and args.method ~= "fleet" then
         return nil, ("--%s is an option of fleet, not of %s"):format(key, args.method)
@@ -231,6 +285,12 @@ function M.parse(argv)
         args.roots[#args.roots + 1] = value
       elseif key == "state-dir" then
         args.state_dir = value
+      elseif USAGE_ONLY[key] then
+        local wrong = usage_problem(key, value)
+        if wrong then
+          return nil, "--" .. wrong
+        end
+        args[key] = value
       elseif key == "fp" then
         if not value:match("^%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x$") then
           return nil, "--fp needs 16 hex characters"
@@ -262,6 +322,7 @@ function M.parse(argv)
       or args.method == "finding"
       or args.method == "cases"
       or args.method == "targets"
+      or args.method == "usage"
     ) and #args.roots > 1
   then
     return nil, args.method .. " takes one directory"
@@ -334,9 +395,15 @@ function M.apply_params(args, text)
       end
     elseif type(v) ~= spec.type then
       return nil, ("%s must be a %s"):format(k, spec.type)
-    elseif k == "state_dir" or k == "areas" or k == "metrics" then
+    elseif k == "state_dir" or k == "areas" or k == "metrics" or k == "telemetry" then
       if not whole_path(v) then
         return nil, ("%s must be a whole path, without .. and control characters"):format(k)
+      end
+      args[k] = v
+    elseif USAGE_ONLY[k] then
+      local wrong = usage_problem(k, v)
+      if wrong then
+        return nil, wrong
       end
       args[k] = v
     elseif k == "repo" then
@@ -377,7 +444,10 @@ function M.apply_params(args, text)
     return nil, "github_token, remote_max_age and sha belong to remote = true"
   end
   -- the findings always ask the data classes; fleet and repo only in the export form
-  if args.areas and not args.export and args.method ~= "finding" then
+  if args.areas and args.method == "usage" and not args.finding then
+    return nil, "areas belongs to a finding (finding = <id>)"
+  end
+  if args.areas and not args.export and args.method ~= "finding" and args.method ~= "usage" then
     return nil, "areas belongs to the export form (export = true)"
   end
   return args
@@ -540,6 +610,71 @@ function M.targets(args, sv, state_dir)
   return M.EXIT_OK
 end
 
+---`testing call usage`: how often each function of one repository ran, per machine, and which specs name it, as
+---`testing-usage/1` (`testing.usage`); with `--finding=<id>` the `testing-finding/1` of that function instead, which the
+---data classes have to release. Exit 3 without docmap.nvim, 0 without telemetry (`available = false`).
+---@param args Testing.Export.Call.Args
+---@param sv { out: fun(s: string), err: fun(s: string) }
+---@param state_dir? string
+---@return integer exit_code
+function M.usage(args, sv, state_dir)
+  local dir = args.roots[1] or "."
+  for _, d in ipairs({ dir, args.telemetry }) do
+    if vim.fn.isdirectory(d) ~= 1 then
+      sv.err(("testing call: %s is not a directory"):format(d))
+      return M.EXIT_USAGE
+    end
+  end
+  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
+  local usage = require("testing.usage")
+  local okd, doc, err = pcall(usage.document, dir, {
+    state_dir = state_dir,
+    telemetry = args.telemetry and testing_paths.root(args.telemetry):gsub("([^:/])/+$", "%1")
+      or nil,
+    namespace = args.namespace,
+    -- a finding is looked for among all functions
+    only = not args.finding and args.only or nil,
+  })
+  if not okd or not doc then
+    sv.err("testing call: " .. tostring(okd and err or doc))
+    return M.EXIT_INFRA
+  end
+  if args.finding then
+    local source, serr = usage.finding_source(doc, args.finding)
+    if not source then
+      sv.err("testing call: " .. tostring(serr))
+      return M.EXIT_USAGE
+    end
+    local finding = require("testing.finding")
+    local built, berr, kind
+    require("testing.export").with_secrets(function()
+      built, berr, kind = finding.build(source, {
+        dir = dir,
+        state_dir = state_dir,
+        classes = args.areas and { path = args.areas } or nil,
+      })
+    end)
+    if not built then
+      sv.err("testing call: " .. tostring(berr))
+      return kind == finding.REFUSED and M.EXIT_USAGE or M.EXIT_INFRA
+    end
+    local line, eerr = require("testing.export").encode(built)
+    if not line then
+      sv.err("testing call: " .. tostring(eerr))
+      return M.EXIT_INFRA
+    end
+    sv.out(line)
+    return M.EXIT_OK
+  end
+  local oke, text = pcall(usage.encode, doc)
+  if not oke then
+    sv.err("testing call: " .. tostring(text))
+    return M.EXIT_INFRA
+  end
+  sv.out(text)
+  return M.EXIT_OK
+end
+
 ---What `M.main` does, with the arguments after `call`.
 ---@param argv string[]
 ---@param sv { out: fun(s: string), err: fun(s: string), state_dir?: string, env?: table<string, string|nil>, stdin?: fun(): string|nil }
@@ -625,6 +760,9 @@ local function answer(argv, sv)
   end
   if args.method == "targets" then
     return M.targets(args, sv, state_dir)
+  end
+  if args.method == "usage" then
+    return M.usage(args, sv, state_dir)
   end
   ---@type Testing.Export.Opts
   local opts = {
