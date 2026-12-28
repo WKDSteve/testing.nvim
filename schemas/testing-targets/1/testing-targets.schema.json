@@ -63,6 +63,26 @@
               }
             }
           }
+        },
+        "class": { "description": "Of a function or method: the id of the class it belongs to.", "type": "string", "minLength": 1 },
+        "role": { "description": "Of a class: what the table is. Absent when only an annotation above a table is known (an older docmap.nvim).", "enum": ["class", "object", "module", "type"] },
+        "reason": { "description": "Of a class: what says so.", "enum": ["annotation", "index", "factory", "user"] },
+        "constructor": { "description": "Of a class: the id of the function that makes one.", "type": "string", "minLength": 1 },
+        "extends": { "description": "Of a class: the names of its parents.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "members": {
+          "description": "Of a class: its functions, in file order.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "line", "params", "self"],
+            "properties": {
+              "name": { "description": "As written; of an object the key of the returned table.", "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 },
+              "params": { "type": "array", "items": { "type": "string" } },
+              "self": { "description": "Called on an instance.", "type": "boolean" },
+              "target": { "description": "The id of the member when it is a target of its own.", "type": "string", "minLength": 1 }
+            }
+          }
         }
       }
     }

@@ -186,8 +186,12 @@ offers it to write a case (a `call` step, [SHEETS.md](SHEETS.md#calling-a-functi
 current directory.
 
 - Every function of `lua/` (`@types` folders left out), with file, line, end line and parameters (with the types of
-  the `---@param` annotations). `kind`: `function`, `method` (`T:m`) or `class` (a `---@class` above the table that holds
-  it).
+  the `---@param` annotations). `kind`: `function`, `method` (`T:m`) or `class`.
+- `class`: what docmap.nvim reads as a class or an object (`T.__index = T`, a `---@class` with methods, a function that
+  returns a table of functions, a comment `-- docmap: class`), and every table with a `---@class` directly above it.
+  `role` says which it is (`class`, `object`, `module`, `type`; `-- docmap: table` turns a class into a `module`),
+  `reason` what says so, `constructor` which function makes one, `extends` its parents, `members` its functions. A
+  function that is a member names its class in `class`. With a docmap.nvim before that scan these fields are absent.
 - `public`: a member of the table the module returns (`M.foo`, `M:foo`) and not `---@internal`; everything else is
   internal.
 - `specs`: the `*_spec.lua` files below `TESTS`, `tests` or `spec` that require the module and name the function, each

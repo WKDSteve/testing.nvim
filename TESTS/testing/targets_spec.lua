@@ -129,6 +129,90 @@ return function(H)
   eq(by["demo.math#helper"].specs, {}, "a spec that does not name it")
   eq(by["demo.stack#Stack:pop"].specs, {}, "a spec that does not require the module")
 
+  -- classes and objects as docmap.nvim reads them
+  if pcall(require, "docmap.core.classes") then
+    local own = by["demo.stack#Demo.Own"]
+    eq(
+      { own.role, own.reason, own.line, own.line_end },
+      { "class", "index", 2, 6 },
+      "a class by __index"
+    )
+    eq(own.members, {
+      { name = "Stack:pop", line = 5, params = {}, self = true, target = "demo.stack#Stack:pop" },
+    }, "the class lists its members with their targets")
+    eq(by["demo.stack#Stack:pop"].class, "demo.stack#Demo.Own", "a method names its class")
+    eq(by["demo.math#M.add"].class, nil, "a function of a module has none")
+
+    -- a class without annotation, an object named by its factory, a type, and the word of a person
+    write(
+      root .. "/lua/demo/kinds.lua",
+      table.concat({
+        "local M = {}",
+        "local Queue = {}",
+        "Queue.__index = Queue",
+        "function Queue:size()",
+        "end",
+        "function M.new()",
+        "  return setmetatable({}, Queue)",
+        "end",
+        "function M.timer()",
+        "  local t = {}",
+        "  function t.start(ms)",
+        "  end",
+        "  function t.stop()",
+        "  end",
+        "  return t",
+        "end",
+        "-- docmap: table",
+        "---@class Demo.Plain",
+        "local Plain = {}",
+        "Plain.__index = Plain",
+        "function Plain:a()",
+        "end",
+        "---@class Demo.Data",
+        "---@field x integer",
+        "",
+        "return M",
+        "",
+      }, "\n")
+    )
+    write(root .. "/TESTS/kinds_spec.lua", 'return require("demo.kinds").timer()\n')
+    local kdoc = assert(targets.document(root, { state_dir = state_dir }))
+    local k, seen = {}, {}
+    for _, t in ipairs(kdoc.targets) do
+      ok(not seen[t.id], "an id is there once: " .. t.id)
+      seen[t.id] = true
+      if t.module == "demo.kinds" then
+        k[t.id] = t
+      end
+    end
+    local queue = k["demo.kinds#Queue"]
+    eq(
+      { queue.kind, queue.role, queue.public, queue.constructor },
+      { "class", "class", false, "demo.kinds#M.new" },
+      "a class nothing annotates, with its constructor"
+    )
+    eq(k["demo.kinds#M.timer"].kind, "function", "the factory keeps its id")
+    local timer = k["demo.kinds#M.timer:9"]
+    eq(
+      { timer.kind, timer.role, timer.public },
+      { "class", "object", true },
+      "its object stands beside it"
+    )
+    eq(
+      vim.tbl_map(function(m)
+        return m.name .. "(" .. table.concat(m.params, ", ") .. ")"
+      end, timer.members),
+      { "start(ms)", "stop()" },
+      "the functions of the object"
+    )
+    eq(timer.specs, { { file = "TESTS/kinds_spec.lua" } }, "a spec names an object by its factory")
+    eq(k["demo.kinds#Demo.Plain"].role, "module", "`-- docmap: table` wins")
+    eq(k["demo.kinds#Demo.Data"], nil, "a data type without a table is no target")
+  else
+    print("n/a  docmap.nvim has no docmap.core.classes")
+  end
+
   -- the command: one line, valid against the schema, empty lists stay lists
   local out, err = {}, {}
   local sv = {
