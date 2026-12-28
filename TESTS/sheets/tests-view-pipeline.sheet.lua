@@ -60,6 +60,9 @@ return {
         vim.o.ruler = false
         -- no Nerd Font in a snapshot: the tree draws no file icons
         vim.g.have_nerd_font = false
+        -- the view bar of the tree links its current tab to TabLineSel, whose default changed in Neovim 0.13
+        -- (a background of its own): the value of 0.11 and 0.12, so one snapshot holds on every version
+        vim.api.nvim_set_hl(0, "TabLineSel", { bold = true })
         -- the root as the editor names it when it starts a pipeline and tells the view (`:Testing ci`, `r` in the
         -- view): resolved, so on macOS /private/var/... and not the /var/... of tempname()
         _G.sheet_root = require("testing.bindings.usrcmds").resolve_root(nil, nil)
