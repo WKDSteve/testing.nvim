@@ -680,10 +680,11 @@ end
 ---whole tree (`kill_tree`), never the direct child alone.
 ---@param obj table|nil
 ---@param ms? integer How long to wait (default 10 s).
----@return string|nil
+---@return string|nil out
+---@return string|nil why Why there is no output.
 local function collect(obj, ms)
   if not obj then
-    return nil
+    return nil, "did not start"
   end
   local wait_ms = ms or 10000
   -- (a stand-in without `is_closing`, as specs pass, keeps the plain wait)
@@ -698,8 +699,15 @@ local function collect(obj, ms)
     end
   end
   local ok, res = pcall(obj.wait, obj, wait_ms)
-  if not ok or not res or res.code ~= 0 then
-    return nil
+  if not ok or not res then
+    return nil, "no result"
+  end
+  if res.code ~= 0 then
+    local first = vim.trim(res.stderr or ""):match("[^\r\n]*")
+    if res.code == 124 then
+      first = "not ended in time"
+    end
+    return nil, first ~= "" and first or ("exit code " .. tostring(res.code))
   end
   return vim.trim(res.stdout or "")
 end
@@ -1213,6 +1221,7 @@ end
 ---@field commit? string
 ---@field tree? string
 ---@field dirty? boolean
+---@field why? string Why git named no commit and tree, in a repository.
 ---@field status? string The porcelain status (compared at the end: a step that changed the tree).
 ---@field legacy_ignored boolean git ignores `.ci-last.json`.
 
@@ -1226,7 +1235,10 @@ local function git_facts(root)
   local status = start({ "git", "--no-optional-locks", "status", "--porcelain" }, root)
   local ignore = start({ "git", "check-ignore", "-q", ".ci-last.json" }, root)
   local facts = { repo = vim.fs.basename(root), legacy_ignored = false }
-  local out = collect(revs)
+  local out, why = collect(revs)
+  if why and not why:find("not a git repository", 1, true) then
+    facts.why = why
+  end
   if out then
     local lines = vim.split(out, "\n", { trimempty = true })
     facts.commit, facts.tree = lines[1], lines[2]
@@ -1841,6 +1853,9 @@ function M.main(argv, sv)
 
   -- every process of our own is started now and collected later: git facts and the tool versions
   local facts = git_facts(root)
+  if facts.why then
+    err("testing ci: git named no commit and tree for this run: " .. facts.why)
+  end
   -- the run inside a container of `testing ci --on=<target>`: the repository is read-only there (no .ci-last.json)
   local target = vim.uv.os_getenv(require("testing.ci.on").TARGET_ENV)
   if target and target ~= "" then

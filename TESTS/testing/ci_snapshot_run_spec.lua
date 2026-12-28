@@ -59,7 +59,11 @@ return function(H)
   local state = require("testing.state").dir(root, { state_dir = S.state_dir })
   local doc = vim.json.decode(require("lib.nvim.fs.read")(state .. "/ci-full.json") or "{}")
   eq(doc.snapshot, true, "the proof document says it comes from a snapshot")
-  eq(doc.tree, S.git_out(root, "rev-parse", "HEAD^{tree}"), "... and names the tree of HEAD")
+  eq(
+    doc.tree,
+    S.git_out(root, "rev-parse", "HEAD^{tree}"),
+    "... and names the tree of HEAD (" .. r.err .. ")"
+  )
   ok(vim.uv.fs_stat(state .. "/ci.json") ~= nil, "ci.json is written too")
 
   -- a green run is kept per tree: the same commit again, and another commit with the same tree, are not run again
