@@ -119,6 +119,12 @@ return function(H)
   }, "a key without a place is named with its reason")
   eq(doc.machines[1].unplaced.calls, 24, "and counted")
   eq(#doc.skipped, 2, "a file that is no export, one of a later contract: named")
+  ok(vim.uv.fs_stat(fx.telemetry .. "/there/2026-12-10/other.nvim.json") ~= nil, "it is there")
+  eq(doc.machines[2].exported_at, 1796040000, "a newer export of another plugin is not taken")
+  ok(not usage.encode(doc):find(tostring(fixture.FOREIGN_CALLS), 1, true), "nor are its numbers")
+  for _, s in ipairs(doc.skipped) do
+    ok(not s.file:find("other.nvim", 1, true), "nor is it named as skipped: " .. s.file)
+  end
   ok(not usage.encode(doc):find("caller.lua", 1, true), "callers and arguments are not in it")
 
   -- the ids are those of testing-targets/1
