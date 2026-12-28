@@ -1004,6 +1004,8 @@ that could hang.
 ```
 testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser|desktop|webview]
                     [--size <cols>x<rows>] [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]
+testing sheets scan --windows [--out <file>]
+testing sheets scan --window <id> [--pick-ms <n>] [--wait-ms <n>] [--max <n>] [--out <file>]
 ```
 
 Reads the accessibility tree of a page and writes it as data, each element with the target a step of the engine
@@ -1062,6 +1064,22 @@ what differs is what its fields hold:
   from aria-label, a label, alt or the text); the visible elements with a role or a test id are kept, `target` is the
   first of `{ role, name }`, `[data-testid=...]` (counted over the whole page: a CSS target takes the first match) and
   `{ text }` that finds exactly this element.
+
+**A window that is open already (`--windows`, `--window`).** In place of an app the scan starts, a program that runs:
+`--windows` writes the list of the windows a person could choose from (`testing-windows/1`, `schemas/testing-windows/1/`:
+`id`, `title`, `program`, `minimized`; no tool windows, none the system hides), `--window <id>` the tree of one of them
+as `testing-scan/1` with `engine = "desktop"` and `app = null`. The window is read as it is, neither sized nor focused
+(`size` is its own); an id is good as long as the window is open, and a minimized one does not answer (exit 1).
+
+With `--pick-ms <n>` (at most 60000) the person then points: the window comes to the front, the element under the pointer
+gets a frame, a click takes it, a right click or the time ends it without one. `picked` is the id of the element or null,
+`pick_end` one of `taken`, `left`, `timeout`; all elements are in the document either way. The program does not get the
+click: a window of the driver, all but invisible, lies over it while the person points. No hook is set.
+
+This starts nothing of the project and does not read its `.testing.lua`. It needs a `sheet-driver` that knows the
+commands `windows` and `attach` (an older one answers an unknown command, exit 1, and the message says to build a newer
+one), and it is **refused on the workstation** (exit 2), also with `TESTING_ALLOW_WORKSTATION=1`: reading the windows of
+other programs is what an EDR watches for. A title may hold what you work on: the list stays on this machine.
 
 ## Questions (`ask`)
 

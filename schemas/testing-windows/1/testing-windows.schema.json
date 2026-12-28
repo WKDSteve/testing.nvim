@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-windows/1/testing-windows.schema.json",
+  "title": "testing-windows/1",
+  "description": "What `testing sheets scan --windows` writes (docs/SHEETS.md): the windows of the running programs a scan can read (`--window <id>`). A title may hold what the person works on: it stays on this machine.",
+  "type": "object",
+  "required": ["schema", "windows"],
+  "properties": {
+    "schema": { "const": "testing-windows/1" },
+    "windows": { "description": "The front one first.", "type": "array", "items": { "$ref": "#/$defs/window" } }
+  },
+  "$defs": {
+    "window": {
+      "type": "object",
+      "required": ["id", "title", "program", "minimized"],
+      "properties": {
+        "id": { "description": "What `--window` takes: the process and the handle. Good as long as the window is open.", "type": "string", "pattern": "^[0-9]{1,10}:[0-9]{1,20}$" },
+        "title": { "type": "string", "minLength": 1 },
+        "program": { "description": "The file name of the program (`notepad.exe`); empty when the system does not tell.", "type": "string" },
+        "minimized": { "description": "true: it does not answer until it is shown again.", "type": "boolean" }
+      }
+    }
+  }
+}

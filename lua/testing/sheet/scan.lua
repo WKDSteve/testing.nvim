@@ -4,6 +4,8 @@
 --- ```
 --- testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser|desktop|webview]
 ---                     [--size <cols>x<rows>] [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]
+--- testing sheets scan --windows [--out <file>]
+--- testing sheets scan --window <id> [--pick-ms <n>] [--wait-ms <n>] [--max <n>] [--out <file>]
 --- ```
 ---
 --- It starts the app of `sheets.apps` in `.testing.lua` as a test sheet does (`--app`; its page is `--open`, which may
@@ -22,6 +24,9 @@
 --- `webview_runner.mjs`, roles and names as a webview step finds them (`{ role, name }`, `[data-testid=...]`,
 --- `{ text }`).
 ---
+--- `--windows` lists the windows of the running programs (`testing-windows/1`), `--window` reads one of them in place of
+--- an app the scan starts, and `--pick-ms` lets the person point at an element of it (`testing.sheet.scan_window`).
+---
 --- Without `--engine`, `--open` alone is a page (browser) and `--app` takes the engine of the app (`M.engine_of`: the
 --- one its sheets take, else `desktop` for an app with a `window`, else `browser`), as the hub of testing-desktop asks.
 ---
@@ -37,8 +42,11 @@ M.SCHEMA = "testing-scan/1"
 M.USAGE = table.concat({
   "usage: testing sheets scan (--app <id> [--open <url>] | --open <url|file>) [--engine browser|desktop|webview]",
   "                           [--size <cols>x<rows>] [--wait-ms <n>] [--max <n>] [--root <dir>] [--out <file>]",
+  "       testing sheets scan --windows [--out <file>]",
+  "       testing sheets scan --window <id> [--pick-ms <n>] [--wait-ms <n>] [--max <n>] [--out <file>]",
   "  the accessibility tree of the page (or the app's window) as testing-scan/1, each element with the target a step",
   "  takes; desktop and webview take --app only; without --engine an app scans in the engine of its sheets",
+  "  --windows lists the windows of the running programs, --window reads one, --pick-ms lets you point in it",
   "  exit 0 written, 1 the scan failed, 2 bad usage, 3 skip (what the engine needs is missing)",
 }, "\n")
 
@@ -179,6 +187,8 @@ function M.parse(argv)
     ["--size"] = "size",
     ["--wait-ms"] = "wait_ms",
     ["--max"] = "max",
+    ["--window"] = "window",
+    ["--pick-ms"] = "pick_ms",
     ["--root"] = "root",
     ["--out"] = "out",
   }
@@ -201,6 +211,10 @@ function M.parse(argv)
     local key = keys[k]
     if a == "-h" or a == "--help" then
       o.help = true
+    elseif a == "--windows" then
+      -- no value: the argument after it is the next one
+      o.windows = true
+      i = i - 1
     elseif not key then
       return nil, "unknown argument " .. a
     elseif v == nil or v == "" then
@@ -211,10 +225,19 @@ function M.parse(argv)
         return nil, "--size: <cols>x<rows>, such as 1280x800"
       end
       o.size = { cols = tonumber(c), rows = tonumber(r) }
-    elseif key == "wait_ms" or key == "max" then
+      o.sized = true
+    elseif key == "window" then
+      if not require("testing.sheet.scan_window").split(v) then
+        return nil, "--window: an id of `testing sheets scan --windows`"
+      end
+      o.window = v
+    elseif key == "wait_ms" or key == "max" or key == "pick_ms" then
       local n = tonumber(v)
-      if not n or n < (key == "max" and 1 or 0) or n ~= math.floor(n) then
+      if not n or n < (key == "wait_ms" and 0 or 1) or n ~= math.floor(n) then
         return nil, k .. ": a whole number"
+      end
+      if key == "pick_ms" and n > require("testing.sheet.scan_window").PICK_MAX then
+        return nil, "--pick-ms: at most " .. require("testing.sheet.scan_window").PICK_MAX
       end
       o[key] = n
     else
@@ -222,7 +245,17 @@ function M.parse(argv)
     end
     i = i + 1
   end
-  if not o.help then
+  if o.windows or o.window then
+    if o.app or o.open or o.engine or o.sized or (o.windows and o.window) then
+      return nil, "--windows and --window stand alone: no --app, --open, --engine or --size"
+    end
+    if o.windows and (o.pick_ms or o.max or o.wait_ms) then
+      return nil, "--windows only lists: no --pick-ms, --max or --wait-ms"
+    end
+    o.engine = "desktop"
+  elseif o.pick_ms and not o.help then
+    return nil, "--pick-ms: points in a running window, --window <id>"
+  elseif not o.help then
     if not o.app and not o.open then
       return nil, "--app or --open: what to scan"
     end
@@ -285,6 +318,7 @@ end
 ---@field driver? function As `testing.sheet.desktop.driver` / `testing.sheet.webview.driver`.
 ---@field driver_opts? table The `opts` of that driver (`driver_argv`, `tools`, ...).
 ---@field now? fun(): integer
+---@field getenv? fun(name: string): string|nil The environment that names the machine.
 
 ---The tree through the driver of `desktop` or `webview`: it starts the app (`open` as a sheet of the engine does), then
 ---`scan`. As `testing.sheet.browser.scan`: data, or nil and the failure, or nil, nil and the reason of a skip.
@@ -336,6 +370,31 @@ local function driver_scan(o, root, deps)
   return data, failure, skip
 end
 
+---Writes a document: one line on stdout, or the file of `--out` and `said` on stderr.
+---@param doc table
+---@param o table
+---@param sv { out: fun(s: string), err: fun(s: string) }
+---@param said string
+---@return integer exit_code
+local function deliver(doc, o, sv, said)
+  local text = vim.json.encode(doc)
+  if not o.out then
+    sv.out(text)
+    return 0
+  end
+  local path = testing_paths.root(o.out)
+  vim.fn.mkdir(vim.fs.dirname(path), "p")
+  local f, ferr = io.open(path, "wb")
+  if not f then
+    sv.err(("testing sheets scan: %s cannot be written: %s"):format(o.out, tostring(ferr)))
+    return 1
+  end
+  f:write(text, "\n")
+  f:close()
+  sv.err(("testing sheets scan: %s to %s"):format(said, path))
+  return 0
+end
+
 ---`testing sheets scan ...`.
 ---@param argv string[] The arguments after `scan`.
 ---@param sv { out: fun(s: string), err: fun(s: string) }
@@ -358,8 +417,17 @@ function M.main(argv, sv, deps)
     sv.err(("testing sheets scan: --root %s is not a directory"):format(o.root))
     return 2
   end
-  -- the project's .testing.lua (its apps, its browser) runs only under the trust gate
-  if vim.uv.fs_stat(root .. "/.testing.lua") then
+  local scan_window = require("testing.sheet.scan_window")
+  local running = o.windows or o.window ~= nil
+  if running then
+    local refusal = scan_window.refused(deps.getenv)
+    if refusal then
+      sv.err("testing sheets scan: " .. refusal)
+      return 2
+    end
+  end
+  -- the project's .testing.lua (its apps, its browser) runs only under the trust gate; a running window needs none of it
+  if not running and vim.uv.fs_stat(root .. "/.testing.lua") then
     local refusal = (deps.trust_check or require("testing.trust").check)(root)
     if refusal then
       sv.err("testing sheets scan: " .. refusal)
@@ -403,7 +471,11 @@ function M.main(argv, sv, deps)
   end
 
   local ok, data, err, skip
-  if M.DRIVER_ENGINES[o.engine] then
+  if o.windows then
+    ok, data, err, skip = true, scan_window.list(root, deps)
+  elseif o.window then
+    ok, data, err, skip = true, scan_window.read(o, root, deps)
+  elseif M.DRIVER_ENGINES[o.engine] then
     ok, data, err, skip = true, driver_scan(o, root, deps)
   else
     ok, data, err, skip = pcall(deps.scan or require("testing.sheet.browser").scan, root, {
@@ -429,6 +501,10 @@ function M.main(argv, sv, deps)
     return 1
   end
 
+  if o.windows then
+    return deliver(data, o, sv, ("%d window(s)"):format(#data.windows))
+  end
+
   local elements = type(data.elements) == "table" and data.elements or {}
   M.suggest(elements)
   local doc = {
@@ -442,11 +518,16 @@ function M.main(argv, sv, deps)
     title = type(data.title) == "string" and data.title or vim.NIL,
     -- the language the browser read the page in (the engine `browser`); the targets' names are in it
     locale = type(data.locale) == "string" and data.locale or vim.NIL,
-    size = o.size,
+    -- a running window keeps its size
+    size = o.window and type(data.size) == "table" and data.size or o.size,
     scanned_at = os.date("!%Y-%m-%dT%H:%M:%SZ", deps.now and deps.now() or os.time()),
     elements = elements,
     problems = type(data.problems) == "table" and data.problems or {},
   }
+  if o.pick_ms then
+    doc.picked = tonumber(data.picked) or vim.NIL
+    doc.pick_end = data.pick_end
+  end
   for _, e in ipairs(elements) do
     for _, k in ipairs({ "parent", "name", "text", "testid", "target" }) do
       if e[k] == nil then
@@ -454,22 +535,7 @@ function M.main(argv, sv, deps)
       end
     end
   end
-  local text = vim.json.encode(doc)
-  if o.out then
-    local path = testing_paths.root(o.out)
-    vim.fn.mkdir(vim.fs.dirname(path), "p")
-    local f, ferr = io.open(path, "wb")
-    if not f then
-      sv.err(("testing sheets scan: %s cannot be written: %s"):format(o.out, tostring(ferr)))
-      return 1
-    end
-    f:write(text, "\n")
-    f:close()
-    sv.err(("testing sheets scan: %d element(s) to %s"):format(#elements, path))
-  else
-    sv.out(text)
-  end
-  return 0
+  return deliver(doc, o, sv, ("%d element(s)"):format(#elements))
 end
 
 return M

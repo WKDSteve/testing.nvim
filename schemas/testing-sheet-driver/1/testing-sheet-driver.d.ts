@@ -11,7 +11,11 @@ export type TestingSheetDriverCommand =
   | { cmd: "step"; n: number; step: Record<string, unknown> }
   | { cmd: "close" }
   /** After `open`: the tree of the target for `testing sheets scan` (desktop, webview); at most `max` elements. */
-  | { cmd: "scan"; max?: number }
+  | { cmd: "scan"; max?: number; /** Desktop: the person points at an element for that long at most. */ pick_ms?: number }
+  /** Desktop, without `open`: the windows of the running programs. */
+  | { cmd: "windows" }
+  /** Desktop, in place of `open`: one of them as it is, for a `scan`. */
+  | { cmd: "attach"; id: string; pid: number }
   /** Before `open`, optional: what the driver can (`level`); a driver from before the command answers `ok: false`. */
   | { cmd: "version" };
 
@@ -41,6 +45,13 @@ export interface TestingSheetDriverAnswer {
   url?: string;
   elements?: Record<string, unknown>[];
   problems?: string[];
+  /** `windows`: the front one first; `id` is the handle, decimal. */
+  windows?: { id: string; pid: number; title: string; program: string; minimized: boolean }[];
+  /** `attach`: the size of the window. */
+  size?: { cols: number; rows: number };
+  /** `scan` with `pick_ms`: the id of the element pointed at, or null, and how pointing ended. */
+  picked?: number | null;
+  pick_end?: "taken" | "left" | "timeout";
   /** `version`: what the driver can, as one number it raises with every change a sheet can see (sheet-driver: 2 knows `press`, 3 `tray` and `notice`). */
   level?: number;
   driver?: string;

@@ -39,4 +39,8 @@ export interface TestingScan {
   scanned_at: string;
   elements: ScanElement[];
   problems: string[];
+  /** Only with `--pick-ms`: the id of the element the person pointed at; null when they took none. */
+  picked?: number | null;
+  /** Only with `--pick-ms`: how pointing ended (a click, a right click, the time). */
+  pick_end?: 'taken' | 'left' | 'timeout';
 }

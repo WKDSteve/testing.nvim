@@ -3,7 +3,7 @@
   "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-sheet-driver/1/testing-sheet-driver.schema.json",
   "title": "testing-sheet-driver/1",
   "description": "What testing.nvim says to an engine's driver process and what it answers: one JSON line per command on stdin, one per answer on stdout, a command is finished before the next one is sent. The end of stdin means close. A driver may be written in any language; a reader ignores unknown fields.",
-  "oneOf": [{ "$ref": "#/$defs/open" }, { "$ref": "#/$defs/step" }, { "$ref": "#/$defs/close" }, { "$ref": "#/$defs/scan" }, { "$ref": "#/$defs/version" }, { "$ref": "#/$defs/answer" }],
+  "oneOf": [{ "$ref": "#/$defs/open" }, { "$ref": "#/$defs/step" }, { "$ref": "#/$defs/close" }, { "$ref": "#/$defs/scan" }, { "$ref": "#/$defs/windows" }, { "$ref": "#/$defs/attach" }, { "$ref": "#/$defs/version" }, { "$ref": "#/$defs/answer" }],
   "$defs": {
     "open": {
       "description": "Start the target for one size. Another `open` replaces the target of the size before.",
@@ -54,7 +54,24 @@
       "required": ["cmd"],
       "properties": {
         "cmd": { "const": "scan" },
-        "max": { "description": "At most this many elements (default 500).", "type": "integer", "minimum": 1 }
+        "max": { "description": "At most this many elements (default 500).", "type": "integer", "minimum": 1 },
+        "pick_ms": { "description": "Desktop: the person then points at an element for that long at most; a click takes it and does not reach the program. The answer carries `picked` and `pick_end`.", "type": "integer", "minimum": 1 }
+      }
+    },
+    "windows": {
+      "description": "Desktop, without `open`: the windows of the running programs a person could choose from. The answer carries `windows`.",
+      "type": "object",
+      "required": ["cmd"],
+      "properties": { "cmd": { "const": "windows" } }
+    },
+    "attach": {
+      "description": "Desktop, in place of `open`: one of these windows, as it is (no size, no focus), for a `scan`. Refused when the handle belongs to another process by now or the window is minimized. The answer carries `size`.",
+      "type": "object",
+      "required": ["cmd", "id", "pid"],
+      "properties": {
+        "cmd": { "const": "attach" },
+        "id": { "description": "The handle, decimal, as `windows` names it.", "type": "string", "pattern": "^[0-9]+$" },
+        "pid": { "type": "integer", "minimum": 1 }
       }
     },
     "version": {
@@ -82,6 +99,10 @@
         "url": { "description": "`scan`: the address of the page (none for a window).", "type": "string" },
         "elements": { "description": "`scan`: the elements of testing-scan/1 without `suggested` (testing.nvim names them).", "type": "array", "items": { "type": "object" } },
         "problems": { "description": "`scan`: what was left out or could not be read.", "type": "array", "items": { "type": "string" } },
+        "windows": { "description": "`windows`: the front one first.", "type": "array", "items": { "type": "object", "required": ["id", "pid", "title", "program", "minimized"], "properties": { "id": { "type": "string" }, "pid": { "type": "integer" }, "title": { "type": "string" }, "program": { "type": "string" }, "minimized": { "type": "boolean" } } } },
+        "size": { "description": "`attach`: the size of the window.", "type": "object", "required": ["cols", "rows"], "properties": { "cols": { "type": "integer" }, "rows": { "type": "integer" } } },
+        "picked": { "description": "`scan` with `pick_ms`: the id of the element pointed at, or null.", "type": ["integer", "null"] },
+        "pick_end": { "description": "`scan` with `pick_ms`: how pointing ended.", "enum": ["taken", "left", "timeout"] },
         "level": { "description": "`version`: what the driver can, as one number. sheet-driver: 1 `scan`, `fill`, `contains`, `close`; 2 `press`, and a step after the program ended names the window as gone; 3 `focus`, the states `expanded` and `collapsed`, a `click` that unfolds and folds, `press` into a web page; 4 `tray`, `notice`, and `open` with `window: false`.", "type": "integer", "minimum": 0 },
         "driver": { "description": "`version`: the name of the driver.", "type": "string" },
         "version": { "description": "`version`: the version of the driver's package.", "type": "string" }

@@ -452,6 +452,173 @@ return function(H)
   )
   eq({ code, seen.sheet.engine }, { 0, "desktop" }, "engine: --engine decides for such an app")
 
+  -- a window that is open already ---------------------------------------------------------------------------------------
+  o = scan.parse({ "--windows", "--out", "w.json" })
+  eq(
+    o and { o.windows, o.out },
+    { true, "w.json" },
+    "windows: a flag, the next argument is its own"
+  )
+  o = scan.parse({ "--window", "7:42", "--pick-ms", "5000", "--max=9" })
+  eq(o and { o.window, o.pick_ms, o.max }, { "7:42", 5000, 9 }, "window: with a time to point")
+  for _, case in ipairs({
+    { { "--window", "42" }, "an id of" },
+    { { "--window", "7:x" }, "an id of" },
+    { { "--window", "7:42", "--app", "a" }, "stand alone" },
+    { { "--window", "7:42", "--size", "10x10" }, "stand alone" },
+    { { "--windows", "--window", "7:42" }, "stand alone" },
+    { { "--windows", "--pick-ms", "5" }, "only lists" },
+    { { "--app", "a", "--pick-ms", "5" }, "--window <id>" },
+    { { "--window", "7:42", "--pick-ms", "0" }, "a whole number" },
+    { { "--window", "7:42", "--pick-ms", "60001" }, "at most 60000" },
+  }) do
+    o, why = scan.parse(case[1])
+    eq(o, nil, "window: refused: " .. table.concat(case[1], " "))
+    has(why, case[2], "window: ... and says why")
+  end
+
+  local function running(answers)
+    local got = { asked = {}, closed = 0 }
+    return got,
+      function(s)
+        got.app = s.app
+        return {
+          begin = function()
+            return answers.begin
+          end,
+          ask = function(msg, ms)
+            got.asked[#got.asked + 1] = msg
+            got.ms = ms
+            return answers[msg.cmd]
+          end,
+          close = function()
+            got.closed = got.closed + 1
+          end,
+        }
+      end
+  end
+  -- a project that is not trusted: nothing of it is read
+  local private = function()
+    return nil
+  end
+  f = assert(io.open(base .. "/.testing.lua", "wb"))
+  f:write("error('read')\n")
+  f:close()
+  local function win(argv, driver, getenv)
+    vim.list_extend(argv, { "--root", base })
+    return main(argv, {
+      driver = driver,
+      getenv = getenv or private,
+      trust_check = function()
+        return "not trusted"
+      end,
+    })
+  end
+  local got
+  got, drv = running({
+    windows = {
+      ok = true,
+      windows = {
+        {
+          id = "9007199254740993",
+          pid = 7,
+          title = "Notes",
+          program = "notes.exe",
+          minimized = false,
+        },
+      },
+    },
+  })
+  code, out, err = win({ "--windows" }, drv)
+  eq(code, 0, "windows: listed: " .. err)
+  doc = vim.json.decode(out)
+  valid, problems = schema.validate(
+    schema.load(plugin .. "/schemas/testing-windows/1/testing-windows.schema.json"),
+    doc
+  )
+  ok(valid, "windows: testing-windows/1: " .. vim.inspect(problems))
+  eq(
+    doc.windows[1].id,
+    "7:9007199254740993",
+    "windows: the id holds the process and the whole handle"
+  )
+  eq({ got.app, got.closed }, { nil, 1 }, "windows: no app is started, the driver is closed")
+  _, drv = running({ windows = { ok = true, windows = {} } })
+  code, out = win({ "--windows" }, drv)
+  eq({ code, vim.json.decode(out).windows }, { 0, {} }, "windows: none is an empty list")
+  has(out, '"windows":[]', "windows: ... and no object")
+
+  local tree = {
+    ok = true,
+    title = "Notes",
+    problems = {},
+    elements = {
+      { id = 1, depth = 0, role = "window", name = "Notes", unique = false, matches = 0 },
+      {
+        id = 2,
+        parent = 1,
+        depth = 1,
+        role = "button",
+        name = "Save",
+        target = "Save",
+        unique = true,
+        matches = 1,
+      },
+    },
+    picked = 2,
+    pick_end = "taken",
+  }
+  got, drv = running({ attach = { ok = true, size = { cols = 640, rows = 480 } }, scan = tree })
+  code, out, err = win({ "--window", doc.windows[1].id, "--pick-ms", "5000" }, drv)
+  eq(code, 0, "window: read: " .. err)
+  eq(got.asked, {
+    { cmd = "attach", id = "9007199254740993", pid = 7 },
+    { cmd = "scan", max = 500, pick_ms = 5000 },
+  }, "window: attached, not opened, then read and pointed at")
+  ok(got.ms > 5000, "window: the driver is waited for longer than the person may point")
+  doc = vim.json.decode(out)
+  valid, problems = schema.validate(sdoc, doc)
+  ok(valid, "window: testing-scan/1: " .. vim.inspect(problems))
+  eq(
+    { doc.engine, doc.app, doc.url, doc.size, doc.picked, doc.pick_end, doc.elements[2].suggested },
+    { "desktop", vim.NIL, "Notes", { cols = 640, rows = 480 }, 2, "taken", "save" },
+    "window: its title, its own size and the element pointed at"
+  )
+  tree.picked, tree.pick_end = vim.NIL, "left"
+  _, drv = running({ attach = { ok = true, size = { cols = 640, rows = 480 } }, scan = tree })
+  _, out = win({ "--window", "7:42", "--pick-ms", "5000" }, drv)
+  doc = vim.json.decode(out)
+  eq({ doc.picked, doc.pick_end }, { vim.NIL, "left" }, "window: none taken is null, and why")
+  tree.picked, tree.pick_end = nil, nil
+  _, drv = running({ attach = { ok = true, size = { cols = 640, rows = 480 } }, scan = tree })
+  _, out = win({ "--window", "7:42" }, drv)
+  doc = vim.json.decode(out)
+  eq({ doc.picked, doc.pick_end }, { nil, nil }, "window: without --pick-ms nothing is said of it")
+
+  got, drv = running({ attach = { ok = false, error = "the window is gone" } })
+  code, _, err = win({ "--window", "7:42" }, drv)
+  eq({ code, #got.asked, got.closed }, { 1, 1, 1 }, "window: one that is gone is exit 1")
+  has(err, "the window is gone", "window: ... with the reason")
+  _, drv = running({ windows = { ok = false, error = 'unknown command Some("windows")' } })
+  code, _, err = win({ "--windows" }, drv)
+  eq(code, 1, "windows: an older driver is exit 1")
+  has(err, "build sheet-driver of a newer appkit", "windows: ... and says what to do")
+  _, drv = running({ begin = { skip = "sheet-driver is not installed" } })
+  code, _, err = win({ "--windows" }, drv)
+  eq(code, 3, "windows: no driver is a skip")
+  has(err, "sheet-driver is not installed", "windows: ... with its reason")
+
+  -- never on the workstation, whatever allows the other runs there
+  for _, argv in ipairs({ { "--windows" }, { "--window", "7:42" } }) do
+    got, drv = running({})
+    code, _, err = win(argv, drv, function(name)
+      return ({ NVIM_MACHINE_ROLE = "workstation ", TESTING_ALLOW_WORKSTATION = "1" })[name]
+    end)
+    eq({ code, got.closed }, { 2, 0 }, "workstation: refused, no driver is made")
+    has(err, "workstation", "workstation: ... and says so")
+  end
+  os.remove(base .. "/.testing.lua")
+
   -- 4. for real: a page in a headless browser -------------------------------------------------------------------------
   local page = base .. "/page.html"
   f = assert(io.open(page, "wb"))

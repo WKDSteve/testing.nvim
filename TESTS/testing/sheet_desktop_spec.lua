@@ -93,6 +93,8 @@ while true do
   if cmd.cmd == "open" then say({ ok = true })
   elseif cmd.cmd == "close" then say({ ok = true }); break
   elseif cmd.cmd == "version" then say({ ok = true, level = level })
+  elseif cmd.cmd == "windows" then
+    say({ ok = true, windows = { { id = "42", pid = 7, title = "demo", program = "demo.exe", minimized = false } } })
   elseif cmd.cmd == "scan" then
     say({ ok = true, title = "demo", problems = {}, elements = {
       { id = 1, depth = 0, role = "window", name = "demo", unique = false, matches = 0 },
@@ -640,6 +642,36 @@ end
       end
     end
     eq(cmds, { "open", "scan", "close" }, "scan: open, scan, close")
+  end
+
+  -- 4b. testing sheets scan --windows: the driver process alone, no app and no `open`
+  do
+    vim.fn.delete(log)
+    local out, err = {}, {}
+    local code = require("testing.sheet.scan").main({ "--windows", "--root", root }, {
+      out = function(line)
+        out[#out + 1] = line
+      end,
+      err = function(line)
+        err[#err + 1] = line
+      end,
+    }, {
+      getenv = function()
+        return nil
+      end,
+      driver_opts = {
+        driver_argv = opts().driver_argv,
+        driver_margin_ms = 20000,
+        driver_stop_ms = 2000,
+      },
+    })
+    eq(code, 0, "windows: listed (" .. table.concat(err, " | ") .. ")")
+    local okd, doc = pcall(vim.json.decode, table.concat(out, "\n"))
+    eq(okd and doc.windows[1].id, "7:42", "windows: the id takes the process along")
+    local cmds = vim.tbl_map(function(line)
+      return vim.json.decode(line).cmd
+    end, vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {})
+    eq(cmds, { "windows", "close" }, "windows: asked without an open, then closed")
   end
 
   -- 5. `--engine` -------------------------------------------------------------------------------------------------------

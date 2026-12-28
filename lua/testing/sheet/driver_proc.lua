@@ -314,6 +314,19 @@ function M.new(s, opts, ctx, how)
     return nil
   end
 
+  ---The driver process alone, with no target opened: for a command that needs none (`windows`, `attach`).
+  ---@return Testing.Sheet.OpenResult|nil
+  function D.begin()
+    if proc then
+      return nil
+    end
+    local skip_why, fail_why = start()
+    if skip_why or fail_why then
+      return { skip = skip_why, failure = fail_why }
+    end
+    return nil
+  end
+
   ---@param step Testing.Sheet.Step
   ---@param n integer
   ---@return { reason?: string, shot?: string, ms?: number, after_ms?: number, after_n?: integer, measure?: Testing.Sheet.Measure }
