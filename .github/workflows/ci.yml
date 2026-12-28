@@ -114,6 +114,13 @@ jobs:
           repository: WKDSteve/docmap.nvim
           path: .deps/docmap.nvim
           ref: ci-verified
+      # testing call usage reads the store of runtime-analysis.nvim; usage_spec is n/a without it.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          repository: WKDSteve/runtime-analysis.nvim
+          path: .deps/runtime-analysis.nvim
+          ref: ci-verified
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false

@@ -16,7 +16,8 @@
     "repo",
     "spec_files",
     "steps",
-    "targets"
+    "targets",
+    "usage"
   ],
   "engine": {
     "git": "fixture",

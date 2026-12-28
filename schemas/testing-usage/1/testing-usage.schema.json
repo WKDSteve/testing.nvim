@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-usage/1/testing-usage.schema.json",
+  "title": "testing-usage/1",
+  "description": "`testing call usage`: how often each function of a Lua repository ran, per machine, from the telemetry of runtime-analysis.nvim, and which specs name it (docs/CLI.md). One line of canonical JSON. A local document with personal numbers and names of machines: never part of an export folder. A reader ignores unknown fields and refuses a higher schema.",
+  "type": "object",
+  "required": ["schema", "plugin", "root", "namespace", "available", "skipped"],
+  "properties": {
+    "schema": { "const": "testing-usage/1" },
+    "plugin": { "const": "testing.nvim" },
+    "root": { "description": "The absolute root of the repository (a local document).", "type": "string", "minLength": 1 },
+    "namespace": { "description": "The name runtime-analysis.nvim counts the repository under.", "type": "string", "minLength": 1 },
+    "available": { "description": "false: there is no telemetry, `reason` says why, and only the head is there.", "type": "boolean" },
+    "reason": { "type": "string", "minLength": 1 },
+    "skipped": {
+      "description": "Telemetry files of this namespace that were not used.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "reason"],
+        "properties": {
+          "file": { "description": "Relative to the telemetry folder; the name alone for the store.", "type": "string", "minLength": 1 },
+          "reason": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "only": { "description": "Which functions are listed; `totals` always counts all of them.", "enum": ["all", "unnamed", "unnamed-strict"] },
+    "spec_files": { "description": "How many spec files were looked at.", "type": "integer", "minimum": 0 },
+    "totals": {
+      "type": "object",
+      "required": ["functions", "called", "unnamed", "unnamed_strict"],
+      "properties": {
+        "functions": { "description": "Functions the telemetry measured on some machine.", "type": "integer", "minimum": 0 },
+        "called": { "description": "Of them, those with a call on some machine.", "type": "integer", "minimum": 0 },
+        "unnamed": { "description": "Called, and `no_spec_names`.", "type": "integer", "minimum": 0 },
+        "unnamed_strict": { "description": "Called, and `no_spec_loads_and_names`.", "type": "integer", "minimum": 0 }
+      }
+    },
+    "machines": {
+      "description": "This machine (its store) first, then the others by name (their newest export).",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/machine" }
+    },
+    "functions": {
+      "description": "Sorted by calls per session on the busiest machine, the most first.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/function" }
+    }
+  },
+  "if": { "properties": { "available": { "const": true } } },
+  "then": { "required": ["only", "spec_files", "totals", "machines", "functions"] },
+  "else": { "required": ["reason"] },
+  "$defs": {
+    "day": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+    "machine": {
+      "type": "object",
+      "required": ["host", "source", "from", "to", "sessions", "placed", "unplaced"],
+      "properties": {
+        "host": { "type": "string", "minLength": 1 },
+        "source": { "enum": ["store", "export"] },
+        "from": { "description": "The day the counting began.", "$ref": "#/$defs/day" },
+        "to": { "description": "The last day with a recorded call.", "$ref": "#/$defs/day" },
+        "sessions": { "type": "integer", "minimum": 0 },
+        "exported_at": { "description": "Unix time of the export; absent for the store.", "type": "integer", "minimum": 0 },
+        "placed": { "description": "Telemetry keys docmap.nvim found the function of.", "type": "integer", "minimum": 0 },
+        "unplaced": {
+          "description": "The keys it did not, with their calls: in no function below.",
+          "type": "object",
+          "required": ["calls", "keys"],
+          "properties": {
+            "calls": { "type": "integer", "minimum": 0 },
+            "keys": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["key", "calls", "reason"],
+                "properties": {
+                  "key": { "type": "string" },
+                  "calls": { "type": "integer", "minimum": 0 },
+                  "reason": { "enum": ["no-module", "module-not-in-map", "function-not-in-map", "ambiguous"] }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "function": {
+      "type": "object",
+      "required": ["id", "file", "line", "module", "name", "no_spec_names", "no_spec_loads_and_names", "specs", "machines"],
+      "properties": {
+        "id": { "description": "`<module>#<name>`, as in testing-targets/1.", "type": "string", "minLength": 1 },
+        "file": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1 },
+        "module": { "description": "The name `require` takes.", "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "no_spec_names": { "description": "Its name is in no Lua file of the spec folders. Not the same as untested.", "type": "boolean" },
+        "no_spec_loads_and_names": { "description": "No spec requires its module and names it (the strict reading).", "type": "boolean" },
+        "specs": {
+          "description": "The Lua files of the spec folders that name it.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "loads", "flaky"],
+            "properties": {
+              "file": { "type": "string", "minLength": 1 },
+              "loads": { "description": "A spec that requires the module of the function.", "type": "boolean" },
+              "flaky": { "description": "A case of the file was flaky in its last run.", "type": "boolean" },
+              "last": {
+                "description": "The last local result of the spec file; absent when it never ran, or is no spec.",
+                "type": "object",
+                "required": ["status", "stale"],
+                "properties": {
+                  "status": { "enum": ["pass", "fail", "skip"] },
+                  "ts": { "type": "integer" },
+                  "stale": { "description": "The file changed since it ran.", "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "machines": {
+          "description": "One entry per machine that measured it; a machine that did not is not here. Never summed.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["host", "calls", "per_session", "mean_ms", "max_ms", "from", "to", "sessions"],
+            "properties": {
+              "host": { "type": "string", "minLength": 1 },
+              "calls": { "description": "0: not called from `from` to `to`, nothing more.", "type": "integer", "minimum": 0 },
+              "per_session": { "type": "number", "minimum": 0 },
+              "mean_ms": { "description": "Over the timed calls; null when none was timed.", "type": ["number", "null"], "minimum": 0 },
+              "max_ms": { "type": ["number", "null"], "minimum": 0 },
+              "from": { "$ref": "#/$defs/day" },
+              "to": { "$ref": "#/$defs/day" },
+              "sessions": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
+  }
+}

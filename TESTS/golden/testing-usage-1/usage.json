@@ -1,0 +1,233 @@
+{
+  "available": true,
+  "functions": [
+    {
+      "file": "lua/demo/math.lua",
+      "id": "demo.math#M.sub",
+      "line": 8,
+      "machines": [
+        {
+          "calls": 6,
+          "from": "2026-10-10",
+          "host": "fixture-here",
+          "max_ms": null,
+          "mean_ms": null,
+          "per_session": 1.5,
+          "sessions": 4,
+          "to": "2026-10-20"
+        },
+        {
+          "calls": 80,
+          "from": "2026-10-31",
+          "host": "fixture-there",
+          "max_ms": 3,
+          "mean_ms": 3,
+          "per_session": 40,
+          "sessions": 2,
+          "to": "2026-11-29"
+        }
+      ],
+      "module": "demo.math",
+      "name": "M.sub",
+      "no_spec_loads_and_names": true,
+      "no_spec_names": false,
+      "specs": [
+        {
+          "file": "TESTS/other_spec.lua",
+          "flaky": false,
+          "last": {
+            "stale": false,
+            "status": "pass",
+            "ts": 1000
+          },
+          "loads": false
+        }
+      ]
+    },
+    {
+      "file": "lua/demo/math.lua",
+      "id": "demo.math#M.mul",
+      "line": 12,
+      "machines": [
+        {
+          "calls": 100,
+          "from": "2026-10-01",
+          "host": "fixture-here",
+          "max_ms": 0.5,
+          "mean_ms": 0.25,
+          "per_session": 25,
+          "sessions": 4,
+          "to": "2026-10-20"
+        }
+      ],
+      "module": "demo.math",
+      "name": "M.mul",
+      "no_spec_loads_and_names": true,
+      "no_spec_names": true,
+      "specs": []
+    },
+    {
+      "file": "lua/demo/math.lua",
+      "id": "demo.math#M.add",
+      "line": 4,
+      "machines": [
+        {
+          "calls": 40,
+          "from": "2026-10-01",
+          "host": "fixture-here",
+          "max_ms": 8,
+          "mean_ms": 3,
+          "per_session": 10,
+          "sessions": 4,
+          "to": "2026-10-20"
+        }
+      ],
+      "module": "demo.math",
+      "name": "M.add",
+      "no_spec_loads_and_names": false,
+      "no_spec_names": false,
+      "specs": [
+        {
+          "file": "TESTS/math_spec.lua",
+          "flaky": true,
+          "last": {
+            "stale": false,
+            "status": "pass",
+            "ts": 1000
+          },
+          "loads": true
+        }
+      ]
+    },
+    {
+      "file": "lua/demo/math.lua",
+      "id": "demo.math#M.helped",
+      "line": 16,
+      "machines": [
+        {
+          "calls": 2,
+          "from": "2026-10-01",
+          "host": "fixture-here",
+          "max_ms": null,
+          "mean_ms": null,
+          "per_session": 0.5,
+          "sessions": 4,
+          "to": "2026-10-20"
+        }
+      ],
+      "module": "demo.math",
+      "name": "M.helped",
+      "no_spec_loads_and_names": true,
+      "no_spec_names": false,
+      "specs": [
+        {
+          "file": "TESTS/helper.lua",
+          "flaky": false,
+          "loads": false
+        }
+      ]
+    },
+    {
+      "file": "lua/demo/math.lua",
+      "id": "demo.math#M.idle",
+      "line": 18,
+      "machines": [
+        {
+          "calls": 0,
+          "from": "2026-10-01",
+          "host": "fixture-here",
+          "max_ms": null,
+          "mean_ms": null,
+          "per_session": 0,
+          "sessions": 4,
+          "to": "2026-10-20"
+        },
+        {
+          "calls": 1,
+          "from": "2026-10-31",
+          "host": "fixture-there",
+          "max_ms": null,
+          "mean_ms": null,
+          "per_session": 0.5,
+          "sessions": 2,
+          "to": "2026-11-29"
+        }
+      ],
+      "module": "demo.math",
+      "name": "M.idle",
+      "no_spec_loads_and_names": true,
+      "no_spec_names": true,
+      "specs": []
+    }
+  ],
+  "machines": [
+    {
+      "from": "2026-10-01",
+      "host": "fixture-here",
+      "placed": 6,
+      "sessions": 4,
+      "source": "store",
+      "to": "2026-10-20",
+      "unplaced": {
+        "calls": 24,
+        "keys": [
+          {
+            "calls": 9,
+            "key": "gone.run",
+            "reason": "module-not-in-map"
+          },
+          {
+            "calls": 7,
+            "key": "loose",
+            "reason": "no-module"
+          },
+          {
+            "calls": 5,
+            "key": "math.twin",
+            "reason": "ambiguous"
+          },
+          {
+            "calls": 3,
+            "key": "math.lost",
+            "reason": "function-not-in-map"
+          }
+        ]
+      }
+    },
+    {
+      "exported_at": 1796040000,
+      "from": "2026-10-31",
+      "host": "fixture-there",
+      "placed": 2,
+      "sessions": 2,
+      "source": "export",
+      "to": "2026-11-29",
+      "unplaced": {
+        "calls": 0,
+        "keys": []
+      }
+    }
+  ],
+  "namespace": "demo.nvim",
+  "only": "all",
+  "plugin": "testing.nvim",
+  "root": "/fixture/demo.nvim",
+  "schema": "testing-usage/1",
+  "skipped": [
+    {
+      "file": "next/2026-11-30/demo.nvim.json",
+      "reason": "is not runtime-telemetry-export/1"
+    },
+    {
+      "file": "there/raw/demo.nvim.json",
+      "reason": "is no export: it names no host or no time"
+    }
+  ],
+  "spec_files": 2,
+  "totals": {
+    "called": 5,
+    "functions": 5,
+    "unnamed": 2,
+    "unnamed_strict": 4
+  }
+}

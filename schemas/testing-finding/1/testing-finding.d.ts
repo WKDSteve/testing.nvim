@@ -3,7 +3,7 @@ export interface TestingFinding {
   schema: "testing-finding/1";
   /** 16 hex, stable over commits and moved lines. */
   fp: string;
-  kind: "case" | "flaky" | "guard" | "ci-run" | "lint" | "sheet";
+  kind: "case" | "flaky" | "guard" | "ci-run" | "lint" | "sheet" | "usage";
   repo: string;
   area: string | null;
   sha: string | null;

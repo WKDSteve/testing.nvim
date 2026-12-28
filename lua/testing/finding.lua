@@ -1,5 +1,5 @@
 ---@module 'testing.finding'
----@brief The document `testing-finding/1`: one finding (a red case, a flake, a guard, a red CI run, a lint finding, a sheet) in a redacted, stable form.
+---@brief The document `testing-finding/1`: one finding (a red case, a flake, a guard, a red CI run, a lint finding, a sheet, a used function) in a redacted, stable form.
 ---@description
 --- Only the engine builds findings, never a UI. A finding is what the three actions (a task, a rule, the AI) need
 --- together; `testing-handoff/1` holds findings plus context, so there is one format.
@@ -14,12 +14,23 @@
 --- `M.build` makes a document from a source record of any kind (the guard findings of a run, a lint report and a sheet
 --- are built by their callers); `M.collect` reads the findings of a repository from its state: the red and flaky
 --- cases of `last.json` and the red pipeline of `ci.json`. Reads only, runs nothing.
+---
+--- The kind `usage` names machines and how often a person used a function, so `M.sources` never has one: what
+--- `M.collect` gives goes into the export folder. Only `testing call usage --finding=<id>` builds it (`testing.usage`).
 
 local M = {}
 
 M.SCHEMA = "testing-finding/1"
 
-M.KINDS = { case = true, flaky = true, guard = true, ["ci-run"] = true, lint = true, sheet = true }
+M.KINDS = {
+  case = true,
+  flaky = true,
+  guard = true,
+  ["ci-run"] = true,
+  lint = true,
+  sheet = true,
+  usage = true,
+}
 
 ---The bytes of the excerpt and of the pieces around it.
 M.EXCERPT_MAX = 4096
@@ -30,7 +41,7 @@ M.REPRO_MAX = 300
 M.REFUSED = "refused"
 
 ---@class Testing.Finding.Source
----@field kind "case"|"flaky"|"guard"|"ci-run"|"lint"|"sheet"
+---@field kind "case"|"flaky"|"guard"|"ci-run"|"lint"|"sheet"|"usage"
 ---@field identity string The stable identity: case id, check id, workflow and job.
 ---@field title string
 ---@field excerpt? string
@@ -39,6 +50,7 @@ M.REFUSED = "refused"
 ---@field sha? string 40 hex
 ---@field repro? string A command, repository-relative.
 ---@field rule? string
+---@field machines? string[] Names of machines the excerpt stands for as `{machine:<n>}`: the redaction would turn this one's into `<HOST>`, and a number of use without its machine says nothing.
 
 ---@class Testing.Finding.Ctx
 ---@field dir string The repository.
@@ -93,6 +105,23 @@ function M.classify_uncached(ctx)
   local class, matches = classes:class_of_repo(ctx.dir)
   local area = matches and matches[1] and matches[1].area or nil
   return class, area
+end
+
+---The redacted excerpt, with the machines it names put in afterwards. A name may come from a file of another machine,
+---so only the characters of a host name are taken.
+---@param src Testing.Finding.Source
+---@param ctx Testing.Finding.Ctx
+---@return string
+local function excerpt_of(src, ctx)
+  local names, reserve = {}, 0
+  for i, name in ipairs(src.machines or {}) do
+    names[i] = name:gsub("[^%w._%-]", "_"):sub(1, 64)
+    reserve = reserve + #names[i]
+  end
+  local text = clean(src.excerpt, ctx, M.EXCERPT_MAX - reserve, true) or ""
+  return (text:gsub("{machine:(%d+)}", function(i)
+    return names[tonumber(i)]
+  end))
 end
 
 ---The document of one finding.
@@ -153,7 +182,7 @@ function M.build(src, ctx)
     where = where,
     run = run,
     title = clean(src.title, ctx, M.TITLE_MAX) or src.kind,
-    excerpt = clean(src.excerpt, ctx, M.EXCERPT_MAX, true) or "",
+    excerpt = excerpt_of(src, ctx),
     repro = clean(src.repro, ctx, M.REPRO_MAX) or NIL,
     rule = clean(src.rule, ctx, 100) or NIL,
   }
@@ -303,6 +332,58 @@ function M.from_sheets(entries)
     end
   end
   return out
+end
+
+---The source of the finding of one function of a `testing-usage/1` document: how often it ran, where and in which
+---period, and which specs name it. The numbers stand in the text, the identity is the function alone.
+---@param fn Testing.Usage.Function
+---@return Testing.Finding.Source|nil source
+---@return string|nil err A function that never ran is no finding: a period without a call proves nothing.
+function M.from_usage(fn)
+  local lines, ran, machines = {}, false, {}
+  for i, m in ipairs(fn.machines) do
+    machines[i] = m.host
+    local host = ("{machine:%d}"):format(i)
+    local period = ("%s to %s"):format(m.from, m.to)
+    if m.calls > 0 then
+      ran = true
+      local timing = m.mean_ms ~= vim.NIL
+          and (", mean %s ms, max %s ms"):format(
+            tostring(m.mean_ms),
+            m.max_ms ~= vim.NIL and tostring(m.max_ms) or "?"
+          )
+        or ""
+      lines[#lines + 1] = ("%s, %s: %d calls in %d sessions (%s per session)%s"):format(
+        host,
+        period,
+        m.calls,
+        m.sessions,
+        tostring(m.per_session),
+        timing
+      )
+    else
+      lines[#lines + 1] = ("%s, %s: no call in this period"):format(host, period)
+    end
+  end
+  if not ran then
+    return nil, ("%s has no call in the measured periods"):format(fn.id)
+  end
+  local files = {}
+  for _, s in ipairs(fn.specs) do
+    files[#files + 1] = s.file
+  end
+  lines[#lines + 1] = #files == 0 and "No spec names it."
+    or "Named by: " .. table.concat(files, ", ")
+  return {
+    kind = "usage",
+    -- not the id: that of a second function of the name holds its line
+    identity = ("usage|%s|%s"):format(fn.file, fn.name),
+    title = (#files == 0 and "used, no spec names it: %s" or "used: %s"):format(fn.id),
+    excerpt = table.concat(lines, "\n"),
+    machines = machines,
+    where = { file = fn.file, line = fn.line },
+    repro = ("testing call usage --root . --finding '%s'"):format(fn.id),
+  }
 end
 
 ---The findings of a repository's state plus extra sources (guard findings of a run, a lint document, sheets).

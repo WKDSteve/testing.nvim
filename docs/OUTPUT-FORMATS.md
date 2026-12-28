@@ -558,6 +558,8 @@ stdin (`--params=<json>` takes it inline), alone, in place of the options:
 | `include`, `exclude` | list of directory names | fleet | as `--include`, `--exclude` |
 | `repo` | a key of `fleet` | repo, finding, cases | the repository below `$TESTING_REPOS_ROOT` with that key |
 | `fp` | 16 hex | finding | as `--fp` |
+| `telemetry` | whole path | usage | as `--telemetry` |
+| `namespace`, `only`, `finding` | string | usage | as `--namespace`, `--only`, `--finding`; `state_dir` and `repo` are taken too, `areas` only with `finding`. `hello` names the method as the capability `usage`. |
 
 The repositories root comes in `$TESTING_REPOS_ROOT`: `fleet` reads it when it is given no root, `repo`, `finding` and
 `cases` find `params.repo` below it. A request that is not exactly a request of the method (not an object, an unknown key, a
@@ -803,7 +805,7 @@ for the three actions (a task, a rule, the AI). Schema: `schemas/testing-finding
 | Field | Meaning |
 | --- | --- |
 | `fp` | 16 hex of `sha256(kind, repo, identity)`; the identity is the case id, the check id or workflow+job, never the commit or a line number: the same failure after a commit that only moves lines has the same `fp`. |
-| `kind` | `case`, `flaky`, `guard`, `ci-run`, `lint`, `sheet`. |
+| `kind` | `case`, `flaky`, `guard`, `ci-run`, `lint`, `sheet`, `usage` (a function that ran, with the specs that name it: only from `testing call usage --finding=<id>`, never among the findings of a run or in an export, since its `excerpt` holds numbers of use and the names of the machines). |
 | `repo`, `area`, `sha`, `class` | The directory name; the area of this device's `areas.json` (`null` when no entry names the repository); the 40-hex commit or `null`; `public` or `internal`. A `private` or `unclassified` repository gives no finding (`testing call finding`: exit `2` with the reason). |
 | `where` | `{ file, line }` repository-relative, or `null`. |
 | `run` | `{ source: local\|ci, id, os, url }` or `null`; `url` only `https://github.com/...`. |
