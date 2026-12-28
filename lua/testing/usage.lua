@@ -211,7 +211,7 @@ end
 local function exports_of(folder, file_name, version)
   local by_host, skipped = {}, {}
   local files = {}
-  for name, kind in vim.fs.dir(folder, { depth = M.DEPTH }) do
+  for name, kind in testing_paths.dir(folder, { depth = M.DEPTH }) do
     if kind == "file" and vim.fs.basename(name) == file_name then
       files[#files + 1] = name
     end
