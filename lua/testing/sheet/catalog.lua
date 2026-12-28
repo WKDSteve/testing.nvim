@@ -10,8 +10,8 @@
 --- the page), `want` (a desktop `wait`/`expect`: an accessible name, or `{ name|contains, state, focus, value, text,
 --- window }`),
 --- `call_target` (a function of the project: `{ require = module, fn = name }`), `json` and `json_list` (JSON values),
---- `ms` (whole milliseconds), `integer`, `number`, `boolean`, `enum` (one of `values`), `true` (only `true`),
---- `selector_or_false`, `table` (a structure of its own, described in `summary`).
+--- `var` (the name of a kept value), `ms` (whole milliseconds), `integer`, `number`, `boolean`, `enum` (one of
+--- `values`), `true` (only `true`), `selector_or_false`, `table` (a structure of its own, described in `summary`).
 
 local M = {}
 
@@ -34,6 +34,10 @@ M.ENGINES = { "rpc", "pty", "browser", "webview", "desktop" }
 M.TYPES = {
   string = { lua = "string", summary = "a text" },
   name = { lua = "string", summary = "letters, digits, '_' and '-' (a part of a file name)" },
+  var = {
+    lua = "string",
+    summary = "a name for ${name}: letters, digits and '_', from a letter, at most 30",
+  },
   keys = {
     lua = "string",
     summary = "keys: nvim_input notation (rpc), Vim notation as terminal bytes (pty), a chord such as Control+k (page, desktop)",
@@ -677,6 +681,22 @@ M.STEPS = {
         summary = "how often, the median counts",
       },
       ms("timeout", "the limit of one reading"),
+    },
+  },
+  {
+    action = "keep",
+    engines = { "rpc", "browser", "webview" },
+    summary = "read a value and keep it under a name: ${name} in the texts of the steps after it",
+    fields = {
+      {
+        name = "keep",
+        type = "lua",
+        required = true,
+        by_engine = { browser = "js_or_target", webview = "js_or_target" },
+        summary = "what is read, a text or a number (of a target: its text, of a field its value)",
+      },
+      { name = "as", type = "var", required = true, summary = "the name of the value" },
+      ms("timeout", "a target: how long to wait for it; rpc: the RPC limit of the call"),
     },
   },
 }

@@ -23,6 +23,8 @@
 --- as `${name}` in their texts. The rpc fields of the sheet (`minit`, `requires`, `fakes`, `args`, `files`, `setup`,
 --- `config`, `prompts`, `ui`) hold for each rpc target; the first target that skips or fails to start ends the run.
 
+local keep = require("testing.sheet.keep")
+
 local M = {}
 
 ---The rpc fields of a multi sheet that each rpc target takes.
@@ -73,83 +75,6 @@ function M.target_sheet(s, name)
     end
   end
   return sub
-end
-
----`${name}` in every text of a step, for the names `as` kept; any other `${...}` stays for the target (the link of its
----app).
----@param v any
----@param vars table<string, string>
----@return any
-function M.expand(v, vars)
-  if type(v) == "string" then
-    return (v:gsub("%${([%a][%w_]*)}", function(name)
-      return vars[name]
-    end))
-  elseif type(v) == "table" then
-    local out = {}
-    for k, x in pairs(v) do
-      out[k] = M.expand(x, vars)
-    end
-    return out
-  end
-  return v
-end
-
----The kept values a step names with `${name}`, as `name=value` in the order of their names: what the failure line of a
----step appends, since the line shows the step as the sheet wrote it.
----@param v any
----@param vars table<string, string>
----@return string[]
-function M.used(v, vars)
-  local seen = {}
-  local function walk(x)
-    if type(x) == "string" then
-      for name in x:gmatch("%${([%a][%w_]*)}") do
-        if vars[name] ~= nil then
-          seen[name] = true
-        end
-      end
-    elseif type(x) == "table" then
-      for _, y in pairs(x) do
-        walk(y)
-      end
-    end
-  end
-  walk(v)
-  local names = vim.tbl_keys(seen)
-  table.sort(names)
-  return vim.tbl_map(function(name)
-    return ("%s=%s"):format(name, tostring(vars[name]))
-  end, names)
-end
-
----A `lua` chunk that also writes what it returns, as JSON, to a file of this process (`as`).
----@param chunk string
----@param file string
----@return string
-function M.keeping(chunk, file)
-  return ("local __kept = (function(...)\n%s\nend)(...)\n"):format(chunk)
-    .. ("local __f = assert(io.open(%q, 'wb'))\n"):format(file)
-    .. "__f:write(vim.json.encode({ v = __kept }))\n__f:close()"
-end
-
----What the child kept for `as`, or nil and why not.
----@param file string
----@return string|nil value, string|nil err
-function M.read_kept(file)
-  local f = io.open(file, "rb")
-  if not f then
-    return nil, "the chunk wrote nothing"
-  end
-  local text = f:read("*a")
-  f:close()
-  os.remove(file)
-  local ok, doc = pcall(vim.json.decode, text)
-  local v = ok and type(doc) == "table" and doc.v or nil
-  if type(v) ~= "string" and type(v) ~= "number" then
-    return nil, ("the chunk returned %s, not a text or a number"):format(type(v))
-  end
-  return tostring(v), nil
 end
 
 ---@param engine string
@@ -239,35 +164,11 @@ function M.driver(s, opts, ctx)
       return { reason = ("no target %s"):format(tostring(step.on)) }
     end
     last = step.on
-    local used = M.used(M.bare(step), vars)
-    local bare = M.expand(M.bare(step), vars)
-    local kept
-    if step.as then
-      kept = vim.fn.tempname() .. "-as.json"
-      bare.lua = M.keeping(bare.lua, kept)
-    end
-    local out = d.run(bare, n) or {}
-    if kept then
-      if not out.reason and not out.raised then
-        local v, err = M.read_kept(kept)
-        if v then
-          vars[step.as] = v
-        else
-          out.reason = ("as %s: %s"):format(step.as, err)
-        end
-      end
-      os.remove(kept)
-    end
-    -- the line names the step as the sheet wrote it, ${name} and all: the values the target saw go with it
-    if #used > 0 then
-      local with = " (with " .. table.concat(used, ", ") .. ")"
-      if out.raised then
-        out.raised = tostring(out.raised) .. with
-      elseif out.reason then
-        out.reason = out.reason .. with
-      end
-    end
-    return out
+    local own = M.bare(step)
+    own.as = step.as
+    return keep.run(own, vars, function(bare)
+      return d.run(bare, n)
+    end)
   end
 
   ---The picture of the target of the step that ran last.

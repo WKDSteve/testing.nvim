@@ -191,6 +191,10 @@ function M.open(s, opts)
     self.driver =
       { open_size = function() end, close_size = function() end, close = function() end }
   end
+  -- (a multi sheet keeps the values itself: every target finds them)
+  if s.engine ~= "multi" and require("testing.sheet.keep").uses(s) then
+    self.driver = require("testing.sheet.keep").driver(self.driver)
+  end
   return self
 end
 

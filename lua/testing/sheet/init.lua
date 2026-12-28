@@ -51,6 +51,8 @@
 ---   restart = true  quit the child as a person does (`:qall!`, `VimLeavePre` runs) and start it again in the
 ---                 same sandbox (its stdpath and temp directories stay), the UI attached again; `args = { ... }`
 ---                 on the step is the command line of this start, without it the sheet's `args`
+---   keep = expr   read a value (Lua; in a page JavaScript or a target) and keep it under the name `as`: the texts of
+---                 the steps after it take it as `${name}` (`testing.sheet.keep`)
 ---   rebaseline = true  take what keeps the child busy right now (a plugin's timer that repeats for ever) as the
 ---                 new quiet of `settle`; after the step that set the plugin up
 ---
@@ -102,7 +104,6 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 
 ---@class Testing.Sheet.Step
 ---@field on? string multi: the target the step runs on (`testing.sheet.multi`).
----@field as? string multi: keep what this `lua` step of an rpc target returns as `${as}` for later steps.
 ---@field keys? string
 ---@field input? string
 ---@field lua? string
@@ -165,6 +166,9 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field prompt? "hit-enter"|"more"|"confirm" Wait until the child shows this prompt.
 ---@field measure? string A Lua expression in the child (rpc) or a JavaScript expression in the page (browser, an async
 ---one is awaited) that gives a number (`name`, `min`, `max`, `unit`, `runs`).
+---@field keep? string|table A Lua expression in the child (rpc), a JavaScript expression or a target in the page (browser,
+---webview): its text or number is kept under the name `as` (`testing.sheet.keep`).
+---@field as? string The name later steps read the value by, `${name}` (a `keep` step; a `lua` step of a multi sheet).
 ---@field name? string
 ---@field min? number
 ---@field max? number
@@ -350,6 +354,8 @@ local STEP_KEYS = {
   returns = "table",
   matcher = "string",
   save = "string",
+  keep = "string",
+  as = "string",
   model = "string",
 }
 ---The fields a step may have and their Lua type (the catalog's fields are checked against it: `sheet_catalog_spec`).
@@ -668,7 +674,7 @@ end
 local PAGE_ENGINES = { browser = true, webview = true }
 ---The fields whose value may be a target table in a page: `{ role = r, name = n }` or `{ text = t }`.
 local TARGET_FIELDS =
-  { click = true, tap = true, hover = true, focus = true, fill = true, wait = true }
+  { click = true, tap = true, hover = true, focus = true, fill = true, wait = true, keep = true }
 
 ---A target of an element step in a page, other than a CSS selector: `{ role = "button", name = "Save" }` (`name`
 ---optional: the accessible name) or `{ text = "Save" }` (the element whose own text is exactly this).
@@ -835,9 +841,10 @@ local function check_step(step, i, engine)
     and action ~= "clipboard"
     and action ~= "window"
     and action ~= "call"
+    and action ~= "keep"
   then
     return at
-      .. ": timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard, window, tray or notice step"
+      .. ": timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, keep, call, control, clipboard, window, tray or notice step"
       .. " (in a pty sheet also see, cell, send or stream)"
   end
   if (step.row ~= nil or step.col ~= nil) and action ~= "cell" and action ~= "stream" then
@@ -1001,6 +1008,16 @@ local function check_step(step, i, engine)
   end
   if action == "blur" and step.blur ~= true then
     return at .. ".blur must be true"
+  end
+  if action == "keep" then
+    if step.keep == "" then
+      return at .. ".keep must not be empty"
+    end
+    if not require("testing.sheet.keep").is_name(step.as) then
+      return at .. ".as: the name of the value (letters, digits, '_', from a letter, at most 30)"
+    end
+  elseif step.as ~= nil then
+    return at .. ": as belongs to a keep step (or to a lua step of a multi sheet)"
   end
   if action == "call" then
     local cerr2 = M.check_call(step, at)
@@ -1291,7 +1308,7 @@ local function check_multi_step(step, i, targets)
   end
   local bare = {}
   for k, v in pairs(step) do
-    if k ~= "on" and k ~= "as" then
+    if k ~= "on" and (k ~= "as" or step.keep ~= nil) then
       bare[k] = v
     end
   end
@@ -1323,12 +1340,12 @@ local function check_multi_step(step, i, targets)
       return ("%s: %s is not a step of the %s target %s"):format(at, a, engine, step.on)
     end
   end
-  if step.as ~= nil then
-    if type(step.as) ~= "string" or not step.as:match(NAME) or #step.as > 30 then
+  if step.as ~= nil and step.keep == nil then
+    if not require("testing.sheet.keep").is_name(step.as) then
       return at .. ".as: a name (letters, digits, '_', from a letter)"
     end
     if step.lua == nil or engine ~= "rpc" then
-      return at .. ".as keeps what a lua step of an rpc target returns"
+      return at .. ".as keeps what a lua step of an rpc target returns (elsewhere: a keep step)"
     end
   end
   return nil
@@ -1451,6 +1468,13 @@ function M.validate(s)
     if err then
       return nil, err
     end
+  end
+  local kerr = require("testing.sheet.keep").check(s.steps, function(step)
+    local of = multi and s.targets[step.on] or s
+    return of ~= nil and of.app ~= nil
+  end)
+  if kerr then
+    return nil, kerr
   end
   if s.engine ~= "manual" and #s.steps == 0 then
     return nil,
@@ -2111,12 +2135,14 @@ function M.run(s, opts)
   -- a sheet on a phone (`device`) too: its run ends with the connection, not with a browser of its own
   -- one with a `control` step too: the number and the secret of the app are read in this process, between two steps of
   -- the page
+  -- one that keeps a value too: `${name}` is filled in here, once for every engine (`testing.sheet.keep`)
   if
     s.engine == "browser"
     and not s.live
     and not s.device
     and not require("testing.sheet.clipboard").uses(s)
     and not require("testing.sheet.control").uses(s)
+    and not require("testing.sheet.keep").uses(s)
   then
     return require("testing.sheet.browser").run(s, opts)
   end

@@ -57,6 +57,7 @@ functions, counting loops (`for i = 1, #steps do`), `#`, `..`, and the methods o
 | `screen = name` (`masks`, `cursor`, `mode`, `groups`) | compares the screen with a snapshot ([CHILD.md](CHILD.md#screen-snapshots-testingscreen)); the name gets the size: `float.80x24`; `groups = true` keeps the highlight group of every attribute letter in it | the snapshot differs (or is missing on CI) |
 | `hl = { ... }` | how a place is drawn: `text = "..."` (its first appearance on the screen, every cell of it) or `row`, `col` (`cols` wide), and what must hold: `group` (by its name, or the group a link ends in: `group = "FileopsConflict"` holds for a cell drawn with `DiffText` when it links there), `fg`, `bg`, `sp` (`#rrggbb` as drawn), `bold`, `italic`, `underline`, `undercurl`, `strikethrough`, `reverse` (`false` = must not be) | a cell is drawn otherwise (the line names it, what it has and what was expected), the text is not on the screen, or the group is not defined |
 | `prompt = name` (`timeout` ms, default 2000) | waits until the child shows a prompt: `"hit-enter"` (a message longer than the command line), `"more"` (a long one with `'more'` set; it is off in a child), `"confirm"` (`confirm()`; one called from Lua (`vim.fn.confirm`, also `input`, `inputlist`) answers "cancelled" at once unless the sheet sets `prompts = "real"`: by default a `lua` step that calls `input()` would wait for an answer until the RPC timeout). Asked through `nvim_get_mode`, which the editor answers while the prompt holds every other call back. Answer it with `input`: `"<CR>"`, `"q"` or `" "` for more, the letter of a choice for confirm | no such prompt in time (the line names one the child shows instead) |
+| `keep = expr`, `as = name` (`timeout` ms, default the RPC limit of 10 s) | evaluates a Lua expression in the child and keeps the text or number under the name: `${name}` in the steps after it ([Keeping a value](#keeping-a-value-keep-as-name)) | it gives something else, or raises |
 | `measure = expr` (`name`, `min`, `max`, `unit`, `runs`, `timeout` ms: the RPC limit of each reading, default 10 s) | reads a number in the child (a Lua expression; in a browser sheet a JavaScript expression in the page), `runs` times (default 1, at most 20) and takes the median, so one reading under load does not decide; `name` says what it is (`"gopath (VeryLazy)"`), `unit` how it reads (`"ms"`). The value is kept in the result (`measures`), in the step's event (`measure`), as a note of a stepped run, and with `testing sheets run --tasks` as the notes of the run in the task's block: `- Schritt 2 (80x24): gopath (VeryLazy) = 3.2 ms (median of 3: 3.1, 3.2, 4; max 20)` | the median is above `max` or below `min` (the value is kept all the same), or the expression gives no finite number |
 | `restart = true` (`args`) | quits the child as a person does (`:qall!`: `VimLeavePre` and `VimLeave` run, a session plugin writes its files) and starts it again **in the same sandbox** (its `stdpath` and temp directories stay), the UI attached again at the sheet's size; `args = { ... }` on the step is the command line of this start, without it the sheet's `args` | the editor does not quit within 10 s (it is killed), or the new one does not start |
 | `rebaseline = true` | takes what keeps the child busy right now (active timers, jobs, pipes) as the new quiet of `settle`: for a plugin that keeps a timer that repeats for ever, after the step that set it up (see Pitfalls) | never |
@@ -183,6 +184,41 @@ step of its own. A `nil` result is written `matcher = "type", returns = "nil"` o
 `returns`. `save = "R"` keeps the first result as the global `R` for later `lua` and `expect` steps (never over a global
 that is not one of an earlier `save`). The module is found on the child's `runtimepath`, which the `minit` of the
 sheet sets (default `TESTS/minimal_init.lua`, which puts the project root there).
+
+### Keeping a value (`keep`, `as`, `${name}`)
+
+A `keep` step reads a value and keeps it under a name; the steps after it use it as `${name}` in any of their texts:
+
+```lua
+steps = {
+  { open = "https://shop.test/new" },
+  { click = { role = "button", name = "Create" } },
+  { keep = { text = "Order 4711" }, as = "title" },              -- the text of an element
+  { keep = "document.querySelector('#order').value", as = "order" }, -- or what an expression gives
+  { fill = "#search", value = "${order}" },
+  { wait = { text = "Order ${order}" } },
+}
+```
+
+* It runs in `rpc` (a Lua expression), `browser` and `webview` sheets (a JavaScript expression, or a target
+  `{ role, name }` / `{ text }`: the text of the element as the page shows it, the value of a field; waited for up to
+  `timeout` ms, default 2000). In a sheet with several targets every target finds the value, a `desktop` one too, and
+  there a `lua` step can keep what it returns (`as`, [below](#sheets-with-several-targets-engine--multi)).
+* `as` is letters, digits and `_`, from a letter, at most 30. Keeping under the same name again replaces the value.
+  Every size of the sheet starts without values.
+* The value is a text or a number, at most 8 KiB; anything else (`nil`, `null`, a table) fails the step.
+* `${name}` puts the text in **as it is**, also inside an expression: write the quotes there yourself
+  (`expect = "document.title === '${order}'"`), and keep values that hold a quote out of expressions (compare them with a
+  target: `{ wait = { text = "${title}" } }`). `note` is never filled in.
+* `$${name}` is the text `${name}` itself (a JavaScript template literal, for example), `$$${price}` a dollar and the
+  value.
+* A name no step before has kept is refused when the sheet loads, with step and field: `steps[5].value: no step before
+  keeps ${oder} (kept so far: title, order); $${oder} is the text itself`. Only the address of an `open` in a sheet with
+  an `app` may name something else, a value of that app (`${link}`).
+* A sheet without a kept value has no placeholders: every text there is what it says.
+* The failure line shows the step as it is written and appends the values: `... got false (with order=4711)`.
+
+A browser sheet that keeps a value runs step by step instead of as one plan; its results are the same.
 
 ## The steps as data (`testing call steps`)
 
@@ -1563,8 +1599,9 @@ return {
 ```
 
 * `as = name` on a `lua` step of an rpc target keeps what the chunk returns (a text or a number; anything else fails the
-  step): later steps of every target find it as `${name}` in their texts. Any other `${...}` stays for the target (the
-  `${link}` of its app). The failure line of such a step shows it as the sheet wrote it and appends the values it ran
+  step), as a `keep` step does with what it reads ([Keeping a value](#keeping-a-value-keep-as-name)): later steps of
+  every target find it as `${name}` in their texts. In an `open`, a name no step kept stays for the target (the
+  `${link}` of its app); anywhere else it is refused, and `$${name}` writes it as a text. The failure line of such a step shows it as the sheet wrote it and appends the values it ran
   with: `... (expect ... === '${first_bg}'): got false (with first_bg=rgb(30, 30, 46))`.
 * The targets start in the order of their names, each with its own size; the first one that is skipped or does not
   start ends the run, and its failure line names it (`editor2: 80x24: the child did not start`). At the end they close
@@ -1810,6 +1847,7 @@ data like the others, but they are a different set; `wait` and `expect` are Java
 | `wait = js` or `target` (`timeout` ms, default 2000) | waits until the expression is truthy, or until the target is there and visible | it is not truthy (not there) in time |
 | `control = "/route"`, `at = "a.1.b"`, `min`, `max` (`timeout` ms, default 2000) | reads a number through the control interface of the sheet's `app` until it holds ([above](#the-control-interface-of-an-app-control)) | it does not hold in time |
 | `expect = js` | evaluates the expression now | it is not truthy |
+| `keep = js` or a target, `as = name` (`timeout` ms, default 2000 for a target, 5000 for an expression) | keeps the text or number the expression gives, or the text of the element (of a field its value), under the name: `${name}` in the steps after it ([Keeping a value](#keeping-a-value-keep-as-name)) | it gives something else, or the element does not come |
 | `measure = js` (`name`, `min`, `max`, `unit`, `runs`, `timeout` ms per reading, default 2000) | reads a number in the page, `runs` times, and takes the median, as in an rpc sheet; an expression that gives a promise is awaited, so it can time an action in the page itself: `(async () => { const t = performance.now(); document.querySelector('#save').click(); while (!saved()) await new Promise((r) => setTimeout(r, 5)); return performance.now() - t })()` | the median is above `max` or below `min` (the value is kept), the expression gives no finite number, or a reading takes longer than `timeout` (`<name>: no reading within <ms>ms`) |
 | `shot = name` | a screenshot `TESTS/sheets/out/<id>.<name>.<w>x<h>.png` (the input of the AI judge) | never |
 

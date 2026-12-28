@@ -46,6 +46,7 @@ return function(H)
   local SAMPLE = {
     string = "x",
     name = "a",
+    var = "a",
     keys = "Enter",
     selector = "#a",
     target = "#a",

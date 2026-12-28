@@ -148,10 +148,17 @@ return function(H)
   eq(page.requires, nil, "a page gets no rpc field")
   eq(page.sizes, { { rows = 700, cols = 1000 } }, "each target its own size")
 
-  eq(multi.expand({ open = "${link}/x", keep = "${other}" }, { link = "file:///a" }), {
-    open = "file:///a/x",
-    keep = "${other}",
-  }, "${name} of a kept value is filled in, any other stays for the target")
+  eq(
+    require("testing.sheet.keep").expand(
+      { open = "${link}/x", keep = "${other}" },
+      { link = "file:///a" }
+    ),
+    {
+      open = "file:///a/x",
+      keep = "${other}",
+    },
+    "${name} of a kept value is filled in, any other stays for the target"
+  )
 
   -- 2. dispatch, with stand-in drivers -------------------------------------------------------------------------------
   local log = {}
@@ -301,7 +308,10 @@ return function(H)
   has(line, "${link}", "the line shows the step as the sheet wrote it")
   has(line, "got false (with link=file:///doc.html)", "... and the value of ${link} it ran with")
   eq(
-    multi.used({ lua = "${b} ${a} ${a} ${none}", x = { "${c}" } }, { a = "1", b = "2", c = "3" }),
+    require("testing.sheet.keep").used(
+      { lua = "${b} ${a} ${a} ${none}", x = { "${c}" } },
+      { a = "1", b = "2", c = "3" }
+    ),
     { "a=1", "b=2", "c=3" },
     "each kept value once, by name; one never kept is not named"
   )

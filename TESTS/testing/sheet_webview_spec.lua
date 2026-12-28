@@ -247,6 +247,9 @@ createServer((req, res) => {
         reloaded = true;
         return send(500, { error: 'javascript error', message: 'document unloaded while waiting for result' });
       }
+      // a `keep`: the text of a target, and an expression
+      if (json.script.includes('el.innerText.trim()')) return send(200, 'Order 7');
+      if (json.script.includes('KEEP_NUMBER')) return send(200, 4711);
       if (json.script.includes('NAVIGATOR')) {
         return send(500, { error: 'javascript error', message: "null is no object (reading 'navigator')" });
       }
@@ -537,7 +540,7 @@ if (port) {
         title = "T",
         engine = "webview",
         app = "window",
-        steps = { step },
+        steps = step[1] and step or { step },
       })),
       {
         root = root,
@@ -560,6 +563,20 @@ if (port) {
     "a missing element fails the step"
   )
   has(one({ expect = "THROWS" }), "javascript error: boom", "a throwing expression fails the step")
+  has(
+    one({
+      { keep = { text = "Order" }, as = "title" },
+      { keep = "KEEP_NUMBER", as = "n" },
+      { expect = "FALSY('${title}', ${n})" },
+    }),
+    "(with n=4711, title=Order 7)",
+    "a target and an expression are kept, a later step has them"
+  )
+  has(
+    one({ keep = { text = "nope" }, as = "x", timeout = 200 }),
+    "in 200 ms (0 elements match)",
+    "a target that is not there is waited for as long as the step says"
+  )
 
   -- a wait ends at the error its expression throws, not at the end of its time; only a page that still loads and a
   -- navigation are waited for

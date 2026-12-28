@@ -423,9 +423,9 @@ function driver() {
   const ref = (id) => ({ [ELEMENT]: id });
   // A target that is not a CSS selector, `{ role, name }` or `{ text }`, found by a script in the page (WebDriver has
   // no role locator): the element returned is a reference, more than one match is a failure as in a browser sheet.
-  const target = async (t) => {
+  const target = async (t, limit = FIND_MS) => {
     if (typeof t === 'string') return element(t);
-    const deadline = Date.now() + FIND_MS;
+    const deadline = Date.now() + limit;
     let last = 'nothing matches';
     for (;;) {
       const found = await script(FIND_TARGET, [t]).catch((e) => ({ problem: e.message }));
@@ -433,7 +433,7 @@ function driver() {
       if (typeof id === 'string') return encodeURIComponent(id);
       if (found && typeof found.count === 'number') last = `${found.count} elements match`;
       else if (found?.problem) last = found.problem;
-      if (Date.now() >= deadline) throw new Error(`no element ${targetText(t)} in ${FIND_MS} ms (${last})`);
+      if (Date.now() >= deadline) throw new Error(`no element ${targetText(t)} in ${limit} ms (${last})`);
       await new Promise((done) => setTimeout(done, 100));
     }
   };
@@ -568,7 +568,7 @@ function driver() {
   };
   const leave = () => process.stdout.write('', () => process.exit(0));
 
-  // Throws when the step fails; a `shot` answers with its file.
+  // Throws when the step fails; a `shot` answers { shot: file }, a `keep` { kept: value }.
   const runStep = async (step) => {
     if (step.frame !== undefined) {
       // WebDriver's Switch To Frame: the element and script steps after it act in that iframe (a frame inside it is
@@ -648,11 +648,21 @@ function driver() {
       if (!existsSync(where.out_dir)) mkdirSync(where.out_dir, { recursive: true });
       const file = resolve(where.out_dir, `${where.id}.${step.shot}.${where.tag}.png`);
       writeFileSync(file, Buffer.from(await session('GET', '/screenshot'), 'base64'));
-      return file;
+      return { shot: file };
+    } else if (step.keep !== undefined) {
+      // what testing.sheet.keep keeps under the step's name: of a target its text as the page shows it, of a field its
+      // value. Within its `timeout`, as a browser sheet: until exactly one visible element matches
+      if (typeof step.keep !== 'object') return { kept: await evaluate(step.keep) };
+      const id = await target(step.keep, step.timeout ?? 2000);
+      const kept = await script(
+        "const el = arguments[0]; return 'value' in el && el.matches('input, textarea, select') ? el.value : el.innerText.trim();",
+        [ref(id)],
+      );
+      return { kept };
     } else {
       throw new Error('this driver does not know the step');
     }
-    return undefined;
+    return {};
   };
 
   const handle = async (line) => {
@@ -690,8 +700,7 @@ function driver() {
         return;
       }
       try {
-        const shot = await runStep(cmd.step);
-        answer(shot ? { ok: true, shot } : { ok: true });
+        answer({ ok: true, ...(await runStep(cmd.step)) });
       } catch (e) {
         answer({ ok: false, reason: String(e.message).split('\n')[0] });
       }

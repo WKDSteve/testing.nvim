@@ -77,6 +77,7 @@
         "after_ms": { "description": "`step` of a `wait`: from the start of the last acting step (`after_n`) to the moment the condition held.", "type": "number", "minimum": 0 },
         "after_n": { "description": "The number of that acting step.", "type": "integer", "minimum": 1 },
         "values": { "description": "`step` of a `measure`: its readings, `runs` of them; testing.nvim takes the median and judges `min` / `max`.", "type": "array", "items": { "type": "number" } },
+        "kept": { "description": "`step` of a `keep`: the value it read (a text or a number; testing.nvim refuses anything else). testing.nvim keeps it under the step's `as` and fills `${name}` in before a later step is sent." },
         "title": { "description": "`scan`: the title of the page or window.", "type": "string" },
         "url": { "description": "`scan`: the address of the page (none for a window).", "type": "string" },
         "elements": { "description": "`scan`: the elements of testing-scan/1 without `suggested` (testing.nvim names them).", "type": "array", "items": { "type": "object" } },

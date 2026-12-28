@@ -418,6 +418,7 @@ function M.new(s, opts, ctx, how)
       ms = tonumber(answer.ms),
       after_ms = tonumber(answer.after_ms),
       after_n = tonumber(answer.after_n),
+      kept = answer.kept,
     }
     if step.measure and type(answer.values) == "table" and #answer.values > 0 then
       local sheet = require("testing.sheet")

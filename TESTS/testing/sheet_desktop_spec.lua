@@ -205,7 +205,7 @@ end
       { { pause = 10, timeout = 10 }, "timeout belongs to" },
       {
         { click = "a", timeout = 10 },
-        "timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, call, control, clipboard, window, tray or notice step",
+        "timeout belongs to a wait, prompt, close, exit, lua, keys, steady, measure, expect, keep, call, control, clipboard, window, tray or notice step",
       },
       { { tray = "" }, "must not be empty" },
       { { tray = "a", item = "" }, "item must not be empty" },

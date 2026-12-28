@@ -34,6 +34,8 @@ export interface TestingSheetDriverAnswer {
   after_n?: number;
   /** `step` of a `measure`: its readings; testing.nvim takes the median and judges `min` / `max`. */
   values?: number[];
+  /** `step` of a `keep`: the value it read; testing.nvim keeps a text or a number and refuses anything else. */
+  kept?: unknown;
   /** `scan`: as in testing-scan/1 (`elements` without `suggested`); `url` only for a page. */
   title?: string;
   url?: string;

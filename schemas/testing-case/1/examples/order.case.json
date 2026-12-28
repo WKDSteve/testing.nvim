@@ -1,0 +1,16 @@
+{
+  "schema": "testing-case/1",
+  "kind": "case",
+  "id": "order",
+  "title": "A new order is found by its number",
+  "engine": "browser",
+  "sizes": [{"cols":1000,"rows":700}],
+  "steps": [
+    {"open":"http://127.0.0.1:8080/orders/new"},
+    {"click":{"name":"Create","role":"button"}},
+    {"keep":{"name":"Number","role":"textbox"},"as":"order","note":"the number the shop gave it"},
+    {"open":"http://127.0.0.1:8080/orders"},
+    {"fill":"#search","value":"${order}"},
+    {"wait":{"text":"Order ${order}"},"timeout":5000}
+  ]
+}

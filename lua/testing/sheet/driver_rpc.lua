@@ -182,12 +182,12 @@ end
 ---@field on_restart? fun()
 
 ---Run one step; returns nil or the reason it failed, and what a `shot` made (`{ shot = path }`) or why it was skipped
----(`{ skip = why }`).
+---(`{ skip = why }`), or what a `keep` read (`{ kept = value }`).
 ---@param child table testing.rpc handle
 ---@param step Testing.Sheet.Step
 ---@param ctx Testing.Sheet.RpcStepCtx
 ---@return string|nil
----@return { shot?: string, skip?: string, measure?: Testing.Sheet.Measure }|nil
+---@return { shot?: string, skip?: string, measure?: Testing.Sheet.Measure, kept?: any }|nil
 local function run_step(child, step, ctx)
   -- `limits` of the sheet: the defaults of its steps; a `timeout` of the step goes first
   local limits = ctx.sheet.limits or {}
@@ -330,6 +330,14 @@ local function run_step(child, step, ctx)
     if not v then
       return "got " .. shown(v)
     end
+  elseif step.keep then
+    -- `testing.sheet.keep` takes it: this step only reads
+    local v = child.request(
+      "nvim_exec_lua",
+      { "return (" .. step.keep .. ")", {} },
+      step.timeout or limits.expect
+    )
+    return nil, { kept = v }
   elseif step.rebaseline then
     -- a plugin that keeps a timer for ever (it was set up by the steps before): that timer is the new quiet of settle
     child.rebaseline()
@@ -823,7 +831,7 @@ function M.new(s, opts, ctx)
     elseif why then
       out.reason = why
     elseif made then
-      out.shot, out.skip = made.shot, made.skip
+      out.shot, out.skip, out.kept = made.shot, made.skip, made.kept
     end
     -- a measure that broke its bound is a failure, and its value is still a result
     if ok and made and made.measure then

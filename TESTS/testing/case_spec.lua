@@ -27,6 +27,7 @@ return function(H)
     "sign-in.case.json",
     "float.case.json",
     "in-tmux.case.json",
+    "order.case.json",
     "login.module.json",
     "smoke.list.json",
   }

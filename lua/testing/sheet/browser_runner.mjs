@@ -33,7 +33,7 @@ const setLocale = (value) => {
   browserLocale = typeof value === 'string' && value.trim() !== '' ? value.trim() : DEFAULT_LOCALE;
 };
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
-const ACTIONS = ['open', 'press', 'click', 'tap', 'hover', 'drag', 'focus', 'fill', 'blur', 'frame', 'scheme', 'wait', 'expect', 'measure', 'shot'];
+const ACTIONS = ['open', 'press', 'click', 'tap', 'hover', 'drag', 'focus', 'fill', 'blur', 'frame', 'scheme', 'wait', 'expect', 'keep', 'measure', 'shot'];
 // The steps that do something to the page: a later `wait` is timed from the start of the last of them as well
 // (`after_ms`, a click until the page shows what it did).
 const ACTING = ['open', 'press', 'click', 'tap', 'hover', 'drag', 'focus', 'fill', 'blur', 'scheme'];
@@ -208,6 +208,14 @@ async function runStep(page, step, where) {
   } else if (step.expect !== undefined) {
     const value = await scope.evaluate(step.expect);
     if (!value) throw new Error(`got ${JSON.stringify(value)}`);
+  } else if (step.keep !== undefined) {
+    // what testing.sheet.keep keeps under the step's name: of a target its text as the page shows it, of a field its value
+    if (typeof step.keep === 'object') {
+      const found = locate(scope, step.keep);
+      await found.waitFor({ state: 'visible', timeout: step.timeout ?? 2000 });
+      return { kept: await found.evaluate((el) => ('value' in el && el.matches('input, textarea, select') ? el.value : el.innerText.trim())) };
+    }
+    return { kept: await within(scope.evaluate(step.keep), step.timeout ?? 5000, `no value within ${step.timeout ?? 5000}ms`) };
   } else if (step.measure !== undefined) {
     // `runs` readings in the page (an async expression is awaited), the median counts; each reading within `timeout`
     // (default as a `wait`): one that never ends is a red step, not a plan past its limit
