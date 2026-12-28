@@ -221,12 +221,12 @@ return function(H)
     vim.system = function()
       error("no process: only the window is looked at")
     end
-    local opened, w = pcall(panel.open, root, "walk", { env = env })
+    local with_ui, w = pcall(panel.open, root, "walk", { env = env })
     vim.api.nvim_list_uis = real_uis
     vim.api.nvim_win_set_width = real_set_width
     vim.system = real_system
-    ok(opened, "the panel opens with a UI: " .. tostring(w))
-    if opened then
+    ok(with_ui, "the panel opens with a UI: " .. tostring(w))
+    if with_ui then
       local win = vim.fn.bufwinid(w.buf)
       ok(win ~= -1, "it has a window")
       ok(win ~= -1 and vim.api.nvim_win_get_width(win) == 90, "90 columns wide")
