@@ -544,6 +544,9 @@ function M.explain(p, n, deps)
   return true
 end
 
+-- "buffer" is deprecated as of 0.13; 0.11 knows no other name
+local BUF_KEY = vim.fn.has("nvim-0.13") == 1 and "buf" or "buffer"
+
 ---@param p Testing.Sheet.Panel
 local function map_keys(p)
   local function map(lhs, fn, desc)
@@ -551,7 +554,7 @@ local function map_keys(p)
       "n",
       lhs,
       fn,
-      { buffer = p.buf, nowait = true, desc = "testing sheet: " .. desc }
+      { [BUF_KEY] = p.buf, nowait = true, desc = "testing sheet: " .. desc }
     )
   end
   map("n", function()
@@ -698,7 +701,7 @@ function M.open(root, target, opts)
   local group = vim.api.nvim_create_augroup("testing.sheet.panel." .. buf, {})
   vim.api.nvim_create_autocmd("BufWipeout", {
     group = group,
-    buffer = buf,
+    [BUF_KEY] = buf,
     callback = function()
       M.abort(p)
       if p.explain_proc then
@@ -709,7 +712,7 @@ function M.open(root, target, opts)
   })
   vim.api.nvim_create_autocmd("CursorMoved", {
     group = group,
-    buffer = buf,
+    [BUF_KEY] = buf,
     callback = function()
       redraw(p)
     end,

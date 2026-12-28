@@ -59,7 +59,26 @@ return function(H)
     return vim.uv.kill(pid, 0) ~= 0
   end
 
-  local p = panel.open(root, "walk", { env = env })
+  -- the option the editor is given for a buffer-local mapping and autocmd: "buffer" is deprecated in
+  -- 0.13, which raises no notice for it, so the calls themselves are looked at
+  local BUF_KEY = vim.fn.has("nvim-0.13") == 1 and "buf" or "buffer"
+  local given = {}
+  local set, create = vim.keymap.set, vim.api.nvim_create_autocmd
+  vim.keymap.set = function(mode, lhs, rhs, opts)
+    given[#given + 1] = opts
+    return set(mode, lhs, rhs, opts)
+  end
+  vim.api.nvim_create_autocmd = function(event, opts)
+    given[#given + 1] = opts
+    return create(event, opts)
+  end
+  local opened, p = pcall(panel.open, root, "walk", { env = env })
+  vim.keymap.set, vim.api.nvim_create_autocmd = set, create
+  assert(opened, p)
+  local named = vim.tbl_filter(function(o)
+    return o[BUF_KEY] == p.buf and (BUF_KEY == "buffer" or o.buffer == nil)
+  end, given)
+  ok(#given >= 3 and #named == #given, "every buffer-local call uses " .. BUF_KEY)
   ok(vim.bo[p.buf].filetype == "testing-sheet", "its filetype")
   ok(not vim.bo[p.buf].modifiable, "the buffer is for reading")
   paused_at(p, 1)
@@ -90,7 +109,7 @@ return function(H)
   -- the cursor picks the tile
   vim.api.nvim_set_current_buf(p.buf) -- no UI here, so the panel opened no window of its own
   vim.api.nvim_win_set_cursor(0, { 6, 0 })
-  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = p.buf })
+  vim.api.nvim_exec_autocmds("CursorMoved", { [BUF_KEY] = p.buf })
   has(lines_of(p), "--- step 2, lua:", "the tile of the step under the cursor")
 
   ok(panel.until_step(p, 5), "until the failing step")
@@ -102,7 +121,7 @@ return function(H)
   has(lines_of(p)[2], "step 5 failed", "says which")
   has(lines_of(p)[9], "✗", "a failed step is crossed")
   vim.api.nvim_win_set_cursor(0, { 9, 0 })
-  vim.api.nvim_exec_autocmds("CursorMoved", { buffer = p.buf })
+  vim.api.nvim_exec_autocmds("CursorMoved", { [BUF_KEY] = p.buf })
   has(lines_of(p), "reason: got false", "the tile says why")
   panel.continue(p)
   wait("the end", function()
