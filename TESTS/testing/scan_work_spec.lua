@@ -99,6 +99,31 @@ return function(H)
     )
   end
 
+  -- ---------------------------------------------------------------- many aliases are not one search of the file each
+  -- every `local a = require("x")` is followed to its uses (`testing.affected.wrapped`): the blocks above repeat one
+  -- name, so this shape needs names of its own
+  ---@param times integer
+  local function aliases(times)
+    local lines = {}
+    for i = 1, times do
+      lines[i] = ('local a%d = require("m%d")\na%d.f("x")\n'):format(i, i, i)
+    end
+    local text = table.concat(lines)
+    local found
+    local bytes = work(function()
+      found = scan.analyze(text).wrapped
+    end)
+    return bytes, found
+  end
+  local few = aliases(200)
+  local many, found = aliases(800)
+  ok(
+    many <= 4.6 * few,
+    ("aliases: 4 x the text costs %.1f x the work (%d -> %d)"):format(many / few, few, many)
+  )
+  -- the walk still reads the uses: a module that is used as `alias.member("literal")` only is listed
+  ok(next(found) ~= nil, "aliases: the modules used as a wrapper are listed")
+
   -- ---------------------------------------------------------------- code that holds nothing is not searched over and over
   local _, calls, pattern_bytes, size = cost("local alpha = beta + gamma\n", 800)
   ok(

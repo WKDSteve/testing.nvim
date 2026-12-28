@@ -189,23 +189,16 @@ function M.scan(nocomment, raw_requires)
   end
   if next(owner) ~= nil then
     code = lua_text.code_only(nocomment)
-  end
-  for alias, a in pairs(owner) do
-    if not loose[a.mod] then
-      local pos = 1
-      while true do
-        -- the name as a whole word: found as plain text, a pattern would be tried at every byte of the file
-        local s, e = code:find(alias, pos, true)
-        if not s then
-          break
-        end
+    -- ONE walk over the words of the code, whatever the number of aliases: a search per alias read the whole file
+    -- once for each of them (quadratic)
+    for s, word, after in code:gmatch("()([%w_]+)()") do
+      local a = owner[word]
+      if a and s ~= a.pos and not loose[a.mod] then
         local prev = s > 1 and code:sub(s - 1, s - 1) or ""
-        local whole = not prev:find("^[%w_]") and not code:find("^[%w_]", e + 1)
-        pos = whole and e + 1 or s + 1
         local prev2 = s > 2 and code:sub(s - 2, s - 1) or ""
         local field = (prev == "." and prev2 ~= "..") or prev == ":"
-        if whole and not field and s ~= a.pos then
-          local member, q = nocomment:match("^%s*%.%s*([%a_][%w_]*)()", e + 1)
+        if not field then
+          local member, q = nocomment:match("^%s*%.%s*([%a_][%w_]*)()", after)
           local lit = member and literal_arg(nocomment, q)
           local m = mods[a.mod]
           if lit and #lit <= M.MAX_NAME_BYTES and #member <= M.MAX_NAME_BYTES then
@@ -213,7 +206,6 @@ function M.scan(nocomment, raw_requires)
             table.insert(m.names, lit)
           else
             loose[a.mod] = true
-            break
           end
         end
       end
