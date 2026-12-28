@@ -194,7 +194,8 @@ function CAPTURE.autocmds(_self)
         event = a.event,
         group = a.group_name,
         pattern = a.pattern,
-        buffer = a["buffer"], -- only present for buffer-local autocmds (not in the type)
+        -- only present for buffer-local autocmds; "buf" is the key from 0.12 on, "buffer" its old name
+        buffer = a["buf"] or a["buffer"],
         desc = a.desc,
       }
     end

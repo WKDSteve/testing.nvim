@@ -150,6 +150,35 @@ return function(H)
     eq(go.detail.action, "go", "the action")
     eq(weird.counts.command, nil, "(no commands: the setup chunk replaced setup())")
 
+    -- `buffer` is deprecated in what `nvim_get_autocmds` returns: with only `buf` there, a buffer-local
+    -- autocmd of the plugin must still be read as one
+    local local_au = surface.collect(root, {
+      plugin = "fxsurf",
+      minit = root .. "/TESTS/minimal_init.lua",
+      setup_chunk = [[
+        vim.api.nvim_create_augroup("bufonly", { clear = true })
+        vim.api.nvim_create_autocmd("User", {
+          group = "bufonly",
+          [vim.fn.has("nvim-0.13") == 1 and "buf" or "buffer"] = vim.api.nvim_create_buf(false, true),
+          callback = require("fxsurf").open,
+        })
+        local get = vim.api.nvim_get_autocmds
+        vim.api.nvim_get_autocmds = function(opts)
+          local list = get(opts)
+          for _, a in ipairs(list) do
+            a.buf, a.buffer = a.buf or a.buffer, nil
+          end
+          return list
+        end
+      ]],
+    })
+    ok(local_au, "a chunk with a buffer-local autocmd")
+    local read_au = S.by_id(local_au)["autocmd:bufonly:User:buf"]
+    ok(
+      read_au ~= nil and read_au.detail.buffer == true,
+      "it is buffer-local: " .. vim.inspect(S.ids(local_au, "autocmd"))
+    )
+
     -- an own setup chunk replaces setup(): here it registers nothing and then raises
     local bad_chunk = surface.collect(root, {
       plugin = "fxsurf",

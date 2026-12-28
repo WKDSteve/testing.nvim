@@ -471,12 +471,14 @@ local function read_autocmds(ctx)
         and type(a.callback) == "function"
         and P.owned(P.fn_file(a.callback))
       then
+        -- "buf" is the key from 0.12 on, "buffer" its old name
+        local au = a --[[@as table]]
         native[#native + 1] = {
           id = a.id,
           group = a.group_name,
           events = { a.event },
           pattern = a.pattern,
-          buffer = a.buflocal and (a --[[@as table]]).buffer or nil,
+          buffer = a.buflocal and (au.buf or au.buffer) or nil,
           once = a.once,
           desc = a.desc,
           cb = a.callback,

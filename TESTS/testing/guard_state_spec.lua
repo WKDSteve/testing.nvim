@@ -8,6 +8,40 @@ return function(H)
   local S = dofile(dir .. "/guard_support.lua")
   local r = S.run("state")
 
+  -- `buffer` is deprecated in what `nvim_get_autocmds` returns: the guard must read `buf`, or an
+  -- autocmd of a buffer the case made is reported once the old name is gone
+  do
+    local state = require("testing.guard.state")
+    local g = state.new(
+      { notes = {} } --[[@as any]],
+      { categories = { autocmds = "error", buffers = "error" } }
+    )
+    local get = vim.api.nvim_get_autocmds
+    vim.api.nvim_get_autocmds = function(opts)
+      local list = get(opts)
+      for _, a in ipairs(list) do
+        a.buf, a.buffer = a.buf or a.buffer, nil
+      end
+      return list
+    end
+    local buf
+    local done, diffs = pcall(function()
+      local before = g:capture()
+      buf = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_create_autocmd("BufEnter", {
+        [vim.fn.has("nvim-0.13") == 1 and "buf" or "buffer"] = buf,
+        callback = function() end,
+      })
+      return g:diff(before, g:capture())
+    end)
+    vim.api.nvim_get_autocmds = get
+    if buf then
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end
+    ok(done, "capture and diff run: " .. tostring(diffs))
+    eq(diffs.autocmds, {}, "an autocmd of a new buffer is not a leak when only `buf` is returned")
+  end
+
   local function has_msg(case, id, needles, msg)
     local f = S.find(case, id, needles)
     ok(
