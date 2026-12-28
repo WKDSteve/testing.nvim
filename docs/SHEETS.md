@@ -1723,7 +1723,11 @@ return {
   * what was put back stays with the harness: one `xclip` (or `wl-copy`) process serves it until the next copy;
   * under X11 a sheet in a suite runs in a child editor, which gets `DISPLAY` but `XAUTHORITY` only when the project
     names it (`env_allow = { "XAUTHORITY" }`); without it the X server refuses `xclip` where the authority file is not
-    `~/.Xauthority`.
+    `~/.Xauthority`;
+  * under Wayland that child editor has a runtime folder of its own, while the socket of the compositor lies in the real
+    one: the harness gives `wl-copy` and `wl-paste`, and the editor of a sheet with `clipboard = "real"`, the socket as
+    an absolute path in `WAYLAND_DISPLAY`. Not with `--isolate-home`: no variable names the real folder there, and the
+    sheet fails with the message of `wl-paste`.
 * **macOS:** not built yet, a skip that says so.
 
 ## Windows of other programs (`window`, `close`)

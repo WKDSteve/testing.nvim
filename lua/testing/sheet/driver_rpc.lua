@@ -648,6 +648,14 @@ function M.new(s, opts, ctx)
       -- what the engine around this driver gives the child, as it is (the pty engine's tmux)
       live_env = vim.tbl_extend("force", live_env or {}, opts.child_env)
     end
+    if s.clipboard == "real" then
+      -- the child's own `wl-copy` and `wl-paste` (`+` and `*`) look in its private runtime folder otherwise; every
+      -- other sheet stays cut off from the compositor
+      local socket = require("testing.sheet.clipboard_linux").socket(opts.getenv)
+      if socket then
+        live_env = vim.tbl_extend("force", { WAYLAND_DISPLAY = socket }, live_env or {})
+      end
+    end
     if s.fakes then
       -- stand-ins first on the child's PATH, a fresh log per size; a step reads it with
       -- `require("testing.fake_programs").read(vim.env.TESTING_FAKES)`

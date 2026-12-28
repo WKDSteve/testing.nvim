@@ -1,5 +1,5 @@
 ---@module 'testing.sheet.clipboard_linux'
--- @cache-env WAYLAND_DISPLAY DISPLAY
+-- @cache-env WAYLAND_DISPLAY DISPLAY XDG_RUNTIME_DIR TESTING_OUTER_XDG_RUNTIME_DIR
 ---@brief The clipboard of a Linux desktop (Wayland and X11) for the `copy` and `clipboard` steps of a test sheet.
 ---@description
 --- `wl-paste` and `wl-copy` under Wayland, `xclip` under X11: one short process per operation, the bytes through its
@@ -68,13 +68,40 @@ function M.way(opts)
   return nil, "no desktop here (neither WAYLAND_DISPLAY nor DISPLAY is set)"
 end
 
+---The socket of the Wayland compositor as an absolute path. `WAYLAND_DISPLAY` is mostly a name below
+---`XDG_RUNTIME_DIR`, and a child editor has a runtime folder of its own, where no compositor listens: then the socket
+---lies below the one its parent had (`TESTING_OUTER_XDG_RUNTIME_DIR`, `testing.child.env`). Wayland programs take an
+---absolute path in `WAYLAND_DISPLAY` whatever their runtime folder is.
+---@param getenv? fun(name: string): string|nil
+---@return string|nil path nil: no Wayland, or no socket of that name in either folder.
+function M.socket(getenv)
+  getenv = getenv or vim.uv.os_getenv
+  local name = getenv("WAYLAND_DISPLAY") or ""
+  if name == "" then
+    return nil
+  end
+  if name:sub(1, 1) == "/" then
+    return name
+  end
+  for _, dir in ipairs({
+    getenv("XDG_RUNTIME_DIR") or "",
+    getenv("TESTING_OUTER_XDG_RUNTIME_DIR") or "",
+  }) do
+    if dir ~= "" and vim.uv.fs_stat(dir .. "/" .. name) then
+      return dir .. "/" .. name
+    end
+  end
+  return nil
+end
+
 ---@param argv string[]
 ---@param stdin string|nil
+---@param env table<string, string>|nil Set for the tool, besides what it inherits.
 ---@return Testing.Sheet.ClipboardLinux.Done
-local function run_tool(argv, stdin)
+local function run_tool(argv, stdin, env)
   -- a tool that writes stays behind to answer: it must not hold the pipes this call waits on
   local writes = argv[1] == "wl-copy" or argv[#argv] == "-i"
-  local opts = { text = false, stdin = stdin }
+  local opts = { text = false, stdin = stdin, env = env }
   if writes then
     opts.stdout, opts.stderr = false, false
     -- a group of its own: the runner ends the process group of a finished case, and the clipboard is gone with
@@ -157,8 +184,12 @@ end
 ---@return Testing.Sheet.ClipboardBackend
 function M.backend(opts)
   opts = opts or {}
-  local run = opts.run or run_tool
   local way, missing = M.way(opts)
+  local socket = way == "wayland" and M.socket(opts.getenv) or nil
+  local tool_env = socket and { WAYLAND_DISPLAY = socket } or nil
+  local run = opts.run or function(argv, stdin)
+    return run_tool(argv, stdin, tool_env)
+  end
   local B = {}
 
   ---The formats the clipboard holds.
