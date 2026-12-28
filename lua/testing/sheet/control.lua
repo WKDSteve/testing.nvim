@@ -287,6 +287,9 @@ function M.run(step, app, app_name)
   local limit = step.timeout or require("testing.sheet").DEFAULT_WAIT_MS
   local deadline = vim.uv.hrtime() + limit * 1e6
   local hub, why
+  -- `why` is what a whole answer of the app said: a later request that the end of the step cuts short says nothing
+  -- about the number, and must not replace it with "no answer in time"
+  local answered = false
   -- a request takes at most what is left of the step (a hub that never answers ends the step near its timeout)
   local function left()
     return math.max(M.MIN_REQUEST_MS, math.min(M.REQUEST_MS, (deadline - vim.uv.hrtime()) / 1e6))
@@ -296,11 +299,14 @@ function M.run(step, app, app_name)
       hub, why = M.connect(app.control, left())
     end
     if hub then
+      local budget = left()
       local reply, rerr = M.request(hub.port, "GET", step.control, {
         Authorization = "Bearer " .. hub.token,
-      }, nil, left())
+      }, nil, budget)
+      answered = reply ~= nil or (answered and budget < M.REQUEST_MS)
       if not reply then
-        why, hub = rerr, nil
+        hub = nil
+        why = answered and why or rerr
       elseif reply.status == 401 or reply.status == 403 then
         why, hub = ("HTTP %d: the session was refused"):format(reply.status), nil
       elseif reply.status ~= 200 then

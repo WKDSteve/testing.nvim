@@ -39,7 +39,7 @@ return function(H)
   local hub = write("fake_hub.lua", [[
 local dir = assert(os.getenv("HUB_DIR"))
 local SECRET, CODE, TOKEN = "]] .. SECRET .. [[", "the-code", "the-token"
-local reads = 0
+local reads, once = 0, 0
 local server = vim.uv.new_tcp()
 server:bind("127.0.0.1", 0)
 server:listen(16, function()
@@ -92,6 +92,12 @@ server:listen(16, function()
       end
     elseif method == "GET" and path == "/api/x/hang" then
       return -- it takes the request and never answers
+    elseif method == "GET" and path == "/api/x/once" then
+      once = once + 1
+      if once > 1 then
+        return -- answers the first reading, then never again
+      end
+      reply(200, { inputs = { { peak_db = -17.5 } } })
     elseif method == "GET" and path == "/api/x/state" then
       if auth ~= "Bearer " .. TOKEN then
         reply(401, { error = "no" })
@@ -332,6 +338,13 @@ end
     )
     red = step({ at = "inputs", timeout = 300 })
     eq(red.reason, "inputs is a list, not a number (in 300 ms)", "a list is named, not printed")
+    -- the request that the end of the step cuts short does not replace what the app last said
+    red = step({ control = "/api/x/once", at = "inputs", timeout = 1500 })
+    eq(
+      red.reason,
+      "inputs is a list, not a number (in 1500 ms)",
+      "the last answer stays the reason"
+    )
     -- another secret than the hub's: the pairing is refused, and the secret is in no message
     local f = assert(io.open(dir .. "/control.secret", "wb"))
     f:write("not-the-secret")
