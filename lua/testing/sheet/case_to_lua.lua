@@ -41,9 +41,10 @@ local function one_line(s)
   return vim.trim((tostring(s):gsub("[%s%c]+", " ")))
 end
 
+---A string as a Lua literal on one line.
 ---@param s string
 ---@return string
-local function quote(s)
+function M.quote(s)
   return '"'
     .. s:gsub('[%c"\\\127]', function(c)
       local short =
@@ -52,12 +53,15 @@ local function quote(s)
     end)
     .. '"'
 end
+local quote = M.quote
 
+---A name that needs no brackets as a field.
 ---@param name string
 ---@return boolean
-local function is_name(name)
+function M.is_name(name)
   return name:match("^[%a_][%w_]*$") ~= nil and loadstring("local " .. name) ~= nil
 end
+local is_name = M.is_name
 
 ---A value of a case as a Lua expression. An empty JSON object stays one (`vim.empty_dict()`).
 ---@param v any
@@ -249,12 +253,14 @@ function M.render(s, file)
   return text, {}, told
 end
 
----`testing sheets spec`: exit 0 printed or written, 2 bad usage, the case does not load, has no spec form or the file
----exists, 3 the file could not be written.
----@param argv string[] The arguments after `spec`.
+---What the commands that write a case as a Lua file have in common: read `<file.case.json> [--out <file>]`, check the
+---case, print or write the text. Exit 0 printed or written, 2 bad usage, the case does not load, has no such form or
+---the file exists, 3 the file could not be written.
+---@param argv string[]
 ---@param sv { out: fun(s: string), err: fun(s: string) }
----@return integer
-function M.main(argv, sv)
+---@param form { usage: string, out: string, out_error: string, name: string, render: fun(s: table, file: string, valid: table): string|nil, string[], string[] }
+---@return integer code, string|nil written The file, when one was written.
+function M.command(argv, sv, form)
   local path, out
   local i = 1
   while i <= #argv do
@@ -268,31 +274,34 @@ function M.main(argv, sv)
         "testing sheets: "
           .. (a == "--out" and not out and "--out needs a value" or "unexpected argument " .. a)
           .. "\n"
-          .. M.USAGE
+          .. form.usage
       )
       return 2
     end
     i = i + 1
   end
   if not path or path:sub(-#".case.json") ~= ".case.json" then
-    sv.err("testing sheets: a file <id>.case.json is required\n" .. M.USAGE)
+    sv.err("testing sheets: a file <id>.case.json is required\n" .. form.usage)
     return 2
   end
-  if out and not out:match("_spec%.lua$") then
-    sv.err("testing sheets: --out: a spec is a file *_spec.lua, no other one is run")
+  if out and not out:match(form.out) then
+    sv.err("testing sheets: --out: " .. form.out_error)
     return 2
   end
   path = testing_paths.root(path)
   -- checked as a sheet, then rendered from what the file says (a loaded sheet has the defaults filled in)
   local case = require("testing.case")
   local valid, lerr = case.load_sheet(path)
-  local s = valid and case.to_sheet(assert(case.read(path)), vim.fs.dirname(path))
-  if not s then
-    sv.err("testing sheets: " .. tostring(lerr))
+  local s, serr
+  if valid then
+    s, serr = case.to_sheet(assert(case.read(path)), vim.fs.dirname(path))
+  end
+  if not valid or not s then
+    sv.err("testing sheets: " .. tostring(lerr or serr))
     return 2
   end
   local name = vim.fs.basename(path)
-  local text, problems, told = M.render(s, name)
+  local text, problems, told = form.render(s, name, valid)
   for _, line in ipairs(told) do
     sv.err(("testing sheets: %s: not carried over: %s"):format(name, line))
   end
@@ -300,7 +309,7 @@ function M.main(argv, sv)
     for _, line in ipairs(problems) do
       sv.err(("testing sheets: %s: %s"):format(name, line))
     end
-    sv.err(("testing sheets: %s has no spec form, nothing written"):format(name))
+    sv.err(("testing sheets: %s has no %s form, nothing written"):format(name, form.name))
     return 2
   end
   if not out then
@@ -325,7 +334,23 @@ function M.main(argv, sv)
     return 3
   end
   sv.out("testing sheets: wrote " .. out)
-  return 0
+  return 0, out
+end
+
+---`testing sheets spec`: the exit codes of `M.command`.
+---@param argv string[] The arguments after `spec`.
+---@param sv { out: fun(s: string), err: fun(s: string) }
+---@return integer
+function M.main(argv, sv)
+  return (
+    M.command(argv, sv, {
+      usage = M.USAGE,
+      out = "_spec%.lua$",
+      out_error = "a spec is a file *_spec.lua, no other one is run",
+      name = "spec",
+      render = M.render,
+    })
+  )
 end
 
 return M

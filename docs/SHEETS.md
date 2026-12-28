@@ -268,6 +268,17 @@ spec does not follow the case, and nothing makes a case of a spec.
   ends a sheet. In a project with a `TESTS/harness.lua` of its own it runs on that one's `H.eq(got, want, msg)` and
   `H.ok(value, msg)`.
 
+**A case as a sheet.** `testing sheets lua <file.case.json> [--out <file>.sheet.lua]` prints (or writes) the whole case
+as a hand-written sheet: every field, one step per line, a text of several lines as a long string, modules resolved.
+It is for a person who would rather go on in Lua, with comments and line breaks; one direction, once: the editor does
+not read a `.sheet.lua`.
+
+* What is written is read back and compared with the case before anything is printed; a case a sheet cannot say (an
+  empty JSON object among the arguments of a `call`) is named and refused: exit 2, nothing written.
+* A file that exists is never overwritten (exit 2). Exit 3: the file could not be written.
+* The case stays where it is. Delete it when the sheet lies in `TESTS/sheets`: a run of all takes both. The steps
+  stand on one line each, however long; run your formatter over the file.
+
 **The canonical form** (`require("testing.case").encode`):
 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
