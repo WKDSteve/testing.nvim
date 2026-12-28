@@ -197,6 +197,39 @@ return function(H)
   has(lines_of(bad), "no sheet no.such.sheet", "and what it said")
   vim.api.nvim_buf_delete(bad.buf, { force = true })
 
+  -- with a UI the panel opens a window of its own, 90 columns wide. Where Neovim has `nvim_win_resize` (0.13),
+  -- `nvim_win_set_width` is deprecated and must not be called
+  do
+    local real_uis = vim.api.nvim_list_uis
+    local real_set_width = vim.api.nvim_win_set_width
+    local real_system = vim.system
+    local columns = vim.o.columns
+    vim.o.columns = 200
+    vim.api.nvim_list_uis = function()
+      return { {} }
+    end
+    if vim.api.nvim_win_resize then
+      vim.api.nvim_win_set_width = function()
+        error("nvim_win_set_width is deprecated here")
+      end
+    end
+    vim.system = function()
+      error("no process: only the window is looked at")
+    end
+    local opened, w = pcall(panel.open, root, "walk", { env = env })
+    vim.api.nvim_list_uis = real_uis
+    vim.api.nvim_win_set_width = real_set_width
+    vim.system = real_system
+    ok(opened, "the panel opens with a UI: " .. tostring(w))
+    if opened then
+      local win = vim.fn.bufwinid(w.buf)
+      ok(win ~= -1, "it has a window")
+      ok(win ~= -1 and vim.api.nvim_win_get_width(win) == 90, "90 columns wide")
+      vim.api.nvim_buf_delete(w.buf, { force = true })
+    end
+    vim.o.columns = columns
+  end
+
   -- trusted after the question: the run starts, and the refusal of the first start is gone from the buffer
   do
     local gate = require("testing.bindings.trust_prompt")

@@ -694,7 +694,11 @@ function M.open(root, target, opts)
   -- beside the code: the tile of a step holds a whole screen of the child, a window of 12 lines would not show it
   if #vim.api.nvim_list_uis() > 0 then
     vim.cmd("botright vertical split")
-    vim.api.nvim_win_set_width(0, 90)
+    if vim.api.nvim_win_resize then -- 0.13: nvim_win_set_width is deprecated there
+      vim.api.nvim_win_resize(0, 90, -1, {})
+    else
+      vim.api.nvim_win_set_width(0, 90)
+    end
     vim.api.nvim_win_set_buf(0, buf)
   end
   map_keys(p)
