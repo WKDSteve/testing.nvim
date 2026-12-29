@@ -33,13 +33,15 @@ end]==],
   do
     local files = {
       ["TESTS/a_spec.lua"] = [==[return function(H)
-  local home = vim.env.HOME or ""
-  H.ok(home:gsub("\\", "/"):find("testing%-child%-") ~= nil, "HOME is in the sandbox, got " .. home)
+  -- (Neovim 0.13 spells $HOME with `/` on Windows, the other variables stay as they are)
+  local function same(p) return (tostring(p):gsub("\\", "/")) end
+  local home = same(vim.env.HOME or "")
+  H.ok(home:find("testing%-child%-") ~= nil, "HOME is in the sandbox, got " .. home)
   H.ok(vim.fn.isdirectory(home) == 1, "and exists")
-  H.ok(vim.env.USERPROFILE == home, "USERPROFILE is the same directory")
-  local split = (vim.env.HOMEDRIVE or "") .. (vim.env.HOMEPATH or "")
+  H.ok(same(vim.env.USERPROFILE) == home, "USERPROFILE is the same directory")
+  local split = same((vim.env.HOMEDRIVE or "") .. (vim.env.HOMEPATH or ""))
   H.ok(split == "" or split == home, "HOMEDRIVE..HOMEPATH is absent or the same, got " .. split)
-  H.ok(vim.uv.os_homedir() == home, "os_homedir() agrees, got " .. tostring(vim.uv.os_homedir()))
+  H.ok(same(vim.uv.os_homedir()) == home, "os_homedir() agrees, got " .. tostring(vim.uv.os_homedir()))
 end]==],
     }
     for _, reuse in ipairs({ true, false }) do

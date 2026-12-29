@@ -231,6 +231,8 @@ local function checked(mod)
         f:write(cfg.missing, table.concat(missing, ", ", 1, math.min(#missing, 10)), more, "\n")
         f:close()
       end
+      -- (as in testing.child.rpc_init: Neovim 0.13 still answers requests while it exits)
+      _G.__testing_start_failed = cfg.missing .. table.concat(missing, ", ", 1, math.min(#missing, 10)) .. more
       os.exit(3)
     end
     return startup(...)

@@ -176,7 +176,8 @@ end
 ---@param kind "cmd"|"pwsh"|"sh"
 ---@return string
 local function shell_quote(s, kind)
-  if s:match("^[%w%._/:%-]+$") then
+  -- (cmd.exe: a path with `/` is quoted like one with a backslash, `M.line` puts the pair of `cmd /c` around it)
+  if s:match("^[%w%._/:%-]+$") and not (kind == "cmd" and s:find("/", 1, true)) then
     return s -- nothing a shell would split or expand: bare, as a guard that reads the line expects it
   end
   if kind == "cmd" then
