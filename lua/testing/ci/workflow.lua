@@ -861,9 +861,10 @@ end
 M.running = function()
   local dir = require("testing.deps").self_dir()
   local ok, res = pcall(function()
-    return vim
-      .system({ "git", "-C", dir, "rev-parse", "--short=12", "HEAD" }, { text = true })
-      :wait(5000)
+    return require("testing.start")(
+      { "git", "-C", dir, "rev-parse", "--short=12", "HEAD" },
+      { text = true }
+    ):wait(5000)
   end)
   local sha = ok and res and res.code == 0 and vim.trim(res.stdout or "") or nil
   return dir, sha ~= "" and sha or nil
@@ -1701,7 +1702,7 @@ end
 function M.stale_note(root, system)
   root = root or plugin_root()
   local ok, res = pcall(function(cmd)
-    return (system or vim.system)(cmd, { text = true }):wait(5000)
+    return (system or require("testing.start"))(cmd, { text = true }):wait(5000)
   end, { "git", "-C", root, "rev-list", "--count", "HEAD..@{upstream}" })
   if not ok or not res or res.code ~= 0 then
     return nil

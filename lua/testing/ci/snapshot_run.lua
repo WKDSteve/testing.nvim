@@ -59,9 +59,10 @@ M.now = os.time
 ---@return string|nil
 local function tree_of(root, sha)
   local ok, res = pcall(function()
-    return vim
-      .system({ "git", "-C", root, "rev-parse", sha .. "^{tree}" }, { text = true })
-      :wait(30000)
+    return require("testing.start")(
+      { "git", "-C", root, "rev-parse", sha .. "^{tree}" },
+      { text = true }
+    ):wait(30000)
   end)
   local tree = ok and res.code == 0 and vim.trim(res.stdout or "") or nil
   return tree and tree:match("^%x+$") and tree or nil

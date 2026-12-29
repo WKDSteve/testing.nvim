@@ -53,7 +53,7 @@ M.waiting_out = io.stderr
 M.spawn = function(script, opts, on_exit)
   -- the script on stdin, not as an argument: the Windows command line rewrites quotes and `$(...)` of one long
   -- argument, and the run in WSL then failed to load its own modules
-  return vim.system(
+  return require("testing.start")(
     { "wsl.exe", "-e", "bash", "-s" },
     vim.tbl_extend("force", opts, { stdin = script }),
     on_exit
@@ -150,7 +150,9 @@ end
 ---@return string|nil
 M.git = function(dir, args)
   local ok, res = pcall(function()
-    return vim.system(vim.list_extend({ "git", "-C", dir }, args), { text = true }):wait(30000)
+    return require("testing.start")(vim.list_extend({ "git", "-C", dir }, args), { text = true }):wait(
+      30000
+    )
   end)
   if not ok or not res or res.code ~= 0 then
     return nil
@@ -393,7 +395,7 @@ function M.lane(run)
   run = run
     or function(cmd, stdin)
       local ok, res = pcall(function()
-        return vim.system(cmd, { text = true, stdin = stdin }):wait(5000)
+        return require("testing.start")(cmd, { text = true, stdin = stdin }):wait(5000)
       end)
       return ok and res.code == 0 and res.stdout or nil
     end

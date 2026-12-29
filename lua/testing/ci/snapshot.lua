@@ -31,7 +31,7 @@ M.MAX_AGE = 12 * 3600
 
 ---Replaced by a spec: `vim.system`.
 ---@type function
-M.system = vim.system
+M.system = require("testing.start")
 
 ---How long a git call may take, in milliseconds; `vim.system` ends it after that with code 124.
 M.GIT_LIMIT_MS = 120000

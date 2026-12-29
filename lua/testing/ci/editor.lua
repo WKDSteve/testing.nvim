@@ -24,7 +24,7 @@ M.state = {}
 
 ---Replaced by a spec: `vim.system`.
 ---@type function
-M.system = vim.system
+M.system = require("testing.start")
 
 ---Replaced by a spec: the progress indicator of a run (`lib.nvim.progress`).
 ---@param opts table

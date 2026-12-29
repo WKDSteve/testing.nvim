@@ -63,8 +63,9 @@ local function runner(opts)
   end
   return function(argv, stdin, binary)
     -- `text` turns CRLF into LF (on Windows); the raw stream of a terminal is full of CRLF and must stay as it is
-    local done =
-      vim.system(argv, { text = not binary, stdin = stdin }):wait(opts.timeout_ms or 15000)
+    local done = require("testing.start")(argv, { text = not binary, stdin = stdin }):wait(
+      opts.timeout_ms or 15000
+    )
     return { code = done.code, stdout = done.stdout or "", stderr = done.stderr or "" }
   end
 end

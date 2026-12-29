@@ -135,9 +135,10 @@ end
 ---@param sha string
 ---@return string|nil
 local function show_workflow(root, sha)
-  local res = vim
-    .system({ "git", "-C", root, "show", sha .. ":.github/workflows/ci.yml" }, { text = true })
-    :wait()
+  local res = require("testing.start")(
+    { "git", "-C", root, "show", sha .. ":.github/workflows/ci.yml" },
+    { text = true }
+  ):wait()
   return res.code == 0 and res.stdout or nil
 end
 
@@ -336,7 +337,7 @@ function M.hooks_dir(dir, system)
   -- git in English whatever the machine's language: `not a git repository` is read below (a German git says
   -- `kein Git-Repository`, and that would be taken for no answer)
   local ok, obj = pcall(
-    system or vim.system,
+    system or require("testing.start"),
     { "git", "-C", dir, "rev-parse", "--git-path", "hooks" },
     { text = true, env = M.GIT_ENV }
   )
@@ -382,7 +383,8 @@ end
 ---@param args string[]
 ---@return string|nil
 local function git_path(dir, args)
-  local ok, obj = pcall(vim.system, vim.list_extend({ "git", "-C", dir }, args), { text = true })
+  local ok, obj =
+    pcall(require("testing.start"), vim.list_extend({ "git", "-C", dir }, args), { text = true })
   local res = ok and obj and obj:wait(10000) or nil
   local out = res and res.code == 0 and vim.trim(res.stdout or "") or ""
   if out == "" then

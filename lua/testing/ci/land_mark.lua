@@ -78,9 +78,10 @@ function M.git_dir(root)
     return dir
   end
   local ok, res = pcall(function()
-    return vim
-      .system({ "git", "-C", root, "rev-parse", "--absolute-git-dir" }, { text = true })
-      :wait(15000)
+    return require("testing.start")(
+      { "git", "-C", root, "rev-parse", "--absolute-git-dir" },
+      { text = true }
+    ):wait(15000)
   end)
   if not ok or not res then
     return nil, "git rev-parse --absolute-git-dir did not start: " .. tostring(res)

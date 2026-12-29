@@ -552,7 +552,7 @@ end
 ---@param on_exit? fun(res: vim.SystemCompleted)
 ---@return vim.SystemObj
 M.spawn = function(argv, opts, on_exit)
-  return vim.system(argv, opts, on_exit)
+  return require("testing.start")(argv, opts, on_exit)
 end
 
 ---Ask every ssh machine at once; each answer is `{ code, stdout }` or `{ spawn_error }`. Returns when all answered or

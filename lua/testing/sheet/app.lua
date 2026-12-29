@@ -284,6 +284,14 @@ function M.config(root)
   return type(sheets) == "table" and sheets or {}, nil
 end
 
+---The full path of a program on the PATH, `""` when there is none. Never one of the current folder, which Windows
+---looks in first (`testing.start_argv`).
+---@param program string
+---@return string
+local function on_path(program)
+  return vim.fn.exepath(require("testing.start_argv")({ program })[1])
+end
+
 ---A bare name on Windows: the system's search takes `.exe` only, so `pnpm` (a `pnpm.cmd` shim) was never found. The
 ---extensions a process can start (`.com`, `.exe`, `.bat`, `.cmd`) are tried in the order of PATHEXT, because a bare
 ---`exepath("pnpm")` answers the extensionless shell script that sits beside the shim, which Windows cannot run. The name
@@ -293,7 +301,7 @@ end
 local function find_launchable(program)
   local launchable = { [".com"] = true, [".exe"] = true, [".bat"] = true, [".cmd"] = true }
   if launchable[(program:match("%.[^.]+$") or ""):lower()] then
-    local found = vim.fn.exepath(program)
+    local found = on_path(program)
     return found ~= "" and found or program
   end
   local exts = {}
@@ -306,7 +314,7 @@ local function find_launchable(program)
     exts = { ".com", ".exe", ".bat", ".cmd" }
   end
   for _, ext in ipairs(exts) do
-    local found = vim.fn.exepath(program .. ext)
+    local found = on_path(program .. ext)
     if found ~= "" then
       return found
     end
@@ -336,7 +344,7 @@ function M.present(program)
     local st = vim.uv.fs_stat(program)
     return st ~= nil and st.type ~= "directory"
   end
-  return vim.fn.executable(program) == 1
+  return vim.fn.executable(require("testing.start_argv")({ program })[1]) == 1
 end
 
 ---The program a path or a name means, from the root (`testing.check_start` too).
@@ -397,7 +405,7 @@ local function run_prepare(steps, root, vars, label, ms)
     if berr then
       return ("its %s was not started: %s"):format(which, berr)
     end
-    local ok, obj = pcall(vim.system, argv, { cwd = root, text = true })
+    local ok, obj = pcall(require("testing.start"), argv, { cwd = root, text = true })
     if not ok then
       return ("its %s did not start: %s"):format(which, tostring(obj))
     end
@@ -532,10 +540,8 @@ function M.spawn(argv, o, on_exit)
     list[#list + 1] = k .. "=" .. tostring(v)
   end
   -- as vim.system: the program by its full name (libuv alone does not try PATHEXT)
-  local cmd = vim.fn.exepath(argv[1])
-  if cmd == "" then
-    cmd = argv[1]
-  end
+  local found = on_path(argv[1])
+  local cmd = found ~= "" and found or require("testing.start_argv")(argv)[1]
   local stdin, stdout, stderr =
     assert(uv.new_pipe(false)), assert(uv.new_pipe(false)), assert(uv.new_pipe(false))
   local function close(h)
@@ -562,7 +568,7 @@ function M.spawn(argv, o, on_exit)
     close(stdin)
     close(stdout)
     close(stderr)
-    error(("%s: %s"):format(tostring(pid_or_err), cmd))
+    error(("%s: %s"):format(tostring(pid_or_err), found ~= "" and found or argv[1]))
   end
   handle = h
   -- a stream is closed at its end, not at the exit: what the program wrote last is still read; a stream without a
@@ -647,7 +653,7 @@ function M.start(name, root, opts)
       if berr then
         return nil, ("its build%s was not started: %s"):format(which, berr)
       end
-      local ok, obj = pcall(vim.system, argv, { cwd = root, text = true })
+      local ok, obj = pcall(require("testing.start"), argv, { cwd = root, text = true })
       if not ok then
         return nil, ("its build%s did not start: %s"):format(which, tostring(obj))
       end

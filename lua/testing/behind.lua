@@ -124,12 +124,10 @@ function M.find(deps)
     local head, tip, ref = M.heads(dir)
     if head and tip and ref and head ~= tip then
       local ok, res = pcall(function()
-        return vim
-          .system(
-            { "git", "-C", dir, "rev-list", "--count", "--left-right", head .. "..." .. tip },
-            { text = true }
-          )
-          :wait(GIT_MS)
+        return require("testing.start")(
+          { "git", "-C", dir, "rev-list", "--count", "--left-right", head .. "..." .. tip },
+          { text = true }
+        ):wait(GIT_MS)
       end)
       if ok and res and res.code == 0 then
         local ahead, behind = (res.stdout or ""):match("^(%d+)%s+(%d+)")

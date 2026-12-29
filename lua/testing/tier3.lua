@@ -69,7 +69,7 @@ local function defaults(opts)
       return value ~= "" and value or nil
     end,
     which = opts.which or function(exe)
-      local path = vim.fn.exepath(exe)
+      local path = vim.fn.exepath(require("testing.start_argv")({ exe })[1])
       return path ~= "" and path or nil
     end,
     is_file = opts.is_file or function(path)

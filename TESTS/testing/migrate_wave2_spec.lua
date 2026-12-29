@@ -255,6 +255,8 @@ jobs:
   branches.reset()
   fake(0)
   eq({ branches.exists("o", "a.nvim") }, { true }, "ls-remote exit 0: the branch exists")
+  -- on Windows the full path of the git on $PATH (`testing.start`)
+  last_argv[1] = last_argv[1]:gsub("^.*[/\\]", ""):lower():gsub("%.%w+$", "")
   eq(
     last_argv,
     {

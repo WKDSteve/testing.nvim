@@ -655,7 +655,7 @@ end
 ---@param cwd? string
 ---@return table|nil obj The `vim.SystemObj`, nil when it could not be started.
 local function start(argv, cwd)
-  local ok, obj = pcall(vim.system, argv, { cwd = cwd, text = true })
+  local ok, obj = pcall(require("testing.start"), argv, { cwd = cwd, text = true })
   return ok and obj or nil
 end
 

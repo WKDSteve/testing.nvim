@@ -89,7 +89,7 @@ M.deps = {
   ---@param opts table
   ---@return { code: integer, stdout: string?, stderr: string? }
   system = function(argv, opts)
-    local okr, proc = pcall(vim.system, argv, opts)
+    local okr, proc = pcall(require("testing.start"), argv, opts)
     if not okr or not proc then
       return { code = 127, stdout = "", stderr = tostring(proc) }
     end

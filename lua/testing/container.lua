@@ -85,7 +85,7 @@ local function runner(opts)
   end
   return function(argv)
     local env = M.engine_env()
-    local ok, proc = pcall(vim.system, argv, { text = true, env = env })
+    local ok, proc = pcall(require("testing.start"), argv, { text = true, env = env })
     if not ok then
       return { code = 127, stdout = "", stderr = tostring(proc) }
     end
@@ -200,7 +200,7 @@ function M.probe_async(opts, done)
     return
   end
   local started, err = pcall(
-    vim.system,
+    require("testing.start"),
     probe_argv(opts),
     {
       text = true,
