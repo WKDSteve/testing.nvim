@@ -79,8 +79,8 @@ local function parent_channel()
   return nil
 end
 
----The files Neovim itself watches for 'autoread' (0.13+, `plugin/autoread.lua`): one `fs_event` handle per loaded
----file, there for as long as the buffer is, so no sign that anything is still going on.
+---The files Neovim itself watches for 'autoread' (0.13+, `plugin/autoread.lua`): one handle per loaded file (`fs_event`; on
+---Windows `fs_poll`), there for as long as the buffer is, so no sign that anything is still going on.
 ---`_watched_path` is internal to Neovim: an answer that is no string, or an error, leaves the handle counted.
 ---@return table<string, boolean>
 local function autoread_paths()
@@ -107,8 +107,8 @@ local function handle_counts()
       return
     end
     local t = uv.handle_get_type(h)
-    if t == "fs_event" and next(watched) then
-      ---@cast h uv.uv_fs_event_t
+    if (t == "fs_event" or t == "fs_poll") and next(watched) then
+      ---@cast h uv.uv_fs_event_t|uv.uv_fs_poll_t
       local path = h:getpath()
       path = path and vim.fs.normalize(path, { expand_env = false })
       if path and watched[path] then

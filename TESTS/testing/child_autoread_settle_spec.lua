@@ -14,13 +14,28 @@ return function(H)
 
   local real = package.loaded["nvim.autoread"]
   local handles = {}
-  local function watch(path)
-    local handle = assert(uv.new_fs_event())
-    assert(handle:start(path, {}, function() end))
-    handles[#handles + 1] = handle
-  end
+  -- a Windows Neovim polls a file (`fs_poll`), every other one waits for events
+  local start = {
+    fs_event = function(path)
+      local handle = assert(uv.new_fs_event())
+      assert(handle:start(path, {}, function() end))
+      return handle
+    end,
+    fs_poll = function(path)
+      local handle = assert(uv.new_fs_poll())
+      assert(handle:start(path, 60000, function() end))
+      return handle
+    end,
+  }
 
-  local done, why = pcall(function()
+  ---@param kind "fs_event"|"fs_poll"
+  local function check(kind)
+    local function watch(path)
+      handles[#handles + 1] = start[kind](path)
+    end
+    local function count()
+      return (boot.settle_state().handles or {})[kind]
+    end
     boot.rebaseline()
     local buf = vim.api.nvim_get_current_buf()
     -- what `nvim.autoread` answers on 0.13: the watched file of a buffer
@@ -30,14 +45,20 @@ return function(H)
       end,
     }
     watch(dir .. "/a.txt")
-    local counted = (boot.settle_state().handles or {}).fs_event
-    ok(counted == nil, "the watcher of a buffer's file is not counted: " .. vim.inspect(counted))
+    local counted = count()
+    ok(
+      counted == nil,
+      kind .. ": the watcher of a buffer's file is not counted: " .. vim.inspect(counted)
+    )
     watch(dir .. "/b.txt")
-    counted = (boot.settle_state().handles or {}).fs_event
-    ok(counted == 1, "every other watcher is: " .. vim.inspect(counted))
+    counted = count()
+    ok(counted == 1, kind .. ": every other watcher is: " .. vim.inspect(counted))
     watch(dir .. "/a.txt")
-    counted = (boot.settle_state().handles or {}).fs_event
-    ok(counted == 2, "a second watcher on the buffer's file counts: " .. vim.inspect(counted))
+    counted = count()
+    ok(
+      counted == 2,
+      kind .. ": a second watcher on the buffer's file counts: " .. vim.inspect(counted)
+    )
 
     package.loaded["nvim.autoread"] = {
       _watched_path = function()
@@ -45,14 +66,26 @@ return function(H)
       end,
     }
     local answered, state = pcall(boot.settle_state)
-    ok(answered, "a failing internal function does not break settle: " .. tostring(state))
-    ok(answered and state.handles.fs_event == 3, "and every watcher counts then")
+    ok(answered, kind .. ": a failing internal function does not break settle: " .. tostring(state))
+    ok(answered and state.handles[kind] == 3, kind .. ": and every watcher counts then")
+  end
+
+  -- one watcher per file is Neovim's: those of the first kind must be gone before the second is looked at
+  local function close_all()
+    for _, handle in ipairs(handles) do
+      handle:close()
+    end
+    handles = {}
+  end
+
+  local done, why = pcall(function()
+    check("fs_event")
+    close_all()
+    check("fs_poll")
   end)
 
   package.loaded["nvim.autoread"] = real
-  for _, handle in ipairs(handles) do
-    handle:close()
-  end
+  close_all()
   vim.fn.delete(dir, "rf")
   ok(done, tostring(why))
 end
