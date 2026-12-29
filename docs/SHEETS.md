@@ -1160,7 +1160,7 @@ return {
   `channel` runs an installed browser (`chrome`, `msedge`) instead of Playwright's Chromium, and without it the sheet is
   a skip, not a run in another browser. A sheet with an `extension` leaves `channel` aside and always runs in
   Playwright's Chromium: branded Chrome refuses an unpacked extension. `chromium` names other Chromium programs for such
-  a sheet ([An extension](#browser-sheets-enginebrowser)). `locale` is the language of the browser (default
+  a sheet ([An extension](#browser-sheets-engine--browser)). `locale` is the language of the browser (default
   `en-US`, never the machine's): a page that reads `navigator.language` shows its text in it, so the `{ role, name }`
   targets of `testing sheets scan` (whose document names it in `locale`) are the ones a run of the same repository finds,
   on a German machine and in an English CI alike. A page that takes its language from a setting of its app is not
@@ -1168,7 +1168,7 @@ return {
 * `window` is a part of the title of the app's window, for a desktop sheet (`false`: the app shows no window, only an
   icon in the notification area, for the steps `tray` and `notice`), and `window_ms` how long the sheet waits for
   that window to appear (default 30 s; a program that shows its first window late, such as a message box after a start
-  that gave up); `ended_early` see [Desktop sheets](#desktop-sheets-enginedesktop).
+  that gave up); `ended_early` see [Desktop sheets](#desktop-sheets-engine--desktop).
 * `control` is the folder where the app's hub writes `hub.json` and `control.secret` (the control interface of the
   appkit family), usually `"${temp}"` with the app's `<APP>_CONFIG_DIR = "${temp}"` in `env`: the `control` steps of a
   desktop, webview or browser sheet read it ([The control interface](#the-control-interface-of-an-app-control)).
@@ -1229,7 +1229,7 @@ timings of app.save (5 runs, ms): median, min, max, sd
   time a person waits after the click, including what the driver needs for the click itself (Playwright first checks
   that the element is visible, steady and enabled, which can take tens of milliseconds and more under load).
 * For the time of the page alone, without the driver, measure it in the page with `measure` (see
-  [Browser sheets](#browser-sheets-enginebrowser)): `performance.now()` around the action, awaited until its result
+  [Browser sheets](#browser-sheets-engine--browser)): `performance.now()` around the action, awaited until its result
   shows.
 * With `--result` each sheet in the document has `runs`, `timings` (per step: `size`, `n`, `step`, `kind` `step` or
   `after` with `after_n`, and `runs`, `median`, `min`, `max`, `sd`, `values`) and `measures` (per measure: `size`, `n`,
