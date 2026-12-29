@@ -26,6 +26,8 @@ local error_file
 local function die(msg)
   io.stderr:write("testing child: ", msg, "\n")
   io.stderr:flush()
+  -- Neovim 0.13 still answers requests while it exits: the boot request must not take this editor for a started one
+  _G.__testing_start_failed = msg
   if error_file then
     local f = io.open(error_file, "wb")
     if f then

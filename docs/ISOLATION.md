@@ -204,6 +204,8 @@ nothing runs then.
   the normal run, and there is no stamp. Not with `--watch`, `--debug` or `--list`.
 * A process a spec starts itself (`vim.system({ "nvim", ... })`) inherits the variables and is not asked for a proof.
 * On Windows Neovim does not resolve the folder of a buffer name: fewer mistakes show there than on Linux and macOS.
+  From 0.13 on it resolves the link in its own temp folder there, so no child can prove anything: the run ends with
+  exit 3 and says so.
 
 It is no part of the pipeline. A repository can run it every night: `ci.workflow.linked_tmp = true`
 ([WORKFLOW-CI.md](WORKFLOW-CI.md)).

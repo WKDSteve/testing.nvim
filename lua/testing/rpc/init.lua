@@ -1106,7 +1106,9 @@ local function start(S, async_cb)
   -- boot: runtimepath is in order (rpc_init), install the captures
   local boot_args = {
     -- a deferred runtimepath (`defer_plugins`) is put in place before anything is required
-    "local r = _G.__testing_final_rtp; if r then vim.o.rtp = r; _G.__testing_final_rtp = nil end; return "
+    -- (an editor whose start failed may still answer while it exits: that is no start)
+    "local e = _G.__testing_start_failed; if e then error('testing child: ' .. e, 0) end; "
+      .. "local r = _G.__testing_final_rtp; if r then vim.o.rtp = r; _G.__testing_final_rtp = nil end; return "
       .. BOOT
       .. ".install(...)",
     {

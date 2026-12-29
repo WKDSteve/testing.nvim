@@ -200,6 +200,10 @@ function M.base(pair, given, parent, shorten)
   return pair.link .. (outer or "")
 end
 
+---Why a child whose variables do name the link has no proof: the editor's own doing, nothing a spec can change.
+M.RESOLVED =
+  "this Neovim resolves the link in its own temp folder: --linked-tmp cannot check anything with it"
+
 ---Is `dir` spelled through the link, and does it lie in the real folder?
 ---@param pair { real: string, link: string }
 ---@param dir string An existing folder.
@@ -208,7 +212,12 @@ end
 function M.through(pair, dir)
   dir = clean(dir)
   if not below(dir, pair.link) then
-    return false, ("its temp folder %s is not below the link %s"):format(dir, pair.link)
+    local why = ("its temp folder %s is not below the link %s"):format(dir, pair.link)
+    -- Neovim 0.13 on Windows resolves the link when it makes the folder of `tempname()`
+    if below(dir, pair.real) and below(clean(vim.uv.os_tmpdir() or ""), pair.link) then
+      why = why .. " (" .. M.RESOLVED .. ")"
+    end
+    return false, why
   end
   local real, root = real_of(dir), real_of(pair.real)
   if not real or not root or not below(real, root) then

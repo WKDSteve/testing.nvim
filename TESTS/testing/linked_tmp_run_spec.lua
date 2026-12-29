@@ -100,6 +100,11 @@ return function(H)
     print("n/a  no junction on this machine")
     return
   end
+  if windows and code == 3 and all:find("this Neovim resolves the link", 1, true) then
+    has(all, "3 of 3 child editor(s) without a proof", "no child passes for one behind the link")
+    print("n/a  this Neovim resolves the link in its temp folder")
+    return
+  end
   eq(code, 0, "every child behind the link: green: " .. all)
   has(all, "3 child editor(s), every temp folder through the link", "the two files and the editor")
   eq(pairs_left(), {}, "the pair is gone")
