@@ -233,6 +233,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field requires? Testing.Sheet.Requirement[] Conditions the child editor must meet, else the sheet is a reported skip.
 ---@field model? string The model recommended for an AI step about this sheet (testing.sheet.model), a hint.
 ---@field app? string The name of a program in `sheets.apps` of the project's `.testing.lua` (`testing.sheet.app`).
+---@field attach? Testing.Sheet.Attach desktop: a running program's window in place of an `app` (`testing.sheet.attach`).
 ---@field files? table<string, string|string[]|true> rpc: files in a fresh folder of the child before step 1 (`vim.g.testing_files`).
 ---@field setup? { module: string, opts?: table } rpc: `require(module).setup(opts)` in the child before step 1.
 ---@field tmux? { allow_passthrough?: boolean } pty: the terminal UI runs in a tmux of its own, whose `allow-passthrough` is on or off (default off, as tmux has it); `stream` reads what tmux writes to the terminal (`testing.sheet.pty_tmux`).
@@ -373,6 +374,7 @@ local SHEET_KEYS = {
   notes = "string",
   requires = "table",
   app = "string",
+  attach = "table",
   model = "string",
   args = "table",
   config = "string",
@@ -1502,6 +1504,12 @@ function M.validate(s)
       end
     end
   end
+  if s.attach then
+    local aerr = require("testing.sheet.attach").check(s)
+    if aerr then
+      return nil, aerr
+    end
+  end
   -- a browser sheet's size is the viewport in pixels (cols = width, rows = height)
   s.sizes = s.sizes
     or {
@@ -1681,7 +1689,7 @@ function M.validate(s)
       return nil, "app: letters, digits, '_', '-', '.'"
     end
   end
-  if (s.engine == "desktop" or s.engine == "webview") and not s.app then
+  if (s.engine == "desktop" or s.engine == "webview") and not s.app and not s.attach then
     return nil, ("a %s sheet names its app"):format(s.engine)
   end
   if s.live ~= nil then

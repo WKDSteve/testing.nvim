@@ -65,13 +65,18 @@
       "properties": { "cmd": { "const": "windows" } }
     },
     "attach": {
-      "description": "Desktop, in place of `open`: one of these windows, as it is (no size, no focus), for a `scan`. Refused when the handle belongs to another process by now or the window is minimized. The answer carries `size`.",
+      "description": "Desktop, in place of `open`: one of these windows, as it is (no size, no focus), for a `scan` or the steps of a sheet with `attach` (`sheet` as in `open`). Refused when the handle belongs to another process by now or the window is minimized. The answer carries `size`.",
       "type": "object",
       "required": ["cmd", "id", "pid"],
       "properties": {
         "cmd": { "const": "attach" },
         "id": { "description": "The handle, decimal, as `windows` names it.", "type": "string", "pattern": "^[0-9]+$" },
-        "pid": { "type": "integer", "minimum": 1 }
+        "pid": { "type": "integer", "minimum": 1 },
+        "sheet": {
+          "type": "object",
+          "required": ["id", "root", "out_dir"],
+          "properties": { "id": { "type": "string" }, "root": { "type": "string" }, "out_dir": { "type": "string" } }
+        }
       }
     },
     "version": {

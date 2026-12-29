@@ -27,6 +27,16 @@
         "feature": { "$ref": "#/$defs/id" },
         "engine": { "enum": ["rpc", "pty", "browser", "desktop", "webview", "manual"] },
         "app": { "description": "An app of `.testing.lua` (`sheets.apps`).", "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$" },
+        "attach": {
+          "description": "A window that is open already, in place of an app (engine desktop): a part of its title, the file name of its program, or both. No `app` and no `sizes` beside it.",
+          "type": "object",
+          "anyOf": [{ "required": ["title"] }, { "required": ["program"] }],
+          "properties": {
+            "title": { "type": "string", "pattern": "\\S" },
+            "program": { "type": "string", "pattern": "^[^/\\\\]*[^/\\\\\\s][^/\\\\]*$" }
+          },
+          "additionalProperties": false
+        },
         "minit": { "type": "string" },
         "config": { "const": "user" },
         "sizes": {

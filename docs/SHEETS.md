@@ -24,6 +24,7 @@ return {
   ui = "before-enter",                   -- optional (rpc): the UI is there at VimEnter (default "after-start", below)
   perf = "cli",                          -- optional: it measures a headless way, its waiting is meant (docs/PERF.md)
   clipboard = "real",                    -- optional: copy/clipboard steps use this machine's clipboard (below)
+  attach = { title = "Notes" },          -- optional (desktop): a window that is open already, in place of `app` (below)
   limits = { wait = 15000 },             -- optional (rpc): the default limits of the steps, ms (below)
   tmux = { allow_passthrough = true },   -- optional (pty): the terminal UI runs in a real tmux (below)
   steps = {
@@ -319,7 +320,7 @@ not read a `.sheet.lua`.
 
 - UTF-8, LF, one LF at the end. The object has one field per line, indented by two blanks.
 - The fields come in a fixed order: `schema`, `kind`, `id`, `title`, then the fields of a sheet in the order of the
-  example at the top of this page (`task`, `feature`, `engine`, `app`, `minit`, `config`, `sizes`, `args`, `prompts`,
+  example at the top of this page (`task`, `feature`, `engine`, `app`, `attach`, `minit`, `config`, `sizes`, `args`, `prompts`,
   `ui`, `fakes`, `extension`, `chromium`, `native_host`, `media`, `touch`, `pick_dir`, `device`, `clipboard`, `requires`, `files`, `setup`, `live`, `perf`, `limits`, `tmux`), `steps`, `judge`, `manual`,
   `notes`. A module: `schema`, `kind`, `id`, `title`, `engine`, `targets`; a list: `schema`, `kind`, `id`, `title`,
   `cases`. Fields this version does not know follow, sorted by their bytes; they are kept, not dropped.
@@ -1503,6 +1504,22 @@ return {
   the hit test of the mouse, so a covered button "works": whether it looks right is `shot` and `judge`.
 * A window on the runner is a question of its own: `testing sheets run --all --engine browser` leaves desktop sheets out of a
   CI job (a sheet that does not load stays in, it is red in every job).
+
+### A window that is open already (`attach`)
+
+`attach = { title = "Notes", program = "notes.exe" }` in place of `app` runs the steps in a program that is running: a
+part of the title of its window, the file name of the program (the case and a missing `.exe` do not count), or both. The
+sheet starts and ends nothing, and the window keeps its size, so it takes no `sizes`; the lines of the run name the size
+the window has.
+
+* No window fits, or the one that does is minimized: a reported **skip** with the reason, never green. Two fit: a
+  **failure**, no step goes to a window nobody named.
+* The result says in its `notes` that it ran in a window that was open already: what the person had open there is part
+  of what it proves, so it proves less than a sheet with its own app.
+* The steps are those of a desktop sheet, except `exit`, `procs` and `control`, which need an app the sheet starts. They
+  act in the person's program for real: a sheet that saves or deletes there does so.
+* It needs a `sheet-driver` that knows the command `windows` (an older one: a skip). Never on CI, and never on the
+  workstation, also not with `TESTING_ALLOW_WORKSTATION=1`.
 
 ### The control interface of an app (`control`)
 

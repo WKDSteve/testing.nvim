@@ -32,6 +32,7 @@ M.ORDER = {
     "feature",
     "engine",
     "app",
+    "attach",
     "minit",
     "config",
     "sizes",

@@ -29,6 +29,8 @@ export interface TestingCase {
   feature?: string;
   engine: "rpc" | "pty" | "browser" | "desktop" | "webview" | "manual";
   app?: string;
+  /** A window that is open already, in place of an app (desktop): a part of its title, its program, or both. */
+  attach?: { title?: string; program?: string };
   minit?: string;
   config?: "user";
   sizes?: { rows: number; cols: number }[];

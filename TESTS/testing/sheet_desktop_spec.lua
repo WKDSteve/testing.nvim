@@ -93,8 +93,15 @@ while true do
   if cmd.cmd == "open" then say({ ok = true })
   elseif cmd.cmd == "close" then say({ ok = true }); break
   elseif cmd.cmd == "version" then say({ ok = true, level = level })
+  elseif cmd.cmd == "windows" and level == 0 then say({ ok = false, error = 'unknown command "windows"' })
   elseif cmd.cmd == "windows" then
-    say({ ok = true, windows = { { id = "42", pid = 7, title = "demo", program = "demo.exe", minimized = false } } })
+    say({ ok = true, windows = {
+      { id = "42", pid = 7, title = "demo", program = "demo.exe", minimized = false },
+      { id = "43", pid = 8, title = "Mail: inbox", program = "mail.exe", minimized = false },
+      { id = "44", pid = 8, title = "Mail: draft", program = "mail.exe", minimized = false },
+      { id = "45", pid = 9, title = "Player", program = "player.exe", minimized = true },
+    } })
+  elseif cmd.cmd == "attach" then say({ ok = true, size = { cols = 640, rows = 480 } })
   elseif cmd.cmd == "scan" then
     say({ ok = true, title = "demo", problems = {}, elements = {
       { id = 1, depth = 0, role = "window", name = "demo", unique = false, matches = 0 },
@@ -672,6 +679,80 @@ end
       return vim.json.decode(line).cmd
     end, vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {})
     eq(cmds, { "windows", "close" }, "windows: asked without an open, then closed")
+  end
+
+  -- 4c. `attach`: a window that is open already in place of an app
+  do
+    local function head(more)
+      return vim.tbl_extend("force", {
+        id = "d.a",
+        title = "T",
+        engine = "desktop",
+        steps = { { toggle = "mute" } },
+      }, more)
+    end
+    for want, more in pairs({
+      ["one of them at least"] = { attach = vim.empty_dict() },
+      ["attach: { title"] = { attach = { titel = "demo" } },
+      ["attach: { title = <part"] = { attach = { title = " " } },
+      ["a file name, not a path"] = { attach = { program = "C:/x/demo.exe" } },
+      ["no app beside it"] = { attach = { title = "demo" }, app = "window" },
+      ["no sizes"] = { attach = { title = "demo" }, sizes = { { cols = 10, rows = 10 } } },
+      ["belongs to a desktop sheet"] = {
+        attach = { title = "demo" },
+        engine = "browser",
+        steps = { { click = "a" } },
+      },
+      ["steps[1].exit needs an app"] = { attach = { title = "demo" }, steps = { { exit = 0 } } },
+    }) do
+      local _, err = sheet.validate(head(more))
+      has(tostring(err), want, "attach: refused")
+    end
+
+    local env = {}
+    local function run(spec, level, steps)
+      vim.fn.delete(log)
+      local o = opts(level)
+      o.getenv = function(name)
+        return env[name]
+      end
+      return sheet.run(loaded(head({ attach = spec, steps = steps })), o)
+    end
+    local res = run({ title = "em", program = "DEMO" })
+    eq({ res.status, res.failures }, { "pass", {} }, "attach: the steps run")
+    has(
+      table.concat(res.notes or {}, "\n"),
+      "ran in a window that was open already",
+      "attach: the result says so"
+    )
+    local cmds = {}
+    for _, line in ipairs(vim.fn.readfile(log)) do
+      local doc = vim.json.decode(line)
+      eq(select(2, schema.validate(driver_schema, doc)), {}, "a command fits the schema: " .. line)
+      cmds[#cmds + 1] = doc.cmd
+      if doc.cmd == "attach" then
+        eq({ doc.id, doc.pid, doc.sheet.id }, { "42", 7, "d.a" }, "attach: this window")
+      end
+    end
+    eq(cmds, { "windows", "attach", "step", "close" }, "attach: no open, so nothing is sized")
+    local red = run({ title = "demo" }, 2, { { toggle = "nope" } })
+    has(red.failures[1], "640x480 step 1", "attach: a line names the size the window has")
+
+    local two = run({ program = "mail" })
+    eq(two.status, "fail", "attach: two windows fit")
+    has(two.failures[1], "2 open windows have the program mail", "... it says how many")
+    ok(not two.failures[1]:find("inbox", 1, true), "... and not what they show")
+    eq(run({ program = "mail", title = "draft" }).status, "pass", "attach: both name one alone")
+    has(run({ title = "gone" }).skipped, 'no open window has "gone"', "attach: none: a skip")
+    has(run({ title = "Player" }).skipped, "minimized", "attach: a minimized one: a skip")
+    has(run({ title = "demo" }, 0).skipped, "of a newer appkit", "attach: an old driver: a skip")
+    env = { NVIM_MACHINE_ROLE = "workstation", TESTING_ALLOW_WORKSTATION = "1" }
+    has(run({ title = "demo" }).skipped, "workstation", "attach: never on the workstation")
+    eq(vim.fn.filereadable(log), 0, "... the driver is not even asked")
+    env = { CI = "true" }
+    local ci = run({ title = "demo" })
+    has(ci.skipped, "never on CI", "attach: never on CI")
+    eq(ci.skip_ci, true, "... a decision, no missing proof")
   end
 
   -- 5. `--engine` -------------------------------------------------------------------------------------------------------

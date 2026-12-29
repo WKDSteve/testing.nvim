@@ -15,6 +15,10 @@
 ---@class Testing.Sheet.OpenResult
 ---@field failure? string
 ---@field skip? string
+---@field skip_ci? boolean
+---@field browser? string
+---@field tag? string The size it really has, where the sheet does not set it (`attach`).
+---@field note? string What the result says of the run beside its verdict.
 
 local M = {}
 
@@ -212,6 +216,12 @@ function M.new(s, opts, ctx, how)
       end
       mask = live.masker(live.values(s, getenv))
     end
+    if s.attach then
+      local why, ci = require("testing.sheet.attach").gate(opts.getenv)
+      if why then
+        return { skip = why, skip_ci = ci }
+      end
+    end
     if not proc then
       local argv, skip_why, fail_why = resolve()
       if not argv then
@@ -285,17 +295,23 @@ function M.new(s, opts, ctx, how)
         end
       end
     end
+    local about = {
+      id = s.id,
+      root = ctx.root,
+      out_dir = opts.out_dir or (ctx.root .. "/TESTS/sheets/out"),
+    }
+    if s.attach then
+      return require("testing.sheet.attach").open(s, about, function(msg)
+        return request(msg, margin)
+      end)
+    end
     local options = how.options(app)
     if live then
       options.live_hosts = vim.deepcopy(s.live.hosts)
     end
     local answer, why = request({
       cmd = "open",
-      sheet = {
-        id = s.id,
-        root = ctx.root,
-        out_dir = opts.out_dir or (ctx.root .. "/TESTS/sheets/out"),
-      },
+      sheet = about,
       size = size,
       options = options,
     }, margin + (app and app.window_ms or 0))

@@ -279,6 +279,13 @@ function Session:peek()
     self.tag = ("%dx%d"):format(size.cols, size.rows)
     local answer = self.driver.open_size(size)
     self.browser = answer and answer.browser or self.browser
+    if answer and answer.tag then
+      self.tag = answer.tag
+    end
+    if answer and answer.note then
+      self.notes = self.notes or {}
+      self.notes[#self.notes + 1] = answer.note
+    end
     if not answer and (self.clipboard or self.windows) and self:_prepare() then
       -- a driver that did not ask (`ctx.prepare`)
       self.driver.close_size()
