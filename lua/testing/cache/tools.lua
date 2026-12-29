@@ -44,6 +44,26 @@ local memo = {}
 ---Git Bash on a loaded Windows machine once hung for the whole ten seconds of the old single question.
 M.ASK_MS = 5000
 
+---With a lib.nvim that cannot name the program of $PATH (`testing.start_argv` leaves the name as it is): would Windows
+---start one of the working directory? Then it is not asked, and nothing is known about the program.
+---@param program string
+---@return boolean
+local function in_cwd(program)
+  if
+    not require("testing.platform").is_windows()
+    or require("testing.start_argv")({ program })[1] ~= program
+  then
+    return false
+  end
+  local found = not program:find("[/\\]") and vim.fn.exepath(program) or ""
+  if found == "" then
+    return false
+  end
+  local paths = require("testing.paths")
+  local dir = vim.fs.dirname(paths.norm(vim.fn.fnamemodify(found, ":p")))
+  return dir:lower() == paths.norm(vim.uv.cwd() or "."):lower()
+end
+
 ---Output of a command; nil and `"silent"` when it did not answer in time (or could not be started although it is
 ---there), nil, `"failed"` and the exit code when it answered with an exit code other than 0.
 ---@param argv string[]
@@ -51,13 +71,19 @@ M.ASK_MS = 5000
 ---@return "silent"|"failed"|nil why
 ---@return integer|nil code
 local function output(argv)
-  -- not from the project: on Windows a program is looked for in the working directory first, and a `git.exe` in the
-  -- root of the project under test must not be what the key asks for its version
+  -- a `git.exe` in the root of the project under test must not be what the key asks for its version. A neutral `cwd`
+  -- alone does not see to that: `vim.system` looks a bare name up in the working directory of the editor.
+  -- `testing.start` names the program of $PATH in full; `cwd` keeps the project's configuration out of the answer.
+  if in_cwd(argv[1]) then
+    return nil, "silent"
+  end
   local cwd = vim.fn.stdpath("data")
   local ok, res = pcall(function()
-    return vim
-      .system(argv, { text = true, timeout = M.ASK_MS, cwd = vim.fn.isdirectory(cwd) == 1 and cwd or nil })
-      :wait(M.ASK_MS + 1000)
+    return require("testing.start")(argv, {
+      text = true,
+      timeout = M.ASK_MS,
+      cwd = vim.fn.isdirectory(cwd) == 1 and cwd or nil,
+    }):wait(M.ASK_MS + 1000)
   end)
   -- `vim.system` ends a process that runs past `timeout` with SIGTERM and reports code 124
   if not ok or type(res) ~= "table" or res.code == 124 or res.signal == 15 then

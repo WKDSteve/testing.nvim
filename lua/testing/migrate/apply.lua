@@ -68,7 +68,7 @@ function M.git_unlisted(root, rels)
   vim.list_extend(argv, rels)
   local ok, res = pcall(function()
     return require("testing.git_env").own_repo(function()
-      return vim.system(argv, { text = true }):wait()
+      return require("testing.start")(argv, { text = true }):wait()
     end)
   end)
   if not ok or res.code ~= 0 then

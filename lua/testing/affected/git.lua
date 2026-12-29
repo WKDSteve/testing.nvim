@@ -11,6 +11,9 @@
 --- holds a control character is not trusted and is returned in `unsafe` (the caller selects
 --- everything).
 ---
+--- The argv lists name `git` alone (they are the keys of a batch, and what a spec sees); the start turns that into the
+--- full path of the git on $PATH, never a `git.exe` of the root or of the current folder (`testing.start`).
+---
 --- The git runner can be injected (`opts.run`) for specs: `fun(argv, cwd): { code, stdout, stderr }`.
 
 local M = {}
@@ -32,14 +35,12 @@ M.MAX_REF = 200
 ---@return Testing.Affected.GitResult
 function M.default_run(argv, cwd)
   local ok, res = pcall(function()
-    return vim
-      .system(argv, {
-        cwd = cwd,
-        text = true,
-        timeout = M.TIMEOUT_MS,
-        env = { GIT_OPTIONAL_LOCKS = "0", GIT_TERMINAL_PROMPT = "0" },
-      })
-      :wait(M.TIMEOUT_MS + 1000)
+    return require("testing.start")(argv, {
+      cwd = cwd,
+      text = true,
+      timeout = M.TIMEOUT_MS,
+      env = { GIT_OPTIONAL_LOCKS = "0", GIT_TERMINAL_PROMPT = "0" },
+    }):wait(M.TIMEOUT_MS + 1000)
   end)
   if not ok or not res then
     return { code = 127, stdout = "", stderr = "cannot run git: " .. tostring(res) }
@@ -57,7 +58,7 @@ function M.run_parallel(argvs, cwd)
   local procs, results = {}, {}
   for i, argv in ipairs(argvs) do
     local ok, proc = pcall(function()
-      return vim.system(argv, {
+      return require("testing.start")(argv, {
         cwd = cwd,
         text = true,
         timeout = M.TIMEOUT_MS,
