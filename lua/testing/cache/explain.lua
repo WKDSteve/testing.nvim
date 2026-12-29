@@ -182,7 +182,7 @@ local function source_line(root, rel, line)
     if n == line then
       l = vim.trim((l:gsub("%c", " ")))
       if #l > M.MAX_SOURCE_LINE then
-        l = l:sub(1, M.MAX_SOURCE_LINE - 3) .. "..."
+        l = require("testing.report.util").cap(l, M.MAX_SOURCE_LINE - 3) .. "..."
       end
       return l
     end

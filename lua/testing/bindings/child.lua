@@ -141,7 +141,7 @@ end
 ---@return string
 local function one_line(s)
   local text = tostring(s or ""):gsub("%s+", " ")
-  return #text > 300 and (text:sub(1, 297) .. "...") or text
+  return #text > 300 and (require("testing.report.util").cap(text, 297) .. "...") or text
 end
 
 ---@type table<string, true>

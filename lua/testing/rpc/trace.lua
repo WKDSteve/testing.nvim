@@ -24,6 +24,7 @@
 --- caller named (`run_dir`), otherwise the absolute path (the IR encoder then turns the temp
 --- directory into `<TMP>`).
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -69,7 +70,7 @@ end
 local function clip(s, max)
   s = tostring(s):gsub("[%c]", " ")
   if #s > max then
-    return s:sub(1, max) .. "..."
+    return text_util.cap(s, max) .. "..."
   end
   return s
 end

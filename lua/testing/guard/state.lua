@@ -37,6 +37,7 @@
 --- Cost: roughly the editor's autocmd / keymap / option tables read twice per case (see
 --- docs/GUARDS.md for the measured numbers); the heavier categories can be switched off.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local idle_hook = require("testing.isolation.idle_hook")
 local ledger = require("testing.core.ledger")
@@ -163,7 +164,7 @@ local function show(v)
   local s = type(v) == "string" and v or vim.inspect(v)
   s = s:gsub("%s+", " ")
   if #s > 60 then
-    s = s:sub(1, 57) .. "..."
+    s = text_util.cap(s, 57) .. "..."
   end
   return s
 end

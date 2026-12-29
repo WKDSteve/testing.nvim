@@ -24,6 +24,7 @@
 --- `real(name)` tells a sheet which stand-ins the run wants real (`TESTING_PERF_REAL`, `testing perf --real=...`): a
 --- step can skip its network stub with `if not require("testing.perf.trace").real("network") then ... end`.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -225,7 +226,7 @@ local function argv_text(cmd)
     end
   end
   if #text > M.MAX_ARGV then
-    text = text:sub(1, M.MAX_ARGV) .. "..."
+    text = text_util.cap(text, M.MAX_ARGV) .. "..."
   end
   return text
 end

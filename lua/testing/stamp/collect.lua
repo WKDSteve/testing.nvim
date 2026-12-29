@@ -31,7 +31,7 @@ function M.clean_reason(text, root)
   end
   local max = require("testing.stamp").MAX_REASON
   if #s > max then
-    s = s:sub(1, max - 3) .. "..."
+    s = require("testing.report.util").cap(s, max - 3) .. "..."
   end
   return s
 end

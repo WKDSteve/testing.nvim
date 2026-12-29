@@ -28,6 +28,7 @@
 ---   each its own result `sheet:<id>`; a list that does not read ends with exit 2 before any case starts. Without
 ---   `--root` the root is the project whose `TESTS/cases` holds the list.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -55,7 +56,7 @@ local function line(text)
   end
   local s = tostring(text):gsub("%c", " ")
   if #s > 300 then
-    s = s:sub(1, 300) .. "..."
+    s = text_util.cap(s, 300) .. "..."
   end
   return s
 end

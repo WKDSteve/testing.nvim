@@ -17,6 +17,7 @@
 --- What the model sees is exactly the document (docs/SHEETS.md, "Hand over to an AI"). A vault or root whose path names
 --- `tricentis` is refused: its tasks may carry customer data.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -83,7 +84,7 @@ local function cap(s, max)
   if #s <= max then
     return s
   end
-  return s:sub(1, max) .. ("\n... (cut at %d bytes)"):format(max)
+  return text_util.cap(s, max) .. ("\n... (cut at %d bytes)"):format(max)
 end
 
 ---A fence that cannot be closed by the text inside it.

@@ -76,7 +76,7 @@ local function clean(s, max)
     return "?"
   end
   s = s:gsub("%c", " ")
-  return #s > max and (s:sub(1, max) .. "...") or s
+  return #s > max and (require("testing.report.util").cap(s, max) .. "...") or s
 end
 
 ---Does the push name a branch? `refs` is what git hands the hook (`<local ref> <local sha> <remote ref> <remote sha>`).

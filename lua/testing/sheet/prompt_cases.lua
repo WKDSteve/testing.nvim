@@ -17,6 +17,7 @@
 --- A root whose path names `tricentis` is refused, and `prompt cases` is refused on the workstation: the source of the
 --- function goes to the model.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -127,7 +128,7 @@ local function cap(s, max)
   if #s <= max then
     return s
   end
-  return s:sub(1, max) .. ("\n... (cut at %d bytes)"):format(max)
+  return text_util.cap(s, max) .. ("\n... (cut at %d bytes)"):format(max)
 end
 
 ---The name a case calls: what follows the table the module returns (`M.sub.add` is `sub.add`).
