@@ -74,7 +74,12 @@ return function(H)
         title = "clip",
         sizes = { { rows = 10, cols = 40 } },
       }, fields, { args = vim.list_extend(vim.deepcopy(SPY), fields.args or {}) })))
-      local r = sheet.run(s, { root = root, ci = false, update = false })
+      -- a `clipboard = "real"` sheet runs only when asked for (`testing.sheet.session.desktop_gate`); here it may:
+      -- the provider it reaches is the spy
+      local r = sheet.run(
+        s,
+        { root = root, ci = false, update = false, real_desktop = s.clipboard == "real" or nil }
+      )
       local used = vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}
       return r.status, table.concat(r.failures, "\n"), table.concat(used, "\n")
     end
