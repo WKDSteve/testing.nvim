@@ -147,6 +147,8 @@ end
     ok(said:find("prep.live: skip", 1, true) ~= nil, "sheets run --all: a skip: " .. said)
     eq(calls, {}, "sheets run --all without --live: no clipboard")
     sheets_run("--live")
+    eq(calls, {}, "sheets run --all --live without --real-desktop: no clipboard")
+    sheets_run("--live", "--real-desktop")
     eq(
       calls,
       { "save", "set", "restore" },
@@ -156,7 +158,10 @@ end
     sheet.run(assert(sheet.load(path)), { root = root })
     eq(calls, {}, "the case of the suite: no clipboard")
     calls = {}
-    sheet.run(assert(sheet.load(path)), { root = root, live = true, getenv = none })
+    sheet.run(
+      assert(sheet.load(path)),
+      { root = root, live = true, real_desktop = true, getenv = none }
+    )
     eq(calls, { "save", "set", "restore" }, "... which reaches it when the sheet runs")
   end)
   clipboard.gate, clipboard.backend, clipboard.keep_home = gate, backend, keep_home

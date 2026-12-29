@@ -31,10 +31,10 @@
 local testing_paths = require("testing.paths")
 local M = {}
 
-M.USAGE = "usage: testing sheets run --task <area/slug> [--root <dir>]... [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run]] [--live] [--result]\n"
-  .. "       testing sheets run --all [--root <dir>]... [--engine <name>] [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]\n"
-  .. "       testing sheets run --sheet <id> [--sheet <id>]... [--root <dir>]... [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]\n"
-  .. "       testing sheets run --list <file.list.json> [--root <dir>]... [--json <ir>] [--strict] [--live] [--repeat <n>] [--result]\n"
+M.USAGE = "usage: testing sheets run --task <area/slug> [--root <dir>]... [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run]] [--live] [--real-desktop] [--result]\n"
+  .. "       testing sheets run --all [--root <dir>]... [--engine <name>] [--json <ir>] [--strict] [--live] [--real-desktop] [--repeat <n>] [--result]\n"
+  .. "       testing sheets run --sheet <id> [--sheet <id>]... [--root <dir>]... [--json <ir>] [--strict] [--live] [--real-desktop] [--repeat <n>] [--result]\n"
+  .. "       testing sheets run --list <file.list.json> [--root <dir>]... [--json <ir>] [--strict] [--live] [--real-desktop] [--repeat <n>] [--result]\n"
   .. "       every form: [--state-dir <dir>]  where the last result of each case is kept (default: stdpath('state'))"
 
 ---The most runs of `--repeat`.
@@ -394,6 +394,7 @@ function M.main(argv, sv, deps)
       or a == "--all"
       or a == "--strict"
       or a == "--live"
+      or a == "--real-desktop"
       or a == "--result"
     then
       o[a:sub(3):gsub("-", "_")] = true
@@ -688,7 +689,13 @@ function M.main(argv, sv, deps)
       local runs = {}
       local res
       repeat
-        res = run(e.sheet, { root = e.root, ci = true, live = o.live, getenv = getenv })
+        res = run(e.sheet, {
+          root = e.root,
+          ci = true,
+          live = o.live,
+          real_desktop = o.real_desktop,
+          getenv = getenv,
+        })
         runs[#runs + 1] = res
       until #runs >= (repeats or 1) or res.status == "fail" or res.status == "skip" or not res.ok
       e.result = res

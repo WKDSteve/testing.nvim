@@ -61,7 +61,7 @@ return function(H)
         steps = { { expect = "true" } },
       }, fields or {})))
     end
-    local OPTS = { root = root, ci = false, update = false }
+    local OPTS = { root = root, ci = false, update = false, real_desktop = true }
     local function notes(line, fields, what)
       local r = sheet.run(make(line, fields), OPTS)
       eq({ r.status, r.failures }, { "pass", {} }, what .. ": the status stays")

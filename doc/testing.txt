@@ -774,6 +774,8 @@ methods and classes of a Lua repository with the specs that touch them
 (testing-usage/1; docs/CLI.md). `--live` (any form) lets live sheets (`live = { env,
 hosts, cost }`) run with their real keys, only the named hosts and the cost
 said first; never on CI, a skip without it. See docs/SHEETS.md, "Live sheets".
+A sheet that writes the real clipboard or shows windows is `n/a` unless asked
+for with `--real-desktop` or TESTING_REAL_DESKTOP=1 (docs/SHEETS.md).
 
 `testing sheets step {sheet} [--root <dir>] [--headed] [--delay <ms>]
 [--break <n>]... [--run]`: one sheet step by step. Events on stdout

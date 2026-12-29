@@ -22,7 +22,7 @@ local M = {}
 
 M.SCHEMA = "testing-sheet-session/1"
 M.USAGE =
-  "usage: testing sheets step <sheet> [--root <dir>] [--headed] [--delay <ms>] [--break <n>]... [--run [--format=json|text]] [--tasks <vault> [--tasks-cli <tasks.lua>]]"
+  "usage: testing sheets step <sheet> [--root <dir>] [--headed] [--real-desktop] [--delay <ms>] [--break <n>]... [--run [--format=json|text]] [--tasks <vault> [--tasks-cli <tasks.lua>]]"
 
 ---The longest note, in bytes: one line of a task, not a document.
 M.MAX_NOTE = 1000
@@ -366,6 +366,9 @@ local function parse(argv)
     if a == "--headed" then
       o.headed = true
       i = i + 1
+    elseif a == "--real-desktop" then
+      o.real_desktop = true
+      i = i + 1
     elseif a == "--run" then
       o.run = true
       i = i + 1
@@ -672,6 +675,7 @@ function M.main(argv, sv, deps)
     ci = true,
     capture_screen = true,
     headed = o.headed,
+    real_desktop = o.real_desktop,
     evidence_dir = evidence_dir,
     on_size = function(tag, state, reason)
       emit("size", { size = tag, state = state, reason = reason })

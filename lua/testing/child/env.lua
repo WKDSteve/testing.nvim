@@ -109,6 +109,9 @@ M.ALLOW = {
   "TESTING_WSL_DISTRO",
   "TESTING_CONTAINER_ENGINE",
   "TESTING_CONTAINER_IMAGE",
+  -- the opt-in of the sheets that touch the desktop (`testing.sheet.session.desktop_gate`): the sheets of a suite run
+  -- in a spec's child editor, so the person's "yes" has to reach it
+  "TESTING_REAL_DESKTOP",
   -- display (a spec that opens a GUI helper)
   "DISPLAY",
   "WAYLAND_DISPLAY",

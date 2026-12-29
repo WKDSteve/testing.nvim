@@ -783,7 +783,7 @@ workstation), not only the one you care about. To fill one task, run its sheets 
 ## One task, now (`testing sheets run`)
 
 ```
-testing sheets run --task <area/slug> [--root <dir>]... [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run]] [--live] [--result]
+testing sheets run --task <area/slug> [--root <dir>]... [--tasks <vault> [--tasks-cli <tasks.lua>] [--dry-run]] [--live] [--real-desktop] [--result]
 ```
 
 runs the sheets that name the task (a sheet that does not load too) and, with `--tasks`, writes their state into
@@ -802,6 +802,7 @@ the task's block: no suite, no second command. tasks.nvim's `:Tasks sheet-run` c
   through the engine of tasks.nvim (`nvim -l`, as `:Tasks` does there). A value that is neither `workstation` nor
   `default` is refused as a typo.
 * A red sheet carries its first failure line into the block (`red: 80x24 step 3, keys ...`).
+* `--real-desktop` lets the sheets that touch [the desktop](#the-desktop-of-the-person-at-the-machine) run.
 * `--live` lets the [live sheets](#live-sheets-live) among them run (with their variables set, never on CI); without it
   they are skips.
 
@@ -889,7 +890,7 @@ Here the model also sees source code. `prompt cases` is therefore refused on the
 ## Step by step (`testing sheets step`)
 
 ```
-testing sheets step <sheet> [--root <dir>] [--headed] [--delay <ms>] [--break <n>]... [--run [--format=json|text]] [--tasks <vault> [--tasks-cli <tasks.lua>]]
+testing sheets step <sheet> [--root <dir>] [--headed] [--real-desktop] [--delay <ms>] [--break <n>]... [--run [--format=json|text]] [--tasks <vault> [--tasks-cli <tasks.lua>]]
 ```
 
 runs one sheet the way a debugger runs a program: it stops before a step, says what the step will do, runs it when
@@ -1649,6 +1650,15 @@ return {
 * A question (`ask`), the clipboard steps (`copy`, `clipboard`) and `window` need no `on`: they belong to the machine;
   nor does a `close` of a window of another program (a `close` with `on` is that desktop target's). The picture of a stepped run is the one of the step's target.
 * `testing sheets run --all --engine <name>` leaves a multi sheet out unless the name is `multi`.
+
+## The desktop of the person at the machine
+
+Some sheets would touch what the person at the machine is using: the real clipboard (`clipboard = "real"`), programs on
+their screen (`window` and `close` steps) or the window of an app (`engine = "desktop"` or `"webview"`, also as a target
+of a multi sheet). Such a sheet does not run by itself. A suite, `sheets run`, `sheets step` and a measuring run report
+it as a skip that starts with `n/a:`, which `--strict` does not count. It runs only when asked for:
+`--real-desktop` (`sheets run`, `sheets step`) or `TESTING_REAL_DESKTOP=1` (any way, also the suite; `1` alone). Under
+CI nothing changes: the clipboard and the window steps stay closed there.
 
 ## The real clipboard (`copy`, `clipboard`)
 

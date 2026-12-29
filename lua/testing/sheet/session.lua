@@ -1,5 +1,6 @@
 ---@module 'testing.sheet.session'
 -- @cache-env CI
+-- @cache-env TESTING_REAL_DESKTOP
 ---@brief One run of a test sheet, one step at a time: open, peek, step, close.
 ---@description
 --- `testing.sheet.run` is the loop over this for the rpc engine, `testing sheets step` the same loop with a client
@@ -24,6 +25,56 @@ local M = {}
 function M.under_ci(getenv)
   local v = (getenv or os.getenv)("CI")
   return v ~= nil and v ~= "" and v ~= "0" and v:lower() ~= "false"
+end
+
+---What a sheet would do to the desktop of the person at this machine: nil when nothing. A stand-in a spec gives for a
+---part (`clipboard_backend`, `windows_backend`, a driver of its own) covers that part only.
+---@param s Testing.Sheet
+---@param opts? table
+---@return string|nil
+function M.touches_desktop(s, opts)
+  opts = opts or {}
+  if s.clipboard == "real" and not opts.clipboard_backend then
+    return "writes the real clipboard"
+  end
+  if require("testing.sheet.windows").uses(s) and not opts.windows_backend then
+    return "opens programs on the screen"
+  end
+  local app_stand_in = opts.drivers
+    or opts.driver_argv
+    or opts.tauri_driver_argv
+    or opts.msedgedriver_argv
+    or opts.desktop_driver
+  local engines = { s.engine }
+  for _, t in pairs(s.targets or {}) do
+    engines[#engines + 1] = type(t) == "table" and t.engine or nil
+  end
+  if
+    not app_stand_in
+    and (vim.tbl_contains(engines, "desktop") or vim.tbl_contains(engines, "webview"))
+  then
+    return "opens the window of an app"
+  end
+  return nil
+end
+
+---Why such a sheet does not run here without being asked for; nil when it was (`--real-desktop`, `opts.real_desktop`,
+---`$TESTING_REAL_DESKTOP=1`) or when it touches nothing. Under CI the gates of the clipboard and of the windows speak.
+---@param s Testing.Sheet
+---@param opts? table
+---@return string|nil why
+function M.desktop_gate(s, opts)
+  opts = opts or {}
+  local what = M.touches_desktop(s, opts)
+  if not what or opts.real_desktop or M.under_ci(opts.getenv) then
+    return nil
+  end
+  if (opts.getenv or os.getenv)("TESTING_REAL_DESKTOP") == "1" then
+    return nil
+  end
+  return ("n/a: the sheet %s; it runs only when asked for (--real-desktop or TESTING_REAL_DESKTOP=1)"):format(
+    what
+  )
 end
 
 ---@class Testing.Sheet.NextStep
@@ -126,6 +177,12 @@ function M.open(s, opts)
       self.skipped, self.skip_ci = why, kind == "ci" or nil
       return self
     end
+  end
+  -- the clipboard and the windows of the person at the machine only when asked for
+  local unasked = M.desktop_gate(s, opts)
+  if unasked then
+    self.skipped, self.machine_skip, self.skip_ci = unasked, true, true
+    return self
   end
   -- the real clipboard (`testing.sheet.clipboard`): not here (no `clipboard = "real"`, CI, another system) the sheet
   -- is a reported skip before anything starts. Only gates here: what it holds is saved by `prepare`
