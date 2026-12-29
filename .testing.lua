@@ -189,6 +189,13 @@ return {
       -- `testing ci land`: a check branch ci/** runs the hosted legs, main moves only once it is green there
       -- mac_later: a macOS job that got no runner (30 minutes, or twice) does not hold the land (docs/CI.md)
       land = { mac_later = true },
+      -- the leg ubuntu-stable: the suite on the newest stable Neovim, beside the pinned one
+      extra_nvim = {
+        {
+          version = "stable",
+          why = "the runner drives the plugins of the fleet on the newest stable Neovim too, not only on the pin",
+        },
+      },
     },
     steps = {
       luacheck = { preset = "luacheck", args = { "lua", "TESTS", "scripts", "plugin" } },
