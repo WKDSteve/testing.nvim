@@ -153,7 +153,7 @@ end
 ---@param path string
 ---@return string
 local function full(path)
-  return (testing_paths.root(path):gsub("/+$", ""))
+  return testing_paths.project(path)
 end
 
 ---The key the files of a list and the entries of the roots compare by: the full path, on Windows without regard to
@@ -510,7 +510,7 @@ function M.main(argv, sv, deps)
       return 2
     end
   end
-  local vault = o.vault and testing_paths.root(o.vault):gsub("/+$", "") or nil
+  local vault = o.vault and testing_paths.project(o.vault) or nil
   local tasks = require("testing.sheet.tasks")
   -- the engine first: nothing runs when the result could not be written, and the task's block names the
   -- projects its sheets live in
@@ -542,7 +542,7 @@ function M.main(argv, sv, deps)
       sv.err("testing sheets: --root " .. r .. " is not a directory")
       return 2
     end
-    roots[k] = testing_paths.root(r):gsub("/+$", "")
+    roots[k] = testing_paths.project(r)
   end
   -- the block is written whole: a sheet of the task in another project must run too, or it drops out of it
   if vault then

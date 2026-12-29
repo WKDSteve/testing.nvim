@@ -299,7 +299,7 @@ function M.unsaved(root, files)
       wanted[key(resolve(f, root))] = true
     end
   end
-  local base = key(root) .. "/"
+  local base = testing_paths.below(key(root))
   local out = {}
   for _, buf in ipairs(vim.api.nvim_list_bufs()) do
     local name = vim.api.nvim_buf_is_loaded(buf) and vim.api.nvim_buf_get_name(buf) or ""

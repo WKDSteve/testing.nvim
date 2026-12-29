@@ -192,7 +192,7 @@ function M.specs_of(root, every)
   local spec_scan = require("docmap.core.spec_scan")
   local out, seen = {}, {}
   for _, dir in ipairs(M.SPEC_DIRS) do
-    local start = root .. "/" .. dir
+    local start = testing_paths.below(root) .. dir
     if vim.fn.isdirectory(start) == 1 then
       for _, path in ipairs(walk(root, start)) do
         path = testing_paths.norm(path)
@@ -212,7 +212,7 @@ function M.specs_of(root, every)
           end
           local facts = spec_scan.facts(path)
           out[#out + 1] = {
-            file = path:sub(#root + 2),
+            file = path:sub(#testing_paths.below(root) + 1),
             requires = requires,
             names = facts and facts.names or {},
           }
@@ -324,9 +324,9 @@ function M.document(root, opts)
   local targets = {}
 
   local files = {}
-  for _, path in ipairs(walk(root, root .. "/lua")) do
+  for _, path in ipairs(walk(root, testing_paths.below(root) .. "lua")) do
     path = testing_paths.norm(path)
-    local rel = path:sub(#root + 2)
+    local rel = path:sub(#testing_paths.below(root) + 1)
     if rel:match("%.lua$") and not rel:match("/@types/") then
       files[#files + 1] = rel
     end

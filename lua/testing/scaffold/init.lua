@@ -486,7 +486,7 @@ end
 ---@param root string Absolute, no trailing slash.
 ---@return string rel
 local function show(path, root)
-  return path:sub(#root + 2)
+  return path:sub(#testing_paths.below(root) + 1)
 end
 
 ---Where an existing `path` really is, when that is not below `root`: a link (the file itself, or a folder above it)
@@ -586,7 +586,7 @@ function M.init(root, opts)
       fail("no root given")
       return
     end
-    local abs = testing_paths.root(root):gsub("/+$", "")
+    local abs = testing_paths.project(root)
     if vim.fn.isdirectory(abs) ~= 1 then
       fail(("%s: not a directory"):format(abs))
       return

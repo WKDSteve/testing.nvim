@@ -104,7 +104,7 @@ end
 ---@param dir string|nil
 ---@return string
 local function root_of(dir)
-  return (testing_paths.root(dir or vim.fn.getcwd()):gsub("([^:/])/+$", "%1"))
+  return testing_paths.project(dir or vim.fn.getcwd())
 end
 
 ---A fence that the text inside cannot close.

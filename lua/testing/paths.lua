@@ -11,6 +11,9 @@
 ---   norm   a path that came from the disk, from git or from another program: only its spelling changes (`/` for the
 ---          separators of Windows, no `.`/`..`/double separators, a capital drive letter).
 ---   rtp    a real directory as an entry of `runtimepath`, which resolves `$NAME` too.
+---   project  `root` for a directory that is used as one: no slash at its end, except where it is the root of a drive or
+---          of the disk. `C:/` without its slash is the working directory of that drive, another directory.
+---   trim   that spelling of a directory that is normalized already; `below` is what the paths in it start with.
 ---   dir    the entries of a directory that is a real name (what `vim.fs.dir` does, without resolving).
 ---
 --- `~name` (the home of another user) is not resolved. This module must work before `lib.nvim` is on the runtimepath
@@ -108,6 +111,29 @@ function M.root(input, opts)
     return path
   end
   return M.norm(cwd .. "/" .. path, opts)
+end
+
+---A normalized directory without the slash at its end. A root keeps it: `C:` is the working directory of the drive and
+---an empty text is no directory at all.
+---@param dir string Normalized (`norm`, `root`).
+---@return string
+function M.trim(dir)
+  return (dir:gsub("([^:/])/+$", "%1"))
+end
+
+---The directory of a project somebody typed or configured: `root`, spelled as `trim` does.
+---@param input? string
+---@param opts? Testing.Paths.RootOpts
+---@return string
+function M.project(input, opts)
+  return M.trim(M.root(input, opts))
+end
+
+---What every path in `dir` starts with: `dir` with exactly one slash behind it.
+---@param dir string Normalized.
+---@return string
+function M.below(dir)
+  return dir:sub(-1) == "/" and dir or dir .. "/"
 end
 
 ---The entry of `runtimepath` for a real directory: Neovim puts the variable for `$NAME` into that option as well, and

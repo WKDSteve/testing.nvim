@@ -1303,7 +1303,7 @@ end
 function M.resolve(args, left_out)
   local out, seen = {}, {}
   local function add(dir, from_root)
-    dir = testing_paths.root(dir):gsub("/$", "")
+    dir = testing_paths.project(dir)
     if not seen[dir] then
       seen[dir] = true
       out[#out + 1] = { dir = dir, from_root = from_root }
@@ -1319,12 +1319,12 @@ function M.resolve(args, left_out)
     if vim.fn.isdirectory(parent) ~= 1 then
       return nil, ("--repos-root %s is not a directory"):format(parent)
     end
-    parent = testing_paths.root(parent):gsub("/$", "")
+    parent = testing_paths.project(parent)
     local names = {}
     for name, kind in testing_paths.dir(parent) do
       if
         (kind == "directory" or kind == "link")
-        and vim.fn.isdirectory(parent .. "/" .. name .. "/.github/workflows") == 1
+        and vim.fn.isdirectory(testing_paths.below(parent) .. name .. "/.github/workflows") == 1
       then
         -- the vaults (notes, tasks, rules) are no code repositories, even with a workflow
         if not name:lower():find("vault", 1, true) then
@@ -1336,7 +1336,7 @@ function M.resolve(args, left_out)
     end
     table.sort(names)
     for _, name in ipairs(names) do
-      add(parent .. "/" .. name, true)
+      add(testing_paths.below(parent) .. name, true)
     end
   end
   if #args.roots == 0 and #args.repos_roots == 0 then

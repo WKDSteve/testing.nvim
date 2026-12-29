@@ -40,7 +40,7 @@ local M = {}
 ---@param p string
 ---@return string
 local function norm(p)
-  return (testing_paths.root(p):gsub("/+$", ""))
+  return testing_paths.project(p)
 end
 
 ---@param path string

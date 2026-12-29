@@ -101,7 +101,7 @@ function M.repo_key(root)
   if not (common:match("^%a:[/\\]") or common:match("^[/\\]")) then
     common = gitdir .. "/" .. common
   end
-  common = testing_paths.root(common):gsub("/+$", "")
+  common = testing_paths.project(common)
   if vim.fs.basename(common) ~= ".git" then
     return top -- a bare repository: no main checkout to share with
   end

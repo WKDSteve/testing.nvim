@@ -956,7 +956,7 @@ local function start(S, async_cb)
     minit = prepared.init
   elseif minit and minit ~= "" and vim.fn.filereadable(minit) == 0 then
     -- said here, by name: the child would only die with an exit code
-    local shown, root = testing_paths.norm(minit), testing_paths.norm(S.root) .. "/"
+    local shown, root = testing_paths.norm(minit), testing_paths.below(testing_paths.norm(S.root))
     if shown:sub(1, #root) == root then
       shown = shown:sub(#root + 1)
     end

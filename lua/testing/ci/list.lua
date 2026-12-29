@@ -53,7 +53,7 @@ function M.main(argv, sv)
       return M.EXIT_USAGE
     end
   end
-  root = testing_paths.root(root):gsub("/$", "")
+  root = testing_paths.project(root)
   local list, problem = M.load(root)
   if not list then
     sv.err("testing ci list: " .. tostring(problem))

@@ -151,7 +151,7 @@ end
 ---@param root string
 ---@return Testing.Discover.Runner
 function M.runner_hints(root)
-  local text = read_text(slashes(root):gsub("/+$", "") .. "/TESTS/run.lua")
+  local text = read_text(testing_paths.below(slashes(root)) .. "TESTS/run.lua")
   if not text then
     return { listed = {} }
   end
@@ -200,7 +200,7 @@ function M.order(result)
   for _, f in ipairs(result.files) do
     by_rel[f.rel] = f
   end
-  local first_root = result.root .. "/TESTS/"
+  local first_root = testing_paths.below(result.root) .. "TESTS/"
   local notes, ordered, taken = {}, {}, {}
   for _, name in ipairs(listed) do
     local rel = "TESTS/" .. name
@@ -533,7 +533,7 @@ function M.is_case_insensitive(dir, fs)
     end
     return true
   end
-  dir = slashes(dir):gsub("/+$", "")
+  dir = testing_paths.trim(slashes(dir))
   local parent, base = dir:match("^(.*)/([^/]+)$")
   if base and probe(parent, base) then
     return true
@@ -568,7 +568,7 @@ end
 ---@return Testing.Discover.Result
 function M.discover(root, opts)
   opts = opts or {}
-  root = slashes(testing_paths.norm(root)):gsub("/+$", "")
+  root = testing_paths.trim(slashes(testing_paths.norm(root)))
   local roots = opts.roots
   if type(roots) ~= "table" or #roots == 0 then
     roots = { "TESTS" }
@@ -649,7 +649,7 @@ function M.discover(root, opts)
   ---@param origin "root"|"legacy"
   ---@return integer count
   local function add_dir(dir_rel, origin)
-    local dir = root .. "/" .. dir_rel
+    local dir = testing_paths.below(root) .. dir_rel
     local real = fold(realpath(dir) or dir)
     if seen_dir[real] then
       return 0
@@ -858,7 +858,7 @@ function M.discover(root, opts)
   local any_root = false
   for _, dir_rel in ipairs(roots) do
     dir_rel = slashes(dir_rel):gsub("^%./", ""):gsub("/+$", "")
-    if is_dir(root .. "/" .. dir_rel) then
+    if is_dir(testing_paths.below(root) .. dir_rel) then
       any_root = true
       add_dir(dir_rel, "root")
     end
@@ -874,7 +874,7 @@ function M.discover(root, opts)
 
   -- 2. legacy places: found, listed, and reported (NEW-48)
   for _, dir_rel in ipairs(legacy) do
-    local dir = root .. "/" .. dir_rel
+    local dir = testing_paths.below(root) .. dir_rel
     if is_dir(dir) then
       local count = add_dir(dir_rel, "legacy")
       if count > 0 then
@@ -893,8 +893,8 @@ function M.discover(root, opts)
   end
 
   -- 3. specs under lua/<plugin>/ (NEW-48: a busted spec there ships with the plugin)
-  if opts.scan_lua_dir ~= false and is_dir(root .. "/lua") then
-    local found = walk(root .. "/lua")
+  if opts.scan_lua_dir ~= false and is_dir(testing_paths.below(root) .. "lua") then
+    local found = walk(testing_paths.below(root) .. "lua")
     for _, err in ipairs(found.errors) do
       report({
         rule = "ERR-34",

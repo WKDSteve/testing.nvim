@@ -197,7 +197,7 @@ end
 ---@param dir string
 ---@return string
 local function norm(dir)
-  return (testing_paths.root(dir):gsub("([^:/])/+$", "%1"))
+  return testing_paths.project(dir)
 end
 
 ---@param name string
@@ -271,7 +271,7 @@ function M.resolve(args, cfg)
     -- a `ci` section (`testing ci --repos-root`), and any `.testing.lua` (a suite without a pipeline is still one)
     local own = repos.scan(parent)
     for name, kind in testing_paths.dir(parent) do
-      local dir = parent .. "/" .. name
+      local dir = testing_paths.below(parent) .. name
       if
         name:sub(1, 1) ~= "."
         and (kind == "directory" or kind == "link")
@@ -289,8 +289,8 @@ function M.resolve(args, cfg)
       end
     end
     for _, name in ipairs(include) do
-      if vim.fn.isdirectory(parent .. "/" .. name) == 1 then
-        add(parent .. "/" .. name)
+      if vim.fn.isdirectory(testing_paths.below(parent) .. name) == 1 then
+        add(testing_paths.below(parent) .. name)
         found_include[name] = true
       end
     end

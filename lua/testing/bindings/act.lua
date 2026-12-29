@@ -53,7 +53,7 @@ local function relative(root, file)
     return nil
   end
   local abs = testing_paths.root(file)
-  local prefix = testing_paths.norm(root) .. "/"
+  local prefix = testing_paths.below(testing_paths.norm(root))
   if require("testing.platform").is_case_insensitive() then
     if abs:lower():sub(1, #prefix) == prefix:lower() then
       return abs:sub(#prefix + 1)

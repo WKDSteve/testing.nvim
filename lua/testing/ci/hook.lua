@@ -665,7 +665,7 @@ function M.linked_worktree(dir)
     return false
   end
   local function norm(p)
-    return testing_paths.root(p):gsub("/$", ""):lower()
+    return testing_paths.project(p):lower()
   end
   return norm(own) ~= norm(common)
 end
@@ -812,7 +812,7 @@ local function install_all(args, sv)
   local repos = require("testing.ci.repos")
   local dirs = {}
   for _, r in ipairs(args.repos_roots) do
-    local root = testing_paths.root(r):gsub("/$", "")
+    local root = testing_paths.project(r)
     if vim.fn.isdirectory(root) ~= 1 then
       sv.err(("testing ci hook: --repos-root %s is not a directory"):format(root))
       return M.EXIT_USAGE
@@ -879,7 +879,7 @@ function M.main(argv, sv)
   if args.all then
     return install_all(args, sv)
   end
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   if args.action == "main-red" then
     -- the hook of `testing init --hooks` (`scripts/hooks/pre-push`) has checks of its own and no land guard: only the
     -- line about a red origin/main, as in the guard step below (`printf '%s\n' "$refs" | testing ci hook main-red`)

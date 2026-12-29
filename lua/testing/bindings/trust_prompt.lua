@@ -35,7 +35,7 @@ end
 ---@param root string
 ---@return string
 local function key(root)
-  return (testing_paths.norm(root):gsub("/+$", ""))
+  return testing_paths.trim(testing_paths.norm(root))
 end
 
 ---Grant `root` one run without storing anything.

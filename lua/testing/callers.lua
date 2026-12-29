@@ -62,7 +62,7 @@ M.MAX_FILE_BYTES = 1024 * 1024
 ---@param p string
 ---@return string
 local function norm(p)
-  return (testing_paths.norm(p):gsub("/+$", ""))
+  return testing_paths.trim(testing_paths.norm(p))
 end
 
 ---The module a repository path names: `lua/a/b.lua` and `lua/a/b/init.lua` are `a.b`.
@@ -167,7 +167,7 @@ function M.removed(root, base, head, io_)
     if head then
       return io_.git(root, { "show", head .. ":" .. path })
     end
-    return io_.read(root .. "/" .. path)
+    return io_.read(testing_paths.below(root) .. path)
   end
   for line in out:gmatch("[^\n]+") do
     local status, a, b = line:match("^(%u)%d*\t([^\t]+)\t?([^\t]*)$")
@@ -275,7 +275,7 @@ function M.fleet(getenv)
     end
     table.sort(names)
     for _, name in ipairs(names) do
-      local dir = norm(repos) .. "/" .. name
+      local dir = testing_paths.below(norm(repos)) .. name
       -- a checkout of its own: `.git` is a directory (a linked worktree has a `.git` file and is a copy)
       local st = vim.uv.fs_stat(dir .. "/.git")
       if st and st.type == "directory" then
@@ -562,7 +562,7 @@ function M.main(argv, sv)
   end
   local io_ = sv.callers_io or M.io
   local cwd = sv.cwd or vim.fn.getcwd()
-  local root = norm(testing_paths.root(args.root or cwd))
+  local root = testing_paths.project(args.root or cwd)
   local top = io_.git(root, { "rev-parse", "--show-toplevel" })
   if not top then
     sv.err(("testing callers: %s is no git checkout"):format(root))

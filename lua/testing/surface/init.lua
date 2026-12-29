@@ -660,8 +660,7 @@ function M.main(argv, services)
   if args.help then
     return M.EXIT_OK, M.USAGE .. "\n"
   end
-  local root = testing_paths.root(args.root or services.cwd or vim.fn.getcwd())
-  root = root:gsub("/+$", "")
+  local root = testing_paths.project(args.root or services.cwd or vim.fn.getcwd())
   -- nil leaves the decision to `surface.tags` of `.testing.lua`; `--no-tags` is the only way to say false here
   local tags_flag
   if args.no_tags then

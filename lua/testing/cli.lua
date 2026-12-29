@@ -332,14 +332,14 @@ local function run_init(rest, sv)
     end
     local roots = {}
     for i, r in ipairs(repos_roots) do
-      roots[i] = testing_paths.root(r):gsub("/+$", "")
+      roots[i] = testing_paths.project(r)
     end
     return require("testing.ci.workflow_fleet").run(
       { roots = roots, write = o.write, sigs = sigs },
       sv
     )
   end
-  root = testing_paths.root(root or "."):gsub("/+$", "")
+  root = testing_paths.project(root or ".")
   -- `--workflow=public` is generated from `ci.workflow` (testing.ci.workflow): written, replaced or compared
   if o.workflow == "public" then
     local misuse = (o.update or o.hooks or o.plugin or o.write or o.force_comments)
@@ -484,7 +484,8 @@ apply_shard = function(plan, sv)
   end
   local weights, notes = shard.weights(root, rels, {
     balance = cfg.shard.balance,
-    durations_file = cfg.shard.durations and (root .. "/" .. cfg.shard.durations) or nil,
+    durations_file = cfg.shard.durations and (testing_paths.below(root) .. cfg.shard.durations)
+      or nil,
     state_dir = sv.state_dir,
   })
   for _, note in ipairs(notes) do
@@ -935,7 +936,7 @@ local function execute(argv, sv)
     return M.EXIT_USAGE
   end
 
-  local root = abs(args.root):gsub("/+$", "")
+  local root = testing_paths.trim(abs(args.root))
   if vim.fn.isdirectory(root) ~= 1 then
     err(("testing: root is not a directory: %s"):format(root))
     return M.EXIT_USAGE

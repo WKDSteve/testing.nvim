@@ -67,7 +67,7 @@ function M.final_root(kind, argv)
   then
     return nil
   end
-  local root = testing_paths.root(args.root or "."):gsub("/$", "")
+  local root = testing_paths.project(args.root or ".")
   local state = args.state_dir and args.state_dir ~= "" and testing_paths.root(args.state_dir)
     or nil
   return root, state
@@ -160,7 +160,7 @@ function M.after_run(root, state_dir, sv, opts)
     )
     return false
   end
-  return write(auto, (testing_paths.norm(root):gsub("/$", "")), state, sv)
+  return write(auto, testing_paths.trim(testing_paths.norm(root)), state, sv)
 end
 
 return M

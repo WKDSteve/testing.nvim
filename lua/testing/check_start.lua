@@ -151,7 +151,7 @@ function M.main(argv, sv)
       root = a
     end
   end
-  root = testing_paths.root(root):gsub("/$", "")
+  root = testing_paths.project(root)
   local sheets, err = require("testing.sheet.app").config(root)
   if err then
     sv.err("testing check-start: " .. tostring(err))

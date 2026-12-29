@@ -656,12 +656,13 @@ local function tree_of(ctx, hasher, dir, variant, opts, data)
     -- whose key takes in that folder (`not written: an input changed while the run was going`)
     -- both absolute: a run can name its root relatively (`.`), the directories below it are then relative as well
     local function abs(p)
-      return (testing_paths.root(p):gsub("/+$", ""))
+      return testing_paths.project(p)
     end
     local root = ctx.root and abs(ctx.root)
+    local below = root and testing_paths.below(root)
     local norm = abs(dir)
     local base = root
-      and (norm == root and "" or (norm:sub(1, #root + 1) == root .. "/" and norm:sub(#root + 2)))
+      and (norm == root and "" or (vim.startswith(norm, below) and norm:sub(#below + 1)))
     if base then
       local inner = opts and opts.skip
       o = vim.tbl_extend("force", opts or {}, {

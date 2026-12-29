@@ -46,7 +46,7 @@ local uv = vim.uv
 ---@param p string
 ---@return string
 local function norm(p)
-  return (testing_paths.norm(p):gsub("/+$", ""))
+  return testing_paths.trim(testing_paths.norm(p))
 end
 
 ---Is `rel` a safe relative path (below the root, no traversal)?
@@ -149,7 +149,7 @@ function Fs:_exact_case(rel)
       if not names[seg] and (fresh or not listing(dir)[seg]) then
         return false
       end
-      dir = dir .. "/" .. seg
+      dir = testing_paths.below(dir) .. seg
     end
   end
   return true
@@ -164,7 +164,7 @@ function Fs:abs(rel)
   if not ok then
     return nil, why
   end
-  return self.root .. "/" .. (rel:gsub("\\", "/"):gsub("^/+", ""))
+  return testing_paths.below(self.root) .. (rel:gsub("\\", "/"):gsub("^/+", ""))
 end
 
 ---`fs_stat` of `rel`, or nil when it does not exist, is unsafe or leads out of the root.

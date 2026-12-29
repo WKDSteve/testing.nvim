@@ -96,7 +96,7 @@ function M.open(s, opts)
   local self = setmetatable({
     sheet = s,
     opts = opts,
-    root = testing_paths.root(opts.root or vim.fn.getcwd()):gsub("/+$", ""),
+    root = testing_paths.project(opts.root or vim.fn.getcwd()),
     failures = {},
     snapshots = {},
     aborted = false,

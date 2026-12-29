@@ -412,7 +412,7 @@ function M.main(argv, sv, deps)
     sv.out(M.USAGE)
     return 0
   end
-  local root = testing_paths.root(o.root):gsub("/$", "")
+  local root = testing_paths.project(o.root)
   if vim.fn.isdirectory(root) ~= 1 then
     sv.err(("testing sheets scan: --root %s is not a directory"):format(o.root))
     return 2

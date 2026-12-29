@@ -945,7 +945,7 @@ function M.main(argv, sv)
     out(M.USAGE)
     return M.EXIT_OK
   end
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   if vim.fn.isdirectory(root) ~= 1 then
     err(("testing lint: root %s is not a directory"):format(args.root))
     return M.EXIT_USAGE

@@ -369,7 +369,7 @@ end
 ---@param o { dir: string, real?: string[], sheets?: string[], features?: string[], tree?: Testing.Perf.Tree, getenv?: (fun(n: string): string|nil), user_config_dir?: string, session?: table, settle_ms?: integer, keep_traces?: boolean, on_sheet?: (fun(r: Testing.Perf.SheetRun, repo: string)), interval_ms?: integer, lib_root?: string }
 ---@return Testing.Perf.RootRun
 function M.run_root(root, o)
-  root = testing_paths.root(root):gsub("/+$", "")
+  root = testing_paths.project(root)
   local main = M.main_checkout(root)
   -- a worktree is named after its repository, and finds the dependencies its siblings would give the checkout
   local repo = vim.fs.basename(main or root)
@@ -400,8 +400,8 @@ function M.run_root(root, o)
   local own_tree = not o.tree
   local tree = o.tree or require("testing.perf.tree").start({ interval_ms = o.interval_ms })
   local all_spawns, all_reaches = {}, {}
-  for _, path in ipairs(sheet.files(root .. "/TESTS/sheets")) do
-    local rel = path:sub(#root + 2)
+  for _, path in ipairs(sheet.files(testing_paths.below(root) .. "TESTS/sheets")) do
+    local rel = path:sub(#testing_paths.below(root) + 1)
     local s, err = sheet.load(path)
     if not s then
       out.unloadable[#out.unloadable + 1] = { rel = rel, error = tostring(err) }
@@ -504,11 +504,11 @@ end
 ---@param dir string
 ---@return string[]
 function M.roots_below(dir)
-  dir = testing_paths.norm(dir):gsub("/+$", "")
+  dir = testing_paths.trim(testing_paths.norm(dir))
   local out = {}
   for name, kind in testing_paths.dir(dir) do
     if kind == "directory" or kind == "link" then
-      local root = dir .. "/" .. name
+      local root = testing_paths.below(dir) .. name
       if
         uv.fs_stat(root .. "/.testing.lua")
         and (uv.fs_stat(root .. "/TESTS/sheets") or uv.fs_stat(root .. "/lua"))

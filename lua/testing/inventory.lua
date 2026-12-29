@@ -54,7 +54,7 @@ M.MAX_FILE_BYTES = 1024 * 1024
 ---@param p string
 ---@return string
 local function norm(p)
-  return (testing_paths.norm(p):gsub("/+$", ""))
+  return testing_paths.trim(testing_paths.norm(p))
 end
 
 ---The kind a path names before its text is read: `js` and `rust` are decided by the text (`M.refine`).
@@ -310,7 +310,7 @@ function M.collect(roots, opts)
       repo.sha = sha and vim.trim(sha) ~= "" and vim.trim(sha) or nil
     end
     for _, rel in ipairs(candidates(root, io_)) do
-      local file = M.refine(rel, io_.read(root .. "/" .. rel))
+      local file = M.refine(rel, io_.read(testing_paths.below(root) .. rel))
       if file and (not opts.kinds or opts.kinds[file.kind]) then
         repo.files[#repo.files + 1] = file
         local k = repo.kinds[file.kind] or { files = 0, cases = 0 }
@@ -467,7 +467,7 @@ function M.main(argv, sv)
   if args.roots then
     for _, d in ipairs(args.roots) do
       if vim.fn.isdirectory(d) == 1 then
-        roots[#roots + 1] = norm(testing_paths.root(d))
+        roots[#roots + 1] = testing_paths.project(d)
       else
         notes[#notes + 1] = ("%s is no directory: not looked at"):format(d)
       end

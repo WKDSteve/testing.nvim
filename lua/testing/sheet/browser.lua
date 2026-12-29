@@ -297,7 +297,7 @@ end
 function M.run(s, opts)
   opts = opts or {}
   local result = { ok = true, status = "pass", failures = {}, snapshots = {} }
-  local root = testing_paths.root(opts.root or vim.fn.getcwd()):gsub("/+$", "")
+  local root = testing_paths.project(opts.root or vim.fn.getcwd())
 
   local function skip(why)
     result.status, result.skipped = "skip", why

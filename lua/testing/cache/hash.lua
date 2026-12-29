@@ -399,7 +399,7 @@ end
 function Hasher:tree(dir, opts)
   local skip = opts and opts.skip
   local ignore_dirs = opts and opts.ignore_dirs
-  dir = testing_paths.norm(dir):gsub("/+$", "")
+  dir = testing_paths.trim(testing_paths.norm(dir))
   if vim.fn.isdirectory(dir) ~= 1 then
     return vim.fn.sha256("absent:" .. dir)
   end

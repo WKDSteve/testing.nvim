@@ -215,7 +215,7 @@ function M.main(argv, sv, deps)
     sv.err("testing sheets: --name: letters, digits, '_', '-', '.'")
     return 2
   end
-  local repo = testing_paths.root(o.repo or vim.fn.getcwd()):gsub("/+$", "")
+  local repo = testing_paths.project(o.repo or vim.fn.getcwd())
   -- the functionality comes from the catalog: an id it does not know is a typo, not a new feature
   local feature
   if o.feature then

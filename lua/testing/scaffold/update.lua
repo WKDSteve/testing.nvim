@@ -668,7 +668,7 @@ function M.plan(root, opts)
       plan.errors[#plan.errors + 1] = "no root given"
       return
     end
-    local abs = testing_paths.root(root):gsub("/+$", "")
+    local abs = testing_paths.project(root)
     plan.root = abs
     if vim.fn.isdirectory(abs) ~= 1 then
       plan.errors[#plan.errors + 1] = abs .. ": not a directory"

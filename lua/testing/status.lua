@@ -118,15 +118,14 @@ function M.main(argv, sv)
     sv.err("testing status: cannot work out the repositories")
     return M.EXIT_USAGE
   end
-  local cfg = overview.config(testing_paths.root("."):gsub("/$", ""))
+  local cfg = overview.config(testing_paths.project("."))
   local dirs, info = overview.resolve(oargs, cfg)
   if not dirs or #dirs == 0 then
     sv.err("testing status: " .. (dirs and "no repository found" or tostring(info)))
     return M.EXIT_USAGE
   end
   ---@cast info { excluded: string[], missing: string[] }
-  local state_dir = args.state_dir and testing_paths.root(args.state_dir):gsub("/$", "")
-    or sv.state_dir
+  local state_dir = args.state_dir and testing_paths.project(args.state_dir) or sv.state_dir
   local now = overview.deps.now()
   local records =
     overview.collect(dirs, { state_dir = state_dir, no_remote = not args.remote, now = now }, sv)

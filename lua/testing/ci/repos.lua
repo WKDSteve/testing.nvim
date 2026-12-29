@@ -185,7 +185,7 @@ end
 ---@param dir string
 ---@return string
 local function norm(dir)
-  return (testing_paths.root(dir):gsub("/+$", ""))
+  return testing_paths.project(dir)
 end
 
 ---Split Lua source into words, strings and single punctuation characters; comments (line and block) are dropped and
@@ -294,7 +294,7 @@ local function scan(root)
     if not name then
       break
     end
-    local dir = root .. "/" .. name
+    local dir = testing_paths.below(root) .. name
     if
       name:sub(1, 1) ~= "."
       and (kind == "directory" or vim.fn.isdirectory(dir) == 1)
@@ -690,7 +690,7 @@ function M.main(argv, sv)
       rows[i] = {
         name = r.name,
         -- absolute: a reader resolves the findings' file names against it, from whatever directory it runs in
-        dir = (testing_paths.root(r.dir):gsub("([^:/])/+$", "%1")),
+        dir = testing_paths.project(r.dir),
         verify = r.verify or vim.NIL,
         state = r.state or "infra",
         code = r.code,

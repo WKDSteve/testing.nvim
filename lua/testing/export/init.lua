@@ -1950,7 +1950,7 @@ local function build_fleet(dirs, info, opts, remote, remote_info, classed, as_be
   local form = opts.form or "export"
   local root
   if form == "local" and #(opts.repos_roots or {}) == 1 and #(opts.roots or {}) == 0 then
-    root = testing_paths.root(opts.repos_roots[1]):gsub("([^:/])/+$", "%1")
+    root = testing_paths.project(opts.repos_roots[1])
   end
   local doc = head("fleet", form, root)
   local rows, lines, by_key, kept, n_blocked = {}, {}, {}, {}, 0
@@ -2331,7 +2331,7 @@ end
 ---@return string|nil kind `M.REFUSED`: refused by the data classes.
 function M.repo(dir, opts)
   return build(function()
-    dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
+    dir = testing_paths.project(dir)
     if vim.fn.isdirectory(dir) ~= 1 then
       return nil, ("%s is not a directory"):format(dir)
     end

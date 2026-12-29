@@ -28,7 +28,7 @@ M.PREFIX = "testing-land-push-"
 ---@param p string
 ---@return string
 local function absolute(p)
-  return (testing_paths.root(p):gsub("(.)/$", "%1"))
+  return testing_paths.project(p)
 end
 
 ---The git directory `<root>/.git` names, read as git reads it: the folder itself, or the `gitdir: <path>` line of the

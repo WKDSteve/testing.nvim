@@ -489,7 +489,7 @@ function M.finding(args, state_dir, sv, as_document)
     sv.err(("testing call: %s is not a directory"):format(dir))
     return M.EXIT_USAGE
   end
-  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.project(dir)
   local finding = require("testing.finding")
   local docs, err, kind
   require("testing.export").with_secrets(function()
@@ -553,7 +553,7 @@ function M.cases(args, sv, state_dir)
     sv.err(("testing call: %s is not a directory"):format(dir))
     return M.EXIT_USAGE
   end
-  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.project(dir)
   local export = require("testing.export")
   -- a key costs git calls: the one of the request was just found to be this repository's
   local key = args.repo
@@ -605,7 +605,7 @@ function M.targets(args, sv, state_dir)
     sv.err(("testing call: %s is not a directory"):format(dir))
     return M.EXIT_USAGE
   end
-  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.project(dir)
   local targets = require("testing.targets")
   local okd, doc, err = pcall(targets.document, dir, { state_dir = state_dir })
   if not okd or not doc then
@@ -636,12 +636,11 @@ function M.usage(args, sv, state_dir)
       return M.EXIT_USAGE
     end
   end
-  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.project(dir)
   local usage = require("testing.usage")
   local okd, doc, err = pcall(usage.document, dir, {
     state_dir = state_dir,
-    telemetry = args.telemetry and testing_paths.root(args.telemetry):gsub("([^:/])/+$", "%1")
-      or nil,
+    telemetry = args.telemetry and testing_paths.project(args.telemetry) or nil,
     namespace = args.namespace,
     -- a finding is looked for among all functions
     only = not args.finding and args.only or nil,
@@ -761,8 +760,7 @@ local function answer(argv, sv)
   elseif args.method == "fleet" and #args.roots == 0 and #args.repos_roots == 0 and root then
     args.repos_roots = { root }
   end
-  local state_dir = args.state_dir and testing_paths.root(args.state_dir):gsub("([^:/])/+$", "%1")
-    or sv.state_dir
+  local state_dir = args.state_dir and testing_paths.project(args.state_dir) or sv.state_dir
   if args.method == "finding" then
     return M.finding(args, state_dir, sv, by_params)
   end

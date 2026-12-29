@@ -76,11 +76,11 @@ end
 ---@return string|nil dir
 function M.locate(repo, repos_root)
   if vim.fn.isdirectory(repo) == 1 then
-    return (testing_paths.root(repo):gsub("/$", ""))
+    return testing_paths.project(repo)
   end
   local parent = repos_root or vim.uv.os_getenv("REPOS_DIR")
   if parent and parent ~= "" and not repo:find("[/\\]") then
-    local dir = testing_paths.root(parent) .. "/" .. repo
+    local dir = testing_paths.below(testing_paths.root(parent)) .. repo
     if vim.fn.isdirectory(dir) == 1 then
       return dir
     end

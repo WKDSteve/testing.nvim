@@ -96,7 +96,7 @@ end
 ---@param s string
 ---@return string
 local function norm(s)
-  return (testing_paths.root(s):gsub("/+$", ""))
+  return testing_paths.project(s)
 end
 
 ---@param path string

@@ -346,7 +346,7 @@ end
 local function below_root(root, rel)
   local full = testing_paths.norm(root .. "/" .. rel)
   local base = testing_paths.norm(root)
-  local a, b = full, base .. "/"
+  local a, b = full, testing_paths.below(base)
   if require("testing.platform").is_windows() then
     a, b = a:lower(), b:lower()
   end
@@ -1624,7 +1624,7 @@ function M.main(argv, sv)
     out(M.USAGE)
     return M.EXIT_OK
   end
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   if vim.fn.isdirectory(root) ~= 1 then
     local not_dir = ("root %s is not a directory"):format(args.root)
     err("testing ci: " .. not_dir)

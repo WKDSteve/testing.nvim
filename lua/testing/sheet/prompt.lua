@@ -173,7 +173,7 @@ function M.draft(argv, sv, deps)
     return 2
   end
   local new = require("testing.sheet.new")
-  local repo = testing_paths.root(o.repo or vim.fn.getcwd()):gsub("/+$", "")
+  local repo = testing_paths.project(o.repo or vim.fn.getcwd())
   local getenv = deps.getenv or vim.uv.os_getenv
   local vault
   local call = deps.call
@@ -460,7 +460,7 @@ function M.accept(argv, sv, deps)
   if not repo then
     local r, tried = require("testing.sheet.run").area_root(
       o.id:match("^[^/]+"),
-      o.vault and testing_paths.root(o.vault):gsub("/+$", "") or nil,
+      o.vault and testing_paths.project(o.vault) or nil,
       deps.getenv or vim.uv.os_getenv
     )
     if not r then
@@ -471,7 +471,7 @@ function M.accept(argv, sv, deps)
     end
     repo = r
   end
-  repo = testing_paths.root(repo):gsub("/+$", "")
+  repo = testing_paths.project(repo)
   -- checked as a file of its own first: what is written is what loaded
   local tmp = vim.fn.tempname() .. ".sheet.lua"
   local tf = assert(io.open(tmp, "wb"))

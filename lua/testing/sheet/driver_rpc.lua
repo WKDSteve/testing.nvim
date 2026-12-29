@@ -616,7 +616,7 @@ function M.new(s, opts, ctx)
         -- a plugin's own sheet checks the tree of the run, not the checkout the config has installed
         user.project = {
           name = require("testing.sheet.tasks").project_name(ctx.root),
-          root = require("testing.paths").root(ctx.root):gsub("/+$", ""),
+          root = require("testing.paths").project(ctx.root),
         }
       end
     end

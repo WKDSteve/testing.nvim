@@ -108,7 +108,7 @@ function M.start(root)
   }
   local errors = {}
   for _, name in ipairs(M.DIRS) do
-    local dir = root .. "/" .. name
+    local dir = testing_paths.below(root) .. name
     if vim.fn.isdirectory(dir) == 1 then
       local h, err = watch.start(dir, function()
         e.debounced.call()
@@ -137,14 +137,14 @@ function M.start(root)
       return false
     end
     local dir = vim.uv.fs_realpath(vim.fs.dirname(file))
-    return dir ~= nil and (testing_paths.norm(dir) .. "/"):sub(1, #real_base) == real_base
+    return dir ~= nil and vim.startswith(testing_paths.below(testing_paths.norm(dir)), real_base)
   end
   vim.api.nvim_create_autocmd("BufWritePost", {
     group = e.augroup,
     desc = "testing.nvim: a written file below a watched project runs its specs",
     callback = function(args)
       local file = testing_paths.norm(vim.api.nvim_buf_get_name(args.buf))
-      if file:sub(1, #root + 1) == root .. "/" or below_real(file) then
+      if vim.startswith(file, testing_paths.below(root)) or below_real(file) then
         e.debounced.call()
       end
     end,

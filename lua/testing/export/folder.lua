@@ -408,7 +408,7 @@ end
 ---@param dir string
 ---@return string
 local function norm(dir)
-  return (testing_paths.root(dir):gsub("([^:/])/+$", "%1"))
+  return testing_paths.project(dir)
 end
 
 ---Whether this machine is the workstation (no local runs: the local parts are not read). An unknown value is refused,

@@ -62,7 +62,7 @@ end
 ---@param path string
 ---@return string
 local function abs(path)
-  return (testing_paths.root(path):gsub("/+$", ""))
+  return testing_paths.project(path)
 end
 
 ---The project root of a command: the explicit directory, else the nearest ancestor of `from` (the

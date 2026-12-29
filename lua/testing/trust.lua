@@ -367,7 +367,9 @@ function M.add(root, ctx)
   local hash = M.hash(root)
   if not hash then
     return false,
-      ("cannot hash %s/.testing.lua (not a regular file, unreadable or too large)"):format(root)
+      ("cannot hash %s.testing.lua (not a regular file, unreadable or too large)"):format(
+        testing_paths.below(root)
+      )
   end
   local key = M.key(root)
   local path = (ctx and ctx.store) or M.path()
@@ -751,7 +753,7 @@ function M.main(argv, sv, ctx)
   end
   local root
   if sub ~= "list" then
-    root = testing_paths.root(target or sv.cwd or vim.fn.getcwd()):gsub("/+$", "")
+    root = testing_paths.project(target or sv.cwd or vim.fn.getcwd())
     if vim.fn.isdirectory(root) ~= 1 then
       sv.err(("testing trust: not a directory: %s"):format(root))
       return 2

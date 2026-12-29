@@ -149,7 +149,7 @@ function M.main(argv, sv)
     return 0
   end
   if argv[1] == "scan" then
-    local root = testing_paths.root(argv[2] or vim.fn.getcwd()):gsub("/+$", "")
+    local root = testing_paths.project(argv[2] or vim.fn.getcwd())
     local scan = require("testing.perf.scan")
     local lib = require("testing.deps").resolve("lib.nvim", root)
     local sites = scan.sites(root, lib and scan.spawning_modules(lib.dir) or nil)
@@ -222,7 +222,7 @@ function M.main(argv, sv)
   local results, ran = {}, 0
   local run_root = sv.run_root or run.run_root
   for _, r in ipairs(roots) do
-    local root = testing_paths.root(r):gsub("/+$", "")
+    local root = testing_paths.project(r)
     local refusal = trust_check(root)
     if refusal then
       sv.err(("testing perf: %s: %s"):format(vim.fs.basename(root), refusal))

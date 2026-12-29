@@ -322,7 +322,7 @@ end
 ---@param rel string
 ---@return Testing.Child.Timeouts
 function M.timeouts_of(timeouts, root, rel)
-  return select_mod.timeouts_for(timeouts or {}, root .. "/" .. rel)
+  return select_mod.timeouts_for(timeouts or {}, testing_paths.below(root) .. rel)
 end
 
 ---Note on the first case of a file whose child finished, but whose exit nobody saw.
@@ -1667,7 +1667,7 @@ function M.run(opts)
   if problem then
     error(problem, 0)
   end
-  local root = opts.root:gsub("\\", "/"):gsub("/+$", "")
+  local root = testing_paths.trim((opts.root:gsub("\\", "/")))
   local o = opts.options or options_mod.of({})
   local child = opts.child or require("testing.child")
   local grace = opts.grace_ms or M.GRACE_MS
@@ -1683,7 +1683,7 @@ function M.run(opts)
   ---@return string[]
   local function header_tags(rel)
     if header_cache[rel] == nil then
-      header_cache[rel] = select_mod.file_header_tags(root .. "/" .. rel)
+      header_cache[rel] = select_mod.file_header_tags(testing_paths.below(root) .. rel)
     end
     return header_cache[rel]
   end

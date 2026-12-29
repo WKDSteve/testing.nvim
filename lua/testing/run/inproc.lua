@@ -27,6 +27,7 @@
 --- Pure orchestration: the clock is injectable; the editor APIs used are `vim.uv`, `vim.fs`,
 --- `vim.fn.tempname`/`stdpath`, `vim.env` and `vim.deepcopy`.
 
+local testing_paths = require("testing.paths")
 local result = require("testing.core.result")
 local assert_mod = require("testing.core.assert")
 local select_mod = require("testing.run.select")
@@ -359,7 +360,7 @@ end
 ---@param holder { gsess?: Testing.Run.GuardSession } Receives the guard session this run installed, so that the caller can undo it whatever happens.
 ---@return Testing.Inproc.Report
 local function run_files(opts, holder)
-  local root = slashes(opts.root):gsub("/+$", "")
+  local root = testing_paths.trim(slashes(opts.root))
   -- the context that runs the spec bodies: `testing.kit` books its cleanups and checks on its open case
   local a = assert_mod.new({ clock = opts.clock, kit = true })
   local dialect = require("testing.dialect")
@@ -375,7 +376,7 @@ local function run_files(opts, holder)
   ---@return string[]
   local function header_tags(rel)
     if header_cache[rel] == nil then
-      header_cache[rel] = select_mod.file_header_tags(root .. "/" .. rel)
+      header_cache[rel] = select_mod.file_header_tags(testing_paths.below(root) .. rel)
     end
     return header_cache[rel]
   end
@@ -448,7 +449,7 @@ local function run_files(opts, holder)
   for _, entry in ipairs(entries) do
     local rel = entry.rel
     -- the file's own limits (`-- @timeout case=... file=...` in its header) replace the project's
-    local file_timeouts = select_mod.timeouts_for(timeouts, root .. "/" .. rel)
+    local file_timeouts = select_mod.timeouts_for(timeouts, testing_paths.below(root) .. rel)
     if not stopped and not over_budget and opts.out_of_budget and opts.out_of_budget() then
       over_budget = true
     end
@@ -830,7 +831,7 @@ end
 ---@param opts Testing.Inproc.ListOpts
 ---@return Testing.Inproc.ListItem[] items
 function M.list(opts)
-  local root = slashes(opts.root):gsub("/+$", "")
+  local root = testing_paths.trim(slashes(opts.root))
   local a = assert_mod.new()
   local dialect = require("testing.dialect")
   local selector = opts.selector or select_mod.new({})

@@ -484,7 +484,7 @@ function M.main(argv, sv)
     sv.err(("testing act: %s is not a directory"):format(dir))
     return M.EXIT_USAGE
   end
-  dir = testing_paths.root(dir):gsub("([^:/])/+$", "%1")
+  dir = testing_paths.project(dir)
   local state_dir = flags["state-dir"] or sv.state_dir
   local docs, err, kind = M.findings(dir, { state_dir = state_dir, areas = flags.areas })
   if not docs then

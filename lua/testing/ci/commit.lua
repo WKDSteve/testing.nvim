@@ -3071,7 +3071,7 @@ function M.main_recall(args, sv)
     err("testing ci commit --recall: name at least one commit")
     return M.EXIT_USAGE
   end
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   local shas = {}
   for _, rev in ipairs(args.revs) do
     local sha, problem = snapshot.resolve(root, rev)
@@ -3414,7 +3414,7 @@ function M.main_wsl(argv, args, sv, machine)
     err(("testing ci commit: %s checks one repository (not with --repos-root)"):format(target))
     return M.EXIT_USAGE
   end
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   -- the workspace trust, as without --wsl (`plan_repo`: the root and the `.testing.lua` each commit carries): the
   -- mirror runs with TESTING_TRUST=1, and WSL2 is no boundary (it sees /mnt/c), so this side decides before it. A
   -- revision or range that names nothing goes on as before: the run in WSL2 refuses it before anything runs
@@ -3667,7 +3667,7 @@ function M.main_on(argv, args, sv)
   if require("testing.machine").narrow(sv.getenv) then
     return fail(M.EXIT_USAGE, "not on the workstation")
   end
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   local why = worker.windows_only(root, args.profile)
   local machine
   if args.on == "pool" or args.on == "auto" then
@@ -3793,7 +3793,7 @@ function M.main(argv, sv)
     end
     dirs = repos
   else
-    dirs[1] = testing_paths.root(args.root):gsub("/$", "")
+    dirs[1] = testing_paths.project(args.root)
   end
 
   local plans, total = {}, 0

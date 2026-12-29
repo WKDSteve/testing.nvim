@@ -41,7 +41,7 @@ local sheet_mod = require("testing.sheet")
 ---@param p string
 ---@return string
 local function norm(p)
-  return (testing_paths.root(p):gsub("/+$", ""))
+  return testing_paths.project(p)
 end
 
 ---Snapshot files written for a sheet (`testing.screen` puts them below `<dir>/sheets/<name>.sheet/`).
@@ -49,12 +49,14 @@ end
 ---@param rel string
 ---@return string[]
 local function snapshot_files(root, rel)
-  local dir = root .. "/TESTS/__snapshots__/" .. rel:gsub("^TESTS/", ""):gsub("%.lua$", "")
+  local dir = testing_paths.below(root)
+    .. "TESTS/__snapshots__/"
+    .. rel:gsub("^TESTS/", ""):gsub("%.lua$", "")
   local out = {}
   if vim.fn.isdirectory(dir) == 1 then
     for name, kind in testing_paths.dir(dir) do
       if kind == "file" and name:match("%.snap$") then
-        out[#out + 1] = (dir .. "/" .. name):sub(#root + 2)
+        out[#out + 1] = (dir .. "/" .. name):sub(#testing_paths.below(root) + 1)
       end
     end
   end
@@ -253,8 +255,8 @@ function M.collect(roots, opts)
         end
       end
     end
-    for _, path in ipairs(sheet_mod.files(root .. "/TESTS/sheets")) do
-      local rel = path:sub(#root + 2)
+    for _, path in ipairs(sheet_mod.files(testing_paths.below(root) .. "TESTS/sheets")) do
+      local rel = path:sub(#testing_paths.below(root) + 1)
       local s, err = sheet_mod.load(path)
       local e =
         { root = root, rel = rel, sheet = s, error = err, snapshots = snapshot_files(root, rel) }

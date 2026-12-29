@@ -742,7 +742,7 @@ end
 ---@return string|nil root
 function M.plugin_root(plugin)
   if vim.fn.isdirectory(plugin) == 1 then
-    return (testing_paths.root(plugin):gsub("/+$", ""))
+    return testing_paths.project(plugin)
   end
   local wanted = { [plugin] = true, [plugin .. ".nvim"] = true, ["nvim-" .. plugin] = true }
   for _, dir in ipairs(vim.api.nvim_list_runtime_paths()) do

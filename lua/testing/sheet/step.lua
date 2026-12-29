@@ -452,14 +452,13 @@ local function find_sheet(o)
   elseif o.root and vim.fn.filereadable(o.root .. "/" .. target) == 1 then
     path = abs(o.root .. "/" .. target)
   end
-  local root = o.root and abs(o.root):gsub("/+$", "")
-    or (path and (path:match("^(.*)/TESTS/sheets/") or path:match("^(.*)/TESTS/cases/")))
-    or abs("."):gsub("/+$", "")
+  local around = path and (path:match("^(.*/)TESTS/sheets/") or path:match("^(.*/)TESTS/cases/"))
+  local root = testing_paths.trim(o.root and abs(o.root) or around or abs("."))
   if vim.fn.isdirectory(root) ~= 1 then
     return nil, ("--root %s is not a directory"):format(root)
   end
   if not path then
-    for _, file in ipairs(sheet.files(root .. "/TESTS/sheets")) do
+    for _, file in ipairs(sheet.files(testing_paths.below(root) .. "TESTS/sheets")) do
       local s = sheet.load(file)
       local base = sheet.base_name(file)
       if base == target or (s and s.id == target) then
@@ -589,7 +588,7 @@ function M.main(argv, sv, deps)
     end
     if not call then
       local tasks = require("testing.sheet.tasks")
-      local vault = testing_paths.root(o.vault):gsub("/+$", "")
+      local vault = testing_paths.project(o.vault)
       local cli, lerr = tasks.locate(vault, { cli = o.cli })
       if not cli then
         sv.err("testing sheets: " .. tostring(lerr))
@@ -625,7 +624,7 @@ function M.main(argv, sv, deps)
     copy.root = nil
     if type(copy.path) == "string" then
       local p = testing_paths.norm(copy.path)
-      local r = testing_paths.norm(root) .. "/"
+      local r = testing_paths.below(testing_paths.norm(root))
       copy.path = p:sub(1, #r) == r and p:sub(#r + 1) or vim.fs.basename(p)
     end
     for _, k in ipairs({ "image", "shot" }) do

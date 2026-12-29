@@ -1248,7 +1248,7 @@ end
 ---@return { sha: string, base: string }|nil again Green, but `<branch>` moved meanwhile: land this tip once more.
 local function land_once(args, say, state_dir)
   local d = M.deps
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   local function git(...)
     return d.git(root, { ... })
   end
@@ -2437,7 +2437,7 @@ end
 ---@return integer code
 function M.run(args, say, state_dir)
   local d = M.deps
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   local lq = require("testing.ci.land_queue")
   local turn = {}
   if args.queue and not args.queue.off and not args.no_queue then
@@ -2646,7 +2646,7 @@ function M.main(argv, sv)
   if args.open_mac then
     return M.open_mac(args, sv.out, state_dir --[[@as string]])
   end
-  local root = testing_paths.root(args.root):gsub("/$", "")
+  local root = testing_paths.project(args.root)
   local c, out = M.deps.git(root, { "rev-parse", "--verify", "--quiet", args.rev .. "^{commit}" })
   local started = M.deps.now()
   args.queue = (sv --[[@as table]]).queue

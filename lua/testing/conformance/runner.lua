@@ -31,7 +31,7 @@ M.MAX_SOURCES = 4000
 ---@param root string
 ---@return string
 local function normalize_root(root)
-  return (testing_paths.root(root):gsub("/+$", ""))
+  return testing_paths.project(root)
 end
 
 ---Choose the plugin's Lua module root.
