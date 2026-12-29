@@ -10,6 +10,7 @@
 return function(argv, opts, on_exit)
   local ok, res = pcall(vim.system, require("testing.start_argv")(argv), opts, on_exit)
   if ok then
+    ---@cast res vim.SystemObj
     return res
   end
   if type(res) == "string" then
