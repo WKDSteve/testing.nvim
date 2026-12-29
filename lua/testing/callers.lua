@@ -120,7 +120,7 @@ end
 M.io = {
   git = function(root, args)
     local cmd = require("testing.git_safe").argv(vim.list_extend({ "-C", root }, args))
-    local r = vim.system(cmd, { text = true }):wait()
+    local r = require("testing.start")(cmd, { text = true }):wait()
     if r.code ~= 0 then
       return nil, vim.trim(r.stderr or "") ~= "" and vim.trim(r.stderr) or ("git exited " .. r.code)
     end
