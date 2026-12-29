@@ -41,7 +41,7 @@ M.RUN_LIMIT_MS = 2 * 60 * 60 * 1000
 ---@param on_exit fun(res: vim.SystemCompleted)
 ---@return vim.SystemObj
 M.spawn = function(argv, opts, on_exit)
-  return vim.system(argv, opts, on_exit)
+  return require("testing.start")(argv, opts, on_exit)
 end
 
 ---The lines of a script that take the machine's place. `L` is the lock file; the script goes on only when it holds fd 9.

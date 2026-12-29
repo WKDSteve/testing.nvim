@@ -146,7 +146,7 @@ function M.driver(s, opts, ctx)
     prepare = function()
       local exe = opts.desktop_driver or vim.uv.os_getenv("TESTING_DESKTOP_DRIVER")
       if not exe or exe == "" then
-        exe = vim.fn.exepath("sheet-driver")
+        exe = vim.fn.exepath(require("testing.start_argv")({ "sheet-driver" })[1])
       end
       if not exe or exe == "" then
         return nil,

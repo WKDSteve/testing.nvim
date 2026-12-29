@@ -30,7 +30,8 @@ M.deps = {
   ---@param args string[]
   ---@return integer code, string stdout
   git = function(dir, args)
-    local res = vim.system(vim.list_extend({ "git", "-C", dir }, args), { text = true }):wait()
+    local res =
+      require("testing.start")(vim.list_extend({ "git", "-C", dir }, args), { text = true }):wait()
     return res.code, res.stdout or ""
   end,
 }

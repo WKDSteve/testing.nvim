@@ -70,7 +70,9 @@ M.deps = {
   ---@return string stderr
   git = function(dir, args)
     local ok, res = pcall(function()
-      return vim.system(vim.list_extend({ "git", "-C", dir }, args), { text = true }):wait(120000)
+      return require("testing.start")(vim.list_extend({ "git", "-C", dir }, args), { text = true }):wait(
+        120000
+      )
     end)
     if not ok or not res then
       return 127, "", tostring(res)
@@ -84,9 +86,10 @@ M.deps = {
   ---@return string stderr
   gh_api = function(path)
     local ok, res = pcall(function()
-      return vim
-        .system({ "gh", "api", "-H", "Accept: application/vnd.github+json", path }, { text = true })
-        :wait(60000)
+      return require("testing.start")(
+        { "gh", "api", "-H", "Accept: application/vnd.github+json", path },
+        { text = true }
+      ):wait(60000)
     end)
     if not ok or not res then
       return 127, "", tostring(res)

@@ -69,7 +69,7 @@ M.deps = {
   run = function(argv, root, ms, env)
     -- a window program on Windows: wait for the process, its exit code is the answer (never assume it behaves like a
     -- console program and returns at once)
-    local ok, obj = pcall(vim.system, argv, { cwd = root, text = true, env = env })
+    local ok, obj = pcall(require("testing.start"), argv, { cwd = root, text = true, env = env })
     if not ok then
       return { code = -1, stdout = "", stderr = tostring(obj) }
     end
@@ -78,7 +78,8 @@ M.deps = {
     return { code = done.code, stdout = done.stdout or "", stderr = done.stderr or "" }
   end,
   exists = function(path)
-    return vim.fn.executable(path) == 1 or vim.uv.fs_stat(path) ~= nil
+    return vim.fn.executable(require("testing.start_argv")({ path })[1]) == 1
+      or vim.uv.fs_stat(path) ~= nil
   end,
 }
 

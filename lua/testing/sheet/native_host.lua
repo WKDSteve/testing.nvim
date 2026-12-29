@@ -84,7 +84,7 @@ end
 ---@type Testing.Sheet.RegRun
 local function reg_exe(args)
   local ok, done = pcall(function()
-    return vim.system(vim.list_extend({ "reg" }, args), { text = true }):wait(10000)
+    return require("testing.start")(vim.list_extend({ "reg" }, args), { text = true }):wait(10000)
   end)
   if not ok then
     return { code = -1, stdout = "" }

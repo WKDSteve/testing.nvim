@@ -209,7 +209,7 @@ end
 ---@param sv { out: fun(s: string), err: fun(s: string) }
 ---@return integer exit_code
 function M.run(opts, sv)
-  local system = opts.system or vim.system
+  local system = opts.system or require("testing.start")
   local dirs = {}
   for _, root in ipairs(opts.roots) do
     if vim.fn.isdirectory(root) ~= 1 then

@@ -97,9 +97,10 @@ function M.exists(owner, repo, branch)
   end
   local argv = ls_remote_argv(owner, repo, branch)
   local ok, res = pcall(function()
-    return vim
-      .system(argv, { text = true, timeout = M.TIMEOUT_MS, env = { GIT_TERMINAL_PROMPT = "0" } })
-      :wait(M.TIMEOUT_MS + 1000)
+    return require("testing.start")(
+      argv,
+      { text = true, timeout = M.TIMEOUT_MS, env = { GIT_TERMINAL_PROMPT = "0" } }
+    ):wait(M.TIMEOUT_MS + 1000)
   end)
   local exists, err, timed_out = classify(ok, res)
   if timed_out then
@@ -135,7 +136,7 @@ function M.prefetch(wanted, done)
   end
   for _, q in ipairs(todo) do
     local started, handle_err = pcall(
-      vim.system,
+      require("testing.start"),
       ls_remote_argv(q.owner, q.repo, "ci-verified"),
       { text = true, timeout = M.TIMEOUT_MS, env = { GIT_TERMINAL_PROMPT = "0" } },
       function(res)

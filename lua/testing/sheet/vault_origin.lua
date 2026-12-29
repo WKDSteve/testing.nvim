@@ -26,7 +26,9 @@ local function git(vault, args, opts)
   local argv = { "git", "-C", vault }
   vim.list_extend(argv, args)
   local ok, res = pcall(function()
-    return vim.system(argv, { text = true, env = opts.env, stdin = opts.stdin }):wait(M.TIMEOUT_MS)
+    return require("testing.start")(argv, { text = true, env = opts.env, stdin = opts.stdin }):wait(
+      M.TIMEOUT_MS
+    )
   end)
   if not ok then
     return { code = -1, signal = 0, stdout = "", stderr = tostring(res) }

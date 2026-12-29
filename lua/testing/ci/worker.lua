@@ -229,7 +229,7 @@ end
 ---@param opts table
 ---@return vim.SystemCompleted
 M.system = function(argv, opts)
-  return vim.system(argv, opts):wait()
+  return require("testing.start")(argv, opts):wait()
 end
 
 ---Replaced by a spec: start the ssh of a run (stderr is handed on line by line while it runs).
@@ -238,7 +238,7 @@ end
 ---@param on_exit fun(res: vim.SystemCompleted)
 ---@return vim.SystemObj
 M.spawn = function(argv, opts, on_exit)
-  return vim.system(argv, opts, on_exit)
+  return require("testing.start")(argv, opts, on_exit)
 end
 
 ---Where the waiting lines of a run go (a spec replaces it).

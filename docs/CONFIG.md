@@ -204,6 +204,11 @@ out of `package.path`, `package.cpath`, `runtimepath` and `packpath` before they
 the working directory is in it; child editors are not touched. A run started in another directory than the root keeps
 the short paths in the runner's own process.
 
+Nor is a program of the working directory started. Windows looks there for a bare name before it looks on `PATH`, so a
+repository could bring its own `git.exe`: the runner and the editor commands start git, `gh`, `wsl` and the other
+programs they name themselves by their full path on `PATH`. A program that is not on `PATH` counts as not installed. This
+needs a lib.nvim whose `cross.executable` has `argv`; with an older one the bare name is used.
+
 Only the entry arms the gate. A Lua caller of the library (a spec calling `testing.cli.main`, a plugin calling
 `testing.config.project.load`) chose the code it runs and is not gated. `scripts/test.sh` of other projects
 (the scaffold) does not set `TESTING_TRUST`: there the gate applies on your machine unless the root is

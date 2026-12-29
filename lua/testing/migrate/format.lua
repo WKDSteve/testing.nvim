@@ -51,7 +51,10 @@ end
 ---@return { code: integer, stdout?: string, stderr?: string }
 local function default_run(argv, stdin, cwd)
   local ok, res = pcall(function()
-    return vim.system(argv, { stdin = stdin, cwd = cwd, text = true, timeout = 20000 }):wait()
+    return require("testing.start")(
+      argv,
+      { stdin = stdin, cwd = cwd, text = true, timeout = 20000 }
+    ):wait()
   end)
   if not ok then
     return { code = -1, stderr = tostring(res) }
@@ -76,7 +79,10 @@ function M.lua(src, rel, root, opts)
   if exe == nil then
     exe = "stylua"
   end
-  if exe == false or (opts.run == nil and vim.fn.executable(exe) ~= 1) then
+  if
+    exe == false
+    or (opts.run == nil and vim.fn.executable(require("testing.start_argv")({ exe })[1]) ~= 1)
+  then
     local width = width_of(cfg)
     return src,
       ("stylua is not on PATH: %s is written in the template's style (column_width 100, two spaces) and was NOT formatted for %s%s; run `stylua %s` before committing"):format(

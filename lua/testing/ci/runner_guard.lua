@@ -406,7 +406,7 @@ local GH_RETRY_TIMEOUT_MS = 90000
 ---@return vim.SystemCompleted|nil r
 ---@return string|nil err
 local function gh_once(args, ms)
-  local ok, proc = pcall(vim.system, vim.list_extend({ "gh" }, args), { text = true })
+  local ok, proc = pcall(require("testing.start"), vim.list_extend({ "gh" }, args), { text = true })
   if not ok then
     return nil, "gh cannot be started: " .. tostring(proc)
   end
@@ -495,7 +495,7 @@ local function keygen(ctx)
   end
   -- PATH only (Windows has its OpenSSH in the system PATH): a fixed path here would be a file outside the
   -- project that the result cache cannot key
-  local p = vim.fn.exepath("ssh-keygen")
+  local p = vim.fn.exepath(require("testing.start_argv")({ "ssh-keygen" })[1])
   return p ~= "" and p or nil
 end
 
@@ -504,7 +504,7 @@ end
 ---@return integer code
 ---@return string stdout
 local function exec(cmd, stdin)
-  local ok, proc = pcall(vim.system, cmd, { text = true, stdin = stdin })
+  local ok, proc = pcall(require("testing.start"), cmd, { text = true, stdin = stdin })
   if not ok then
     return -1, ""
   end
@@ -1313,7 +1313,7 @@ local function repo_of_cwd(ctx, cwd)
   local r
   for _, ms in ipairs(M.ORIGIN_WAITS_MS) do
     local ok, proc = pcall(
-      vim.system,
+      require("testing.start"),
       { "git", "-C", cwd or ".", "remote", "get-url", "origin" },
       { text = true }
     )
@@ -1593,7 +1593,8 @@ end
 ---@return string[]|nil
 ---@return string|nil why `timeout` when git did not answer in time (a busy machine), else nil
 local function git_lines(cwd, args)
-  local ok, proc = pcall(vim.system, vim.list_extend({ "git", "-C", cwd }, args), { text = true })
+  local ok, proc =
+    pcall(require("testing.start"), vim.list_extend({ "git", "-C", cwd }, args), { text = true })
   if not ok then
     return nil
   end

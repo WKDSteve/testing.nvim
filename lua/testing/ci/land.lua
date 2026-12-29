@@ -260,9 +260,10 @@ M.deps = {
   git = function(dir, args, env)
     local ok, res = pcall(function()
       -- a push runs the pre-push hook (the fast pipeline of the commit): minutes, not seconds
-      return vim
-        .system(vim.list_extend({ "git", "-C", dir }, args), { text = true, env = env })
-        :wait(M.GIT_TIMEOUT_MS)
+      return require("testing.start")(
+        vim.list_extend({ "git", "-C", dir }, args),
+        { text = true, env = env }
+      ):wait(M.GIT_TIMEOUT_MS)
     end)
     if not ok then
       return 127, "", tostring(res)
@@ -365,12 +366,10 @@ M.deps = {
   ---@return string err
   rerun = function(owner, repo, id)
     local ok, res = pcall(function()
-      return vim
-        .system(
-          { "gh", "run", "rerun", tostring(id), "--failed", "-R", ("%s/%s"):format(owner, repo) },
-          { text = true }
-        )
-        :wait(60000)
+      return require("testing.start")(
+        { "gh", "run", "rerun", tostring(id), "--failed", "-R", ("%s/%s"):format(owner, repo) },
+        { text = true }
+      ):wait(60000)
     end)
     if not ok or not res then
       return 127, tostring(res)
@@ -385,12 +384,10 @@ M.deps = {
   ---@return string err
   cancel = function(owner, repo, id)
     local ok, res = pcall(function()
-      return vim
-        .system(
-          { "gh", "run", "cancel", tostring(id), "-R", ("%s/%s"):format(owner, repo) },
-          { text = true }
-        )
-        :wait(60000)
+      return require("testing.start")(
+        { "gh", "run", "cancel", tostring(id), "-R", ("%s/%s"):format(owner, repo) },
+        { text = true }
+      ):wait(60000)
     end)
     if not ok or not res then
       return 127, tostring(res)
@@ -407,18 +404,16 @@ M.deps = {
   ---@return string? err
   attempt_jobs = function(owner, repo, id, n)
     local ok, res = pcall(function()
-      return vim
-        .system({
-          "gh",
-          "api",
-          ("repos/%s/%s/actions/runs/%s/attempts/%d/jobs?per_page=100"):format(
-            owner,
-            repo,
-            tostring(id),
-            n
-          ),
-        }, { text = true })
-        :wait(60000)
+      return require("testing.start")({
+        "gh",
+        "api",
+        ("repos/%s/%s/actions/runs/%s/attempts/%d/jobs?per_page=100"):format(
+          owner,
+          repo,
+          tostring(id),
+          n
+        ),
+      }, { text = true }):wait(60000)
     end)
     if not ok or not res then
       return nil, tostring(res)
@@ -510,7 +505,11 @@ M.deps = {
   ---The version of the lua-language-server on PATH (`3.19.1`), nil when it does not say.
   ---@return string|nil
   luals_version = function()
-    local ok, obj = pcall(vim.system, { "lua-language-server", "--version" }, { text = true })
+    local ok, obj = pcall(
+      require("testing.start"),
+      { "lua-language-server", "--version" },
+      { text = true }
+    )
     if not (ok and obj) then
       return nil
     end
@@ -867,24 +866,22 @@ function M.luals_lint(root, tree, step, driver)
   local env = commit.child_env(root, tree)
   local limit = (commit.step_timeout_ms(tree, step) or M.GIT_TIMEOUT_MS) + M.LUALS_GRACE_MS
   local ok, res = pcall(function()
-    return vim
-      .system({
-        vim.v.progpath,
-        "-n",
-        "-i",
-        "NONE",
-        "--headless",
-        "-u",
-        "NONE",
-        "-l",
-        driver,
-        "lint",
-        step,
-        "--all",
-        "--no-agent",
-        "--root=" .. tree,
-      }, { text = true, env = env })
-      :wait(limit)
+    return require("testing.start")({
+      vim.v.progpath,
+      "-n",
+      "-i",
+      "NONE",
+      "--headless",
+      "-u",
+      "NONE",
+      "-l",
+      driver,
+      "lint",
+      step,
+      "--all",
+      "--no-agent",
+      "--root=" .. tree,
+    }, { text = true, env = env }):wait(limit)
   end)
   if not ok or not res then
     return 127, tostring(res)

@@ -129,7 +129,7 @@ M.deps = {
   ---@return { wait: fun(self): { code: integer, stdout?: string, stderr?: string } }
   git = function(dir, args)
     local argv = vim.list_extend({ "git", "-C", dir }, args)
-    local ok, proc = pcall(vim.system, argv, { text = true })
+    local ok, proc = pcall(require("testing.start"), argv, { text = true })
     if not ok then
       return {
         wait = function()

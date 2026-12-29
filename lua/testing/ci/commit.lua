@@ -3359,9 +3359,10 @@ M.wsl_missing = function(tools)
     "echo testing-wsl-ready",
   }, "\n") .. "\n"
   local ok, res = pcall(function()
-    return vim
-      .system({ "wsl.exe", "-e", "bash", "-s" }, { text = true, stdin = script })
-      :wait(30000)
+    return require("testing.start")(
+      { "wsl.exe", "-e", "bash", "-s" },
+      { text = true, stdin = script }
+    ):wait(30000)
   end)
   local stdout = ok and res and res.stdout or ""
   if not stdout:find("testing-wsl-ready", 1, true) then

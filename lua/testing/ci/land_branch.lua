@@ -50,9 +50,9 @@ M.deps = {
   ---@return string stderr
   git = function(dir, args)
     local ok, res = pcall(function()
-      return vim
-        .system(vim.list_extend({ "git", "-C", dir }, args), { text = true })
-        :wait(M.GIT_TIMEOUT_MS)
+      return require("testing.start")(vim.list_extend({ "git", "-C", dir }, args), { text = true }):wait(
+        M.GIT_TIMEOUT_MS
+      )
     end)
     if not ok or not res then
       return 127, "", tostring(res)
