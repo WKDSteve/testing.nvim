@@ -168,7 +168,7 @@ end
 ---@return string
 local function shown(v)
   local s = vim.inspect(v)
-  return #s > 200 and (s:sub(1, 200) .. "...") or s
+  return #s > 200 and (require("testing.report.util").cap(s, 200) .. "...") or s
 end
 
 ---@class Testing.Sheet.RpcStepCtx
@@ -406,7 +406,15 @@ local c = ...
 local name = c.require .. "." .. c.fn
 local function shown(v)
   local s = vim.inspect(v):gsub("%s*\n%s*", " ")
-  return #s > 200 and (s:sub(1, 200) .. "...") or s
+  if #s <= 200 then
+    return s
+  end
+  local cut = 200
+  -- back over continuation bytes: never half a character (the child cannot require testing.report.util)
+  while cut > 0 and (s:byte(cut + 1) or 0) >= 128 and s:byte(cut + 1) < 192 do
+    cut = cut - 1
+  end
+  return s:sub(1, cut) .. "..."
 end
 local value = require(c.require)
 for part in c.fn:gmatch("[^.]+") do

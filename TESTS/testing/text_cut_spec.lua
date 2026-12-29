@@ -121,4 +121,39 @@ return function(H)
     kinds = { { kind = "spawned", entries = { { text = ("b"):rep(400), count = 1 } } } },
   })
   eq(raw:entries("spawned")[1].text, ("b"):rep(300) .. "...", "a merge still cuts what nobody cut")
+
+  -- the report of a failed `call` step, built in the child
+  local call = assert(loadstring(require("testing.sheet.driver_rpc").CALL))
+  for pad = 0, 1 do
+    local long = ("a"):rep(pad) .. UMLAUT:rep(200)
+    package.loaded["testing_cut_probe"] = {
+      f = function()
+        return long
+      end,
+    }
+    local why = call({ require = "testing_cut_probe", fn = "f", matcher = "eq", returns = "x" })
+    ok(whole(why) and why:find("...", 1, true) ~= nil, "a `call` step shows whole characters")
+  end
+  package.loaded["testing_cut_probe"] = nil
+
+  -- the lines of a child run in the editor view
+  local editor = require("testing.ci.editor")
+  for pad = 0, 1 do
+    local shown = {}
+    local feed, flush = editor.feeder({
+      append = function(lines)
+        vim.list_extend(shown, lines)
+      end,
+    })
+    local drained = false
+    feed("out")(nil, ("a"):rep(pad) .. UMLAUT:rep(editor.MAX_LINE) .. "\n")
+    vim.schedule(function()
+      drained = true
+    end)
+    vim.wait(1000, function()
+      return drained
+    end)
+    flush()
+    ok(#shown == 1 and whole(shown[1]), "a long line of the editor view is whole")
+  end
 end

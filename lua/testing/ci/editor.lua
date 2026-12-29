@@ -695,7 +695,8 @@ function M.feeder(view, on_line, keep)
   local function shown(line)
     local text = line:gsub("\r+$", ""):match("[^\r]*$")
     if #text > M.MAX_LINE then
-      text = text:sub(1, M.MAX_LINE) .. " ... (" .. (#text - M.MAX_LINE) .. " more characters)"
+      local head = require("testing.report.util").cap(text, M.MAX_LINE)
+      text = head .. " ... (" .. (#text - #head) .. " more characters)"
     end
     return text
   end
