@@ -3,6 +3,7 @@
 -- Nothing of it is started: `vim.system` is a stand-in that only writes down the program, and the lib.nvim behind
 -- `testing.start_argv` puts a folder in front, which shows that the call went through it. The programs that are only
 -- looked up are asked for in a folder with an empty file of that name (Windows).
+---@diagnostic disable: missing-fields
 
 return function(H)
   local ok, eq = H.ok, H.eq
