@@ -241,7 +241,7 @@ function M.judge(step, v)
     else
       what = vim.inspect(v)
       if #what > 60 then
-        what = what:sub(1, 58) .. "..."
+        what = require("testing.report.util").cap(what, 58) .. "..."
       end
     end
     return ("%s is %s, not a number"):format(step.at, what)

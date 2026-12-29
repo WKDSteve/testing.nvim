@@ -18,6 +18,8 @@
 ---
 --- Pure Lua apart from `testing.core.result` (path placeholders); no editor state is touched.
 
+local text_util = require("testing.report.util")
+
 local M = {}
 
 ---Kinds the IR knows today, in IR order.
@@ -27,6 +29,18 @@ M.IR_KINDS = { "spawned", "network", "fs_outside_tmp" }
 M.VERSION = 1
 
 local DEFAULTS = { max_entries = 200, max_text = 300, max_kinds = 16 }
+
+---The text of an entry within `max` bytes, cut between two characters. A text that was cut here before (in the child,
+---or in the ledger it was merged from) comes back as it is: a second cut that moved it would make a new entry of it.
+---@param text string
+---@param max integer
+---@return string
+local function bounded(text, max)
+  if #text <= max or (#text <= max + 3 and text:sub(-3) == "...") then
+    return text
+  end
+  return text_util.cap(text, max) .. "..."
+end
 
 -- =========================================================
 -- Redaction
@@ -435,10 +449,7 @@ function Ledger:add(kind, text, meta)
   end
   local ok, red = pcall(self.opts.redact, text)
   text = ok and red or M.redact_secrets(text)
-  if #text > self.opts.max_text then
-    text = text:sub(1, self.opts.max_text) .. "..."
-  end
-  return self:put(kind, text, 1, meta)
+  return self:put(kind, bounded(text, self.opts.max_text), 1, meta)
 end
 
 ---Distinct entries of a kind, sorted (text, then allowed before blocked).
@@ -586,13 +597,9 @@ function Ledger:merge(other)
         b.dropped = b.dropped + k.dropped
       end
       for _, e in ipairs(k.entries) do
-        local text = e.text
-        if #text > self.opts.max_text then
-          text = text:sub(1, self.opts.max_text) .. "..."
-        end
         self:put(
           k.kind,
-          text,
+          bounded(e.text, self.opts.max_text),
           math.floor(e.count),
           { blocked = e.blocked == true, allowed = e.allowed }
         )

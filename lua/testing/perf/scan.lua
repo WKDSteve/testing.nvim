@@ -13,6 +13,7 @@
 --- to the root. A helper whose call spans lines is reached on the line the call starts, which is the line this scan
 --- sees. A definition (`function M.spawn(...)`) is no site: the call inside the wrapper is.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -965,7 +966,7 @@ function M.sites(root, spawning)
             what = what,
             -- a library function that starts a process only on some paths: unreached, it is no gap of the sheets
             conditional = cond,
-            text = #text > 120 and (text:sub(1, 117) .. "...") or text,
+            text = #text > 120 and (text_util.cap(text, 117) .. "...") or text,
             -- a wrapped call may be reported on its next line at run time
             span = wrapped and 2 or nil,
             tail_fn = M.is_tail(line) and fn_name or nil,

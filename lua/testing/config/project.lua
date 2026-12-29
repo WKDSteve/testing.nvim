@@ -57,6 +57,7 @@
 ---   env_allow     environment names (or `PREFIX*`) a child may inherit on top of the built-in
 ---                 allowlist; `--env-allow` adds to them
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -739,7 +740,7 @@ end
 local function describe(v)
   local t = type(v)
   if t == "string" then
-    return ("string %q"):format(#v > 40 and v:sub(1, 40) .. "..." or v)
+    return ("string %q"):format(#v > 40 and text_util.cap(v, 40) .. "..." or v)
   elseif t == "number" or t == "boolean" then
     return tostring(v)
   end
@@ -750,7 +751,7 @@ end
 ---@return string
 local function short(v)
   local s = vim.inspect(v):gsub("%s+", " ")
-  return #s > 60 and s:sub(1, 57) .. "..." or s
+  return #s > 60 and text_util.cap(s, 57) .. "..." or s
 end
 
 ---Merge `raw` into `out` along `schema`, collecting problems.

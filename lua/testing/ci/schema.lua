@@ -18,6 +18,7 @@
 --- here is an error for `testing ci`: a pipeline with a typo must not run green.
 
 local presets = require("testing.ci.presets")
+local text_util = require("testing.report.util")
 
 local M = {}
 
@@ -87,7 +88,7 @@ local NAME = "^[%a_][%w_%-]*$"
 ---@return string
 local function show(v)
   local s = vim.inspect(v):gsub("%s+", " ")
-  return #s > 60 and s:sub(1, 57) .. "..." or s
+  return #s > 60 and text_util.cap(s, 57) .. "..." or s
 end
 
 ---@param v any

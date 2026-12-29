@@ -17,6 +17,7 @@
 --- anything: with `--tasks <vault>` its state goes into the task's block, and a question answered yes ticks its box.
 --- Same gates as `testing sheets run`: the workstation rule and the trust of the root.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -158,7 +159,7 @@ local function one_line(v)
   local text = type(v) == "string" and v or vim.inspect(v, { newline = " ", indent = "" })
   text = text:gsub("%c", " ")
   if #text > M.MAX_TEXT_VALUE then
-    text = text:sub(1, M.MAX_TEXT_VALUE - 3) .. "..."
+    text = text_util.cap(text, M.MAX_TEXT_VALUE - 3) .. "..."
   end
   return text
 end

@@ -23,6 +23,7 @@
 ---
 --- It changes nothing: no cache entry is written, no history is touched.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local stamp = require("testing.stamp")
 
@@ -88,7 +89,7 @@ end
 ---@param s string
 ---@return string
 local function fact(s)
-  return #s > 60 and (s:sub(1, 57) .. "...") or s
+  return #s > 60 and (text_util.cap(s, 57) .. "...") or s
 end
 
 ---The command that runs `files` (or, with too many, the whole suite) with the options of this invocation.

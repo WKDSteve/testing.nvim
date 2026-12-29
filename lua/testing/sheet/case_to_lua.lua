@@ -8,6 +8,7 @@
 ---
 --- A failed check stops a sheet and is recorded in a spec, which goes on: the verdict is the same.
 
+local text_util = require("testing.report.util")
 local testing_paths = require("testing.paths")
 local M = {}
 
@@ -173,7 +174,7 @@ function M.render(s, file)
       local step_line = require("testing.case").step_line(step)
       problems[#problems + 1] = ("%s: %s: only call and expect have a spec form"):format(
         at,
-        #step_line > 100 and step_line:sub(1, 100) .. "..." or step_line
+        #step_line > 100 and text_util.cap(step_line, 100) .. "..." or step_line
       )
     else
       local keys = vim.tbl_keys(step)

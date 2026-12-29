@@ -21,6 +21,7 @@
 
 local protected = require("testing.core.protected")
 local result = require("testing.core.result")
+local text_util = require("testing.report.util")
 
 -- taken now, like in `testing.core.protected`: a spec that stubs `debug.getinfo` must not break (or send into an
 -- endless walk) the location search of every assertion it makes
@@ -112,7 +113,7 @@ end
 function M.inspect(value)
   local s = inspect_value(value, 0, {}, { n = INSPECT_MAX_LEN })
   if #s > INSPECT_MAX_LEN then
-    s = s:sub(1, INSPECT_MAX_LEN) .. "...(truncated)"
+    s = text_util.cap(s, INSPECT_MAX_LEN) .. "...(truncated)"
   end
   return s
 end
