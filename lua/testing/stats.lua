@@ -222,7 +222,27 @@ function M.aggregate(entries, opts)
   return doc
 end
 
----git in a directory: exit code and stdout (`stdin` for `cat-file --batch-check`).
+---Start git in a directory (`stdin` for `cat-file --batch-check`).
+---@param argv string[]
+---@param cwd string
+---@param stdin? string
+---@return fun(timeout_ms?: integer): integer, string finish Waits (default 30 s): exit code (124: out of time), stdout.
+local function start_git(argv, cwd, stdin)
+  local cmd = require("testing.git_safe").argv(argv, cwd)
+  local started, proc = pcall(vim.system, cmd, { cwd = cwd, text = true, stdin = stdin })
+  return function(timeout_ms)
+    if not started then
+      return 127, ""
+    end
+    local ok, res = pcall(proc.wait, proc, timeout_ms or 30000)
+    if not ok or not res then
+      return 127, ""
+    end
+    return res.code or 1, res.stdout or ""
+  end
+end
+
+---git in a directory, waited for.
 ---@param argv string[]
 ---@param cwd string
 ---@param stdin? string
@@ -230,23 +250,79 @@ end
 ---@return integer code 124: out of time.
 ---@return string stdout
 local function run_git(argv, cwd, stdin, timeout_ms)
-  local cmd = require("testing.git_safe").argv(argv, cwd)
-  local ok, res = pcall(function()
-    return vim.system(cmd, { cwd = cwd, text = true, stdin = stdin }):wait(timeout_ms or 30000)
-  end)
-  if not ok or not res then
-    return 127, ""
+  return start_git(argv, cwd, stdin)(timeout_ms)
+end
+
+---The most git processes `--pushes` has running at the same time.
+M.GIT_AT_ONCE = 8
+
+---@class Testing.Stats.GitCall
+---@field argv string[]
+---@field dir string
+---@field stdin? string
+---@field code? integer Set by `run_all`.
+---@field out? string Set by `run_all`.
+
+---Run git calls, a few at a time (one after the other when a spec replaces git).
+---@param calls Testing.Stats.GitCall[]
+---@param git? fun(argv: string[], dir: string, stdin?: string): integer, string
+local function run_all(calls, git)
+  if git then
+    for _, c in ipairs(calls) do
+      c.code, c.out = git(c.argv, c.dir, c.stdin)
+    end
+    return
   end
-  return res.code or 1, res.stdout or ""
+  local at_once = math.max(2, math.min(M.GIT_AT_ONCE, vim.uv.available_parallelism()))
+  local finish = {}
+  for i = 1, #calls + at_once do
+    -- the oldest one is waited for before the next one starts
+    local done = i - at_once
+    if done >= 1 then
+      calls[done].code, calls[done].out = finish[done]()
+      finish[done] = nil
+    end
+    local c = calls[i]
+    if c then
+      finish[i] = start_git(c.argv, c.dir, c.stdin)
+    end
+  end
+end
+
+---The git directory a linked worktree shares with its main checkout (it holds the reflogs of `refs/remotes`).
+---@param dir string
+---@return string|nil
+local function shared_gitdir(dir)
+  local function first_line(path)
+    local f = io.open(path, "rb")
+    local line = f and f:read("*l")
+    if f then
+      f:close()
+    end
+    return type(line) == "string" and (line:gsub("\r$", "")) or nil
+  end
+  local function from(base, path)
+    path = path:gsub("\\", "/")
+    return (path:match("^/") or path:match("^%a:/")) and path or (base .. "/" .. path)
+  end
+  local target = (first_line(dir .. "/.git") or ""):match("^gitdir: (.+)$")
+  local own = target and from(dir, target)
+  local common = own and first_line(own .. "/commondir")
+  return common and common ~= "" and from(own, common) or nil
 end
 
 ---The pushes in the reflog file of a plain checkout, read without git (an export asks it of every repository, and
 ---108 git processes were 28 % of its time). nil: ask git (a linked worktree, reftable, no file that can be read).
 ---@param dir string
+---@param linked? boolean Read the file of a linked worktree as well (it lies in the main checkout).
 ---@return { ts: integer, sha?: string }[]|nil
-local function reflog_file(dir)
+local function reflog_file(dir, linked)
   local gitdir = dir .. "/.git"
   local st = vim.uv.fs_stat(gitdir)
+  if linked and st and st.type == "file" then
+    gitdir = shared_gitdir(dir)
+    st = gitdir and vim.uv.fs_stat(gitdir)
+  end
   if not st or st.type ~= "directory" or vim.uv.fs_stat(gitdir .. "/reftable") then
     return nil
   end
@@ -282,30 +358,21 @@ local function reflog_file(dir)
   return newest
 end
 
----The pushes of a checkout, newest first: when (epoch seconds) and which commit, from the "update by push"
----entries in its reflog of `refs/remotes/origin/main` (every `git push` of main writes one, `testing ci land` too).
----@param dir string
----@param git? fun(argv: string[], dir: string, stdin?: string, timeout_ms?: integer): integer, string Replaced by a spec.
----@param timeout_ms? integer How long git may take where it has to be asked (0: it is not asked).
+local REFLOG_ARGV = {
+  "reflog",
+  "show",
+  "--date=unix",
+  "--format=%gd %H %gs",
+  "refs/remotes/origin/main",
+  "--",
+}
+
+---The pushes in the answer of git to `REFLOG_ARGV`, newest first.
+---@param code integer
+---@param out string
 ---@return { ts: integer, sha?: string }[]
----@return boolean|nil timed_out git ran out of time: the list says nothing.
-function M.push_entries(dir, git, timeout_ms)
-  local read = not git and reflog_file(dir) or nil
-  if read then
-    return read
-  end
-  if timeout_ms and timeout_ms <= 0 then
-    return {}, true
-  end
-  git = git or run_git
-  local code, out = git({
-    "reflog",
-    "show",
-    "--date=unix",
-    "--format=%gd %H %gs",
-    "refs/remotes/origin/main",
-    "--",
-  }, dir, nil, timeout_ms)
+---@return boolean|nil timed_out
+local function parse_reflog(code, out)
   local list = {}
   if code ~= 0 then
     return list, code == 124
@@ -323,6 +390,25 @@ function M.push_entries(dir, git, timeout_ms)
     end
   end
   return list
+end
+
+---The pushes of a checkout, newest first: when (epoch seconds) and which commit, from the "update by push"
+---entries in its reflog of `refs/remotes/origin/main` (every `git push` of main writes one, `testing ci land` too).
+---@param dir string
+---@param git? fun(argv: string[], dir: string, stdin?: string, timeout_ms?: integer): integer, string Replaced by a spec.
+---@param timeout_ms? integer How long git may take where it has to be asked (0: it is not asked).
+---@return { ts: integer, sha?: string }[]
+---@return boolean|nil timed_out git ran out of time: the list says nothing.
+function M.push_entries(dir, git, timeout_ms)
+  local read = not git and reflog_file(dir) or nil
+  if read then
+    return read
+  end
+  if timeout_ms and timeout_ms <= 0 then
+    return {}, true
+  end
+  local code, out = (git or run_git)(REFLOG_ARGV, dir, nil, timeout_ms)
+  return parse_reflog(code, out)
 end
 
 ---The pushes of a checkout: the epoch seconds of `M.push_entries`.
@@ -362,45 +448,131 @@ end
 ---`land` records its line after its own push of main: a landed line this long after the push still covers it.
 M.LAND_AFTER_S = 3600
 
----The trees of commits, asked once per repository (`git cat-file --batch-check`); a commit the clone does not have
----(rebased away, never fetched) has none.
----@param dir string
----@param shas string[]
----@param git fun(argv: string[], dir: string, stdin?: string): integer, string
----@return table<string, string> tree by commit
-local function trees_of(dir, shas, git)
-  local trees = {}
-  if #shas == 0 then
-    return trees
+---@class Testing.Stats.Pushed
+---@field name string
+---@field dir string
+---@field pushes { ts: integer, sha: string, at: string, late: string }[] Those of the period, newest first.
+---@field from_file boolean Read without git: it has not said yet which of the commits exist.
+---@field full table[] The full runs of the repository.
+---@field asked string[] The objects of `cat-file`, one per line of its answer.
+
+---When the state of a commit (or of a tree) was first run fully, and when it first landed. ISO times in UTC.
+---@alias Testing.Stats.FirstRuns table<string, { any?: string, land?: string }>
+
+---@param first Testing.Stats.FirstRuns
+---@param key string A commit or a tree.
+---@param e table A full run.
+local function add_full(first, key, e)
+  local at = first[key] or {}
+  first[key] = at
+  if not at.any or e.ts < at.any then
+    at.any = e.ts
   end
-  local input = {}
-  for _, sha in ipairs(shas) do
-    input[#input + 1] = sha .. "^{tree}"
+  if e.kind == "land" and (not at.land or e.ts < at.land) then
+    at.land = e.ts
   end
-  local code, out = git({ "cat-file", "--batch-check" }, dir, table.concat(input, "\n") .. "\n")
+end
+
+---Was a state run fully before a push (or landed within `M.LAND_AFTER_S` after it)?
+---@param first Testing.Stats.FirstRuns
+---@param key string|nil
+---@param p { at: string, late: string }
+---@return boolean
+local function is_covered(first, key, p)
+  local at = key and first[key]
+  return at ~= nil and (at.any <= p.at or (at.land ~= nil and at.land <= p.late))
+end
+
+---The pushes of the period that name their commit (a reflog line without one, of an old git, cannot be checked).
+---@param list { ts: integer, sha?: string }[]
+---@param since? string
+---@return { ts: integer, sha: string, at: string, late: string }[]
+local function in_period(list, since)
+  local out = {}
+  for _, p in ipairs(list) do
+    local at = os.date("!%Y-%m-%dT%H:%M:%SZ", p.ts) --[[@as string]]
+    if p.sha and (not since or at:sub(1, 10) >= since) then
+      local late = os.date("!%Y-%m-%dT%H:%M:%SZ", p.ts + M.LAND_AFTER_S) --[[@as string]]
+      out[#out + 1] = { ts = p.ts, sha = p.sha, at = at, late = late }
+    end
+  end
+  return out
+end
+
+---What `git cat-file --batch-check` is asked about a repository: the trees of the pushes no full run names by commit
+---and of the runs that can cover them, and, when the reflog was read from its file, whether the branch and the pushed
+---commits exist (`git reflog show` answers nothing without the branch and leaves out a commit that is gone).
+---@param r Testing.Stats.Pushed
+---@return string[]
+local function objects_to_ask(r)
+  local asked, seen = {}, {}
+  local function ask(object)
+    if not seen[object] then
+      seen[object], asked[#asked + 1] = true, object
+    end
+  end
+  if r.from_file then
+    ask("refs/remotes/origin/main")
+    for _, p in ipairs(r.pushes) do
+      ask(p.sha)
+    end
+  end
+  local by_sha = {} ---@type Testing.Stats.FirstRuns
+  for _, e in ipairs(r.full) do
+    add_full(by_sha, e.sha, e)
+  end
+  local at, late ---@type string|nil, string|nil
+  for _, p in ipairs(r.pushes) do
+    if not is_covered(by_sha, p.sha, p) then
+      ask(p.sha .. "^{tree}")
+      at, late =
+        (not at or p.at > at) and p.at or at, (not late or p.late > late) and p.late or late
+    end
+  end
+  if at then
+    for _, e in ipairs(r.full) do
+      if e.ts <= at or (e.kind == "land" and e.ts <= late) then
+        ask(e.sha .. "^{tree}")
+      end
+    end
+  end
+  return asked
+end
+
+---The answer to `objects_to_ask`: the object (a commit, a tree) by what was asked; what the clone does not have
+---(rebased away, never fetched) is not in it.
+---@param asked string[]
+---@param code integer
+---@param out string
+---@return table<string, string>
+local function found_objects(asked, code, out)
+  local found = {}
   if code ~= 0 then
-    return trees
+    return found
   end
   local i = 0
   for line in out:gmatch("[^\n]+") do
     i = i + 1
-    local tree = line:match("^(%x+) tree")
-    if tree and shas[i] then
-      trees[shas[i]] = tree
+    local id, kind = line:match("^(%x+) (%a+) %d+")
+    if id and asked[i] and kind == (asked[i]:find("^", 1, true) and "tree" or "commit") then
+      found[asked[i]] = id
     end
   end
-  return trees
+  return found
 end
 
 ---Check each push of the repositories below `root` against the full runs of `entries` (all lines, not only those of
 ---the period: a full run may lie before it): `doc.push_check` = { checked, without_full, list = { repo, sha, ts } }.
+---
+---A process costs far more than what it is asked (on Windows most of all), so a repository with pushes in the period
+---costs one git, however many pushes and runs it has, and one without costs none; `M.GIT_AT_ONCE` run side by side.
+---Only where the reflog cannot be read from its file (reftable) git is asked for it first.
 ---@param doc table `testing-stats/1`
 ---@param entries table[] The lines of `testing.metrics.read`.
 ---@param root string
 ---@param opts { since?: string, repo?: string }
----@param git? fun(argv: string[], dir: string, stdin?: string): integer, string
+---@param git? fun(argv: string[], dir: string, stdin?: string): integer, string Replaced by a spec: asked for all.
 function M.check_pushes(doc, entries, root, opts, git)
-  git = git or run_git
   local names = {}
   for name in pairs(doc.repos) do
     names[name] = true
@@ -412,61 +584,93 @@ function M.check_pushes(doc, entries, root, opts, git)
   end
   local full_by_repo = {}
   for _, e in ipairs(entries) do
-    if type(e.sha) == "string" and type(e.ts) == "string" and M.FULL(e) then
+    -- git is asked one object per line: a commit name that is none must not shift its answers
+    local named = type(e.sha) == "string" and e.sha:find("^%x+$") and type(e.repo) == "string"
+    if named and type(e.ts) == "string" and M.FULL(e) then
       local list = full_by_repo[e.repo] or {}
       list[#list + 1] = e
       full_by_repo[e.repo] = list
     end
   end
-  local check = { checked = 0, without_full = 0, list = {} }
-  local repos = vim.tbl_keys(names)
-  table.sort(repos)
-  for _, name in ipairs(repos) do
+
+  local repos = {} ---@type Testing.Stats.Pushed[]
+  local reflogs = {} ---@type table<Testing.Stats.Pushed, Testing.Stats.GitCall>
+  ---@param r Testing.Stats.Pushed
+  ---@param calls Testing.Stats.GitCall[]
+  local function ask_reflog(r, calls)
+    reflogs[r] = { argv = REFLOG_ARGV, dir = r.dir }
+    calls[#calls + 1] = reflogs[r]
+  end
+  local calls = {} ---@type Testing.Stats.GitCall[]
+  for _, name in ipairs(sorted_keys(names)) do
     local dir = vim.fs.joinpath(root, name)
     if (not opts.repo or opts.repo == name) and vim.uv.fs_stat(dir .. "/.git") then
-      local pushes = {}
-      for _, p in ipairs(M.push_entries(dir, git)) do
-        -- a reflog line without the commit (an old git) cannot be checked
-        if p.sha and (not opts.since or os.date("!%Y-%m-%d", p.ts) >= opts.since) then
-          pushes[#pushes + 1] = p
-        end
+      local read = not git and reflog_file(dir, true) or nil
+      local r = {
+        name = name,
+        dir = dir,
+        pushes = in_period(read or {}, opts.since),
+        from_file = read ~= nil,
+        full = full_by_repo[name] or {},
+        asked = {},
+      }
+      repos[#repos + 1] = r
+      if not read then
+        ask_reflog(r, calls)
       end
-      if #pushes > 0 then
-        local full = full_by_repo[name] or {}
-        local shas, seen = {}, {}
-        for _, s in
-          ipairs(vim.list_extend(
-            vim.tbl_map(function(p)
-              return p.sha
-            end, pushes),
-            vim.tbl_map(function(e)
-              return e.sha
-            end, full)
-          ))
-        do
-          if not seen[s] then
-            seen[s], shas[#shas + 1] = true, s
-          end
-        end
-        local trees = trees_of(dir, shas, git)
-        for _, p in ipairs(pushes) do
-          check.checked = check.checked + 1
-          local at = os.date("!%Y-%m-%dT%H:%M:%SZ", p.ts) --[[@as string]]
-          local late = os.date("!%Y-%m-%dT%H:%M:%SZ", p.ts + M.LAND_AFTER_S) --[[@as string]]
-          local want = trees[p.sha] or p.sha
-          local covered = false
-          for _, e in ipairs(full) do
-            local same = e.sha == p.sha or (trees[e.sha] ~= nil and trees[e.sha] == want)
-            if same and (e.ts <= at or (e.kind == "land" and e.ts <= late)) then
-              covered = true
-              break
-            end
-          end
-          if not covered then
-            check.without_full = check.without_full + 1
-            check.list[#check.list + 1] = { repo = name, sha = p.sha, ts = at }
-          end
-        end
+    end
+  end
+  run_all(calls, git)
+  for r, call in pairs(reflogs) do
+    r.pushes = in_period((parse_reflog(call.code, call.out)), opts.since)
+  end
+
+  calls = {}
+  local objects = {} ---@type table<Testing.Stats.Pushed, Testing.Stats.GitCall>
+  for _, r in ipairs(repos) do
+    r.asked = #r.pushes > 0 and objects_to_ask(r) or {}
+    if #r.asked > 0 then
+      local stdin = table.concat(r.asked, "\n") .. "\n"
+      objects[r] = { argv = { "cat-file", "--batch-check" }, dir = r.dir, stdin = stdin }
+      calls[#calls + 1] = objects[r]
+    end
+  end
+  run_all(calls, git)
+
+  -- a git that did not answer says nothing about the commits: its reflog is asked, which then fails or answers itself
+  calls, reflogs = {}, {}
+  for _, r in ipairs(repos) do
+    if r.from_file and objects[r] and objects[r].code ~= 0 then
+      ask_reflog(r, calls)
+    end
+  end
+  run_all(calls, git)
+
+  local check = { checked = 0, without_full = 0, list = {} }
+  for _, r in ipairs(repos) do
+    local call = objects[r]
+    local found = call and found_objects(r.asked, call.code, call.out) or {}
+    local pushes = r.pushes
+    if reflogs[r] then
+      pushes = in_period((parse_reflog(reflogs[r].code, reflogs[r].out)), opts.since)
+    elseif r.from_file then
+      pushes = vim.tbl_filter(function(p)
+        return found["refs/remotes/origin/main"] ~= nil and found[p.sha] ~= nil
+      end, pushes)
+    end
+    local first = {} ---@type Testing.Stats.FirstRuns
+    for _, e in ipairs(r.full) do
+      add_full(first, e.sha, e)
+      local tree = found[e.sha .. "^{tree}"]
+      if tree then
+        add_full(first, tree, e)
+      end
+    end
+    for _, p in ipairs(pushes) do
+      check.checked = check.checked + 1
+      if not (is_covered(first, p.sha, p) or is_covered(first, found[p.sha .. "^{tree}"], p)) then
+        check.without_full = check.without_full + 1
+        check.list[#check.list + 1] = { repo = r.name, sha = p.sha, ts = p.at }
       end
     end
   end

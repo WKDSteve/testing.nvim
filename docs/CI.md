@@ -1358,6 +1358,9 @@ within an hour after the push counts). The state is the tree (`git cat-file`), s
 counts for the rebased one. It lists the pushes without such a run (repository, commit, time), newest first, and the
 document gets `push_check = { checked, without_full, list }`. A repository with a `ci` section is checked even without
 a run in the period: it is the one that skipped it.
+The reflogs are read from their files, so a repository costs one git when it has a push in the period and none when it
+has not, however many pushes and runs there are; a few of them run side by side (`stats.GIT_AT_ONCE`). Only a repository
+whose reflog is not in a file (reftable), or where git gave no answer, costs a second one.
 
 - Where: `$TESTING_METRICS_FILE`, else `%LOCALAPPDATA%\testing\metrics.jsonl` on Windows, `$XDG_DATA_HOME/testing/` or
   `~/.local/share/testing/` elsewhere: read from the environment, not from `stdpath()`, which `scripts/test.sh` points
