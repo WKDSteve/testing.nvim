@@ -351,17 +351,19 @@ return function(H)
     uv.fs_symlink(outside .. "/target_spec.lua", link_root .. "/TESTS/link_spec.lua")
   local made_broken, err_broken =
     uv.fs_symlink(outside .. "/nope_spec.lua", link_root .. "/TESTS/broken_spec.lua")
-  -- not skipped when symlinks cannot be made: the spec fails and says what the environment lacks,
-  -- then leaves out the symlink checks (they would index a nil file) and runs the blocks below
+  -- a Windows machine without Developer Mode or an elevated shell cannot make symlinks: n/a there, a failure on CI and
+  -- everywhere else. Either way the symlink checks are left out (they would index a nil file), the blocks below run
   local made_links = made_dir and made_file and made_broken and true or false
-  ok(
-    made_links,
-    ("this environment must be able to create symlinks (Windows: Developer Mode or an elevated shell): %s %s %s"):format(
-      tostring(err_dir),
-      tostring(err_file),
-      tostring(err_broken)
-    )
+  local lacks = ("this environment must be able to create symlinks (Windows: Developer Mode or an elevated shell): %s %s %s"):format(
+    tostring(err_dir),
+    tostring(err_file),
+    tostring(err_broken)
   )
+  if not made_links and vim.fn.has("win32") == 1 and not vim.uv.os_getenv("CI") then
+    print("n/a  " .. lacks)
+  else
+    ok(made_links, lacks)
+  end
   if made_links then
     found = discover.discover(link_root)
     eq(
