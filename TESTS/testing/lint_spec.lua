@@ -483,6 +483,11 @@ elseif tool == "lua-language-server" then
   end
   io.stdout:write("Initializing ...\r          \r")
   for _, f in ipairs(lua_files(dir)) do
+    -- a file with many findings, one per line
+    for n = 1, tonumber((read(f) or ""):match("MANY:(%d+)") or "0") do
+      emit(f:gsub("^%./", "") .. ":" .. n .. ":1 [Warning] Undefined global `old" .. n .. "`.")
+      code = 1
+    end
     if (read(f) or ""):find("undefined_thing", 1, true) then
       local shown = f:gsub("^%./", ""):gsub("/", "\\")
       emit("\27[34m" .. shown .. ":1:8\27[0m [\27[33mWarning\27[0m] Undefined global `undefined_thing`.")
@@ -544,6 +549,32 @@ os.exit(code)
   end
 
   with_stubs(function()
+    -- many findings and a new one that comes last: no list stops before it, or `ci land` and `ci commit`, which
+    -- compare the terminal report with the one of the base, call the commit free of new findings
+    do
+      local cap = report.MAX_FINDINGS
+      local many = project("many", { ["lua/a_old.lua"] = "-- MANY:" .. (cap + 30) .. "\n" })
+      local base = run(many, "luals", "--all", "--no-agent")
+      write(many .. "/lua/z_new.lua", "return undefined_thing\n")
+      local head = run(many, "luals", "--all", "--no-agent")
+      eq({ base.code, head.code }, { 1, 1 }, "many: red (" .. head.err .. ")")
+      local land = require("testing.ci.land")
+      local new, old = land.luals_new(land.luals_findings(head.out), land.luals_findings(base.out))
+      eq(#new, 1, "many: the new finding is seen against the base")
+      has(new[1], "lua/z_new.lua:1:8", "many: ... it is that one")
+      eq(old, cap + 30, "many: ... and every old one is an old one")
+      local all = check_of(run(many, "luals", "--all", "--json").doc, "luals")
+      eq({ #all.findings, all.findings_total }, { cap + 31, cap + 31 }, "many: --json lists all")
+      local agent = run(many, "luals", "--all", "--agent").out
+      local _, listed = agent:gsub("%[Warning%]", "")
+      eq(listed, cap, "many: the agent report lists the first ones")
+      has(
+        agent,
+        ("... 31 more, not listed here: --no-agent and --json list all %d"):format(cap + 31),
+        "many: ... and says what is missing and where it is"
+      )
+    end
+
     -- --changed (default) and --file: only those files. bad.lua is committed; new.lua is untracked, mod.lua is
     -- changed, ign.lua is ignored
     local scoped = project("scoped", {

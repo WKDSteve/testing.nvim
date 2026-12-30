@@ -21,8 +21,9 @@ local util = require("testing.report.util")
 
 local M = {}
 
----Most findings kept of a tool's output (a formatter on a whole tree can report thousands) and most findings of a step
----the reports print; the total is still counted. The suite's findings are all kept (`M.ir_findings`).
+---Most findings `testing ci` keeps of a tool's output (a formatter on a whole tree can report thousands) and most
+---findings of a step its reports print; the total is still counted. The suite's findings are all kept
+---(`M.ir_findings`), and so are those of `testing lint` (`all` of `M.matcher`).
 M.MAX_FINDINGS = 200
 
 ---@class Testing.Ci.Finding
@@ -118,7 +119,7 @@ end
 
 ---@class Testing.Ci.Matcher
 ---@field feed fun(line: string) Match one output line.
----@field list Testing.Ci.Finding[] The findings so far (at most `MAX_FINDINGS`).
+---@field list Testing.Ci.Finding[] The findings so far (at most `MAX_FINDINGS`, unless `all`).
 ---@field total fun(): integer Every finding that matched and was kept, each distinct one once.
 ---@field matched fun(): integer Every finding that matched, also those `keep` dropped, each distinct one once.
 
@@ -129,8 +130,9 @@ end
 ---@param efm string|string[]|nil
 ---@param keep? fun(f: Testing.Ci.Finding): boolean Only these findings are kept and counted (`testing lint` keeps
 ---those of the files it checks).
+---@param all? boolean The list has no cap.
 ---@return Testing.Ci.Matcher
-function M.matcher(efm, keep)
+function M.matcher(efm, keep, all)
   local compiled = {}
   ---@type string[]
   local items = {}
@@ -172,7 +174,7 @@ function M.matcher(efm, keep)
             return
           end
           total = total + 1
-          if #list < M.MAX_FINDINGS then
+          if all or #list < M.MAX_FINDINGS then
             list[#list + 1] = f --[[@as Testing.Ci.Finding]]
           end
           return

@@ -2122,7 +2122,8 @@ The lint checks without the rest of the pipeline, for the files that changed, th
 - **Output**: the terminal report has a section per check (`== luacheck (2 files)`, its findings as
   `file:line:col: message`, `-- luacheck: red, 2 finding(s)`) and the verdict (`lint: GREEN 2/2`, `lint: RED luacheck
   (exit 1)`). `--agent` (the default in an agent environment, as for `testing ci`) prints the verdict first
-  (`lint GREEN 2/2`, `lint RED luacheck (2 findings)`, `lint INFRA luals (...)`), then only the findings.
+  (`lint GREEN 2/2`, `lint RED luacheck (2 findings)`, `lint INFRA luals (...)`), then only the findings, of a check
+  with more than 200 the first 200 and a line with how many are not listed. The terminal report and `--json` list all.
   `--json` prints the document `testing-lint/1` to stdout: `schema`, `root`, `scope` (`mode`, `files`), `fix`,
   `verdict`, `exit`, `deciding`, `problems` and per check `name`, `preset`, `state` (`green`, `red`, `skipped`,
   `error`, `infra`), `exit`, `ext`, `files` (`null` for `--all`), `findings` (`file`, `line`, `col`, `message`,
@@ -2140,8 +2141,8 @@ names complete from the project (`testing ci list`, which lists its lint steps) 
 refused while a buffer of a file in its scope has unsaved changes ("save first": the fix rewrites the file on disk);
 after it the buffers of rewritten files are reloaded (`:checktime`). Every run (manual and on save) is numbered when
 it starts, and a check's diagnostics of a file are only replaced by a run that started later than the one that set
-them, so a slow `:Testing lint` never overwrites a newer save's result. When a check's findings were cut at the cap
-(200), nothing of that check is cleared.
+them, so a slow `:Testing lint` never overwrites a newer save's result. When a document says that a check has more
+findings than it lists (one of a testing.nvim before 2026-12-30 stops at 200), nothing of that check is cleared.
 
 **On save** (off by default): `setup({ lint = { on_save = true } })` lints a written file (`BufWritePost` on the
 extensions of the lint presets) with `testing lint --on-save --file=<file>` after 300 ms of quiet, in the

@@ -1297,6 +1297,19 @@ return function(H)
   do
     local state = vim.fn.tempname() .. "-land-luals"
     local runs, answer = 0, { 1, "  " .. ELSEWHERE }
+    -- kept when the report stopped at 200 findings: not taken, the base is checked again
+    vim.fn.mkdir(state .. "/testing/land-luals", "p")
+    vim.fn.writefile(
+      { vim.json.encode({ code = 1, out = "  ... 32 more" }) },
+      ("%s/testing/land-luals/%s-luals.json"):format(state, BASE)
+    )
+    vim.fn.writefile(
+      { vim.json.encode({ tree = SHA, base = BASE, step = "luals", old = 200 }) },
+      ("%s/testing/land-luals/tree-%s-%s-luals.json"):format(state, SHA, BASE)
+    )
+    eq(land.luals_kept(state, SHA, BASE, "luals"), nil, "kept from a cut list: does not count")
+    eq(land.luals_keep(state, SHA, BASE, "luals", 3), true, "kept now")
+    eq(land.luals_kept(state, SHA, BASE, "luals"), 3, "... and read again")
     land.deps.luals_run = function()
       runs = runs + 1
       return answer[1], answer[2]

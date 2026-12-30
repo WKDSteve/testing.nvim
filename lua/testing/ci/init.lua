@@ -715,13 +715,13 @@ end
 ---@param planned Testing.Ci.Planned
 ---@param root string
 ---@param sv { out: fun(s: string), err: fun(s: string) }
----@param o? { keep?: fun(f: Testing.Ci.Finding): boolean } `keep`: only these findings count (`testing lint`).
+---@param o? { keep?: (fun(f: Testing.Ci.Finding): boolean), all?: boolean } `keep`: only these findings count; `all`: the list has no cap (both `testing lint`).
 ---@return Testing.Ci.StepResult
 local function run_process(planned, root, sv, o)
   local step = planned.step
   local errors, last = {}, {}
   local full = output_buffer()
-  local matcher = require("testing.ci.report").matcher(step.efm, o and o.keep)
+  local matcher = require("testing.ci.report").matcher(step.efm, o and o.keep, o and o.all)
   -- a step without an error format of its own: the failure lines of common test runners, used only when it is red
   -- (`testing.ci.runners`), so that a red test suite of a repository is compared test by test
   local runner = step.efm == nil and not (o and o.keep) and require("testing.ci.runners").matcher()

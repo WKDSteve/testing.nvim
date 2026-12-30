@@ -556,7 +556,9 @@ M.deps = {
   ---@return integer code
   ---@return string output
   luals_base = function(root, base, step, state_dir)
-    local file = ("%s/testing/land-luals/%s-%s.json"):format(
+    -- `all-`: what was kept before `testing lint` listed every finding holds the first 200 of them, and the others
+    -- would read as new
+    local file = ("%s/testing/land-luals/all-%s-%s.json"):format(
       state_dir,
       base,
       step:gsub("[^%w_-]", "_")
@@ -895,14 +897,15 @@ function M.luals_lint(root, tree, step, driver)
 end
 
 ---The file that keeps "LuaLS found nothing new in this tree against this base": written by `ci commit` (its LuaLS step
----before the suite), read by `ci land`, which then skips its own LuaLS run for the same tree and base.
+---before the suite), read by `ci land`, which then skips its own LuaLS run for the same tree and base. `tree-all-`: one
+---kept before every finding was compared (`luals_base`) does not count.
 ---@param state_dir string
 ---@param tree string The tree object of the commit (`<sha>^{tree}`).
 ---@param base string The base commit the findings were compared with.
 ---@param step string
 ---@return string
 function M.luals_kept_path(state_dir, tree, base, step)
-  return ("%s/testing/land-luals/tree-%s-%s-%s.json"):format(
+  return ("%s/testing/land-luals/tree-all-%s-%s-%s.json"):format(
     state_dir,
     tree,
     base,

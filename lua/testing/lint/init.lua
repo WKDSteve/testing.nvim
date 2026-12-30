@@ -521,7 +521,9 @@ local function run_check(check, files, root, ctx)
     return { name = check.name, state = "skipped", ms = 0, errors = {}, reason = p.skip }
   end
   local t0 = vim.uv.hrtime()
-  local r = internal.run_process(p, root, { out = quiet, err = quiet }, { keep = keep })
+  -- every finding: `ci land` and `ci commit` compare them with those of the base, and one that is not listed is one
+  -- they do not see (2026-12-30: 200 old findings before it, and a new one passed as "nothing new")
+  local r = internal.run_process(p, root, { out = quiet, err = quiet }, { keep = keep, all = true })
   r.ms = math.floor((vim.uv.hrtime() - t0) / 1e6)
   r.notes = p.notes
   if r.timed_out then
@@ -810,7 +812,8 @@ local function fix_lines(c, lines)
   end
 end
 
----The agent report: the verdict, then only what needs a look (and what `--fix` changed).
+---The agent report: the verdict, then only what needs a look (and what `--fix` changed), of a check with many findings
+---the first `MAX_FINDINGS` and how many more there are.
 ---@param doc table testing-lint/1
 ---@return string[]
 function M.agent(doc)
@@ -822,11 +825,15 @@ function M.agent(doc)
         c.state,
         c.reason ~= vim.NIL and (": " .. clean(c.reason)) or ""
       )
-      for _, f in ipairs(c.findings) do
-        lines[#lines + 1] = "  " .. finding_line(f)
+      local max = require("testing.ci.report").MAX_FINDINGS
+      for k = 1, math.min(#c.findings, max) do
+        lines[#lines + 1] = "  " .. finding_line(c.findings[k])
       end
-      if c.findings_total > #c.findings then
-        lines[#lines + 1] = ("  ... %d more"):format(c.findings_total - #c.findings)
+      if c.findings_total > math.min(#c.findings, max) then
+        lines[#lines + 1] = ("  ... %d more, not listed here: --no-agent and --json list all %d"):format(
+          c.findings_total - math.min(#c.findings, max),
+          c.findings_total
+        )
       end
       if #c.findings == 0 and c.state ~= "skipped" then
         for _, e in ipairs(c.errors or {}) do
@@ -844,7 +851,7 @@ function M.agent(doc)
   return lines
 end
 
----The terminal report: one section per check, then the verdict.
+---The terminal report: one section per check with every finding (`ci land` reads them from it), then the verdict.
 ---@param doc table testing-lint/1
 ---@return string[]
 function M.term(doc)
@@ -895,9 +902,6 @@ function M.term(doc)
       end
       for _, f in ipairs(c.findings) do
         lines[#lines + 1] = "  " .. finding_line(f)
-      end
-      if c.findings_total > #c.findings then
-        lines[#lines + 1] = ("  ... %d more"):format(c.findings_total - #c.findings)
       end
       if #c.findings == 0 and c.state ~= "green" and c.state ~= "skipped" then
         for _, e in ipairs(c.errors or {}) do
