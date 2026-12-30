@@ -40,10 +40,13 @@ return function(H)
   write(
     "fake_app.lua",
     [[
+if _G.arg[1] == "late" then vim.wait(3000, function() return false end) end
+os.remove("quit.txt")
+-- it is up: the fake driver waits for this, as the real one waits for the window
+assert(io.open("up-" .. vim.uv.os_getpid(), "wb")):close()
 if _G.arg[1] == "handover" then os.exit(0) end
 if _G.arg[1] == "crash" then os.exit(1) end
 -- a key of the fake driver ends it: the file holds the exit code
-os.remove("quit.txt")
 local code
 vim.wait(120000, function()
   local f = io.open("quit.txt", "rb")
@@ -63,6 +66,7 @@ if code then os.exit(code) end
   end
   write(".testing.lua", "return { sheets = { apps = " .. vim.inspect({
     window = app_entry("stay", { window_ms = 45000 }),
+    late = app_entry("late", { window_ms = 45000 }),
     tray = app_entry("stay", { window = false }),
     second = app_entry("handover", { ended_early = "it runs already" }),
     second_silent = app_entry("handover"),
@@ -90,7 +94,12 @@ while true do
   if not line then break end
   local f = assert(io.open(log, "ab")); f:write(line, "\n"); f:close()
   local cmd = vim.json.decode(line)
-  if cmd.cmd == "open" then say({ ok = true })
+  if cmd.cmd == "open" then
+    -- a key before the app is up is lost: its start removes the file (seen under load)
+    local up = cmd.options.pid and vim.fs.dirname(log) .. "/up-" .. cmd.options.pid
+    if up and not vim.wait(40000, function() return vim.uv.fs_stat(up) ~= nil end, 20) then
+      say({ ok = false, reason = "the fake app did not come up" })
+    else say({ ok = true }) end
   elseif cmd.cmd == "close" then say({ ok = true }); break
   elseif cmd.cmd == "version" then say({ ok = true, level = level })
   elseif cmd.cmd == "windows" and level == 0 then say({ ok = false, error = 'unknown command "windows"' })
@@ -441,6 +450,8 @@ end
       "pass",
       "a code other than 0 can be what is wanted"
     )
+    local late = sheet.run(desktop("late", { { press = "F12" }, { exit = 3 } }), opts())
+    eq({ late.status, late.failures }, { "pass", {} }, "an app that is slow to start gets the key")
     local runs = sheet.run(desktop("window", { { exit = 0, timeout = 100 } }), opts())
     eq(
       runs.failures,
