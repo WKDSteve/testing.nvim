@@ -477,7 +477,7 @@ M.deps = {
       return nil,
         "the pipeline has no step with the luals preset; a step of its own runs here with `before_land = true`"
     end
-    if vim.fn.executable("lua-language-server") ~= 1 then
+    if vim.fn.executable(require("testing.start_argv")({ "lua-language-server" })[1]) ~= 1 then
       return nil, "lua-language-server is not on PATH"
     end
     return step, nil, cfg.luals.version

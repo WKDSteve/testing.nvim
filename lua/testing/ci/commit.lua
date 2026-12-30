@@ -3228,7 +3228,8 @@ end
 ---@return boolean wsl
 M.wsl_probe = function()
   local windows = require("testing.platform").is_windows()
-  return windows, windows and vim.fn.executable("wsl.exe") == 1
+  return windows,
+    windows and vim.fn.executable(require("testing.start_argv")({ "wsl.exe" })[1]) == 1
 end
 
 ---The environment `choose_wsl` asks, with `CI`: the entry (`scripts/testing.lua`) hands `CI` down in the environment of

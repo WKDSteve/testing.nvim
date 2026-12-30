@@ -770,11 +770,15 @@ function M.start(name, root, opts)
   if opts.watch and require("testing.platform").is_windows() then
     gate = testing_paths.norm(vim.fn.tempname()) .. "-gate"
   end
+  -- the starter starts what it is told: a bare name would be one of the current folder (`root`)
   if spec.start == "link" then
+    if require("testing.platform").is_windows() then
+      argv = require("testing.start_argv")(argv)
+    end
     argv, through = link_argv(argv, gate and { "--gate", gate } or nil)
   elseif gate then
-    local program = vim.fn.exepath(argv[1])
-    argv[1] = program ~= "" and program or argv[1]
+    local program = on_path(argv[1])
+    argv[1] = program ~= "" and program or require("testing.start_argv")(argv)[1]
     argv = link_argv(argv, { "--gate", gate, "--pipe" })
   end
 

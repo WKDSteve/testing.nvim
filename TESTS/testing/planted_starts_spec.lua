@@ -333,10 +333,35 @@ return function(H)
       f:write(text)
       f:close()
     end
-    for _, name in ipairs({ "stylua", "planted-app", "node", "sheet-driver", "ssh-keygen" }) do
+    for _, name in ipairs({
+      "stylua",
+      "planted-app",
+      "node",
+      "sheet-driver",
+      "ssh-keygen",
+      "git",
+      "wsl",
+      "powershell",
+      "lua-language-server",
+    }) do
       put(dir .. "/" .. name .. ".exe", "")
     end
     put(dir .. "/stylua.toml", "column_width = 100\n")
+    put(
+      dir .. "/.testing.lua",
+      [[return {
+  sheets = { apps = {
+    piped = { run = { "planted-app", "--of-app" } },
+    linked = { run = { "planted-app", "--of-app" }, start = "link" },
+  } },
+  ci = {
+    steps = { types = { preset = "luals" } },
+    profiles = { full = { "types" } },
+    workflow = { name = "planted", luals = { version = "3.18.2", used_by = "the step types" } },
+  },
+}
+]]
+    )
     local hidden =
       { "NoDefaultCurrentDirectoryInExePath", "SHELL", "PATH", "TESTING_DESKTOP_DRIVER" }
     local before, cwd, shell = {}, vim.fn.getcwd(), vim.o.shell
@@ -347,10 +372,18 @@ return function(H)
     vim.o.shell = "cmd.exe"
     vim.uv.os_setenv("PATH", (dir .. "/empty"):gsub("/", "\\"))
     vim.api.nvim_set_current_dir(dir)
-    local real_spawn, spawned = vim.uv.spawn, {}
+    local real_spawn, spawned, handed = vim.uv.spawn, {}, {}
     ---@diagnostic disable-next-line: duplicate-set-field
-    vim.uv.spawn = function(program)
-      spawned[#spawned + 1] = program
+    vim.uv.spawn = function(program, o)
+      if vim.fs.normalize(program) ~= vim.fs.normalize(vim.v.progpath) then
+        spawned[#spawned + 1] = program
+      end
+      -- the starter of an app gets the program as an argument, the last one before the app's own
+      for i, arg in ipairs(o and o.args or {}) do
+        if arg == "--of-app" then
+          handed[#handed + 1] = o.args[i - 1]
+        end
+      end
       return nil, "ENOENT: stand-in"
     end
     local got = {}
@@ -361,6 +394,15 @@ return function(H)
       got.present = app.present(got.resolved)
       got.exists = require("testing.check_start").deps.exists(got.resolved)
       got.start = select(2, pcall(app.spawn, { "planted-app" }, { cwd = dir }, function() end))
+      -- a watched app and one started as from a link: `link_start.lua` starts the program it is given
+      app.start("piped", dir, {
+        watch = function() end,
+      })
+      app.start("linked", dir)
+      got.lint = select(3, require("testing.lint").scope_files(dir, { scope = "changed" }))
+      got.luals = select(2, require("testing.ci.land").deps.luals_step(dir))
+      got.wsl = select(2, require("testing.ci.commit").wsl_probe())
+      got.powershell = require("testing.sheet.powershell").missing(true)
       got.tools = require("testing.tier3").tools({ home = dir })
       got.keygen =
         select(2, require("testing.ci.runner_guard").signed_release("o/r", "abc", nil, "x", {}))
@@ -398,6 +440,19 @@ return function(H)
       eq(vim.uv.fs_stat(program), nil, "app: nothing that exists is started: " .. program)
       ok(program:find("[/\\]"), "app: no bare name for libuv: " .. program)
     end
+    eq(#handed, 2, "app: both ways through the starter are asked")
+    for _, program in ipairs(handed) do
+      eq(vim.uv.fs_stat(program), nil, "app: the starter gets nothing that exists: " .. program)
+      ok(program:find("[/\\]"), "app: the starter gets no bare name: " .. program)
+    end
+    eq(
+      got.lint,
+      "--changed needs git, which was not found on PATH",
+      "lint --changed: git is missing"
+    )
+    eq(got.luals, "lua-language-server is not on PATH", "land: lua-language-server is missing")
+    eq(got.wsl, false, "ci commit --quick: there is no wsl.exe")
+    eq(got.powershell, "powershell.exe is not on the PATH", "the sheets: powershell.exe is missing")
     eq(got.keygen, "no ssh-keygen to check signatures", "the runner guard: ssh-keygen is missing")
     ok(
       tostring(got.driver):find("sheet-driver is not installed", 1, true) ~= nil,

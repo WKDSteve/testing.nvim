@@ -95,6 +95,9 @@ if #argv == 0 then
   io.stderr:write("link_start: no program\n")
   os.exit(2)
 end
+-- a program that is not on the PATH comes as a path that cannot exist (`testing.start_argv`): named without its folder
+local shown = argv[1]:gsub("^%a:[/\\]<not on PATH>[/\\]", "")
+
 ---@param path string
 ---@param text string
 local function put(path, text)
@@ -130,7 +133,7 @@ if pipe then
     ended = signal ~= 0 and code == 0 and 128 + signal or code
   end)
   if not handle then
-    io.stderr:write(("link_start: %s did not start (%s)\n"):format(argv[1], tostring(pid)))
+    io.stderr:write(("link_start: %s did not start (%s)\n"):format(shown, tostring(pid)))
     os.exit(2)
   end
   put(gate .. ".pid", tostring(pid))
@@ -163,9 +166,7 @@ local pi = ffi.new("testing_link_pi") --[[@as Testing.LinkStart.ProcessInfo]]
 local cmdline = wide(table.concat(parts, " "))
 local program = wide((argv[1]:gsub("/", "\\")))
 if ffi.C.CreateProcessW(program, cmdline, nil, nil, 0, CREATE_NO_WINDOW, nil, nil, si, pi) == 0 then
-  io.stderr:write(
-    ("link_start: %s did not start (error %d)\n"):format(argv[1], ffi.C.GetLastError())
-  )
+  io.stderr:write(("link_start: %s did not start (error %d)\n"):format(shown, ffi.C.GetLastError()))
   os.exit(2)
 end
 ffi.C.CloseHandle(pi.hThread)

@@ -48,7 +48,7 @@ function M.missing(windows)
   if not windows then
     return "it is built for Windows only so far"
   end
-  if vim.fn.executable("powershell.exe") ~= 1 then
+  if vim.fn.executable(require("testing.start_argv")({ "powershell.exe" })[1]) ~= 1 then
     return "powershell.exe is not on the PATH"
   end
   return nil

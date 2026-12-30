@@ -382,7 +382,7 @@ function M.scope_files(root, args)
     end
     return out
   end
-  if vim.fn.executable("git") ~= 1 then
+  if vim.fn.executable(require("testing.start_argv")({ "git" })[1]) ~= 1 then
     return nil, M.EXIT_INFRA, "--changed needs git, which was not found on PATH"
   end
   local files, why = require("testing.affected.git").changed(root, { mode = "changed" })
