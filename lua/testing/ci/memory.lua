@@ -1,3 +1,4 @@
+---@module 'testing.ci.memory'
 ---@brief Free memory before a check, and memory named as the cause of a run that died of it.
 ---
 --- A full suite starts many child editors at once. On a machine that other sessions and their runs share, the run of

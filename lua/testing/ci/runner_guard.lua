@@ -2078,6 +2078,7 @@ local function edit_env(env_path, value, ours)
   return true
 end
 
+---@param action string
 ---@param argv string[]
 ---@param sv table
 ---@param ctx? Testing.RunnerGuard.Ctx

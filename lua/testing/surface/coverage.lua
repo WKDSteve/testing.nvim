@@ -305,8 +305,8 @@ local function binding_index(set)
   return by_lhs
 end
 
----@param ratio_total integer
 ---@param n integer
+---@param ratio_total integer
 ---@return number|nil
 local function ratio(n, ratio_total)
   if ratio_total == 0 then
