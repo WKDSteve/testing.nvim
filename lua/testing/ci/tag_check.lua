@@ -1,3 +1,4 @@
+---@module 'testing.ci.tag_check'
 ---@brief `testing ci tag-check <repo>@<tag>`: was the commit of a tag green, locally and on GitHub?
 ---
 --- The tag is resolved to its commit (an annotated tag to the commit it points at). Two answers are put side by

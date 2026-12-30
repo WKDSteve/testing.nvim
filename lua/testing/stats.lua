@@ -75,6 +75,7 @@ end
 M.CACHE_KINDS = { suite = true, ci = true, ["ci-commit"] = true, ["ci-commit-quick"] = true }
 
 ---@param by table<string, { selected: integer, cached: integer, ran: integer }>
+---@param total { selected: integer, cached: integer, ran: integer }
 ---@param kind string
 ---@param selected integer
 ---@param cached integer

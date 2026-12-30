@@ -138,8 +138,8 @@ local function is_list(t)
   return type(t) == "table" and vim.islist(t)
 end
 
----@param over any
 ---@param base table
+---@param over any
 ---@return table
 local function merge(base, over)
   return vim.tbl_deep_extend("force", base, over)

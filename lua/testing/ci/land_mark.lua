@@ -1,3 +1,4 @@
+---@module 'testing.ci.land_mark'
 ---@brief The proof `testing ci land` leaves for the pre-push hook of its checkout, one push at a time.
 ---@description
 --- Before each of its pushes (the check branch, main after the hosted CI was green, a deletion) `testing ci land`

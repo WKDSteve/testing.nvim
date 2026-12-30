@@ -55,8 +55,8 @@ function M.clean(path)
 end
 
 ---@param dir string
----@param out string[]
 ---@param rel string
+---@param out string[]
 ---@return boolean ok
 ---@return string|nil problem
 local function walk(dir, rel, out)
