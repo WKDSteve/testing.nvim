@@ -187,6 +187,17 @@ local function is_abs(v)
   return type(v) == "string" and (v:match("^/") ~= nil or v:match("^%a:[/\\]") ~= nil)
 end
 
+---`\\server\share` the way Windows writes a network path, as `//server/share` (which is absolute already); anything
+---else comes back as it is. A device path (`\\?\`, `\\.\`) and a single backslash are not one.
+---@param v string
+---@return string
+local function network_path(v)
+  if v:match("^\\\\[^\\/?.][^\\/]*[\\/]+[^\\/]") then
+    return (v:gsub("\\", "/"))
+  end
+  return v
+end
+
 ---The directories of `TESTING_TRUST_ROOTS`: split like PATH, empty and relative entries dropped (a relative entry
 ---would be relative to whatever directory a run starts in).
 ---@param value string|nil
@@ -201,6 +212,9 @@ function M.split_roots(value, ctx)
   local sep = is_win(ctx) and ";" or ":"
   for part in (value .. sep):gmatch("(.-)" .. vim.pesc(sep)) do
     part = vim.trim(part)
+    if is_win(ctx) then
+      part = network_path(part)
+    end
     if part ~= "" then
       if is_abs(part) and #part <= M.MAX_PATH and not part:find("%c") then
         out[#out + 1] = part

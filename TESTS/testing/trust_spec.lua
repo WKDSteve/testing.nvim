@@ -70,6 +70,22 @@ return function(H)
       { "C:/a", "D:/b" },
       "Windows separates TESTING_TRUST_ROOTS with ';' (a drive colon stays)"
     )
+    -- a network folder in either spelling is the same root; nothing here touches the network
+    local unc, unc_dropped = trust.split_roots(
+      [[\\invented\share\repos;//invented/share/repos;\single;relative\dir;\\?\C:\x;\\.\pipe\y;\\lonely]],
+      { is_win = true }
+    )
+    eq(
+      unc,
+      { "//invented/share/repos", "//invented/share/repos" },
+      "\\\\server\\share is what //server/share is"
+    )
+    eq(#unc_dropped, 5, "a single backslash, a relative, a device path and a bare server stay out")
+    eq(
+      #trust.split_roots([[\\invented\share]], { is_win = false }),
+      0,
+      "only Windows writes network paths with backslashes"
+    )
     eq(
       trust.decide(proj, ctx({ env = { TESTING_TRUST_ROOTS = base .. "-sibling" } })).trusted,
       false,
