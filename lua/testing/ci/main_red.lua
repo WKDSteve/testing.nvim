@@ -42,7 +42,7 @@ M.deps = {
   ---@return string stdout
   git = function(root, args)
     local ok, proc =
-      pcall(vim.system, vim.list_extend({ "git", "-C", root }, args), { text = true })
+      pcall(require("testing.start"), vim.list_extend({ "git", "-C", root }, args), { text = true })
     if not ok then
       return -1, ""
     end

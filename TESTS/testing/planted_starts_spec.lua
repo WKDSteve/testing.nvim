@@ -280,8 +280,6 @@ return function(H)
   local lua = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.normalize(source)))) .. "/lua/"
   local known = {
     ["testing/proc_start.lua"] = "ps", -- not on Windows
-    ["testing/ci/main_red.lua"] = "git",
-    ["testing/sheet/run.lua"] = "git",
     ["testing/bindings/child.lua"] = "a default", -- the running Neovim, by its full path
   }
   ---@param text string

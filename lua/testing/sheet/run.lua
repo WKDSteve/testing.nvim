@@ -305,7 +305,7 @@ local function head_of()
   local known = {}
   return function(root)
     if known[root] == nil then
-      local ok, obj = pcall(vim.system, {
+      local ok, obj = pcall(require("testing.start"), {
         "git",
         "-C",
         root,
