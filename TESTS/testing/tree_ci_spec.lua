@@ -226,6 +226,11 @@ return function(H)
     { nil, { "lua/x.lua:3" } },
     "a finding carries no sign of its own"
   )
+  eq(finding.label_first, true, "the text of a finding stays whole, its place gives way")
+  for how, want in pairs({ text = true, place = false }) do
+    local other = child(ci.node(R, doc, { findings = how }), "luacheck").children[1]
+    eq(other.label_first == true, want, "findings = " .. how)
+  end
   local lib_tree = require("lib.nvim.tree").new({
     root = top,
     severity = nodes.SEVERITY,

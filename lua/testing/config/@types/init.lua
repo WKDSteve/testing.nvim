@@ -57,6 +57,7 @@
 ---@class Testing.TreeConfigOptions
 ---@field keys? { run?: string|string[]|false, failed?: string|string[]|false } Keys of the view `tests` in a tree (default `r`, `R`); false keeps the action in the menu only.
 ---@field compress_describes? boolean A describe whose only child is a describe is one row `outer › inner` (default false).
+---@field findings? "text"|"place" What of a finding of the pipeline stays whole in a narrow tree: its text (default) or its file and line.
 
 ---@class Testing.IntegrationsConfig
 ---@field ui_menu boolean The entries in ui.nvim's context menu (`testing.integrations.menu`); false keeps them out.

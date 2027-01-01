@@ -186,8 +186,10 @@ end
 ---The node of a pipeline run, to stand first in the view `tests`.
 ---@param root string  Absolute project root, as the nodes spell it (`nodes.norm`).
 ---@param doc Testing.Explorer.Ci.Doc
+---@param opts? { findings?: "text"|"place" }  What of a finding stays whole in a narrow tree: its text (default) or its file and line.
 ---@return table node
-function M.node(root, doc)
+function M.node(root, doc, opts)
+  local text_first = not (opts and opts.findings == "place")
   local steps = {}
   for _, step in ipairs(doc.steps) do
     local children = {}
@@ -200,6 +202,8 @@ function M.node(root, doc)
         hl = "DiagnosticError",
         path = f.file and (root .. "/" .. f.file) or nil,
         columns = where and { where } or nil,
+        -- read by filetree.nvim's own tree: the place gives way before the text is cut
+        label_first = text_first or nil,
         data = {
           lnum = f.line,
           col = f.col and f.col - 1 or nil,

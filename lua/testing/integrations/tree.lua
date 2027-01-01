@@ -70,6 +70,7 @@ local IDLE = { skip = true }
 ---@field run? fun(opts: { root: string, flags: table })  Starts a run (default: `require("testing").run`).
 ---@field ci_run? fun(opts: { root: string, profile: string, steps?: string[] })  Starts a pipeline run (default: `testing.ci.editor.run`).
 ---@field compress_describes? boolean  A describe whose only child is a describe is one row `outer › inner` (default false).
+---@field findings? "text"|"place"  What of a finding of the pipeline stays whole in a narrow tree (default "text").
 
 ---@type Testing.Tree.Opts
 local options = {}
@@ -524,7 +525,8 @@ function M.root_node()
     cases = st.cases,
     stale = stale,
     live = live and live.marks or nil,
-    first = (ok_ci and doc) and { ci.node(nodes.norm(root), doc) } or nil,
+    first = (ok_ci and doc) and { ci.node(nodes.norm(root), doc, { findings = options.findings }) }
+      or nil,
     compress_describes = options.compress_describes == true,
     files = M.spec_files(root, st),
     positions = function(file)

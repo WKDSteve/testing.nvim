@@ -31,10 +31,11 @@ function M.setup(opts)
     if tree == false then
       require("testing.integrations.tree").unregister()
     else
-      require("testing.integrations.tree").register(
-        type(tree) == "table" and { keys = tree.keys, compress_describes = tree.compress_describes }
-          or nil
-      )
+      require("testing.integrations.tree").register(type(tree) == "table" and {
+        keys = tree.keys,
+        compress_describes = tree.compress_describes,
+        findings = tree.findings,
+      } or nil)
     end
   end)
   -- The entries in ui.nvim's context menu (`testing.integrations.menu`): registered once per session when ui.nvim is

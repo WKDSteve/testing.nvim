@@ -147,7 +147,8 @@ When the project has a pipeline run on record (`testing ci`, [CI.md](CI.md)), it
 ```
 
 A step shows its state: `✓` green (or proven by an earlier run), `✗` red or the tools were missing, `○`
-skipped. Below a red step stand its findings; `<CR>` on one opens the file at its line and column. `r` on a
+skipped. Below a red step stand its findings. In a narrow tree the text of a finding stays whole and its file
+and line give way (`setup({ tree = { findings = "place" } })` turns that round); `<CR>` on one opens the file at its line and column. `r` on a
 step runs that step again (`:Testing ci <profile> --step=<name>`), on a finding the step it belongs to, on the
 `Pipeline` line the whole profile; with several steps marked, those. A pipeline run that has ended shows by
 itself, like a new result.
