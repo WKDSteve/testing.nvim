@@ -809,6 +809,13 @@ local function execute(argv, sv)
   if argv[1] == "check-start" then
     return require("testing.check_start").main(vim.list_slice(argv, 2), sv)
   end
+  -- `testing judge`: a Claude model asked about a list of items; costs money, sends only with --send (docs/JUDGE.md)
+  if argv[1] == "judge" then
+    return require("testing.judge").main(
+      vim.list_slice(argv, 2),
+      sv --[[@as Testing.Judge.Services]]
+    )
+  end
   -- `testing ci`: the pipeline of `.testing.lua` (`ci` section), its own arguments and exit codes (docs/CI.md)
   if argv[1] == "ci" then
     return require("testing.ci").main(vim.list_slice(argv, 2), sv)
