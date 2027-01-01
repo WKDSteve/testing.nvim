@@ -29,7 +29,7 @@ return function(H)
 
   ---@param argv string[]
   ---@param env table<string, string>
-  ---@param replies string[] stdout of each call in turn
+  ---@param replies (string|false)[] stdout of each call in turn; false fails it
   local function run(argv, env, replies)
     local calls, out, err = {}, {}, {}
     local code = judge.main(argv, {

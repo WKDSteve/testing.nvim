@@ -84,6 +84,7 @@ end
 ---@param max_tokens? integer
 ---@return table params
 function M.request(item, model, max_tokens)
+  ---@type string|table[]
   local content = item.prompt
   if item.image then
     local f = assert(io.open(item.image, "rb"), "cannot read " .. item.image)
