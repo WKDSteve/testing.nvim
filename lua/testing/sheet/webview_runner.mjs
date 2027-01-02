@@ -108,6 +108,36 @@ export function keyActions(press) {
   ];
 }
 
+// Select all that a text field or an editable element holds: false for anything else (and for a field that takes no
+// input), which `fill` then clears as before.
+export const SELECT_ALL = `const el = arguments[0];
+const field = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|url|tel|email|password|number)$/.test(el.type));
+if (!field && !el.isContentEditable) return false;
+if (el.disabled || el.readOnly) return false;
+el.focus();
+if (field) {
+  el.select();
+} else {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  const selection = getSelection();
+  selection.removeAllRanges();
+  selection.addRange(range);
+}
+return true;`;
+
+// `fill`: the new text is typed over the selected old one, so the page hears one change, from the old text to the new.
+// WebDriver's Element Clear empties a field without an `input` event, and a page that redraws its field from the last
+// `input` put the old text back before the new one was typed. `driver`: { script(code, args), session(method, path,
+// body) }.
+export async function fillElement(driver, id, value) {
+  const selected = await driver.script(SELECT_ALL, [{ [ELEMENT]: decodeURIComponent(id) }]);
+  if (!selected) await driver.session('POST', `/element/${id}/clear`, {});
+  // (nothing to type: Backspace removes the selection)
+  const text = selected && value === '' ? '\uE003' : value;
+  await driver.session('POST', `/element/${id}/value`, { text });
+}
+
 // A port of the loopback that nothing listens on now: the system picks it.
 function freePort() {
   return new Promise((done, fail) => {
@@ -702,10 +732,8 @@ function driver() {
       const id = await target(step.focus);
       await script('arguments[0].focus();', [ref(id)]);
     } else if (step.fill !== undefined) {
-      // WebDriver's Element Clear, then Element Send Keys with the text (input events fire as for typing)
-      const id = await target(step.fill);
-      await session('POST', `/element/${id}/clear`, {});
-      await session('POST', `/element/${id}/value`, { text: step.value });
+      // the text replaces what the field holds (input events fire as for typing)
+      await fillElement({ script, session }, await target(step.fill), step.value);
     } else if (step.blur !== undefined) {
       const holder = await script(`
         document.activeElement && document.activeElement.blur();

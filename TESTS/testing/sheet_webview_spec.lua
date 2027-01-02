@@ -238,6 +238,8 @@ createServer((req, res) => {
           problems: [],
         });
       }
+      // `fill` selects what the field holds (SELECT_ALL)
+      if (json.script.includes('selectNodeContents')) return send(200, true);
       // a CSS stage the page cannot evaluate
       if (json.script.startsWith('const found = [...document.querySelectorAll') && json.args[0] === '##') {
         return send(400, { error: 'javascript error', message: "'##' is not a valid selector" });
@@ -667,7 +669,7 @@ if (port) {
     end, seen),
     {
       "POST /execute/sync", -- the field, by role and name
-      "POST /element/e2/clear",
+      "POST /execute/sync", -- select what the field holds
       "POST /element/e2/value",
       "POST /execute/sync", -- the button, by text
       "POST /element/e2/click",
@@ -1100,6 +1102,93 @@ if (port) {
   if not pw_dir then
     print("n/a  playwright-core is not installed: SCAN_PAGE is not run in a browser")
     return
+  end
+
+  -- `fill` for real: a page that redraws its field from the last `input` must hold the new text alone. The stand-in does
+  -- what WebDriver's commands do: Element Clear empties and reports `change` only, Element Send Keys types at the end
+  -- unless the field already has the focus
+  do
+    local fill_probe = write(
+      "fill_probe.mjs",
+      table.concat({
+        "import { createRequire } from 'node:module';",
+        "import { resolve } from 'node:path';",
+        "import { pathToFileURL } from 'node:url';",
+        "const [runner, pwDir] = process.argv.slice(2);",
+        "const { fillElement } = await import(pathToFileURL(runner).href);",
+        "const { chromium } = createRequire(resolve(pwDir, 'package.json'))('playwright-core');",
+        "let browser;",
+        "for (const channel of [undefined, 'msedge', 'chrome']) {",
+        "  try { browser = await chromium.launch({ headless: true, channel }); break; } catch {}",
+        "}",
+        "if (!browser) { console.log(JSON.stringify({ skip: 'no browser of Playwright starts' })); process.exit(0); }",
+        "const page = await browser.newPage();",
+        "await page.setContent('<input id=a value=old><textarea id=b>old</textarea><div id=c contenteditable>old</div>'",
+        "  + '<input id=d type=number value=12><input id=e value=old><input id=f type=date value=2026-01-01>');",
+        "await page.evaluate(() => {",
+        "  for (const el of document.querySelectorAll('input, textarea, [contenteditable]')) {",
+        "    const read = () => (el.isContentEditable ? el.textContent : el.value);",
+        "    let state = read();",
+        "    el.addEventListener('input', () => { state = read(); });",
+        "    el.addEventListener('change', () => { if (el.isContentEditable) el.textContent = state; else el.value = state; });",
+        "  }",
+        "});",
+        "const cleared = [];",
+        "const clear = (sel) => page.$eval(sel, (el) => {",
+        "  el.focus();",
+        "  if (el.isContentEditable) el.textContent = ''; else el.value = '';",
+        "  el.dispatchEvent(new Event('change', { bubbles: true }));",
+        "  el.blur();",
+        "});",
+        "const sendKeys = async (sel, text) => {",
+        "  await page.$eval(sel, (el) => {",
+        "    if (document.activeElement === el) return;",
+        "    el.focus();",
+        "    if (el.setSelectionRange && el.type !== 'number' && el.type !== 'date') el.setSelectionRange(el.value.length, el.value.length);",
+        "  });",
+        "  if (text === '\\uE003') await page.keyboard.press('Backspace');",
+        "  else if (text !== '') await page.keyboard.insertText(text);",
+        "};",
+        "const driver = {",
+        "  script: async (code, [ref]) => {",
+        "    const handle = await page.$(Object.values(ref)[0]);",
+        "    return handle.evaluate((el, c) => new Function(c).apply(null, [el]), code);",
+        "  },",
+        "  session: async (method, path, body) => {",
+        "    const [, , id, command] = path.split('/');",
+        "    if (command === 'clear') { cleared.push(decodeURIComponent(id)); return clear(decodeURIComponent(id)); }",
+        "    return sendKeys(decodeURIComponent(id), body.text);",
+        "  },",
+        "};",
+        "const read = (sel) => page.$eval(sel, (el) => (el.isContentEditable ? el.textContent : el.value));",
+        "const got = {};",
+        "for (const [sel, value] of [['#a', 'new'], ['#b', 'new'], ['#c', 'new'], ['#d', '34'], ['#e', '']]) {",
+        "  await fillElement(driver, encodeURIComponent(sel), value);",
+        "  got[sel.slice(1)] = await read(sel);",
+        "}",
+        "await fillElement(driver, encodeURIComponent('#f'), '');",
+        "await browser.close();",
+        "console.log(JSON.stringify({ got, cleared }));",
+      }, "\n")
+    )
+    local ran = vim
+      .system(
+        { node, fill_probe, spec_dir .. "/../../lua/testing/sheet/webview_runner.mjs", pw_dir },
+        { text = true }
+      )
+      :wait(120000)
+    local okf, fdoc = pcall(vim.json.decode, vim.trim(ran.stdout or ""))
+    ok(okf and type(fdoc) == "table", "fill: the probe answered: " .. tostring(ran.stderr))
+    if okf and fdoc.skip then
+      print("n/a  " .. fdoc.skip .. ": fill is not run in a browser")
+    elseif okf then
+      eq(
+        fdoc.got,
+        { a = "new", b = "new", c = "new", d = "34", e = "" },
+        "fill: the new text alone, in every kind of text field"
+      )
+      eq(fdoc.cleared, { "#f" }, "fill: a field with no text to select is cleared as before")
+    end
   end
   local page = write(
     "scan_page.html",
