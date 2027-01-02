@@ -197,6 +197,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field after_ms? number From the start of the last acting step to the moment a `wait` held.
 ---@field after_n? integer The number of that acting step.
 ---@field measure? Testing.Sheet.Measure What a `measure` step read.
+---@field fallback? integer Which stage of a target found the element (2 and on).
 
 ---@class Testing.Sheet
 ---@field id string
