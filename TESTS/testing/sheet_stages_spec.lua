@@ -42,6 +42,8 @@ return function(H)
     "the note names the step, the stage and the primary locator"
   )
 
+  has(sheet.check_target({}, "click"), "click", "check: an empty list is no target")
+
   local base = vim.fs.normalize(vim.fn.tempname()) .. "-stages"
   local function put(path, text)
     vim.fn.mkdir(vim.fs.dirname(path), "p")
@@ -50,13 +52,38 @@ return function(H)
     f:close()
   end
   put(base .. "/.testing.lua", "return { plugin = 'x' }\n")
+
+  -- a module keeps the stages of a target, a step that uses it gets them in their order
+  put(
+    base .. "/m.module.json",
+    vim.json.encode({
+      schema = "testing-case/1",
+      kind = "module",
+      id = "m",
+      title = "M",
+      engine = "browser",
+      targets = { save = stages },
+    })
+  )
+  local doc, err = require("testing.case").to_sheet({
+    schema = "testing-case/1",
+    kind = "case",
+    id = "c.one",
+    title = "T",
+    engine = "browser",
+    steps = { { click = { module = "m", target = "save" } } },
+  }, base)
+  eq({ err, doc and doc.steps[1].click }, { nil, stages }, "module: the stages, in their order")
+  ok(doc ~= nil and sheet.validate(doc) ~= nil, "module: the sheet of it is valid")
   -- the late button: there only after a while, and a second button a fallback stage would take before it
   put(
     base .. "/page.html",
     [[<!doctype html><title>t</title><button id="other" onclick="window.hit='other'">Other</button>
 <button class="twin">Twin</button><button class="twin">Twin</button>
 <script>setTimeout(() => { const b = document.createElement('button'); b.id = 'late'; b.textContent = 'Late';
-  b.onclick = () => { window.hit = 'late'; }; document.body.append(b); }, 300)</script>]]
+  b.onclick = () => { window.hit = 'late'; }; document.body.append(b); }, 300);
+setTimeout(() => { const s = document.createElement('p'); s.id = 'slow'; s.textContent = 'Slow';
+  s.onclick = () => { window.hit = 'slow'; }; document.body.append(s); }, 1800)</script>]]
   )
   local plugin = vim.fs.dirname(
     vim.fs.dirname(
@@ -101,6 +128,20 @@ return function(H)
   eq(#(fallback.notes or {}), 2, "fallback: one warning per step: " .. vim.inspect(fallback.notes))
   has(fallback.notes[1], "step 2, click: found by fallback stage 3 of 3", "fallback: which stage")
   has(fallback.notes[2], "step 4, wait: found by fallback stage 2 of 2", "fallback: a wait too")
+
+  -- an element that takes its time is still the primary one: the fallback is there from the start
+  local slow = run({
+    open,
+    { click = { "#slow", "#other" } },
+    { expect = "window.hit === 'slow'" },
+  })
+  eq(
+    { slow.status, slow.failures, slow.notes },
+    { "pass", {} },
+    "slow click: the primary, no warning"
+  )
+  local waited = run({ open, { wait = { "#slow", "#other" }, timeout = 5000 } })
+  eq({ waited.status, waited.notes }, { "pass" }, "slow wait: what was there does not end the wait")
 
   local none = run({ open, { click = { "#gone", ".twin" } } })
   eq(none.status, "fail", "none: red")

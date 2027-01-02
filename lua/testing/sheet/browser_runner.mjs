@@ -156,12 +156,17 @@ async function drag(page, scope, from, to) {
 // them). `where.frame`, once a `frame` step chose one, is the
 // iframe the element and script steps act in (a Playwright Frame answers as a page does); keys and pictures stay with
 // the page.
+// How long the first stage of a target is alone. An acting step gives it half of its limit. A `wait` or `keep` waits for
+// something to appear, and a later stage (a path in the page) often matches what was there before: it counts only at the
+// end of the limit.
+const headStartMs = (limit, waiting) => (waiting ? limit - Math.min(250, limit / 4) : limit / 2);
+
 // The stages of one element (a target that is a list): the first that finds exactly one visible element wins. The first
-// stage has a head start (half the limit, at most a second): a page that is still building up must not be taken by a
-// later stage while the primary element is on its way.
-async function pickStage(scope, stages, limit) {
+// stage has a head start: a page that is still building up must not be taken by a later stage while the primary element
+// is on its way (`headStartMs`).
+async function pickStage(scope, stages, limit, waiting) {
   const start = Date.now();
-  const headStart = start + Math.min(1000, limit / 2);
+  const headStart = start + headStartMs(limit, waiting);
   let counts;
   for (;;) {
     counts = [];
@@ -182,9 +187,9 @@ async function pickStage(scope, stages, limit) {
 
 async function runStep(page, step, where) {
   const scope = where.frame ?? page;
-  const at = async (t, limit = 5000) => {
+  const at = async (t, limit = 5000, waiting = false) => {
     if (!Array.isArray(t)) return locate(scope, t);
-    const picked = await pickStage(scope, t, limit);
+    const picked = await pickStage(scope, t, limit, waiting);
     if (picked.stage > 1) where.fallback = picked.stage;
     return picked.loc;
   };
@@ -233,7 +238,7 @@ async function runStep(page, step, where) {
   } else if (step.wait !== undefined) {
     if (typeof step.wait === 'object') {
       // a target: until it is there and visible
-      await (await at(step.wait, step.timeout ?? 2000)).waitFor({ state: 'visible', timeout: step.timeout ?? 2000 });
+      await (await at(step.wait, step.timeout ?? 2000, true)).waitFor({ state: 'visible', timeout: step.timeout ?? 2000 });
     } else {
       await waitFor(scope, step.wait, step.timeout ?? 2000);
     }
@@ -243,7 +248,7 @@ async function runStep(page, step, where) {
   } else if (step.keep !== undefined) {
     // what testing.sheet.keep keeps under the step's name: of a target its text as the page shows it, of a field its value
     if (typeof step.keep === 'object') {
-      const found = await at(step.keep, step.timeout ?? 2000);
+      const found = await at(step.keep, step.timeout ?? 2000, true);
       await found.waitFor({ state: 'visible', timeout: step.timeout ?? 2000 });
       return { kept: await found.evaluate((el) => ('value' in el && el.matches('input, textarea, select') ? el.value : el.innerText.trim())) };
     }

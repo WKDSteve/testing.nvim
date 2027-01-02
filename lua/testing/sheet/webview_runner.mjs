@@ -493,32 +493,39 @@ function driver() {
   // no role locator): the element returned is a reference, more than one match is a failure as in a browser sheet.
   // one look at the stages of a target: { id, stage } of the first that finds exactly one element, the primary one at
   // once, a later one only after `headStart` (the page may still be building up); else { counts }
+  // A stage the page cannot evaluate (an invalid selector) counts as not found, as in a browser sheet; `problem` says why.
   const lookStages = async (stages, headStart) => {
     const counts = [];
+    let problem;
     for (let i = 0; i < stages.length; i += 1) {
       const t = stages[i];
-      const found = await script(typeof t === 'string' ? FIND_STAGE : FIND_TARGET, [t]);
+      const found = await script(typeof t === 'string' ? FIND_STAGE : FIND_TARGET, [t]).catch((e) => {
+        problem = e.message;
+        return null;
+      });
       const id = found?.[ELEMENT] ?? found?.ELEMENT;
       if (typeof id === 'string') {
-        if (i > 0 && Date.now() < headStart) return { counts };
+        if (i > 0 && Date.now() < headStart) return { counts, problem };
         if (i > 0) fallback = i + 1;
         return { id: encodeURIComponent(id), stage: i + 1 };
       }
       counts.push(found?.count ?? 0);
     }
-    return { counts };
+    return { counts, problem };
   };
-  const headStartOf = (limit) => Date.now() + Math.min(1000, limit / 2);
-  const target = async (t, limit = FIND_MS) => {
+  // the first stage alone: half of the limit of an acting step; a `wait` or `keep` only takes a later one at the end of
+  // its limit (what a later stage matches was often there before)
+  const headStartOf = (limit, waiting) => Date.now() + (waiting ? limit - Math.min(250, limit / 4) : limit / 2);
+  const target = async (t, limit = FIND_MS, waiting = false) => {
     if (typeof t === 'string') return element(t);
     if (Array.isArray(t)) {
       const end = Date.now() + limit;
-      const headStart = headStartOf(limit);
+      const headStart = headStartOf(limit, waiting);
       for (;;) {
-        const look = await lookStages(t, headStart).catch((e) => ({ problem: e.message }));
+        const look = await lookStages(t, headStart);
         if (look.id) return look.id;
         if (Date.now() >= end) {
-          throw new Error(`no stage of ${targetText(t)} finds exactly one element in ${limit} ms (${look.problem ?? `matches: ${look.counts.join(', ')}`})`);
+          throw new Error(`no stage of ${targetText(t)} finds exactly one element in ${limit} ms (matches: ${look.counts.join(', ')}${look.problem ? `; ${look.problem}` : ''})`);
         }
         await new Promise((done) => setTimeout(done, 100));
       }
@@ -708,7 +715,7 @@ function driver() {
     } else if (step.wait !== undefined) {
       const timeout = step.timeout ?? 2000;
       const deadline = Date.now() + timeout;
-      const headStart = headStartOf(timeout);
+      const headStart = headStartOf(timeout, true);
       let last;
       for (;;) {
         const wasLoaded = loaded;
@@ -758,7 +765,7 @@ function driver() {
       // what testing.sheet.keep keeps under the step's name: of a target its text as the page shows it, of a field its
       // value. Within its `timeout`, as a browser sheet: until exactly one visible element matches
       if (typeof step.keep !== 'object') return { kept: await evaluate(step.keep) };
-      const id = await target(step.keep, step.timeout ?? 2000);
+      const id = await target(step.keep, step.timeout ?? 2000, true);
       const kept = await script(
         "const el = arguments[0]; return 'value' in el && el.matches('input, textarea, select') ? el.value : el.innerText.trim();",
         [ref(id)],

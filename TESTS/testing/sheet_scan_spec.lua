@@ -667,6 +667,15 @@ return function(H)
     ok(e ~= nil, "real: there is " .. key .. " in " .. vim.inspect(vim.tbl_keys(by)))
     return e or {}
   end
+  -- every unique element carries its checked stages, the target first; one that is not has none
+  local odd = vim.tbl_filter(function(e)
+    if e.unique then
+      return type(e.stages) ~= "table" or not vim.deep_equal(e.stages[1], e.target)
+    end
+    return e.stages ~= nil
+  end, doc.elements)
+  eq(odd, {}, "real: stages")
+  eq(#(at("heading:Demo:vim.NIL").stages or {}) > 1, true, "real: role and then a path")
   eq(
     { at("heading:Demo:vim.NIL").target, at("heading:Demo:vim.NIL").unique },
     { { role = "heading", name = "Demo" }, true },

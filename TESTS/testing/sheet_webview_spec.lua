@@ -238,6 +238,10 @@ createServer((req, res) => {
           problems: [],
         });
       }
+      // a CSS stage the page cannot evaluate
+      if (json.script.startsWith('const found = [...document.querySelectorAll') && json.args[0] === '##') {
+        return send(400, { error: 'javascript error', message: "'##' is not a valid selector" });
+      }
       // a CSS stage of a target (FIND_STAGE): `#gone` is nowhere
       if (json.script.startsWith('const found = [...document.querySelectorAll')) {
         return send(200, json.args[0] === '#gone' ? { count: 0 } : { [E]: 'e3' });
@@ -713,6 +717,12 @@ if (port) {
       (later.notes or {})[1] ~= nil
         and later.notes[1]:find("found by fallback stage 2 of 2", 1, true) ~= nil,
       "stages: ... with a warning: " .. vim.inspect(later.notes)
+    )
+    local invalid = staged({ click = { "##", "#ok" } })
+    eq(
+      { invalid.status, invalid.failures },
+      { "pass", {} },
+      "stages: a stage that cannot be read is not found"
     )
     local by_wait = staged({ wait = { "#gone", "#ok" } })
     ok(by_wait.status == "pass" and by_wait.notes ~= nil, "stages: a wait follows them too")
