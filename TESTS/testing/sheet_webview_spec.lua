@@ -724,7 +724,7 @@ if (port) {
         walk[#walk + 1] = "click"
       end
     end
-    eq(walk, {
+    local one_size = {
       "#f",
       "into", -- the frame step
       "top",
@@ -737,7 +737,11 @@ if (port) {
       "top",
       "#f",
       "into", -- back where the frame step was
-    }, "frames: in and back out")
+    }
+    local both = vim.deepcopy(one_size)
+    both[#both + 1] = "top" -- the next size starts at the top again
+    vim.list_extend(both, one_size)
+    eq(walk, both, "frames: in and back out, nothing carried into the next size")
   end
 
   -- stages: the first wins; a later one is green with a warning; none is red
