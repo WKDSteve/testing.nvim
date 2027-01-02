@@ -24,6 +24,8 @@ export interface ScanElement {
   matches: number;
   /** true: `target` is a CSS path to the element's place in the page. Absent otherwise. */
   fragile?: boolean;
+  /** Inside iframes (engine `browser`): the selectors of the `frame` steps that lead there; `target` holds in that frame. */
+  frames?: string[];
   /** A name for the target in a module, unique within the document. */
   suggested: string;
 }

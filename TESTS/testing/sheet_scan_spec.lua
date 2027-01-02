@@ -629,6 +629,7 @@ return function(H)
 <input type="checkbox" aria-label="Agree"></form>
 <div data-testid="plain">Just text</div><ul><li>one</li><li>two</li><li><span>alone</span></li></ul>
 <section id="more-482913"><a href="#x">More</a><a href="#y">More</a></section>
+<iframe data-testid="inner" srcdoc="<button>Save</button><button>Deep</button><iframe title='nest' srcdoc='<button>Deep</button>'></iframe>"></iframe>
 <div id="host"><template shadowrootmode="open"><button>In</button><button>In</button></template></div></main></body></html>
 ]])
   f:close()
@@ -656,7 +657,10 @@ return function(H)
       .. tostring(e.name ~= vim.NIL and e.name or e.text)
       .. ":"
       .. tostring(e.testid)
-    by[key] = e
+    -- (the frames repeat names of the page: they are looked at by their way below)
+    if not e.frames then
+      by[key] = e
+    end
   end
   local function at(key)
     local e = by[key]
@@ -668,6 +672,20 @@ return function(H)
     { { role = "heading", name = "Demo" }, true },
     "real: a heading by role and name"
   )
+  -- in a frame: the way there (one `frame` step each) and a target that holds inside it
+  local framed = {}
+  for _, e in ipairs(doc.elements) do
+    if e.frames then
+      framed[#framed + 1] = { e.frames, e.target, e.unique }
+    end
+  end
+  local inner = '[data-testid="inner"]'
+  eq(framed, {
+    { { inner }, { role = "button", name = "Save" }, true },
+    { { inner }, { role = "button", name = "Deep" }, true },
+    { { inner }, "iframe", true },
+    { { inner, "iframe" }, { role = "button", name = "Deep" }, true },
+  }, "real: the elements of the frames")
   local first_save = at("button:Save:vim.NIL")
   eq(
     { first_save.target, first_save.unique, first_save.matches, first_save.fragile },

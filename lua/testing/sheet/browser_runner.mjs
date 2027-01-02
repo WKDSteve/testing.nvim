@@ -771,15 +771,44 @@ async function countOf(page, t) {
   return { loc, n };
 }
 
-async function scanElement(page, e) {
-  const own = page.locator(`aria-ref=${e.ref}`);
+// The way into the frame of an element: a selector per iframe, outermost first, as `frame` steps take them one after the
+// other (each finds its iframe alone in the frame before it). [] for the page itself, null when an iframe on the way
+// has no selector of its own.
+async function framesTo(frame, known) {
+  const parent = frame.parentFrame();
+  if (!parent) return [];
+  if (known.has(frame)) return known.get(frame);
+  let way = null;
+  const outer = await framesTo(parent, known);
+  const element = await frame.frameElement().catch(() => null);
+  if (outer && element) {
+    const testid = await element.getAttribute('data-testid').catch(() => null);
+    const tries = testid ? [`[data-testid=${JSON.stringify(testid)}]`] : [];
+    tries.push(...(await element.evaluate(cssPaths).catch(() => [])));
+    for (const selector of tries) {
+      const loc = parent.locator(selector);
+      if ((await loc.count().catch(() => 0)) !== 1) continue;
+      const found = await loc.elementHandle({ timeout: 2000 }).catch(() => null);
+      const same = found ? await element.evaluate((el, other) => el === other, found).catch(() => false) : false;
+      if (same) {
+        way = [...outer, selector];
+        break;
+      }
+    }
+  }
+  known.set(frame, way);
+  return way;
+}
+
+// `scope` is the frame of the element: a target holds there, which is where the steps act after the `frame` steps.
+async function scanElement(scope, own, e) {
   const tries = [];
   if (!NO_ROLE.has(e.role)) tries.push(e.name ? { role: e.role, name: e.name } : { role: e.role });
   if (e.testid) tries.push(`[data-testid=${JSON.stringify(e.testid)}]`);
   if (e.text) tries.push({ text: e.text });
   let best;
   for (const t of tries) {
-    const { loc, n } = await countOf(page, t);
+    const { loc, n } = await countOf(scope, t);
     if (n === 1) {
       // exactly one match: is it this element? (a text can match its parent's text too)
       const handle = await loc.elementHandle({ timeout: 2000 }).catch(() => null);
@@ -790,7 +819,7 @@ async function scanElement(page, e) {
   }
   // none is its own: the place in the page, checked the same way (an element inside a frame is not reached by it)
   for (const path of await own.evaluate(cssPaths).catch(() => [])) {
-    const { loc, n } = await countOf(page, path);
+    const { loc, n } = await countOf(scope, path);
     if (n === 1) {
       const handle = await loc.elementHandle({ timeout: 2000 }).catch(() => null);
       const same = handle ? await own.evaluate((el, other) => el === other, handle).catch(() => false) : false;
@@ -831,6 +860,7 @@ async function scan(planPath) {
     const max = plan.max_elements || 500;
     const elements = [];
     const idOf = new Map();
+    const ways = new Map();
     for (const e of flat) {
       if (!e.ref) continue;
       e.testid = await page.locator(`aria-ref=${e.ref}`).getAttribute('data-testid', { timeout: 2000 }).catch(() => null);
@@ -845,7 +875,13 @@ async function scan(planPath) {
       idOf.set(e, id);
       const parent = up ? idOf.get(up) : null;
       const depth = parent ? elements[parent - 1].depth + 1 : 0;
-      const found = await scanElement(page, e);
+      const own = page.locator(`aria-ref=${e.ref}`);
+      const handle = await own.elementHandle({ timeout: 2000 }).catch(() => null);
+      const frame = handle ? await handle.ownerFrame().catch(() => null) : null;
+      const frames = frame ? await framesTo(frame, ways) : [];
+      // a frame without a way: the target is counted in the page, where it finds nothing of that frame
+      const found = await scanElement(frames ? (frame ?? page) : page, own, e);
+      if (frames && frames.length > 0) found.frames = frames;
       elements.push({
         id,
         parent,
