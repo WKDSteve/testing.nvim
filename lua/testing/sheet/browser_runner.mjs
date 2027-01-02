@@ -23,6 +23,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, resolve, isAbsolute, join, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cssPaths } from './scan_css.mjs';
 
 const SKIP = 77;
 // The language of the browser: the plan's `locale` (a page that reads `navigator.language` shows its text in it, and the
@@ -786,6 +787,15 @@ async function scanElement(page, e) {
       if (same) return { target: t, unique: true, matches: 1 };
     }
     if (!best) best = { target: t, unique: false, matches: n };
+  }
+  // none is its own: the place in the page, checked the same way (an element inside a frame is not reached by it)
+  for (const path of await own.evaluate(cssPaths).catch(() => [])) {
+    const { loc, n } = await countOf(page, path);
+    if (n === 1) {
+      const handle = await loc.elementHandle({ timeout: 2000 }).catch(() => null);
+      const same = handle ? await own.evaluate((el, other) => el === other, handle).catch(() => false) : false;
+      if (same) return { target: path, unique: true, matches: 1, fragile: true };
+    }
   }
   return best || { target: null, unique: false, matches: 0 };
 }

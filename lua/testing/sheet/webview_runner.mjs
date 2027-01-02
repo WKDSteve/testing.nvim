@@ -19,6 +19,7 @@ import { dirname, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { createInterface } from 'node:readline';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cssPaths } from './scan_css.mjs';
 
 const DRIVER_SCHEMA = 'testing-sheet-driver/1';
 const ELEMENT = 'element-6066-11e4-a52e-4f735466cecf';
@@ -201,6 +202,7 @@ const PAGE = FIND_TARGET.slice(0, FIND_TARGET.indexOf('// the search of one targ
 // without a role has a text instead of a name. At most `arguments[0]` elements.
 export const SCAN_PAGE = `// testing-scan
 ${PAGE}
+${cssPaths.toString()}
 const max = arguments[0] || 500;
 const kept = new Map();
 const elements = [];
@@ -233,6 +235,15 @@ for (const el of all) {
       break;
     }
     if (!best) best = { target: t, unique: false, matches: found.length };
+  }
+  // none is its own: the place in the page, checked the same way (as a step takes a CSS target, by querySelector)
+  if (!best || !best.unique) {
+    for (const path of cssPaths(el)) {
+      const found = document.querySelectorAll(path);
+      if (found.length !== 1 || found[0] !== el) continue;
+      best = { target: path, unique: true, matches: 1, fragile: true };
+      break;
+    }
   }
   elements.push({
     id,

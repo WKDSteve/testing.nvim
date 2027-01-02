@@ -627,7 +627,9 @@ return function(H)
 <main><form><label>Name <input data-testid="name"></label>
 <button>Save</button><button data-testid="save2">Save</button><button>Cancel</button>
 <input type="checkbox" aria-label="Agree"></form>
-<div data-testid="plain">Just text</div><ul><li>one</li><li>two</li><li><span>alone</span></li></ul></main></body></html>
+<div data-testid="plain">Just text</div><ul><li>one</li><li>two</li><li><span>alone</span></li></ul>
+<section id="more-482913"><a href="#x">More</a><a href="#y">More</a></section>
+<div id="host"><template shadowrootmode="open"><button>In</button><button>In</button></template></div></main></body></html>
 ]])
   f:close()
   local pw_dir = browser.playwright_dir(plugin)
@@ -668,9 +670,29 @@ return function(H)
   )
   local first_save = at("button:Save:vim.NIL")
   eq(
-    { first_save.target, first_save.unique, first_save.matches },
-    { { role = "button", name = "Save" }, false, 2 },
-    "real: two buttons Save: not unique, and says how many"
+    { first_save.target, first_save.unique, first_save.matches, first_save.fragile },
+    { "form > button:nth-of-type(1)", true, 1, true },
+    "real: two buttons Save: the one without a test id by its place, marked fragile"
+  )
+  -- the twins: every one has a path of its own, a generated id is no anchor, a shadow root goes behind its host
+  local paths = {}
+  for _, e in ipairs(doc.elements) do
+    eq(e.unique, true, "real: every element has a unique target: " .. vim.inspect(e))
+    if e.fragile then
+      paths[#paths + 1] = e.target
+    end
+  end
+  eq(
+    vim.tbl_filter(function(t)
+      return t:find("section", 1, true) ~= nil or t:find("#host", 1, true) ~= nil
+    end, paths),
+    {
+      "section > a:nth-of-type(1)",
+      "section > a:nth-of-type(2)",
+      "#host button:nth-of-type(1)",
+      "#host button:nth-of-type(2)",
+    },
+    "real: the paths of the twins"
   )
   local second = at("button:Save:save2")
   eq(
@@ -694,8 +716,8 @@ return function(H)
   -- a text that finds another element (the span inside the item) is not this element's target
   local alone = at("listitem:alone:vim.NIL")
   eq(
-    { alone.target, alone.unique, alone.matches },
-    { { role = "listitem" }, false, 3 },
+    { alone.target, alone.unique, alone.fragile },
+    { "li:nth-of-type(3)", true, true },
     "real: a text that finds the span inside is no target of the item"
   )
   local link = at("link:Home:vim.NIL")

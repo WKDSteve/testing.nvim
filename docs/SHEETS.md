@@ -1021,9 +1021,13 @@ elements.
 Per element the document `testing-scan/1` (`schemas/testing-scan/1/`, with a `.d.ts`) has its role, accessible name,
 own text, test id (`data-testid`), parent and depth, and `target`: the first of `{ role, name }` (or `{ role }`), the
 CSS selector of the test id (`[data-testid="save"]`) and `{ text }` that finds exactly this element (checked against
-the element itself: a text that finds the span inside a list item is no target of the item). When none does,
-`target` is the first there is, `unique` is false and `matches` says how many it finds (two buttons "Save" without a
-test id). `suggested` is a name for the target in a module, unique within the document: the whole test id (unless it
+the element itself: a text that finds the span inside a list item is no target of the item). When none does, the
+engines `browser` and `webview` fall back to a **CSS path** to the element's place in the page (the shortest one from
+the element upwards: an id that does not look generated, else the tag with its place among its siblings; into an open
+shadow root behind the path of its host, browser only), checked the same way; such a target is `unique` and the element
+carries `fragile = true`, since a changed layout breaks it (give the element a test id to get rid of it). Where that
+fails too (an element inside a frame), `target` is the first there is, `unique` is false and `matches` says how many it
+finds. `suggested` is a name for the target in a module, unique within the document: the whole test id (unless it
 is a number, as the window handle a WinForms control without a `Name` has there), else the first four words of the name
 or text (a sentence gives `dieser_tab_ist_nicht`), at most 40 characters and cut only between words; umlauts and accents
 are written out (`Größe` is `groesse`). Elements without a role of their own (`generic`, `none`) are kept only with a

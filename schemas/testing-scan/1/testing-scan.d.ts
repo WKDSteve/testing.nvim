@@ -18,10 +18,12 @@ export interface ScanElement {
   text: string | null;
   /** `data-testid` (browser, webview) or AutomationId (desktop). */
   testid: string | null;
-  /** The first target that finds exactly this element; else the first there is (`unique` false); null: none. */
+  /** The first target that finds exactly this element (the last resort a CSS path, `fragile`); else the first there is (`unique` false); null: none. */
   target: ScanTarget | null;
   unique: boolean;
   matches: number;
+  /** true: `target` is a CSS path to the element's place in the page. Absent otherwise. */
+  fragile?: boolean;
   /** A name for the target in a module, unique within the document. */
   suggested: string;
 }

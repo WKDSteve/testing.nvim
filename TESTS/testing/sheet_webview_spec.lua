@@ -1052,7 +1052,8 @@ if (port) {
 <button>Save</button><button data-testid="save2">Save</button><button>Cancel</button>
 <input type="checkbox" aria-label="Agree"></form>
 <div data-testid="plain">Just text</div><ul><li>one</li><li>two</li><li><span>alone</span></li></ul>
-<p hidden><button>Hidden</button></p></main></body></html>
+<p hidden><button>Hidden</button></p>
+<section id="more-482913"><a href="#x">More</a><a href="#y">More</a></section></main></body></html>
 ]]
   )
   local scan_probe = write(
@@ -1077,7 +1078,9 @@ if (port) {
       "const small = await run(SCAN_PAGE, [3]);",
       "const found = {};",
       "for (const e of scan.elements) {",
-      "  if (e.unique && typeof e.target === 'object') {",
+      "  if (e.fragile) {",
+      "    found[e.id] = await page.evaluate((s) => document.querySelectorAll(s).length, e.target);",
+      "  } else if (e.unique && typeof e.target === 'object') {",
       "    const n = await run(FIND_TARGET + ';', [e.target]).catch(() => null);",
       "    found[e.id] = n && typeof n === 'object' && 'count' in n ? n.count : 1;",
       "  }",
@@ -1118,9 +1121,9 @@ if (port) {
   )
   local save = at("button:Save:vim.NIL")
   eq(
-    { save.target, save.unique, save.matches },
-    { { role = "button", name = "Save" }, false, 2 },
-    "SCAN_PAGE: two buttons Save are not unique, and it says how many"
+    { save.target, save.unique, save.matches, save.fragile },
+    { "form > button:nth-of-type(1)", true, 1, true },
+    "SCAN_PAGE: two buttons Save: the one without a test id by its place, marked fragile"
   )
   local save2 = at("button:Save:save2")
   eq(
@@ -1147,7 +1150,8 @@ if (port) {
   eq(link.depth, nav and nav.depth + 1, "SCAN_PAGE: one level deeper")
   ok(by["button:Hidden:vim.NIL"] == nil, "SCAN_PAGE: a hidden element is not there")
   for _, e in ipairs(got.scan.elements) do
-    if e.unique and type(e.target) == "table" then
+    eq(e.unique, true, "SCAN_PAGE: every element has a unique target: " .. vim.inspect(e))
+    if e.fragile or type(e.target) == "table" then
       eq(
         got.found[tostring(e.id)],
         1,
