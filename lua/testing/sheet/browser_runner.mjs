@@ -54,6 +54,7 @@ function describe(step) {
 // A target as testing.sheet.value_text names it: a CSS selector, `role=button "Save"`, `text "Save"`.
 function targetText(t) {
   if (t === null || typeof t !== 'object') return String(t);
+  if (Array.isArray(t)) return t.map(targetText).join(' or ');
   if (t.role !== undefined) return t.name !== undefined ? `role=${t.role} ${JSON.stringify(t.name)}` : `role=${t.role}`;
   if (t.text !== undefined) return `text ${JSON.stringify(t.text)}`;
   return JSON.stringify(t);
@@ -155,8 +156,38 @@ async function drag(page, scope, from, to) {
 // them). `where.frame`, once a `frame` step chose one, is the
 // iframe the element and script steps act in (a Playwright Frame answers as a page does); keys and pictures stay with
 // the page.
+// The stages of one element (a target that is a list): the first that finds exactly one visible element wins. The first
+// stage has a head start (half the limit, at most a second): a page that is still building up must not be taken by a
+// later stage while the primary element is on its way.
+async function pickStage(scope, stages, limit) {
+  const start = Date.now();
+  const headStart = start + Math.min(1000, limit / 2);
+  let counts;
+  for (;;) {
+    counts = [];
+    for (let i = 0; i < stages.length; i += 1) {
+      const t = stages[i];
+      const loc = (typeof t === 'string' ? scope.locator(t) : locate(scope, t)).filter({ visible: true });
+      const n = await loc.count().catch(() => 0);
+      counts.push(n);
+      if (n === 1 && (i === 0 || Date.now() >= headStart)) return { loc, stage: i + 1 };
+      if (n === 1) break;
+    }
+    if (Date.now() >= start + limit) {
+      throw new Error(`no stage of ${targetText(stages)} finds exactly one element in ${limit} ms (matches: ${counts.join(', ')})`);
+    }
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
+
 async function runStep(page, step, where) {
   const scope = where.frame ?? page;
+  const at = async (t, limit = 5000) => {
+    if (!Array.isArray(t)) return locate(scope, t);
+    const picked = await pickStage(scope, t, limit);
+    if (picked.stage > 1) where.fallback = picked.stage;
+    return picked.loc;
+  };
   if (step.open !== undefined) {
     where.frame = undefined;
     await page.goto(target(step.open, where.root), step.timeout ? { timeout: step.timeout } : {});
@@ -173,21 +204,21 @@ async function runStep(page, step, where) {
   } else if (step.press !== undefined) {
     await page.keyboard.press(step.press);
   } else if (step.click !== undefined) {
-    await locate(scope, step.click).click({ timeout: 5000 });
+    await (await at(step.click)).click({ timeout: 5000 });
   } else if (step.tap !== undefined) {
     // a finger on the touch screen of a `touch = true` sheet (Playwright needs `hasTouch`: without `touch = true` the step fails and says the page does not support tap)
-    await locate(scope, step.tap).tap({ timeout: 5000 });
+    await (await at(step.tap)).tap({ timeout: 5000 });
   } else if (step.hover !== undefined) {
     // the pointer stays over the element: a later `shot` shows its :hover state (JS cannot trigger :hover)
-    await locate(scope, step.hover).hover({ timeout: 5000 });
+    await (await at(step.hover)).hover({ timeout: 5000 });
   } else if (step.drag !== undefined) {
     // pointer down on `from`, moved onto `to`, released there: HTML5 drag and drop and pointer handlers both see it
     await drag(page, scope, step.drag.from, step.drag.to);
   } else if (step.focus !== undefined) {
-    await locate(scope, step.focus).focus({ timeout: 5000 });
+    await (await at(step.focus)).focus({ timeout: 5000 });
   } else if (step.fill !== undefined) {
     // the field is cleared, then the text entered (input events fire as for typing)
-    await locate(scope, step.fill).fill(step.value, { timeout: 5000 });
+    await (await at(step.fill)).fill(step.value, { timeout: 5000 });
   } else if (step.blur !== undefined) {
     // the keyboard focus leaves whatever has it; a handler that gives it to another element is a failure of the step
     const holder = await scope.evaluate(() => {
@@ -202,7 +233,7 @@ async function runStep(page, step, where) {
   } else if (step.wait !== undefined) {
     if (typeof step.wait === 'object') {
       // a target: until it is there and visible
-      await locate(scope, step.wait).waitFor({ state: 'visible', timeout: step.timeout ?? 2000 });
+      await (await at(step.wait, step.timeout ?? 2000)).waitFor({ state: 'visible', timeout: step.timeout ?? 2000 });
     } else {
       await waitFor(scope, step.wait, step.timeout ?? 2000);
     }
@@ -212,7 +243,7 @@ async function runStep(page, step, where) {
   } else if (step.keep !== undefined) {
     // what testing.sheet.keep keeps under the step's name: of a target its text as the page shows it, of a field its value
     if (typeof step.keep === 'object') {
-      const found = locate(scope, step.keep);
+      const found = await at(step.keep, step.timeout ?? 2000);
       await found.waitFor({ state: 'visible', timeout: step.timeout ?? 2000 });
       return { kept: await found.evaluate((el) => ('value' in el && el.matches('input, textarea, select') ? el.value : el.innerText.trim())) };
     }
@@ -250,7 +281,9 @@ async function runStep(page, step, where) {
 async function timedStep(page, step, where, n) {
   const started = performance.now();
   if (ACTING.some((a) => step[a] !== undefined)) where.acted = { at: started, n };
+  where.fallback = undefined;
   const out = await runStep(page, step, where);
+  if (where.fallback) out.fallback = where.fallback;
   const ended = performance.now();
   out.ms = tenth(ended - started);
   if (step.wait !== undefined && where.acted) {
@@ -807,26 +840,32 @@ async function scanElement(scope, own, e) {
   if (e.testid) tries.push(`[data-testid=${JSON.stringify(e.testid)}]`);
   if (e.text) tries.push({ text: e.text });
   let best;
-  for (const t of tries) {
+  // every target that finds exactly this element, in the order of the stages a module keeps
+  const stages = [];
+  const holds = async (t) => {
     const { loc, n } = await countOf(scope, t);
-    if (n === 1) {
-      // exactly one match: is it this element? (a text can match its parent's text too)
-      const handle = await loc.elementHandle({ timeout: 2000 }).catch(() => null);
-      const same = handle ? await own.evaluate((el, other) => el === other, handle).catch(() => false) : false;
-      if (same) return { target: t, unique: true, matches: 1 };
-    }
-    if (!best) best = { target: t, unique: false, matches: n };
+    if (n !== 1) return { n, same: false };
+    // exactly one match: is it this element? (a text can match its parent's text too)
+    const handle = await loc.elementHandle({ timeout: 2000 }).catch(() => null);
+    const same = handle ? await own.evaluate((el, other) => el === other, handle).catch(() => false) : false;
+    return { n, same };
+  };
+  for (const t of tries) {
+    const { n, same } = await holds(t);
+    if (same) stages.push(t);
+    else if (!best) best = { target: t, unique: false, matches: n };
   }
-  // none is its own: the place in the page, checked the same way (an element inside a frame is not reached by it)
-  for (const path of await own.evaluate(cssPaths).catch(() => [])) {
-    const { loc, n } = await countOf(scope, path);
-    if (n === 1) {
-      const handle = await loc.elementHandle({ timeout: 2000 }).catch(() => null);
-      const same = handle ? await own.evaluate((el, other) => el === other, handle).catch(() => false) : false;
-      if (same) return { target: path, unique: true, matches: 1, fragile: true };
+  // the place in the page, checked the same way (an element inside a frame is not reached by a path of the page)
+  let path;
+  for (const candidate of await own.evaluate(cssPaths).catch(() => [])) {
+    if ((await holds(candidate)).same) {
+      path = candidate;
+      break;
     }
   }
-  return best || { target: null, unique: false, matches: 0 };
+  if (path) stages.push(path);
+  if (stages.length === 0) return best || { target: null, unique: false, matches: 0 };
+  return { target: stages[0], unique: true, matches: 1, stages, ...(stages[0] === path ? { fragile: true } : {}) };
 }
 
 async function scan(planPath) {

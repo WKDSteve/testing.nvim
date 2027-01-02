@@ -40,6 +40,8 @@ export interface TestingSheetDriverAnswer {
   values?: number[];
   /** `step` of a `keep`: the value it read; testing.nvim keeps a text or a number and refuses anything else. */
   kept?: unknown;
+  /** Which stage of a target found the element (2 and on); absent for the first. */
+  fallback?: number;
   /** `scan`: as in testing-scan/1 (`elements` without `suggested`); `url` only for a page. */
   title?: string;
   url?: string;

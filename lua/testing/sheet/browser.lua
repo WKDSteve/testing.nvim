@@ -422,6 +422,17 @@ function M.run(s, opts)
     return result
   end
   result.browser = type(decoded.browser) == "string" and decoded.browser or nil
+  -- a step that got through on a later stage of its target is green, and says so (once per step, not per size)
+  for _, row in ipairs(type(decoded.steps) == "table" and decoded.steps or {}) do
+    local step = type(row) == "table" and steps[row.n] or nil
+    if step and type(row.fallback) == "number" then
+      local note = require("testing.sheet").fallback_note(step, row.n, row.fallback)
+      result.notes = result.notes or {}
+      if not vim.tbl_contains(result.notes, note) then
+        result.notes[#result.notes + 1] = note
+      end
+    end
+  end
   local timings, measures, broken = M.timings_of(decoded.steps, steps)
   if #timings > 0 then
     result.timings = timings

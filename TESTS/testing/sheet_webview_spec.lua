@@ -238,6 +238,10 @@ createServer((req, res) => {
           problems: [],
         });
       }
+      // a CSS stage of a target (FIND_STAGE): `#gone` is nowhere
+      if (json.script.startsWith('const found = [...document.querySelectorAll')) {
+        return send(200, json.args[0] === '#gone' ? { count: 0 } : { [E]: 'e3' });
+      }
       // the runner's search of a target by role or text (FIND_TARGET): `{ text = "nope" }` is nowhere
       if (json.script.includes('const roleOf')) {
         return send(200, json.args[0].text === 'nope' ? { count: 0 } : { [E]: 'e2' });
@@ -675,6 +679,49 @@ if (port) {
     'no element text "nope"',
     "a target that is nowhere fails the step"
   )
+
+  -- stages: the first wins; a later one is green with a warning; none is red
+  do
+    local function staged(step)
+      return sheet.run(
+        assert(sheet.validate({
+          id = "w.stages",
+          title = "T",
+          engine = "webview",
+          app = "window",
+          steps = { step },
+        })),
+        {
+          root = root,
+          out_dir = root .. "/out",
+          tools = {
+            { name = "node", path = node },
+            { name = "tauri-driver", path = "unused" },
+            { name = "msedgedriver", path = "m" },
+          },
+          tauri_driver_argv = { node, fake },
+          msedgedriver_argv = WIN and { node, fake } or nil,
+          driver_stop_ms = 4000,
+        }
+      )
+    end
+    local primary = staged({ click = { "#ok", "#gone" } })
+    eq({ primary.status, primary.notes }, { "pass", nil }, "stages: the first stage, no warning")
+    local later = staged({ click = { "#gone", { text = "Save" } } })
+    eq({ later.status, later.failures }, { "pass", {} }, "stages: a later stage is green")
+    ok(
+      (later.notes or {})[1] ~= nil
+        and later.notes[1]:find("found by fallback stage 2 of 2", 1, true) ~= nil,
+      "stages: ... with a warning: " .. vim.inspect(later.notes)
+    )
+    local by_wait = staged({ wait = { "#gone", "#ok" } })
+    ok(by_wait.status == "pass" and by_wait.notes ~= nil, "stages: a wait follows them too")
+    has(
+      table.concat(staged({ click = { "#gone", { text = "nope" } } }).failures, " "),
+      'no stage of #gone or text "nope" finds exactly one element',
+      "stages: none is red"
+    )
+  end
 
   -- 4. what goes wrong while opening leaves nothing behind ----------------------------------------------------------------
   local function starts()

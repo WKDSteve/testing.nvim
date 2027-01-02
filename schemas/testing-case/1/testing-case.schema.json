@@ -155,9 +155,9 @@
         "title": { "type": "string" },
         "engine": { "description": "A module is for one engine, one that finds elements or functions (`rpc`).", "enum": ["rpc", "browser", "desktop", "webview"] },
         "targets": {
-          "description": "Name to target: a CSS selector or an accessible name (a string), or `{ role, name }` / `{ text }` / `{ require, fn }` (an object, the function of a `call` step), as the step takes it.",
+          "description": "Name to target: a CSS selector or an accessible name (a string), or `{ role, name }` / `{ text }` / `{ require, fn }` (an object, the function of a `call` step), as the step takes it. In a `browser` or `webview` module a list of selectors and targets are the stages of one element: the first is the primary one, a later one is tried when the ones before find no single element (the step is green with a warning).",
           "type": "object",
-          "additionalProperties": { "type": ["string", "object"] }
+          "additionalProperties": { "type": ["string", "object", "array"] }
         }
       }
     },

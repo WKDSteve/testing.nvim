@@ -418,6 +418,13 @@ function Session:step(answer)
   end
   next_step.status = "pass"
   next_step.screen, next_step.shot = out.screen, out.shot
+  if out.fallback then
+    local note = require("testing.sheet").fallback_note(step, next_step.n, out.fallback)
+    self.notes = self.notes or {}
+    if not vim.tbl_contains(self.notes, note) then
+      self.notes[#self.notes + 1] = note
+    end
+  end
   if out.measure then
     out.measure.size, out.measure.n = self.tag, next_step.n
     next_step.measure = out.measure

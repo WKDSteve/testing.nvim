@@ -679,11 +679,30 @@ local TARGET_FIELDS =
   { click = true, tap = true, hover = true, focus = true, fill = true, wait = true, keep = true }
 
 ---A target of an element step in a page, other than a CSS selector: `{ role = "button", name = "Save" }` (`name`
----optional: the accessible name) or `{ text = "Save" }` (the element whose own text is exactly this).
+---optional: the accessible name) or `{ text = "Save" }` (the element whose own text is exactly this). A list of targets
+---(CSS selectors and such tables) are the **stages** of one element: the first is the primary one, a later one is tried
+---when the ones before find no single element, and a step that got through on it says so.
 ---@param v table
 ---@param at string
 ---@return string|nil err
 function M.check_target(v, at)
+  if v[1] ~= nil then
+    if not vim.islist(v) then
+      return at .. ": stages are a list of targets, with nothing beside them"
+    end
+    for i, stage in ipairs(v) do
+      local where = ("%s[%d]"):format(at, i)
+      if type(stage) == "table" and stage[1] == nil then
+        local err = M.check_target(stage, where)
+        if err then
+          return err
+        end
+      elseif type(stage) ~= "string" or stage == "" then
+        return where .. ": a stage is a CSS selector or a target table"
+      end
+    end
+    return nil
+  end
   for k, x in pairs(v) do
     if k ~= "role" and k ~= "name" and k ~= "text" then
       return ("%s: unknown field %s (role and name, or text)"):format(at, tostring(k))
@@ -2055,6 +2074,10 @@ function M.value_text(v)
   if type(v) ~= "table" then
     return v
   end
+  if v[1] ~= nil then
+    -- the stages of one element, the primary one first
+    return table.concat(vim.tbl_map(M.value_text, v), " or ")
+  end
   if v.require ~= nil and v.fn ~= nil then
     -- the function of a `call` step
     return ("%s.%s"):format(tostring(v.require), tostring(v.fn))
@@ -2108,6 +2131,31 @@ function M.value_text(v)
     parts[#parts + 1] = ("in %q"):format(v.window)
   end
   return table.concat(parts, " ")
+end
+
+---The remark on a step that found its element only by a later stage of its target.
+---@param step Testing.Sheet.Step
+---@param n integer The number of the step.
+---@param stage integer Which stage found it (2 and on).
+---@return string
+function M.fallback_note(step, n, stage)
+  for _, a in ipairs(M.ACTIONS) do
+    local stages = step[a]
+    if type(stages) == "table" and stages[1] ~= nil then
+      return ("WARNING: step %d, %s: found by fallback stage %d of %d (%s); update the primary locator (%s)"):format(
+        n,
+        a,
+        stage,
+        #stages,
+        tostring(M.value_text(stages[stage] or "?")),
+        tostring(M.value_text(stages[1]))
+      )
+    end
+  end
+  return ("WARNING: step %d: found by fallback stage %d; update the primary locator"):format(
+    n,
+    stage
+  )
 end
 
 ---@param step Testing.Sheet.Step

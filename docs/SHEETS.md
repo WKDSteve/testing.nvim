@@ -272,6 +272,13 @@ The files are documents of `testing-case/1`
 }
 ```
 
+**Stages of a target.** In a `browser` or `webview` sheet or module the target of `click`, `tap`, `hover`, `focus`,
+`fill`, `wait` and `keep` may be a list: `["#save", { "role": "button", "name": "Save" }, "form > button"]`. The first
+stage that finds exactly one visible element wins; the first has a head start of up to a second, so that a page still
+building up is not taken by a later one. A step that got through on a later stage is **green with a warning** in the
+notes of the case ("found by fallback stage 2 of 3 ...; update the primary locator"); it is red only when no stage finds
+a single element. `testing sheets scan` gives the checked `stages` of every element.
+
 **Modules.** Where a step takes a target (a selector, `{ role, name }`, `{ text }`, an accessible name on the
 desktop, the function of a `call`), `{"module": "<id>", "target": "<name>"}` takes it from `targets` of
 `<id>.module.json` next to the case. An `rpc` module names functions (`{"add": {"require": "mylib.math", "fn":

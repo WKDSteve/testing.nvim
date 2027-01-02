@@ -131,6 +131,7 @@ export function sessionError(message) {
 // A target as testing.sheet.value_text names it: a CSS selector, `role=button "Save"`, `text "Save"`.
 export function targetText(t) {
   if (t === null || typeof t !== 'object') return String(t);
+  if (Array.isArray(t)) return t.map(targetText).join(' or ');
   if (t.role !== undefined) return t.name !== undefined ? `role=${t.role} ${JSON.stringify(t.name)}` : `role=${t.role}`;
   if (t.text !== undefined) return `text ${JSON.stringify(t.text)}`;
   return JSON.stringify(t);
@@ -194,6 +195,10 @@ const found = matchAll(arguments[0]);
 return found.length === 1 ? found[0] : { count: found.length };
 `;
 
+// A CSS stage of a target (a list of targets): the one visible element it finds, or how many.
+const FIND_STAGE = `const found = [...document.querySelectorAll(arguments[0])].filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden');
+return found.length === 1 ? found[0] : { count: found.length };`;
+
 const PAGE = FIND_TARGET.slice(0, FIND_TARGET.indexOf('// the search of one target'));
 
 // `scan` (testing sheets scan, testing-scan/1): the visible elements with a role or a test id, in document order, each
@@ -230,22 +235,21 @@ for (const el of all) {
   if (testid) tries.push('[data-testid=' + JSON.stringify(testid) + ']');
   if (own) tries.push({ text: own });
   let best = null;
+  // every target that finds exactly this element, in the order of the stages a module keeps
+  const stages = [];
   for (const t of tries) {
     const found = typeof t === 'string' ? [...document.querySelectorAll(t)] : matchAll(t);
-    if (found.length === 1 && found[0] === el) {
-      best = { target: t, unique: true, matches: 1 };
-      break;
-    }
-    if (!best) best = { target: t, unique: false, matches: found.length };
+    if (found.length === 1 && found[0] === el) stages.push(t);
+    else if (!best) best = { target: t, unique: false, matches: found.length };
   }
-  // none is its own: the place in the page, checked the same way (as a step takes a CSS target, by querySelector)
-  if (!best || !best.unique) {
-    for (const path of cssPaths(el)) {
-      const found = document.querySelectorAll(path);
-      if (found.length !== 1 || found[0] !== el) continue;
-      best = { target: path, unique: true, matches: 1, fragile: true };
-      break;
-    }
+  // the place in the page, checked the same way (as a step takes a CSS target, by querySelector)
+  const path = cssPaths(el).find((p) => {
+    const found = document.querySelectorAll(p);
+    return found.length === 1 && found[0] === el;
+  });
+  if (path) stages.push(path);
+  if (stages.length > 0) {
+    best = { target: stages[0], unique: true, matches: 1, stages, ...(stages[0] === path ? { fragile: true } : {}) };
   }
   elements.push({
     id,
@@ -449,6 +453,7 @@ function driver() {
   let stopping = false;
   const watch = (proc, since) => watched(proc, since, () => stopping || killed.has(proc));
   let loaded = false; // the page was seen loaded since `open`
+  let fallback; // the stage the step in hand found its element by, when it was not the first
   const answer = (o) => process.stdout.write(`${JSON.stringify({ schema: DRIVER_SCHEMA, ...o })}\n`);
 
   const call = async (method, url, body, ms = 30000) => {
@@ -486,8 +491,38 @@ function driver() {
   const ref = (id) => ({ [ELEMENT]: id });
   // A target that is not a CSS selector, `{ role, name }` or `{ text }`, found by a script in the page (WebDriver has
   // no role locator): the element returned is a reference, more than one match is a failure as in a browser sheet.
+  // one look at the stages of a target: { id, stage } of the first that finds exactly one element, the primary one at
+  // once, a later one only after `headStart` (the page may still be building up); else { counts }
+  const lookStages = async (stages, headStart) => {
+    const counts = [];
+    for (let i = 0; i < stages.length; i += 1) {
+      const t = stages[i];
+      const found = await script(typeof t === 'string' ? FIND_STAGE : FIND_TARGET, [t]);
+      const id = found?.[ELEMENT] ?? found?.ELEMENT;
+      if (typeof id === 'string') {
+        if (i > 0 && Date.now() < headStart) return { counts };
+        if (i > 0) fallback = i + 1;
+        return { id: encodeURIComponent(id), stage: i + 1 };
+      }
+      counts.push(found?.count ?? 0);
+    }
+    return { counts };
+  };
+  const headStartOf = (limit) => Date.now() + Math.min(1000, limit / 2);
   const target = async (t, limit = FIND_MS) => {
     if (typeof t === 'string') return element(t);
+    if (Array.isArray(t)) {
+      const end = Date.now() + limit;
+      const headStart = headStartOf(limit);
+      for (;;) {
+        const look = await lookStages(t, headStart).catch((e) => ({ problem: e.message }));
+        if (look.id) return look.id;
+        if (Date.now() >= end) {
+          throw new Error(`no stage of ${targetText(t)} finds exactly one element in ${limit} ms (${look.problem ?? `matches: ${look.counts.join(', ')}`})`);
+        }
+        await new Promise((done) => setTimeout(done, 100));
+      }
+    }
     const deadline = Date.now() + limit;
     let last = 'nothing matches';
     for (;;) {
@@ -673,6 +708,7 @@ function driver() {
     } else if (step.wait !== undefined) {
       const timeout = step.timeout ?? 2000;
       const deadline = Date.now() + timeout;
+      const headStart = headStartOf(timeout);
       let last;
       for (;;) {
         const wasLoaded = loaded;
@@ -684,6 +720,12 @@ function driver() {
           ? script(PAGE_LOADED).then((there) => {
               loaded = there === true;
               last = loaded ? undefined : 'the page is still loading';
+              return false;
+            })
+          : Array.isArray(step.wait)
+          ? lookStages(step.wait, headStart).then((look) => {
+              if (look.id) return true;
+              last = `no stage of ${targetText(step.wait)} finds exactly one element (matches: ${look.counts.join(', ')})`;
               return false;
             })
           : typeof step.wait === 'object'
@@ -763,7 +805,9 @@ function driver() {
         return;
       }
       try {
-        answer({ ok: true, ...(await runStep(cmd.step)) });
+        fallback = undefined;
+        const done = await runStep(cmd.step);
+        answer({ ok: true, ...done, ...(fallback ? { fallback } : {}) });
       } catch (e) {
         answer({ ok: false, reason: String(e.message).split('\n')[0] });
       }
