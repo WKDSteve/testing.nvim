@@ -1028,9 +1028,9 @@ shadow root behind the path of its host, browser only), checked the same way; su
 carries `fragile = true`, since a changed layout breaks it (give the element a test id to get rid of it). Where that
 fails too, `target` is the first there is, `unique` is false and `matches` says how many it finds.
 
-An element inside an iframe (engine `browser`) carries `frames`: a CSS selector per iframe, outermost first. Its
+An element inside an iframe (engines `browser` and `webview`) carries `frames`: a CSS selector per iframe, outermost first. Its
 `target` is checked and holds inside that frame, so a sheet reaches it after one `{ frame = "<selector>" }` step each
-(`{ frame = false }` leads back to the page). The engine `webview` does not list what is inside a frame. `suggested` is a name for the target in a module, unique within the document: the whole test id (unless it
+(`{ frame = false }` leads back to the page). `suggested` is a name for the target in a module, unique within the document: the whole test id (unless it
 is a number, as the window handle a WinForms control without a `Name` has there), else the first four words of the name
 or text (a sentence gives `dieser_tab_ist_nicht`), at most 40 characters and cut only between words; umlauts and accents
 are written out (`Größe` is `groesse`). Elements without a role of their own (`generic`, `none`) are kept only with a

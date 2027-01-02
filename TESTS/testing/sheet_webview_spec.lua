@@ -1064,7 +1064,7 @@ if (port) {
       "import { resolve } from 'node:path';",
       "import { pathToFileURL } from 'node:url';",
       "const [runner, pwDir, pagePath] = process.argv.slice(2);",
-      "const { SCAN_PAGE, FIND_TARGET } = await import(pathToFileURL(runner).href);",
+      "const { SCAN_PAGE, FIND_TARGET, scanTree } = await import(pathToFileURL(runner).href);",
       "const { chromium } = createRequire(resolve(pwDir, 'package.json'))('playwright-core');",
       "let browser;",
       "for (const channel of [undefined, 'msedge', 'chrome']) {",
@@ -1085,8 +1085,22 @@ if (port) {
       "    found[e.id] = n && typeof n === 'object' && 'count' in n ? n.count : 1;",
       "  }",
       "}",
+      "const inner = \"<button>Deep</button><iframe title='nest' srcdoc='<button>Deeper</button>'></iframe>\";",
+      "await page.setContent('<button>Before</button><iframe data-testid=inner></iframe><button>After</button>');",
+      "await page.$eval('iframe', (el, html) => new Promise((done) => { el.onload = done; el.srcdoc = html; }), inner);",
+      "await page.waitForLoadState('load');",
+      "await page.waitForTimeout(500);",
+      "let current = page.mainFrame();",
+      "const driver = {",
+      "  script: (code, args) => current.evaluate(([c, a]) => new Function(c).apply(null, a), [code, args]),",
+      "  element: (selector) => current.$(selector),",
+      "  enter: async (handle) => { current = await handle.contentFrame(); },",
+      "  leave: async () => { current = current.parentFrame(); },",
+      "};",
+      "const tree = await scanTree(driver, 500);",
+      "const cut = await scanTree(driver, 3);",
       "await browser.close();",
-      "console.log(JSON.stringify({ scan, small, found }));",
+      "console.log(JSON.stringify({ scan, small, found, tree, cut }));",
     }, "\n")
   )
   local probed = vim
@@ -1159,6 +1173,33 @@ if (port) {
       )
     end
   end
+  -- scanTree: the elements of the frames follow their iframe, with the way there
+  local rows = {}
+  for _, e in ipairs(got.tree.elements) do
+    rows[#rows + 1] = {
+      e.id,
+      e.role,
+      e.name ~= vim.NIL and e.name or "",
+      e.parent ~= vim.NIL and e.parent or 0,
+      e.depth,
+      e.frames and table.concat(e.frames, " > ") or "",
+    }
+  end
+  local outer = '[data-testid="inner"]'
+  eq(rows, {
+    { 1, "button", "Before", 0, 0, "" },
+    { 2, "iframe", "", 0, 0, "" },
+    { 3, "button", "Deep", 2, 1, outer },
+    { 4, "iframe", "nest", 2, 1, outer },
+    { 5, "button", "Deeper", 4, 2, outer .. " > iframe" },
+    { 6, "button", "After", 0, 0, "" },
+  }, "scanTree: the page and its frames in document order")
+  eq(got.tree.problems, {}, "scanTree: nothing left unread")
+  eq(
+    { #got.cut.elements, got.cut.problems },
+    { 3, { "more than 3 elements: the rest is left out" } },
+    "scanTree: at most max elements over all frames"
+  )
   eq(#got.small.elements, 3, "SCAN_PAGE: at most max elements")
   ok(
     type(got.small.problems[1]) == "string"

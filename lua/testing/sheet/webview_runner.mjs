@@ -208,7 +208,9 @@ const kept = new Map();
 const elements = [];
 const problems = [];
 for (const el of all) {
-  const role = roleOf(el);
+  // an iframe is listed as the browser engine lists it: scanTree goes into it by its target, a CSS selector
+  const isFrame = el.localName === 'iframe';
+  const role = roleOf(el) ?? (isFrame ? 'iframe' : null);
   const testid = el.getAttribute('data-testid');
   const roled = role !== null && role !== 'presentation' && role !== 'none';
   if (!roled && !testid) continue;
@@ -222,9 +224,9 @@ for (const el of all) {
   const id = elements.length + 1;
   kept.set(el, id);
   const name = roled ? nameOf(el) : '';
-  const own = norm(el.textContent);
+  const own = isFrame ? '' : norm(el.textContent);
   const tries = [];
-  if (roled) tries.push(name ? { role, name } : { role });
+  if (roled && !isFrame) tries.push(name ? { role, name } : { role });
   if (testid) tries.push('[data-testid=' + JSON.stringify(testid) + ']');
   if (own) tries.push({ text: own });
   let best = null;
@@ -254,10 +256,60 @@ for (const el of all) {
     text: name ? null : own || null,
     testid: testid || null,
     ...(best || { target: null, unique: false, matches: 0 }),
+    ...(isFrame ? { isFrame: true } : {}),
   });
 }
 return { url: location.href, title: document.title, elements, problems };
 `;
+
+// The tree of the page and of every iframe in it (`testing sheets scan --engine webview`), in document order: the
+// elements of a frame follow their iframe, hang on it and carry `frames`, the selectors a `frame` step each takes to get
+// there. WebDriver switches into the frames, so a frame of another origin is read too. `driver`: { script(code, args),
+// element(selector), enter(id), leave() }, all in the frame the driver is in now.
+export async function scanTree(driver, max = 500) {
+  const elements = [];
+  const problems = [];
+  let full = false;
+  const read = async (way, above, depth) => {
+    const page = await driver.script(SCAN_PAGE, [max - elements.length]);
+    const ids = new Map();
+    for (const found of Array.isArray(page?.elements) ? page.elements : []) {
+      if (elements.length >= max) {
+        full = true;
+        return page;
+      }
+      const { isFrame, ...e } = found;
+      const id = elements.length + 1;
+      ids.set(e.id, id);
+      e.id = id;
+      e.parent = e.parent === null ? above : (ids.get(e.parent) ?? above);
+      e.depth += depth;
+      if (way.length > 0) e.frames = way;
+      elements.push(e);
+      if (!isFrame) continue;
+      if (!e.unique || typeof e.target !== 'string') {
+        problems.push('an iframe without a selector of its own is not read');
+        continue;
+      }
+      let inside = false;
+      try {
+        await driver.enter(await driver.element(e.target));
+        inside = true;
+        await read([...way, e.target], id, e.depth + 1);
+      } catch (error) {
+        problems.push('the iframe ' + e.target + ' is not read: ' + String(error.message).split('\n')[0]);
+      } finally {
+        if (inside) await driver.leave();
+      }
+    }
+    // (SCAN_PAGE says of its own document that it left elements out)
+    if (Array.isArray(page?.problems) && page.problems.length > 0) full = true;
+    return page;
+  };
+  const top = await read([], null, 0);
+  if (full) problems.push('more than ' + max + ' elements: the rest is left out');
+  return { url: top?.url, title: top?.title, elements, problems };
+}
 
 // Is the page of the window there? `about:blank` is what a WebView2 shows before the app gave it its page.
 const PAGE_LOADED = `// testing-loaded
@@ -721,14 +773,16 @@ function driver() {
         return;
       }
       try {
-        const page = await script(SCAN_PAGE, [cmd.max ?? 500]);
-        answer({
-          ok: true,
-          url: page?.url,
-          title: page?.title,
-          elements: Array.isArray(page?.elements) ? page.elements : [],
-          problems: Array.isArray(page?.problems) ? page.problems : [],
-        });
+        const page = await scanTree(
+          {
+            script,
+            element,
+            enter: (id) => session('POST', '/frame', { id: ref(id) }),
+            leave: () => session('POST', '/frame/parent', {}),
+          },
+          cmd.max ?? 500,
+        );
+        answer({ ok: true, ...page });
       } catch (e) {
         answer({ ok: false, error: String(e.message).split('\n')[0] });
       }
