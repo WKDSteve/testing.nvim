@@ -43,6 +43,10 @@ M.TYPES = {
     summary = "keys: nvim_input notation (rpc), Vim notation as terminal bytes (pty), a chord such as Control+k (page, desktop)",
   },
   selector = { lua = "string", summary = "a CSS selector" },
+  selector_list = {
+    lua = "table",
+    summary = "a list of CSS selectors of iframes, the outermost first",
+  },
   target = {
     lua = "string|table",
     summary = "a CSS selector, { role = r, name = n } (the accessible name) or { text = t }",
@@ -105,6 +109,12 @@ local function ms(name, summary, required)
   }
 end
 local TIMEOUT = ms("timeout", "how long it may take")
+-- of the steps that take a target in a page
+local FRAMES = {
+  name = "frames",
+  type = "selector_list",
+  summary = "browser, webview: the iframes from the top document to the element, for this step alone",
+}
 
 ---Every action, in the order a sheet's error names them.
 ---@type Testing.Sheet.Catalog.Step[]
@@ -191,6 +201,7 @@ M.STEPS = {
         summary = "the condition",
       },
       ms("timeout", "how long to wait (one poll may take as long)"),
+      FRAMES,
     },
   },
   {
@@ -265,19 +276,23 @@ M.STEPS = {
         by_engine = { desktop = "element" },
         summary = "the element",
       },
+      FRAMES,
     },
   },
   {
     action = "tap",
     engines = { "browser" },
     summary = "tap an element with a finger (needs `touch = true` in the sheet)",
-    fields = { { name = "tap", type = "target", required = true, summary = "the element" } },
+    fields = { { name = "tap", type = "target", required = true, summary = "the element" }, FRAMES },
   },
   {
     action = "hover",
     engines = { "browser", "webview" },
     summary = "move the pointer over an element (a later shot shows :hover)",
-    fields = { { name = "hover", type = "target", required = true, summary = "the element" } },
+    fields = {
+      { name = "hover", type = "target", required = true, summary = "the element" },
+      FRAMES,
+    },
   },
   {
     action = "drag",
@@ -296,7 +311,10 @@ M.STEPS = {
     action = "focus",
     engines = { "browser", "webview" },
     summary = "give an element the keyboard focus",
-    fields = { { name = "focus", type = "target", required = true, summary = "the element" } },
+    fields = {
+      { name = "focus", type = "target", required = true, summary = "the element" },
+      FRAMES,
+    },
   },
   {
     action = "fill",
@@ -311,6 +329,7 @@ M.STEPS = {
         summary = "the field",
       },
       { name = "value", type = "string", required = true, summary = "the text" },
+      FRAMES,
     },
   },
   {
@@ -697,6 +716,7 @@ M.STEPS = {
       },
       { name = "as", type = "var", required = true, summary = "the name of the value" },
       ms("timeout", "a target: how long to wait for it; rpc: the RPC limit of the call"),
+      FRAMES,
     },
   },
 }

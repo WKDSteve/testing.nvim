@@ -695,6 +695,7 @@ if (port) {
         title = "T",
         engine = "webview",
         app = "window",
+        sizes = { { cols = 900, rows = 600 }, { cols = 800, rows = 600 } },
         steps = { { frame = "#f" }, { click = "#ok", frames = { "#a", "#b" } } },
       })),
       {

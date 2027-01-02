@@ -847,6 +847,9 @@ function driver() {
         }
         const { cols, rows } = cmd.size;
         await session('POST', '/window/rect', { width: cols, height: rows });
+        // a size starts at the top of the window, whatever `frame` step the one before ended in
+        if (chosen.length > 0) await session('POST', '/frame', { id: null });
+        chosen = [];
         loaded = false;
         where = { out_dir: cmd.sheet.out_dir, id: cmd.sheet.id, tag: `${cols}x${rows}` };
         answer({ ok: true });
