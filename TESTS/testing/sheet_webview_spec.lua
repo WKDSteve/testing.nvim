@@ -1162,13 +1162,18 @@ if (port) {
         "};",
         "const read = (sel) => page.$eval(sel, (el) => (el.isContentEditable ? el.textContent : el.value));",
         "const got = {};",
+        "// the control: the two WebDriver commands alone leave old and new text, so the stand-in shows the fault",
+        "await clear('#a');",
+        "await sendKeys('#a', 'new');",
+        "const control = await read('#a');",
+        "await page.$eval('#a', (el) => { el.value = 'old'; el.dispatchEvent(new Event('input', { bubbles: true })); el.blur(); });",
         "for (const [sel, value] of [['#a', 'new'], ['#b', 'new'], ['#c', 'new'], ['#d', '34'], ['#e', '']]) {",
         "  await fillElement(driver, encodeURIComponent(sel), value);",
         "  got[sel.slice(1)] = await read(sel);",
         "}",
         "await fillElement(driver, encodeURIComponent('#f'), '');",
         "await browser.close();",
-        "console.log(JSON.stringify({ got, cleared }));",
+        "console.log(JSON.stringify({ got, control, cleared }));",
       }, "\n")
     )
     local ran = vim
@@ -1182,6 +1187,7 @@ if (port) {
     if okf and fdoc.skip then
       print("n/a  " .. fdoc.skip .. ": fill is not run in a browser")
     elseif okf then
+      eq(fdoc.control, "oldnew", "fill: clear and type alone keep the old text on such a page")
       eq(
         fdoc.got,
         { a = "new", b = "new", c = "new", d = "34", e = "" },
