@@ -287,6 +287,14 @@ desktop, the function of a `call`), `{"module": "<id>", "target": "<name>"}` tak
 module is for one engine, the case's. The step stays one step: a case runs as the sheet it stands for, with the step
 numbers of the file, so an error names the step you see in the file (`steps[2].click: module login has no target nope`).
 
+**Elements inside iframes.** A module of `testing-case/2`
+([schema](../schemas/testing-case/2/testing-case.schema.json), [example](../schemas/testing-case/2/examples/embed.module.json))
+may name a target as `{ "frames": ["iframe#checkout"], "target": "#pay" }`: the selectors of the iframes from the top
+document, outermost first, as a scan gives them in `frames`, and the target inside. The step that uses it gets a
+`frames` field and enters the frames for that step only; a `frame` step before it stays in force afterwards. It goes with
+`click`, `tap`, `hover`, `focus`, `fill`, `wait` and `keep` (not `drag`). Only modules have a version 2; cases, lists and
+modules of `testing-case/1` are read as before.
+
 **Running.** `testing sheets run`, `testing sheets step`, the report and the spec of the sheets take the cases of
 `TESTS/cases/` with the sheets of `TESTS/sheets/` (after them), and refuse what a sheet would refuse. The spec case is
 `sheet:<id>` as for a sheet.
@@ -1907,7 +1915,7 @@ data like the others, but they are a different set; `wait` and `expect` are Java
 | `focus = target` | gives the element the keyboard focus (`:focus`, the focus ring) | none matches in 5 s |
 | `fill = target`, `value = text` | clears the field and enters the text (input events fire as for typing) | none matches in 5 s, or it is no field |
 | `blur = true` | takes the keyboard focus from whatever has it (the next key goes to the page): the way back from a `focus`, without an `expect` that does it on the side | something but the page itself holds the focus afterwards (a handler gave it to another element) |
-| `frame = selector` or `false` | the steps after it (`click`, `hover`, `drag`, `focus`, `blur`, `wait`, `expect`, `shot` of an `element`) act in the iframe the selector names, also one of another origin; a frame inside it is a second `frame` step; `false` goes back to the window. `press` and a whole `shot` stay with the page, an `open` starts in the window again | none matches in 5 s, or it is no iframe |
+| `frame = selector` or `false` | the steps after it (`click`, `hover`, `drag`, `focus`, `blur`, `wait`, `expect`, `shot` of an `element`) act in the iframe the selector names, also one of another origin; a frame inside it is a second `frame` step; `false` goes back to the window. `press` and a whole `shot` stay with the page, an `open` starts in the window again. A step that takes a target may instead name `frames = { selector, ... }` (from the top document, outermost first): it enters them for itself alone | none matches in 5 s, or it is no iframe |
 | `scheme = "light"\|"dark"` | the page's `prefers-color-scheme` from now on, without a reload | never |
 | `wait = js` or `target` (`timeout` ms, default 2000) | waits until the expression is truthy, or until the target is there and visible | it is not truthy (not there) in time |
 | `control = "/route"`, `at = "a.1.b"`, `min`, `max` (`timeout` ms, default 2000) | reads a number through the control interface of the sheet's `app` until it holds ([above](#the-control-interface-of-an-app-control)) | it does not hold in time |

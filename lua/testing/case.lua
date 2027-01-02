@@ -18,6 +18,8 @@
 local M = {}
 
 M.SCHEMA = "testing-case/1"
+-- A module whose targets may lie inside iframes (`{ frames, target }`). Cases and lists stay `testing-case/1`.
+M.SCHEMA_FRAMES = "testing-case/2"
 ---The most bytes of a case, a module or a list (as of a sheet).
 M.MAX_BYTES = 1024 * 1024
 
@@ -282,10 +284,10 @@ function M.decode(text, name)
   if type(doc) ~= "table" or vim.islist(doc) and next(doc) ~= nil then
     return nil, name .. ": a case file is a JSON object"
   end
-  if doc.schema ~= M.SCHEMA then
+  if doc.schema ~= M.SCHEMA and not (doc.schema == M.SCHEMA_FRAMES and doc.kind == "module") then
     local version = type(doc.schema) == "string"
       and tonumber(doc.schema:match("^testing%-case/(%d+)$"))
-    if version and version > 1 then
+    if version and version > (doc.kind == "module" and 2 or 1) then
       return nil,
         ("%s: written for %s, this testing reads %s (update testing.nvim)"):format(
           name,
@@ -348,6 +350,40 @@ function M.is_use(v)
   return true
 end
 
+-- What is wrong with the targets inside iframes of a module, if anything.
+---@param doc table
+---@return string|nil problem
+local function frames_problem(doc)
+  for name, t in pairs(doc.targets) do
+    if type(t) == "table" and t.frames ~= nil then
+      local at = "targets." .. tostring(name)
+      if doc.schema ~= M.SCHEMA_FRAMES then
+        return ("%s: a target with frames needs schema %s"):format(at, M.SCHEMA_FRAMES)
+      end
+      if doc.engine ~= "browser" and doc.engine ~= "webview" then
+        return at .. ": frames are for a browser or webview module"
+      end
+      for k in pairs(t) do
+        if k ~= "frames" and k ~= "target" then
+          return ("%s: unknown field %s (frames and target)"):format(at, tostring(k))
+        end
+      end
+      local frames = t.frames
+      local selectors = type(frames) == "table" and vim.islist(frames) and #frames > 0
+      for _, selector in ipairs(selectors and frames or {}) do
+        selectors = selectors and type(selector) == "string" and selector ~= ""
+      end
+      if not selectors then
+        return at .. ".frames: a list of CSS selectors of iframes, the outermost first"
+      end
+      if t.target == nil or (type(t.target) == "table" and t.target.frames ~= nil) then
+        return at .. ".target: the target inside the innermost frame"
+      end
+    end
+  end
+  return nil
+end
+
 ---A module next to a case, read once per load.
 ---@param dir string
 ---@param id string
@@ -372,7 +408,8 @@ local function module_of(dir, id, engine, cache)
       then
         cache[id] = path .. ": targets must be an object"
       else
-        cache[id] = doc
+        local bad = frames_problem(doc)
+        cache[id] = bad and (path .. ": " .. bad) or doc
       end
     end
   end
@@ -389,7 +426,7 @@ end
 ---Replace every target of a module in a value by the target itself.
 ---@param v any
 ---@param at string
----@param ctx { dir: string, engine: string, cache: table }
+---@param ctx { dir: string, engine: string, cache: table, frames?: string[] }
 ---@return any value, string|nil err
 local function resolve(v, at, ctx)
   if M.is_use(v) then
@@ -400,6 +437,14 @@ local function resolve(v, at, ctx)
     local target = m.targets[v.target]
     if target == nil then
       return nil, ("%s: module %s has no target %s"):format(at, v.module, v.target)
+    end
+    if type(target) == "table" and target.frames ~= nil then
+      -- an element inside iframes: the step carries the way there
+      if ctx.frames and not vim.deep_equal(ctx.frames, target.frames) then
+        return nil, ("%s: one step, two different ways into iframes"):format(at)
+      end
+      ctx.frames = vim.deepcopy(target.frames)
+      target = target.target
     end
     return vim.deepcopy(target), nil
   end
@@ -439,6 +484,7 @@ function M.to_sheet(doc, dir)
     for i, step in ipairs(doc.steps) do
       local at = ("steps[%d]"):format(i)
       local r, err
+      ctx.frames = nil
       if type(step) == "table" and step.call ~= nil then
         -- only the function of a call names a module: its arguments and what it returns are data, whatever their shape
         r = vim.deepcopy(step)
@@ -448,6 +494,12 @@ function M.to_sheet(doc, dir)
       end
       if err then
         return nil, err
+      end
+      if ctx.frames then
+        if r.frames ~= nil and not vim.deep_equal(r.frames, ctx.frames) then
+          return nil, ("%s: the step names other frames than the target of its module"):format(at)
+        end
+        r.frames = ctx.frames
       end
       steps[i] = r
     end

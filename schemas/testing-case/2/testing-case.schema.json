@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/WKDSteve/testing.nvim/schemas/testing-case/2/testing-case.schema.json",
+  "title": "testing-case/2",
+  "description": "A module whose targets may lie inside iframes. Cases and lists stay testing-case/1; a testing-case/1 module is read as before.",
+  "$ref": "#/$defs/module",
+  "$defs": {
+    "id": {
+      "description": "Letters, digits, '_', '-', '.'; the file is named after it: `<id>.case.json`, `<id>.module.json`, `<id>.list.json`.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+    "framed_target": {
+      "description": "An element inside iframes.",
+      "type": "object",
+      "required": [
+        "frames",
+        "target"
+      ],
+      "properties": {
+        "frames": {
+          "description": "CSS selectors of the iframes from the top document to the element, outermost first.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1
+        },
+        "target": {
+          "description": "The target inside the innermost frame: as in testing-case/1 (a selector, `{ role, name }`, `{ text }`, or a list of stages).",
+          "type": [
+            "string",
+            "object",
+            "array"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "module": {
+      "type": "object",
+      "required": [
+        "schema",
+        "kind",
+        "id",
+        "engine",
+        "targets"
+      ],
+      "properties": {
+        "schema": {
+          "const": "testing-case/2"
+        },
+        "kind": {
+          "const": "module"
+        },
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "engine": {
+          "description": "A module is for one engine, one that finds elements or functions (`rpc`).",
+          "enum": [
+            "rpc",
+            "browser",
+            "desktop",
+            "webview"
+          ]
+        },
+        "targets": {
+          "description": "Name to target, as in testing-case/1; an element inside iframes is `{ frames, target }` (engines `browser` and `webview`): the step that uses it enters the frames for that step only.",
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "object",
+              "array"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

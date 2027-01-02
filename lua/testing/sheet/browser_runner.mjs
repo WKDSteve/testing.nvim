@@ -185,8 +185,21 @@ async function pickStage(scope, stages, limit, waiting) {
   }
 }
 
+// The frame a step names with `frames` (selectors of iframes from the top document, outermost first), for that step only.
+async function inFrames(page, selectors, limit) {
+  let scope = page;
+  for (const selector of selectors) {
+    const element = await scope.waitForSelector(selector, { state: 'attached', timeout: limit });
+    const frame = await element.contentFrame();
+    if (!frame) throw new Error(`${selector} is no iframe`);
+    scope = frame;
+  }
+  return scope;
+}
+
 async function runStep(page, step, where) {
-  const scope = where.frame ?? page;
+  const limit = step.wait !== undefined || step.keep !== undefined ? step.timeout ?? 2000 : 5000;
+  const scope = step.frames ? await inFrames(page, step.frames, limit) : where.frame ?? page;
   const at = async (t, limit = 5000, waiting = false) => {
     if (!Array.isArray(t)) return locate(scope, t);
     const picked = await pickStage(scope, t, limit, waiting);

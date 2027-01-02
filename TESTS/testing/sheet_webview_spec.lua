@@ -686,6 +686,59 @@ if (port) {
     "a target that is nowhere fails the step"
   )
 
+  -- `frames` of a step: entered for that step, then back to where the `frame` steps were
+  do
+    vim.fn.delete(log)
+    local framed = sheet.run(
+      assert(sheet.validate({
+        id = "w.frames",
+        title = "T",
+        engine = "webview",
+        app = "window",
+        steps = { { frame = "#f" }, { click = "#ok", frames = { "#a", "#b" } } },
+      })),
+      {
+        root = root,
+        out_dir = root .. "/out",
+        tools = {
+          { name = "node", path = node },
+          { name = "tauri-driver", path = "unused" },
+          { name = "msedgedriver", path = "m" },
+        },
+        tauri_driver_argv = { node, fake },
+        msedgedriver_argv = WIN and { node, fake } or nil,
+        driver_stop_ms = 4000,
+      }
+    )
+    eq({ framed.status, framed.failures }, { "pass", {} }, "frames: a step inside iframes")
+    local walk = {}
+    for _, line in ipairs(vim.fn.filereadable(log) == 1 and vim.fn.readfile(log) or {}) do
+      local c = vim.json.decode(line)
+      local p = c.path and c.path:match("^/session/s1(/.*)$")
+      if p == "/frame" then
+        walk[#walk + 1] = c.body.id == vim.NIL and "top" or "into"
+      elseif p == "/element" then
+        walk[#walk + 1] = c.body.value
+      elseif p and p:find("/click$") then
+        walk[#walk + 1] = "click"
+      end
+    end
+    eq(walk, {
+      "#f",
+      "into", -- the frame step
+      "top",
+      "#a",
+      "into",
+      "#b",
+      "into", -- the way of the step
+      "#ok",
+      "click",
+      "top",
+      "#f",
+      "into", -- back where the frame step was
+    }, "frames: in and back out")
+  end
+
   -- stages: the first wins; a later one is green with a warning; none is red
   do
     local function staged(step)

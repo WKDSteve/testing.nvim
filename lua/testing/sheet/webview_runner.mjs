@@ -483,6 +483,7 @@ function driver() {
   let stopping = false;
   const watch = (proc, since) => watched(proc, since, () => stopping || killed.has(proc));
   let loaded = false; // the page was seen loaded since `open`
+  let chosen = []; // the iframes the `frame` steps lead through, outermost first
   let fallback; // the stage the step in hand found its element by, when it was not the first
   const answer = (o) => process.stdout.write(`${JSON.stringify({ schema: DRIVER_SCHEMA, ...o })}\n`);
 
@@ -710,6 +711,7 @@ function driver() {
       // found from there), `false` is the top of the window again
       const id = step.frame === false ? null : ref(await element(step.frame));
       await session('POST', '/frame', { id });
+      chosen = step.frame === false ? [] : [...chosen, step.frame];
     } else if (step.press !== undefined) {
       await session('POST', '/actions', { actions: [{ type: 'key', id: 'keyboard', actions: keyActions(step.press) }] });
       await session('DELETE', '/actions');
@@ -805,6 +807,23 @@ function driver() {
     return {};
   };
 
+  // from the top of the window through each iframe
+  const enterFrames = async (selectors) => {
+    await session('POST', '/frame', { id: null });
+    for (const selector of selectors) await session('POST', '/frame', { id: ref(await element(selector)) });
+  };
+  // `frames` of a step (an element inside iframes): entered for that step, then back where the `frame` steps were
+  const runInFrames = async (step) => {
+    if (!step.frames) return runStep(step);
+    try {
+      await enterFrames(step.frames);
+      return await runStep(step);
+    } finally {
+      // (a page the step navigated away from has no such frames any more: the top of the window stays)
+      await enterFrames(chosen).catch(() => {});
+    }
+  };
+
   const handle = async (line) => {
     if (line.trim() === '' || stopping) return;
     let cmd;
@@ -841,7 +860,7 @@ function driver() {
       }
       try {
         fallback = undefined;
-        const done = await runStep(cmd.step);
+        const done = await runInFrames(cmd.step);
         answer({ ok: true, ...done, ...(fallback ? { fallback } : {}) });
       } catch (e) {
         answer({ ok: false, reason: String(e.message).split('\n')[0] });

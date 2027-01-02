@@ -1,0 +1,11 @@
+{
+  "schema": "testing-case/2",
+  "kind": "module",
+  "id": "embed",
+  "title": "The payment form in its iframe",
+  "engine": "browser",
+  "targets": {
+    "pay": {"frames":["iframe#checkout"],"target":[{"name":"Pay","role":"button"},"#pay"]},
+    "title": "h1"
+  }
+}

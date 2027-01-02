@@ -40,6 +40,19 @@ return function(H)
     eq(doc and case.encode(doc), text, name .. ": the canonical form is the file")
   end
 
+  -- a module with targets inside iframes is testing-case/2, with its own schema
+  do
+    local two = vim.fs.normalize(dir .. "/../2")
+    local path = two .. "/examples/embed.module.json"
+    local text = read(path)
+    local doc, err = case.decode(text, path)
+    ok(doc ~= nil, "embed.module.json: decodes (" .. tostring(err) .. ")")
+    local sdoc2 = vim.json.decode(read(two .. "/testing-case.schema.json"))
+    local _, problems = schema.validate(sdoc2, doc or {})
+    eq(problems, {}, "embed.module.json: valid against testing-case/2")
+    eq(doc and case.encode(doc), text, "embed.module.json: the canonical form is the file")
+  end
+
   -- what the schema refuses
   local function problems_of(text)
     return #valid(vim.json.decode(text))

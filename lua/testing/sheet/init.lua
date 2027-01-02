@@ -124,6 +124,7 @@ M.ID_PATTERN = "^[%w][%w_.%-]*$"
 ---@field hover? string A CSS selector the pointer moves over (browser): a later `shot` shows the `:hover` state.
 ---@field drag? { from: string, to: string } Drags the element `from` onto the element `to` (browser, CSS selectors).
 ---@field focus? string A CSS selector that gets the keyboard focus (browser).
+---@field frames? string[] Only this step: the iframes from the top document to its element, outermost first (browser, webview).
 ---@field frame? string|false Later steps act in the iframe this CSS selector names (in the frame they act in now); `false` goes back to the window (browser, webview).
 ---@field blur? boolean Takes the keyboard focus from whatever has it (browser); red when something but the page itself holds it afterwards.
 ---@field scheme? "light"|"dark" The page's `prefers-color-scheme` from now on (browser).
@@ -301,6 +302,7 @@ local STEP_KEYS = {
   fill = "string",
   blur = "boolean",
   frame = "string",
+  frames = "table",
   scheme = "string",
   shot = "string",
   toggle = "string",
@@ -800,6 +802,18 @@ local function check_step(step, i, engine)
       if not plain(v, 0) then
         return at .. ".returns must be a JSON value (string, number, boolean or table)"
       end
+    elseif k == "frames" then
+      if not PAGE_ENGINES[engine] then
+        return at .. ".frames: only in a browser or webview sheet"
+      end
+      if type(v) ~= "table" or not vim.islist(v) or #v == 0 then
+        return at .. ".frames: a list of CSS selectors of iframes, the outermost first"
+      end
+      for depth, selector in ipairs(v) do
+        if type(selector) ~= "string" or selector == "" then
+          return ("%s.frames[%d]: a CSS selector of an iframe"):format(at, depth)
+        end
+      end
     elseif k == "frame" then
       if v ~= false and (type(v) ~= "string" or v == "") then
         return at .. ".frame must be a CSS selector of an iframe, or false (back to the window)"
@@ -816,6 +830,12 @@ local function check_step(step, i, engine)
       end
       action = a
     end
+  end
+  if step.frames ~= nil and action and not TARGET_FIELDS[action] then
+    return ("%s.frames: only with a step that takes a target (click, tap, hover, focus, fill, wait, keep), not %s"):format(
+      at,
+      action
+    )
   end
   if not action then
     return at .. " has no action (one of " .. table.concat(M.ACTIONS, ", ") .. ")"
